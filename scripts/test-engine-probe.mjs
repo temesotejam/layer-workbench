@@ -2316,6 +2316,54 @@ try {
         'retraction_minimum_travel'])delete record[key];
     console.log('PASS: minimum travel threshold changes real paired retraction count');
 
+    // Cross-check the effective nullable filament threshold against the
+    // machine-only controls above. Other retraction causes may remain.
+    const filamentThresholdKey='filament_retraction_minimum_travel';
+    const filamentThresholdCases=[
+      {name:'absent',machine:0,parent:null,child:null,effective:0},
+      {name:'inherited high',machine:0,parent:'100',child:null,effective:100},
+      {name:'child nil clears high',machine:0,parent:'100',child:'nil',effective:0},
+      {name:'explicit zero overrides high machine',machine:100,parent:'100',child:'0',effective:0},
+    ];
+    const filamentThresholdReport=[];
+    for(const test of filamentThresholdCases){
+      Object.assign(rawOrca[0],{retraction_minimum_travel:['2']});
+      Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+        deretraction_speed:'40',retraction_minimum_travel:String(test.machine)});
+      for(const [record,value] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+        delete record[filamentThresholdKey];
+        if(value!==null)record[filamentThresholdKey]=[value];
+      }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      const pairs=retractionPairs(code);
+      const matched=pairs.filter(p=>Math.abs(p.length-0.8)<0.001&&
+        Math.abs(p.recovery-0.8)<0.001&&
+        Math.abs(p.retractFeed-2400)<0.01&&Math.abs(p.recoveryFeed-2400)<0.01);
+      const control=thresholdReport.find(v=>v.threshold===test.effective);
+      filamentThresholdReport.push({...test,pairs:pairs.length,matched:matched.length,controlPairs:control.pairs});
+      console.log('FILAMENT_RETRACTION_TRAVEL_THRESHOLD '+JSON.stringify(filamentThresholdReport.at(-1)));
+    }
+    await writeFile(parityDir+'/filament-retraction-travel-threshold.json',
+      JSON.stringify({fixture:'same two synthetic STL models; localhost only',
+        cases:filamentThresholdReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of filamentThresholdReport){
+      assert.equal(test.pairs,test.controlPairs,'Filament threshold must match machine-only control: '+JSON.stringify(test));
+      assert.equal(test.matched,test.pairs,'Remaining paired retracts must retain length and feeds: '+JSON.stringify(test));
+    }
+    for(const record of rawOrca.slice(2,4))delete record[filamentThresholdKey];
+    for(const record of rawOrca.slice(0,2))
+      for(const key of ['retraction_length','retraction_speed','deretraction_speed',
+        'retraction_minimum_travel'])delete record[key];
+    console.log('PASS: native nullable filament travel threshold matches low/high machine controls');
+
 
     // Measure a bounded same-layer retract/travel/recover witness using
     // actual modal XYZ and E motion, not comments or Z option echoes.

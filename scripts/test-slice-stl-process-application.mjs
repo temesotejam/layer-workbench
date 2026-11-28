@@ -613,6 +613,27 @@ console.log("PASS: nullable filament vectors reach native init without replacing
   }
 }
 console.log("PASS: nullable filament Z-hop height reaches init independently of machine height");
+{
+  const key="filament_retraction_minimum_travel";
+  const preset={...selected,machine:{settings:{...selected.machine.settings,retraction_minimum_travel:["2"]}}};
+  assert.equal(makeRestrictedInitConfig(preset)[key],undefined);
+  for(const token of ["0","2.5","100","nil"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,{...preset,
+      filament:{settings:{...preset.filament.settings,[key]:[token]}}});
+    const init=calls.find(c=>c.name==="init").value;
+    assert.deepEqual(init[key],[token]);
+    assert.deepEqual(init.retraction_minimum_travel,["2"]);
+  }
+  for(const bad of ["0","nil",[],["0","100"],[["0"]],[null],[true],["-0.1"],["100.01"],["2%"],["NIL"]]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+      {...preset,filament:{settings:{...preset.filament.settings,[key]:bad}}}),
+      /Expected single-tool|Invalid restricted|outside diagnostic bounds/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: nullable filament minimum travel reaches native init independently of machine threshold");
 
 {
   const key="filament_z_hop_types";

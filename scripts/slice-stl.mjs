@@ -101,6 +101,8 @@ const FILAMENT_RETRACTION_INIT_VECTORS=Object.freeze({
   filament_retraction_length:[0,10],filament_retraction_speed:[1,100],
   filament_deretraction_speed:[0,100],filament_z_hop:[0,5],
   filament_wipe_distance:[0,20],
+  // Pinned nullable coFloats; same local diagnostic bounds as machine threshold.
+  filament_retraction_minimum_travel:[0,100],
 });
 const PLATE_INIT_FIELDS=Object.freeze({
   "High Temp Plate":"hot_plate_temp",
