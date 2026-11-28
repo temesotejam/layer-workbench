@@ -635,3 +635,30 @@ console.log("PASS: nullable filament Z-hop height reaches init independently of 
   }
 }
 console.log("PASS: exact nullable filament Z-hop mode reaches init separately from machine mode");
+
+{
+  const preset={...selected,machine:{settings:{...selected.machine.settings,wipe:["1"],wipe_distance:["2"]}}};
+  for(const [key,values,bad] of [
+    ["filament_wipe",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
+    ["filament_wipe_distance",["0.5","0","20","nil"],[["-1"],["20.01"],["1%"],[true]]],
+  ]){
+    assert.equal(makeRestrictedInitConfig(preset)[key],undefined);
+    for(const token of values){
+      const {engine,calls}=mockedEngine();
+      await sliceMultiStlWithEngine(engine,items,null,null,{...preset,
+        filament:{settings:{...preset.filament.settings,[key]:[token]}}});
+      const init=calls.find(c=>c.name==="init").value;
+      assert.deepEqual(init[key],[token]);
+      assert.deepEqual(init.wipe,["1"]);
+      assert.deepEqual(init.wipe_distance,["2"]);
+    }
+    for(const v of [...bad,"nil",[],["nil","1"],[["1"]],[null]]){
+      const invalid=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+        {...preset,filament:{settings:{...preset.filament.settings,[key]:v}}}),
+        /Expected single-tool|Invalid|outside diagnostic bounds/);
+      assert.equal(invalid.calls.length,0);
+    }
+  }
+}
+console.log("PASS: nullable filament wipe toggle and distance reach init without replacing machine values");

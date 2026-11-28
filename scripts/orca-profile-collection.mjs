@@ -24,6 +24,7 @@ const MACHINE_RETRACTION_VECTORS=Object.freeze({
 const FILAMENT_RETRACTION_VECTORS=Object.freeze({
   filament_retraction_length:[0,10],filament_retraction_speed:[1,100],
   filament_deretraction_speed:[0,100],filament_z_hop:[0,5],
+  filament_wipe_distance:[0,20],
 });
 const MACHINE_Z_HOP_TYPES=new Set(['Auto Lift','Normal Lift','Slope Lift','Spiral Lift']);
 const SPECS={
@@ -283,6 +284,15 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
           throw new Error("Expected single-tool nullable filament vector for "+key);
         settings[key]=raw[0]==="nil"?["nil"]:[validateNum(key,raw[0],bounds)];
         unsupported.delete(key);
+      }
+      const wipeKey="filament_wipe";
+      const wipeSource=[...chain].reverse().find(p=>Object.hasOwn(p,wipeKey));
+      if(wipeSource){
+        const raw=wipeSource[wipeKey];
+        if(!Array.isArray(raw)||raw.length!==1||!["0","1","nil"].includes(raw[0]))
+          throw new Error("Invalid single-tool nullable filament wipe toggle");
+        settings[wipeKey]=[raw[0]];
+        unsupported.delete(wipeKey);
       }
       const hopTypeKey="filament_z_hop_types";
       const hopTypeSource=[...chain].reverse().find(p=>Object.hasOwn(p,hopTypeKey));

@@ -86,3 +86,13 @@ for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
   assert.ok(!profile.unsupported.includes(hopTypeKey));
 }
 console.log("PASS: pinned Generic PLA preserves inherited native nil Z-hop mode");
+
+for(const key of ["filament_wipe","filament_wipe_distance"]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [["nil"],undefined,undefined],"Pinned official nullable wipe inheritance: "+key);
+  for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+    assert.deepEqual(profile.settings[key],["nil"]);
+    assert.ok(!profile.unsupported.includes(key));
+  }
+}
+console.log("PASS: pinned Generic PLA preserves inherited native nil wipe and distance");
