@@ -613,3 +613,25 @@ console.log("PASS: nullable filament vectors reach native init without replacing
   }
 }
 console.log("PASS: nullable filament Z-hop height reaches init independently of machine height");
+
+{
+  const key="filament_z_hop_types";
+  const preset={...selected,machine:{settings:{...selected.machine.settings,z_hop_types:["Normal Lift"]}}};
+  assert.equal(makeRestrictedInitConfig(preset)[key],undefined);
+  for(const token of ["Auto Lift","Normal Lift","Slope Lift","Spiral Lift","nil"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,{...preset,
+      filament:{settings:{...preset.filament.settings,[key]:[token]}}});
+    const init=calls.find(c=>c.name==="init").value;
+    assert.deepEqual(init[key],[token]);
+    assert.deepEqual(init.z_hop_types,["Normal Lift"]);
+  }
+  for(const bad of ["Slope Lift","nil",[],["Normal Lift","Slope Lift"],[["Slope Lift"]],[null],[true],[0],["NIL"],["slope lift"],["Slope Lift "],[""]]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+      {...preset,filament:{settings:{...preset.filament.settings,[key]:bad}}}),
+      /Invalid single-tool nullable filament Z-hop type/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: exact nullable filament Z-hop mode reaches init separately from machine mode");

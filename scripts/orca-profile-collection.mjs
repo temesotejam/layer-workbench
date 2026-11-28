@@ -284,6 +284,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=raw[0]==="nil"?["nil"]:[validateNum(key,raw[0],bounds)];
         unsupported.delete(key);
       }
+      const hopTypeKey="filament_z_hop_types";
+      const hopTypeSource=[...chain].reverse().find(p=>Object.hasOwn(p,hopTypeKey));
+      if(hopTypeSource){
+        const raw=hopTypeSource[hopTypeKey];
+        if(!Array.isArray(raw)||raw.length!==1||
+          (raw[0]!=="nil"&&!MACHINE_Z_HOP_TYPES.has(raw[0])))
+          throw new Error("Invalid single-tool nullable filament Z-hop type");
+        settings[hopTypeKey]=[raw[0]];
+        unsupported.delete(hopTypeKey);
+      }
       // The source-pinned v2.5.0 PLA base uses a one-slot material vector.
       // The approved localhost WASM candidate has only been exercised as PLA;
       // never misrepresent another selected material as generic test PLA.

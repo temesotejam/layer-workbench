@@ -1274,3 +1274,19 @@ console.log("PASS: nullable single-tool filament retraction vectors, inheritance
     assert.throws(()=>resolve(change(bad),selection),/Expected single-tool|Invalid|test limits/);
 }
 console.log("PASS: nullable single-tool filament Z-hop height and explicit zero/nil");
+
+{
+  const key="filament_z_hop_types";
+  const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[key]:["Slope Lift"]}:p);
+  const change=value=>parent.map(p=>p.name===selection.filament?{...p,[key]:value}:p);
+  assert.equal(result.filament.settings[key],undefined);
+  assert.deepEqual(resolve(parent,selection).filament.settings[key],["Slope Lift"]);
+  for(const token of ["Auto Lift","Normal Lift","Slope Lift","Spiral Lift","nil"]){
+    const f=resolve(change([token]),selection).filament;
+    assert.deepEqual(f.settings[key],[token]);
+    assert.ok(!f.unsupported.includes(key));
+  }
+  for(const bad of ["Slope Lift","nil",[],["Normal Lift","Slope Lift"],[["Slope Lift"]],[null],[true],[0],["NIL"],["slope lift"],["Slope Lift "],[""]])
+    assert.throws(()=>resolve(change(bad),selection),/Invalid single-tool nullable filament Z-hop type/);
+}
+console.log("PASS: exact nullable filament Z-hop mode inheritance and nil clearing");

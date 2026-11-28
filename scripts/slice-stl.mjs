@@ -181,6 +181,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         filament[key]=["nil"];
       else
         filament[key]=boundedNativeNumber(value,key,FILAMENT_RETRACTION_INIT_VECTORS[key],true);
+    } else if (key==="filament_z_hop_types") {
+      if(!Array.isArray(value)||value.length!==1||
+        (value[0]!=="nil"&&!MACHINE_Z_HOP_TYPES.has(value[0])))
+        throw new Error("Invalid single-tool nullable filament Z-hop type");
+      filament[key]=[value[0]];
     } else if (key==="curr_bed_type") {
       if (typeof value!=="string" || !Object.hasOwn(PLATE_INIT_FIELDS,value))
         throw new Error("Unsupported restricted native bed type");
