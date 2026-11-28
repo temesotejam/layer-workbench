@@ -1310,3 +1310,20 @@ console.log("PASS: exact nullable filament Z-hop mode inheritance and nil cleari
   }
 }
 console.log("PASS: independent nullable filament wipe toggle and distance inheritance");
+
+{
+  for(const key of ["filament_retract_before_wipe","filament_retract_after_wipe"]){
+    const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[key]:["40%"]}:p);
+    const change=value=>parent.map(p=>p.name===selection.filament?{...p,[key]:value}:p);
+    assert.equal(result.filament.settings[key],undefined);
+    assert.deepEqual(resolve(parent,selection).filament.settings[key],["40%"]);
+    for(const [token,expected] of [["nil","nil"],["0%","0%"],["100%","100%"],["12.50%","12.5%"]]){
+      const f=resolve(change([token]),selection).filament;
+      assert.deepEqual(f.settings[key],[expected]);
+      assert.ok(!f.unsupported.includes(key));
+    }
+    for(const bad of ["nil",[],["nil","1%"],[["1%"]],[null],[1],["1"],["-1%"],["100.01%"],["NaN%"],["1e1%"],[" 1%"]])
+      assert.throws(()=>resolve(change(bad),selection),/Invalid single-tool nullable filament wipe percent/);
+  }
+}
+console.log("PASS: nullable filament wipe percentage inheritance, explicit zero and nil");

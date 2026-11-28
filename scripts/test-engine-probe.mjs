@@ -2782,9 +2782,14 @@ try {
       // commanded modal feed across markers, but never invent a missing value.
       let modalFeed=null, lastDepositFeed=null, metric=true, unitsPerMinute=true;
       const invalidate=()=>{trial=null;deposited=false;lastDepositFeed=null;};
+      const newTrial=()=>({depositFeed:lastDepositFeed,total:0,before:0,after:0,wipeE:0,wipeXY:0,
+        tagOpen:false,tagClosed:false,taggedXY:0,taggedE:0,tagExplicitFeed:false,inheritedTaggedFeed:0,
+        missingTaggedFeed:0,minTaggedFeed:Infinity,maxTaggedFeed:0,travel:false,recovered:false,recovery:0});
       for(const line of code.split(/\r?\n/)){
         const marker=line.trim();
         if(/^;\s*WIPE_START\s*$/.test(marker)){
+          // A zero pre-retract can begin with the tagged wipe itself.
+          if(!trial&&deposited)trial=newTrial();
           if(trial){
             if(trial.tagOpen||trial.tagClosed||trial.travel||trial.recovered){invalidate();continue;}
             trial.tagOpen=true;
@@ -2851,12 +2856,12 @@ try {
           if(Math.abs(de)<=eps)continue;
         }
         if(dxy>eps&&de>eps){
-          if(trial?.recovered&&trial.travel)pairs.push(trial);
+          if(trial?.recovered&&trial.travel&&trial.total>eps)pairs.push(trial);
           trial=null;deposited=true;lastDepositFeed=modalFeed;continue;
         }
         if(de< -eps){
           if(!deposited||trial?.travel||trial?.recovered){invalidate();continue;}
-          trial??={depositFeed:lastDepositFeed,total:0,before:0,after:0,wipeE:0,wipeXY:0,tagOpen:false,tagClosed:false,taggedXY:0,taggedE:0,tagExplicitFeed:false,inheritedTaggedFeed:0,missingTaggedFeed:0,minTaggedFeed:Infinity,maxTaggedFeed:0,travel:false,recovered:false,recovery:0};
+          trial??=newTrial();
           trial.total-=de;
           if(dxy>eps){trial.wipeXY+=dxy;trial.wipeE-=de;}
           else if(!trial.wipeXY&&!(trial.tagClosed&&trial.taggedXY>eps))trial.before-=de;
@@ -2912,6 +2917,15 @@ try {
       zeroWipeCode.replace('G1 X2 E0','G1 X2 Z0.4 E0'),
     ]) assert.equal(wipeMotionWitness(malformed).filter(isTaggedZeroWipe).length,0,
       'Incomplete, empty, nonzero-E or layer-changing markers are not zero-E wipe evidence');
+    // With 0% pre-retract the wipe marker can precede every negative E.
+    // Keep the same real XY, closure and nonzero total requirements.
+    const noPre=zeroWipeCode.replace('G1 E-0.56\n','').replace('G1 E-0.24','G1 E-0.8');
+    const noPrePairs=wipeMotionWitness(noPre);
+    assert.equal(noPrePairs.length,1);
+    assert.ok(isTaggedZeroWipe(noPrePairs[0]));
+    assert.ok(Math.abs(noPrePairs[0].before)<0.000001&&Math.abs(noPrePairs[0].after-0.8)<0.000001);
+    assert.equal(wipeMotionWitness(noPre.replace('G1 E-0.8\n','')).length,0,
+      'A tagged XY path without negative E cannot prove a retract/recover pair');
     const hasWipeFeed=(v,expected)=>isTaggedZeroWipe(v)&&v.missingTaggedFeed===0&&
       Math.abs(v.minTaggedFeed-expected)<0.1&&Math.abs(v.maxTaggedFeed-expected)<0.1;
     const feedFixture=zeroWipeCode.replace('; WIPE_START','; WIPE_START\nG1 F2100');
@@ -3198,6 +3212,62 @@ try {
       'retraction_minimum_travel','z_hop','wipe','wipe_distance','retract_before_wipe','retract_after_wipe'])delete rawOrca[1][key];
     delete rawOrca[5].enable_arc_fitting;
     console.log('PASS: native nullable filament wipe toggle and distance actual XY motion');
+
+    // Keep the total retraction and zero concurrent-E budget fixed while
+    // changing the two nullable filament percentages independently.
+    const fpKeys=['filament_retract_before_wipe','filament_retract_after_wipe'];
+    const fpCases=[
+      {name:'absent',parent:[null,null],child:[null,null],before:70,after:30},
+      {name:'inherited split',parent:['40%','60%'],child:[null,null],before:40,after:60},
+      {name:'child nil clears both',parent:['40%','60%'],child:['nil','nil'],before:70,after:30},
+      {name:'before only clamps after',parent:[null,null],child:['80%',null],before:80,after:20},
+      {name:'after only sets reserve',parent:['40%',null],child:[null,'60%'],before:40,after:60},
+      {name:'explicit zero before',parent:['40%','100%'],child:['0%',null],before:0,after:100},
+    ];
+    const fpReport=[];
+    Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+      deretraction_speed:'40',retraction_minimum_travel:'0',z_hop:'0',
+      wipe:'1',wipe_distance:'2',retract_before_wipe:'70%',retract_after_wipe:'30%'});
+    rawOrca[5].enable_arc_fitting='disabled';
+    for(const test of fpCases){
+      for(const [record,values] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]])
+        for(const [i,key] of fpKeys.entries()){
+          delete record[key];
+          if(values[i]!==null)record[key]=[values[i]];
+        }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      const pairs=wipeMotionWitness(code);
+      const tagged=pairs.filter(isTaggedZeroWipe);
+      const matching=tagged.filter(v=>v.taggedXY<=2.02&&
+        Math.abs(v.before-0.8*test.before/100)<0.002&&
+        Math.abs(v.after-0.8*test.after/100)<0.002&&
+        Math.abs(v.total-0.8)<0.002&&Math.abs(v.recovery-0.8)<0.002).length;
+      fpReport.push({...test,pairs:pairs.length,tagged:tagged.length,matching,
+        concurrent:pairs.filter(v=>v.wipeXY>0.00001).length});
+      console.log('FILAMENT_WIPE_PERCENT_MOTION '+JSON.stringify(fpReport.at(-1)));
+    }
+    await writeFile(parityDir+'/filament-wipe-percent-motion.json',
+      JSON.stringify({fixture:'same two synthetic STL models; localhost only',
+        cases:fpReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of fpReport){
+      assert.ok(test.pairs>=10,'Need real paired retracts: '+JSON.stringify(test));
+      assert.equal(test.tagged,test.pairs,'Every pair must have closed tagged zero-E XY: '+JSON.stringify(test));
+      assert.equal(test.concurrent,0,'No simultaneous negative E expected');
+      assert.equal(test.matching,test.pairs,'Effective pre/post E split and total/recovery must match: '+JSON.stringify(test));
+    }
+    for(const record of rawOrca.slice(2,4))for(const key of fpKeys)delete record[key];
+    for(const key of ['retraction_length','retraction_speed','deretraction_speed',
+      'retraction_minimum_travel','z_hop','wipe','wipe_distance','retract_before_wipe','retract_after_wipe'])delete rawOrca[1][key];
+    delete rawOrca[5].enable_arc_fitting;
+    console.log('PASS: native nullable filament wipe percentage split actual XY/E motion');
 
     // Selecting a native bed without raw Orca profiles must never fall back
     // to generic PLA output while silently ignoring the selected heater.

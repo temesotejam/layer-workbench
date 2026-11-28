@@ -285,6 +285,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=raw[0]==="nil"?["nil"]:[validateNum(key,raw[0],bounds)];
         unsupported.delete(key);
       }
+      for(const key of ["filament_retract_before_wipe","filament_retract_after_wipe"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+        if(token!=="nil"&&(typeof token!=="string"||!/^\d+(?:\.\d+)?%$/.test(token)||Number(token.slice(0,-1))>100))
+          throw new Error("Invalid single-tool nullable filament wipe percent: "+key);
+        settings[key]=[token==="nil"?token:String(Number(token.slice(0,-1)))+"%"];
+        unsupported.delete(key);
+      }
       const wipeKey="filament_wipe";
       const wipeSource=[...chain].reverse().find(p=>Object.hasOwn(p,wipeKey));
       if(wipeSource){
