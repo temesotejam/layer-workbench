@@ -2782,9 +2782,14 @@ try {
       // commanded modal feed across markers, but never invent a missing value.
       let modalFeed=null, lastDepositFeed=null, metric=true, unitsPerMinute=true;
       const invalidate=()=>{trial=null;deposited=false;lastDepositFeed=null;};
+      const newTrial=()=>({depositFeed:lastDepositFeed,total:0,before:0,after:0,wipeE:0,wipeXY:0,
+        tagOpen:false,tagClosed:false,taggedXY:0,taggedE:0,tagExplicitFeed:false,inheritedTaggedFeed:0,
+        missingTaggedFeed:0,minTaggedFeed:Infinity,maxTaggedFeed:0,travel:false,recovered:false,recovery:0});
       for(const line of code.split(/\r?\n/)){
         const marker=line.trim();
         if(/^;\s*WIPE_START\s*$/.test(marker)){
+          // A zero pre-retract can begin with the tagged wipe itself.
+          if(!trial&&deposited)trial=newTrial();
           if(trial){
             if(trial.tagOpen||trial.tagClosed||trial.travel||trial.recovered){invalidate();continue;}
             trial.tagOpen=true;
@@ -2851,12 +2856,12 @@ try {
           if(Math.abs(de)<=eps)continue;
         }
         if(dxy>eps&&de>eps){
-          if(trial?.recovered&&trial.travel)pairs.push(trial);
+          if(trial?.recovered&&trial.travel&&trial.total>eps)pairs.push(trial);
           trial=null;deposited=true;lastDepositFeed=modalFeed;continue;
         }
         if(de< -eps){
           if(!deposited||trial?.travel||trial?.recovered){invalidate();continue;}
-          trial??={depositFeed:lastDepositFeed,total:0,before:0,after:0,wipeE:0,wipeXY:0,tagOpen:false,tagClosed:false,taggedXY:0,taggedE:0,tagExplicitFeed:false,inheritedTaggedFeed:0,missingTaggedFeed:0,minTaggedFeed:Infinity,maxTaggedFeed:0,travel:false,recovered:false,recovery:0};
+          trial??=newTrial();
           trial.total-=de;
           if(dxy>eps){trial.wipeXY+=dxy;trial.wipeE-=de;}
           else if(!trial.wipeXY&&!(trial.tagClosed&&trial.taggedXY>eps))trial.before-=de;
@@ -2912,6 +2917,15 @@ try {
       zeroWipeCode.replace('G1 X2 E0','G1 X2 Z0.4 E0'),
     ]) assert.equal(wipeMotionWitness(malformed).filter(isTaggedZeroWipe).length,0,
       'Incomplete, empty, nonzero-E or layer-changing markers are not zero-E wipe evidence');
+    // With 0% pre-retract the wipe marker can precede every negative E.
+    // Keep the same real XY, closure and nonzero total requirements.
+    const noPre=zeroWipeCode.replace('G1 E-0.56\n','').replace('G1 E-0.24','G1 E-0.8');
+    const noPrePairs=wipeMotionWitness(noPre);
+    assert.equal(noPrePairs.length,1);
+    assert.ok(isTaggedZeroWipe(noPrePairs[0]));
+    assert.ok(Math.abs(noPrePairs[0].before)<0.000001&&Math.abs(noPrePairs[0].after-0.8)<0.000001);
+    assert.equal(wipeMotionWitness(noPre.replace('G1 E-0.8\n','')).length,0,
+      'A tagged XY path without negative E cannot prove a retract/recover pair');
     const hasWipeFeed=(v,expected)=>isTaggedZeroWipe(v)&&v.missingTaggedFeed===0&&
       Math.abs(v.minTaggedFeed-expected)<0.1&&Math.abs(v.maxTaggedFeed-expected)<0.1;
     const feedFixture=zeroWipeCode.replace('; WIPE_START','; WIPE_START\nG1 F2100');
