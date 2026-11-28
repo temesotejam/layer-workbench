@@ -3134,6 +3134,71 @@ try {
     for(const key of ['travel_speed','role_based_wipe_speed','wipe_speed'])delete rawOrca[5][key];
     console.log('PASS: actual wipe and retract motion including explicit post-wipe reserve, tagged zero-E clamp, fixed modal feed and positive role-speed witnesses; unmatched role feeds remain reported');
 
+    // Verify nullable filament wipe toggle and distance independently of the
+    // machine settings using closed, tagged, actual zero-E XY wipe motions.
+    const fwKeys=['filament_wipe','filament_wipe_distance'];
+    const fwCases=[
+      {name:'absent',machine:'1',parent:[null,null],child:[null,null],distance:2},
+      {name:'inherited off',machine:'1',parent:['0',null],child:[null,null],distance:0},
+      {name:'child nil clears off',machine:'1',parent:['0',null],child:['nil',null],distance:2},
+      {name:'inherited short',machine:'1',parent:[null,'0.5'],child:[null,null],distance:0.5},
+      {name:'child nil clears distance',machine:'1',parent:[null,'0.5'],child:[null,'nil'],distance:2},
+      {name:'child zero distance',machine:'1',parent:[null,'0.5'],child:[null,'0'],distance:0},
+      {name:'child enables machine off',machine:'0',parent:['0',null],child:['1',null],distance:2},
+    ];
+    const fwReport=[];
+    Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+      deretraction_speed:'40',retraction_minimum_travel:'0',z_hop:'0',
+      wipe_distance:'2',retract_before_wipe:'70%',retract_after_wipe:'30%'});
+    rawOrca[5].enable_arc_fitting='disabled';
+    for(const test of fwCases){
+      rawOrca[1].wipe=test.machine;
+      for(const [record,values] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]])
+        for(const [i,key] of fwKeys.entries()){
+          delete record[key];
+          if(values[i]!==null)record[key]=[values[i]];
+        }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      const pairs=wipeMotionWitness(code);
+      const tagged=pairs.filter(isTaggedZeroWipe);
+      fwReport.push({...test,pairs:pairs.length,tagged:tagged.length,
+        matchingTotal:pairs.filter(v=>Math.abs(v.total-0.8)<0.002&&Math.abs(v.recovery-0.8)<0.002).length,
+        concurrent:pairs.filter(v=>v.wipeXY>0.00001).length,
+        actualTaggedXY:pairs.filter(v=>v.taggedXY>0.00001).length,
+        bounded:tagged.filter(v=>v.taggedXY<=test.distance+0.02).length,
+        maxDistance:tagged.reduce((m,v)=>Math.max(m,v.taggedXY),0)});
+      console.log('FILAMENT_WIPE_MOTION '+JSON.stringify(fwReport.at(-1)));
+    }
+    await writeFile(parityDir+'/filament-wipe-motion.json',
+      JSON.stringify({fixture:'same two synthetic STL models; localhost only',
+        cases:fwReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of fwReport){
+      assert.ok(test.pairs>=10,'Need real paired retracts: '+JSON.stringify(test));
+      assert.equal(test.matchingTotal,test.pairs,'Preserve total and recovery E');
+      assert.equal(test.concurrent,0,'Zero concurrent E budget');
+      if(test.distance===0){
+        assert.equal(test.actualTaggedXY,0,'Disabled or zero distance cannot move along tagged wipe');
+      }else{
+        assert.ok(test.tagged>=10,'Need real closed tagged wipe XY: '+JSON.stringify(test));
+        assert.equal(test.bounded,test.tagged,'Every observed tagged wipe respects distance');
+        assert.equal(test.actualTaggedXY,test.tagged,'Every tagged XY wipe must be a valid zero-E witness');
+        assert.ok(Math.abs(test.maxDistance-test.distance)<0.02,'Fixture must witness configured cap: '+JSON.stringify(test));
+      }
+    }
+    for(const record of rawOrca.slice(2,4))for(const key of fwKeys)delete record[key];
+    for(const key of ['retraction_length','retraction_speed','deretraction_speed',
+      'retraction_minimum_travel','z_hop','wipe','wipe_distance','retract_before_wipe','retract_after_wipe'])delete rawOrca[1][key];
+    delete rawOrca[5].enable_arc_fitting;
+    console.log('PASS: native nullable filament wipe toggle and distance actual XY motion');
+
     // Selecting a native bed without raw Orca profiles must never fall back
     // to generic PLA output while silently ignoring the selected heater.
     await prepare.locator('#lab-orca-profiles').setInputFiles([]);

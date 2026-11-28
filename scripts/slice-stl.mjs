@@ -100,6 +100,7 @@ const FILAMENT_INIT_VECTORS=Object.freeze({
 const FILAMENT_RETRACTION_INIT_VECTORS=Object.freeze({
   filament_retraction_length:[0,10],filament_retraction_speed:[1,100],
   filament_deretraction_speed:[0,100],filament_z_hop:[0,5],
+  filament_wipe_distance:[0,20],
 });
 const PLATE_INIT_FIELDS=Object.freeze({
   "High Temp Plate":"hot_plate_temp",
@@ -181,6 +182,10 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         filament[key]=["nil"];
       else
         filament[key]=boundedNativeNumber(value,key,FILAMENT_RETRACTION_INIT_VECTORS[key],true);
+    } else if (key==="filament_wipe") {
+      if(!Array.isArray(value)||value.length!==1||!["0","1","nil"].includes(value[0]))
+        throw new Error("Invalid single-tool nullable filament wipe toggle");
+      filament[key]=[value[0]];
     } else if (key==="filament_z_hop_types") {
       if(!Array.isArray(value)||value.length!==1||
         (value[0]!=="nil"&&!MACHINE_Z_HOP_TYPES.has(value[0])))

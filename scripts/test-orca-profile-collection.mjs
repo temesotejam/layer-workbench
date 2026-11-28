@@ -1290,3 +1290,23 @@ console.log("PASS: nullable single-tool filament Z-hop height and explicit zero/
     assert.throws(()=>resolve(change(bad),selection),/Invalid single-tool nullable filament Z-hop type/);
 }
 console.log("PASS: exact nullable filament Z-hop mode inheritance and nil clearing");
+
+{
+  for(const [key,values,bad] of [
+    ["filament_wipe",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
+    ["filament_wipe_distance",["0.5","0","20","nil"],[["-1"],["20.01"],["1%"],[true]]],
+  ]){
+    const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[key]:[values[0]]}:p);
+    const change=value=>parent.map(p=>p.name===selection.filament?{...p,[key]:value}:p);
+    assert.equal(result.filament.settings[key],undefined);
+    assert.deepEqual(resolve(parent,selection).filament.settings[key],[values[0]]);
+    for(const token of values){
+      const f=resolve(change([token]),selection).filament;
+      assert.deepEqual(f.settings[key],[token]);
+      assert.ok(!f.unsupported.includes(key));
+    }
+    for(const v of [...bad,"nil",[],["nil","1"],[["1"]],[null]])
+      assert.throws(()=>resolve(change(v),selection),/Expected single-tool|Invalid|test limits/);
+  }
+}
+console.log("PASS: independent nullable filament wipe toggle and distance inheritance");
