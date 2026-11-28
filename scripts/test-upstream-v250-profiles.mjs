@@ -77,6 +77,14 @@ for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
   assert.ok(!profile.unsupported.includes(hopKey));
 }
 console.log("PASS: pinned Generic PLA preserves inherited native nil Z-hop height");
+const travelThresholdKey="filament_retraction_minimum_travel";
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[travelThresholdKey]),
+  [["nil"],undefined,undefined],"Pinned official nullable travel threshold inheritance");
+for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+  assert.deepEqual(profile.settings[travelThresholdKey],["nil"]);
+  assert.ok(!profile.unsupported.includes(travelThresholdKey));
+}
+console.log("PASS: pinned Generic PLA preserves inherited native nil travel threshold");
 
 const hopTypeKey="filament_z_hop_types";
 assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[hopTypeKey]),

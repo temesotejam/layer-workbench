@@ -1274,6 +1274,21 @@ console.log("PASS: nullable single-tool filament retraction vectors, inheritance
     assert.throws(()=>resolve(change(bad),selection),/Expected single-tool|Invalid|test limits/);
 }
 console.log("PASS: nullable single-tool filament Z-hop height and explicit zero/nil");
+{
+  const key="filament_retraction_minimum_travel";
+  const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[key]:["100"]}:p);
+  const change=value=>parent.map(p=>p.name===selection.filament?{...p,[key]:value}:p);
+  assert.equal(result.filament.settings[key],undefined);
+  assert.deepEqual(resolve(parent,selection).filament.settings[key],["100"]);
+  for(const token of ["0","2.5","100","nil"]){
+    const f=resolve(change([token]),selection).filament;
+    assert.deepEqual(f.settings[key],[token]);
+    assert.ok(!f.unsupported.includes(key));
+  }
+  for(const bad of ["0","nil",[],["0","100"],[["0"]],[null],[true],["-0.1"],["100.01"],["2%"],["NIL"]])
+    assert.throws(()=>resolve(change(bad),selection),/Expected single-tool|Invalid|test limits/);
+}
+console.log("PASS: nullable filament travel threshold inheritance and explicit zero/nil");
 
 {
   const key="filament_z_hop_types";
