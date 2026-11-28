@@ -155,6 +155,16 @@ for(const token of ["0","1"]){
 }
 for(const [native,forwarded] of [[true,["1"]],[1,["1"]],["true",["1"]],["1",["0"]],["1",[1]],["1",["1","1"]],[" 1",["1"]]])
   assert.equal(machineVectorAudit("wipe",native,forwarded).families.machine.unexplained_raw_value_difference_count,1);
+for(const token of ["0","1"]){
+  const a=machineVectorAudit("retract_when_changing_layer",token,[token]);
+  assert.equal(a.families.machine.raw_value_difference_shapes.find(v=>v.key==="retract_when_changing_layer").syntax_only_hint,"single-machine-layer-change-bool-scalar-to-vector");
+  assert.ok(a.families.machine.raw_value_differences_requiring_review.includes("retract_when_changing_layer"));
+  assert.equal(a.full_profile_parity_established,false);
+  assert.equal(a.print_ready,false);
+}
+for(const [native,forwarded] of [[true,["1"]],[1,["1"]],["true",["1"]],["1",["0"]],["1",[1]],["1",["1","1"]],[" 1",["1"]],["nil",["nil"]],["1",[["1"]]],["0",[]]])
+  assert.equal(machineVectorAudit("retract_when_changing_layer",native,forwarded).families.machine.unexplained_raw_value_difference_count,1);
+assert.equal(machineVectorAudit("unrelated_toggle","1",["1"]).families.machine.unexplained_raw_value_difference_count,1);
 for(const key of ["retract_before_wipe","retract_after_wipe"]){
   for(const [native,forwarded] of [["0%",["0%"]],["70.00%",["70%"]],["100%",["100%"]],["0.5%",["0.5%"]]]){
     const a=machineVectorAudit(key,native,forwarded);
