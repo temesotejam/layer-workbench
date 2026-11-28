@@ -2559,6 +2559,61 @@ try {
         'retraction_minimum_travel','z_hop','z_hop_types','travel_slope'])delete record[key];
     console.log('PASS: real Normal Lift and two Slope Lift angles on same-layer moves');
 
+    // Keep the machine mode and height fixed; verify the nullable filament
+    // override using real ascent geometry rather than only a config echo.
+    const filamentModeKey='filament_z_hop_types';
+    const filamentModeCases=[
+      {name:'absent',parent:null,child:null,mode:'Normal Lift'},
+      {name:'inherited',parent:'Slope Lift',child:null,mode:'Slope Lift'},
+      {name:'explicit nil',parent:'Slope Lift',child:'nil',mode:'Normal Lift'},
+      {name:'explicit child',parent:'Normal Lift',child:'Slope Lift',mode:'Slope Lift'},
+    ];
+    const filamentModeReport=[];
+    Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+      deretraction_speed:'40',retraction_minimum_travel:'0',z_hop:'0.4',
+      z_hop_types:'Normal Lift',travel_slope:'15'});
+    for(const test of filamentModeCases){
+      for(const [record,value] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+        delete record[filamentModeKey];
+        if(value!==null)record[filamentModeKey]=[value];
+      }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      const observed=sameLayerHopWitness(code,true);
+      const positive=observed.filter(v=>v.height>0.001);
+      const matched=positive.filter(v=>Math.abs(v.height-0.4)<0.002);
+      filamentModeReport.push({...test,pairs:observed.length,positive:positive.length,
+        matchingHeight:matched.length,
+        verticalOnly:matched.filter(v=>v.vertical>0&&!v.slopes.length&&!v.otherRise).length,
+        matchingSlope:matched.filter(v=>v.slopes.some(a=>Math.abs(a-15)<0.5)).length,
+        anySlope:matched.filter(v=>v.slopes.length>0).length,
+        otherRise:matched.filter(v=>v.otherRise>0).length});
+      console.log('FILAMENT_Z_HOP_MODE_MOTION '+JSON.stringify(filamentModeReport.at(-1)));
+    }
+    await writeFile(parityDir+'/filament-z-hop-mode-motion.json',
+      JSON.stringify({fixture:'same-layer two synthetic STL models; localhost only',
+        cases:filamentModeReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of filamentModeReport){
+      assert.ok(test.positive>=10,'Expected real same-layer lifts: '+JSON.stringify(test));
+      assert.equal(test.matchingHeight,test.positive,'Filament mode must preserve lift height');
+      if(test.mode==='Normal Lift'){
+        assert.equal(test.verticalOnly,test.positive,'Normal lift must remain vertical');
+        assert.equal(test.anySlope,0,'Normal lift must not emit diagonal ascent');
+        assert.equal(test.otherRise,0,'Normal lift must not emit other rising moves');
+      }else assert.ok(test.matchingSlope>=10,'Expected actual 15-degree ascent: '+JSON.stringify(test));
+    }
+    for(const record of rawOrca.slice(2,4))delete record[filamentModeKey];
+    for(const key of ['retraction_length','retraction_speed','deretraction_speed',
+      'retraction_minimum_travel','z_hop','z_hop_types','travel_slope'])delete rawOrca[1][key];
+    console.log('PASS: native filament Z-hop mode inheritance and explicit nil motion');
+
     // Compare independent absolute-Z limits using actual same-layer pairs.
     // Ignore 0.002 mm near a threshold to avoid decimal rounding ambiguity.
     // Normal Lift isolates the height gate from slope/spiral selection.
