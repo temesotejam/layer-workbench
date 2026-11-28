@@ -77,3 +77,12 @@ for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
   assert.ok(!profile.unsupported.includes(hopKey));
 }
 console.log("PASS: pinned Generic PLA preserves inherited native nil Z-hop height");
+
+const hopTypeKey="filament_z_hop_types";
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[hopTypeKey]),
+  [["nil"],undefined,undefined],"Pinned official nullable Z-hop mode inheritance");
+for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+  assert.deepEqual(profile.settings[hopTypeKey],["nil"]);
+  assert.ok(!profile.unsupported.includes(hopTypeKey));
+}
+console.log("PASS: pinned Generic PLA preserves inherited native nil Z-hop mode");
