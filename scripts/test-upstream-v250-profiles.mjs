@@ -96,3 +96,15 @@ for(const key of ["filament_wipe","filament_wipe_distance"]){
   }
 }
 console.log("PASS: pinned Generic PLA preserves inherited native nil wipe and distance");
+
+const beforeWipeKey="filament_retract_before_wipe",afterWipeKey="filament_retract_after_wipe";
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[beforeWipeKey]),
+  [["nil"],undefined,undefined]);
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[afterWipeKey]),
+  [undefined,undefined,undefined]);
+for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+  assert.deepEqual(profile.settings[beforeWipeKey],["nil"]);
+  assert.ok(!profile.unsupported.includes(beforeWipeKey));
+  assert.equal(profile.settings[afterWipeKey],undefined);
+}
+console.log("PASS: pinned Generic PLA preserves nil before-wipe override and absent after-wipe override");

@@ -182,6 +182,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         filament[key]=["nil"];
       else
         filament[key]=boundedNativeNumber(value,key,FILAMENT_RETRACTION_INIT_VECTORS[key],true);
+    } else if (key==="filament_retract_before_wipe"||key==="filament_retract_after_wipe") {
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      if(token!=="nil"&&(typeof token!=="string"||!/^\d+(?:\.\d+)?%$/.test(token)||Number(token.slice(0,-1))>100))
+        throw new Error("Invalid single-tool nullable filament wipe percent: "+key);
+      filament[key]=[token==="nil"?token:String(Number(token.slice(0,-1)))+"%"];
     } else if (key==="filament_wipe") {
       if(!Array.isArray(value)||value.length!==1||!["0","1","nil"].includes(value[0]))
         throw new Error("Invalid single-tool nullable filament wipe toggle");
