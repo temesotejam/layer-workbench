@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import {diagnoseImported3mfInSessionReslice}
   from './diagnose-in-session-3mf-reslice.mjs';
 
-const makeGcode=(x,width=20,levels=[5,10,15])=>{
+const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15])=>{
   let e=1;
   // Closed inset rectangles provide independent XY edge evidence on each
   // interior layer; a single horizontal line cannot establish a cube width.
-  const outline=(lo,w,z)=>{
-    const a=lo+0.4,b=lo+w-0.4,c=90.4,d=109.6;
+  const outline=(lo,w,z,lowY=90,h=20)=>{
+    const a=lo+0.4,b=lo+w-0.4,c=lowY+0.4,d=lowY+h-0.4;
     return [
       `G0 X${a} Y${c} Z${z}`,
       `G1 X${b} Y${c} E${++e}`,
@@ -19,14 +19,14 @@ const makeGcode=(x,width=20,levels=[5,10,15])=>{
     ];
   };
   return ['G21','G90','M82','G1 X90 Y95 Z0.2','G1 X100 Y95 E1',
-    ...levels.flatMap(z=>[...outline(90,20,z),...outline(x,width,z)]),
+    ...levels.flatMap(z=>[...outline(90,20,z),...outline(x,width,z,y,height)]),
     '','; synthetic unit test, not machine instructions '.repeat(8)
   ].join('\n');
 };
 const cloned=x=>JSON.parse(JSON.stringify(x));
 const matrix=x=>[1,0,0,x,0,1,0,90,0,0,1,0,0,0,0,1];
 const source=new Uint8Array(400);source.set([0x50,0x4b]);
-function mockedEngine({stale=false,staleScale=false,badConfig=false,ignoreUndo=false}={}){
+function mockedEngine({stale=false,staleScale=false,staleRotation=false,badConfig=false,ignoreUndo=false}={}){
   const calls=[];
   let manifest={
     plates:[{id:'plate-0',index:0}],
@@ -37,7 +37,7 @@ function mockedEngine({stale=false,staleScale=false,badConfig=false,ignoreUndo=f
     ]
   };
   const heap=new Uint8Array(10000);
-  let moved=false,scaled=false,disposed=false;
+  let moved=false,scaled=false,rotated=false,disposed=false;
   const module={
     HEAPU8:heap,_malloc:()=>32,_free:()=>{},
     _orcawasm_project_edit_instance_transform:(handle,pointer,len)=>{
@@ -45,7 +45,8 @@ function mockedEngine({stale=false,staleScale=false,badConfig=false,ignoreUndo=f
       const obj=JSON.parse(new TextDecoder().decode(heap.slice(pointer,pointer+len)));
       assert.equal(obj.instanceId,'i1');
       assert.ok(obj.matrix[3]===180 || obj.matrix[3]===150);
-      assert.ok(obj.matrix[0]===1 || obj.matrix[0]===0.5);
+      assert.ok(obj.matrix[0]===1 || obj.matrix[0]===0.5 || obj.matrix[0]===0);
+      if(obj.matrix[0]===0) assert.deepEqual(obj.matrix.slice(0,8),[0,-1,0,150,0.5,0,0,90]);
       if(obj.matrix[3]===150 && obj.matrix[0]===1 && ignoreUndo){
         calls.push('privateUndoIgnored');
         return 0; // deliberately broken native behavior
@@ -53,7 +54,8 @@ function mockedEngine({stale=false,staleScale=false,badConfig=false,ignoreUndo=f
       manifest.instances[1].transform.matrix=obj.matrix;
       moved=obj.matrix[3]===180;
       scaled=obj.matrix[0]===0.5;
-      calls.push(moved?'privateEdit':scaled?'privateScale':'privateUndo');
+      rotated=obj.matrix[0]===0;
+      calls.push(moved?'privateEdit':scaled?'privateScale':rotated?'privateRotate':'privateUndo');
       return 0;
     }
   };
@@ -82,9 +84,10 @@ function mockedEngine({stale=false,staleScale=false,badConfig=false,ignoreUndo=f
     },
     getAsset:async()=>{
       calls.push('getAsset');
-      const x=stale?150:moved?180:scaled&&!staleScale?155:150;
-      const width=scaled&&!staleScale?10:20;
-      return new TextEncoder().encode(makeGcode(x,width));
+      const narrowX=(scaled&&!staleScale)||(rotated&&staleRotation);
+      const narrowY=rotated&&!staleRotation;
+      const x=stale?150:moved?180:narrowX?155:150;
+      return new TextEncoder().encode(makeGcode(x,narrowX?10:20,narrowY?95:90,narrowY?10:20));
     },
     setObjects:()=>{throw Error('UNSAFE: setObjects called');},
     export:()=>{throw Error('UNSAFE: archive export called');},
@@ -101,6 +104,9 @@ assert.equal(report.status,'PASS');
 assert.equal(report.imported3mfReslicedInSameSession,true);
 assert.equal(report.editUndoReslicedInSameSession,true);
 assert.equal(report.centeredLocalXScaleReslicedInSameSession,true);
+assert.equal(report.centeredScaledZRotationReslicedInSameSession,true);
+assert.deepEqual(report.rotated.widths.target.boundsMm,[150.4,169.6,95.4,104.6]);
+assert.deepEqual(report.rotated.widths.sibling,report.before.widths.sibling);
 assert.deepEqual(report.scaled.widths.target.boundsMm,[155.4,164.6,90.4,109.6]);
 assert.deepEqual(report.scaled.widths.sibling,report.before.widths.sibling);
 assert.deepEqual(report.restored.widths,report.before.widths);
@@ -112,6 +118,7 @@ assert.deepEqual(happy.calls,[
   'createSession','initProfile','applyProfile','slice','getAsset',
   'privateEdit','slice','getAsset',
   'privateScale','slice','getAsset',
+  'privateRotate','slice','getAsset',
   'privateUndo','slice','getAsset','dispose'
 ]);
 assert.equal(happy.isDisposed(),true);
@@ -123,6 +130,10 @@ const ignoredScale=mockedEngine({staleScale:true});
 await assert.rejects(diagnoseImported3mfInSessionReslice(ignoredScale.engine,source),
   /Private scale deposition bounds mismatch: target/);
 assert.equal(ignoredScale.isDisposed(),true);
+const ignoredRotation=mockedEngine({staleRotation:true});
+await assert.rejects(diagnoseImported3mfInSessionReslice(ignoredRotation.engine,source),
+  /Private scale deposition bounds mismatch: target/);
+assert.equal(ignoredRotation.isDisposed(),true);
 const staleUndo=mockedEngine({ignoreUndo:true});
 await assert.rejects(diagnoseImported3mfInSessionReslice(staleUndo.engine,source),
   /Undo did not restore/);
@@ -133,4 +144,4 @@ await assert.rejects(diagnoseImported3mfInSessionReslice(invalid.engine,source),
 assert.equal(invalid.isDisposed(),true);
 await assert.rejects(diagnoseImported3mfInSessionReslice(happy.engine,new Uint8Array(0)),
   /Invalid bounded/);
-console.log('PASS: in-session Core 3MF slice → edit → scale → undo with strict multi-layer XY edge witnesses and stale edit/scale rejection');
+console.log('PASS: in-session Core 3MF slice → edit → scale → rotate → undo with strict multi-layer XY edge witnesses and stale edit/scale/rotation rejection');

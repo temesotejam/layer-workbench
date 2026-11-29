@@ -25,11 +25,12 @@ const REQUEST = Object.freeze({
 // Independent world-space bounds from the synthetic Core fixture, not from
 // the native manifest or exported STL. Only full positive-E planar G1 strokes
 // inside each original cube ROI contribute; ignore first-layer skirt/priming.
-function inspectInteriorWidths(gcode,targetX) {
+function inspectInteriorWidths(gcode,targetX,targetY) {
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const result={};
   for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
     const roi=name==='sibling'?[89,111]:targetX[0]>=179?[179,201]:[149,171];
+    const yRange=name==='sibling'?[90,110]:targetY;
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     let occupiedLayers=0,edgeMatchedLayers=0;
     for(const layer of parsed.layers) {
@@ -49,7 +50,7 @@ function inspectInteriorWidths(gcode,targetX) {
       minY=Math.min(minY,ly);maxY=Math.max(maxY,hy);
       // Allow nozzle-center inset, but require both edges in the same layer.
       if(Math.abs(lo-range[0])<=1&&Math.abs(hi-range[1])<=1&&
-         Math.abs(ly-90)<=1&&Math.abs(hy-110)<=1)edgeMatchedLayers++;
+         Math.abs(ly-yRange[0])<=1&&Math.abs(hy-yRange[1])<=1)edgeMatchedLayers++;
     }
     result[name]={occupiedLayers,edgeMatchedLayers,
       boundsMm:occupiedLayers?[minX,maxX,minY,maxY]:null};
@@ -57,9 +58,9 @@ function inspectInteriorWidths(gcode,targetX) {
   return result;
 }
 
-function requireInteriorWidths(evidence,targetX) {
+function requireInteriorWidths(evidence,targetX,targetY) {
   for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
-    const r=evidence[name],expected=[...range,90,110];
+    const r=evidence[name],expected=[...range,...(name==='sibling'?[90,110]:targetY)];
     if(r.occupiedLayers<3||r.edgeMatchedLayers<3||
        !r.boundsMm||r.boundsMm.some((x,i)=>Math.abs(x-expected[i])>1))
       throw new Error('Private scale deposition bounds mismatch: '+name+' '+JSON.stringify(r));
@@ -86,7 +87,7 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
     // A Core 3MF has no trusted printer settings. Explicitly apply a bounded,
     // SYNTHETIC generic test profile rather than treating defaults as printable.
     await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
-    const slice=async (targetX=[150,170]) => {
+    const slice=async (targetX=[150,170],targetY=[90,110]) => {
       const response=await session.slice({...REQUEST,plateIds:[plate.id]});
       const result=response?.plateResults?.find(p=>p.plateId===plate.id);
       const asset=result?.assets?.find(a=>a.kind==='gcode');
@@ -97,8 +98,8 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
           bytes.length>12_000_000)
         throw new Error('In-session 3MF G-code is missing or exceeds test bounds');
       const gcode=decode.decode(bytes);
-      const widths=inspectInteriorWidths(gcode,targetX);
-      requireInteriorWidths(widths,targetX);
+      const widths=inspectInteriorWidths(gcode,targetX,targetY);
+      requireInteriorWidths(widths,targetX,targetY);
       return {...inspectSyntheticCubeExtrusion(gcode),widths,
         gcodeBytes:bytes.length};
     };
@@ -155,6 +156,28 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
        scaled.regionLayers.original<3||scaled.regionZSpanMm.original<6)
       throw new Error('Scaled target lost its original XY region or vertical coverage');
 
+    // A cube alone cannot distinguish a 90-degree rotation by its bounds.
+    // Rotate the half-scaled 10x20 mm rectangle around its native center:
+    // Rz(+90) * A changes the linear block, not the translation.
+    // Independent expected footprint: X=150..170, Y=95..105, same Z.
+    const rotatedMatrix=scaledMatrix.slice();
+    for(let col=0;col<3;col++){
+      rotatedMatrix[col]=-scaledMatrix[4+col];
+      rotatedMatrix[4+col]=scaledMatrix[col];
+    }
+    applyPrivateTransform(rotatedMatrix);
+    expected.instances[1].transform.matrix=rotatedMatrix;
+    if(JSON.stringify(await session.getManifest())!==JSON.stringify(expected))
+      throw new Error('Same-session rotation changed unrelated imported state');
+    const rotated=await slice([150,170],[95,105]);
+    if(rotated.regions.moved!==0||rotated.regions.original===0||
+       rotated.regionLayers.original<3||rotated.regionZSpanMm.original<6)
+      throw new Error('Rotated target lost its original XY region or vertical coverage');
+    for(const stage of [scaled,rotated]){
+      if(JSON.stringify(stage.widths.sibling)!==JSON.stringify(before.widths.sibling))
+        throw new Error('Sibling deposition bounds changed during centered edit');
+    }
+
     // An edit/undo sequence must not reuse the preceding slice or retain
     // stale placement state. Revert using the SAME private ABI and session.
     // This is a synthetic diagnostic, not a general production undo feature.
@@ -175,12 +198,13 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
       imported3mfReslicedInSameSession:true,
       editUndoReslicedInSameSession:true,
       centeredLocalXScaleReslicedInSameSession:true,
+      centeredScaledZRotationReslicedInSameSession:true,
       noExternalStlFlattening:true,noSetObjects:true,
       temporaryNativeModelBuiltForEachSlice:true,
       persistentNativeModelMutation:false,
       source3mfMetadataFullyPreserved:false,
       nativeDesktopGcodeParity:false,printApproved:false,
-      before,after,scaled,restored,
+      before,after,scaled,rotated,restored,
     };
   } finally {
     await session.dispose();
