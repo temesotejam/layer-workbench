@@ -11,12 +11,12 @@ from make_3mf_two_build_fixture import make_file
 NS = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
 
 
-def read_model(*, distinct=False, reverse=False, rotated=False, third=False, positive=False, rebase=False):
+def read_model(*, distinct=False, reverse=False, rotated=False, third=False, positive=False, rebase=False, asymmetric=False):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "fixture.3mf"
         make_file(target, distinct_objects=distinct, reverse_build_order=reverse,
                   rotated_scaled=rotated, third_shared_mesh=third,
-                  positive_winding=positive, rebase_local_origin=rebase)
+                  positive_winding=positive, rebase_local_origin=rebase, asymmetric_mesh=asymmetric)
         with ZipFile(target) as zf:
             return ET.fromstring(zf.read("3D/3dmodel.model"))
 
@@ -100,6 +100,30 @@ class GeneratedCoreFixtureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
                 make_file(Path(tmp) / "invalid.3mf", rebase_local_origin=True)
+
+    def test_asymmetric_mesh_distinguishes_center_hypotheses(self):
+        baseline = read_model(rotated=True, third=True, positive=True)
+        control = read_model(rotated=True, third=True, positive=True, asymmetric=True)
+        def vertices(root):
+            return [tuple(float(v.get(k)) for k in ("x", "y", "z"))
+                    for v in root.findall("m:resources/m:object/m:mesh/m:vertices/m:vertex", NS)]
+        old, new = vertices(baseline), vertices(control)
+        self.assertEqual(len(new), 8)
+        self.assertEqual([i for i, (a, b) in enumerate(zip(old, new)) if a != b], [6])
+        self.assertEqual(new[6], (28., 20., 20.))
+        self.assertEqual(tuple((min(axis)+max(axis))/2 for axis in zip(*new)), (14.,10.,10.))
+        self.assertEqual(tuple(sum(axis)/len(axis) for axis in zip(*new)), (11.,10.,10.))
+        self.assertEqual([i.attrib for i in baseline.findall("m:build/m:item", NS)],
+                         [i.attrib for i in control.findall("m:build/m:item", NS)])
+        self.assertEqual(ET.tostring(baseline.find("m:resources/m:object/m:mesh/m:triangles", NS)),
+                         ET.tostring(control.find("m:resources/m:object/m:mesh/m:triangles", NS)))
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "invalid.3mf"
+            with self.assertRaises(ValueError):
+                make_file(target, asymmetric_mesh=True)
+            with self.assertRaises(ValueError):
+                make_file(target, rotated_scaled=True, third_shared_mesh=True,
+                          positive_winding=True, rebase_local_origin=True, asymmetric_mesh=True)
 
     def test_positive_winding_refuses_non_control_scenes(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -41,12 +41,18 @@ RELS = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def make_file(destination: Path, *, rotated_scaled=False, distinct_objects=False, reverse_build_order=False,
-              third_shared_mesh=False, positive_winding=False, rebase_local_origin=False):
+              third_shared_mesh=False, positive_winding=False, rebase_local_origin=False,
+              asymmetric_mesh=False):
+    if asymmetric_mesh and not (rotated_scaled and third_shared_mesh and positive_winding and not rebase_local_origin):
+        raise ValueError('Asymmetric mesh requires the positive three-build control without rebase')
     if rebase_local_origin and not (rotated_scaled and third_shared_mesh and positive_winding):
         raise ValueError('Local-origin rebase requires the positive three-build control')
     if positive_winding and not (rotated_scaled and third_shared_mesh):
         raise ValueError('Positive-winding control requires the three-build rotated fixture')
-    vertices = "\n".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x,y,z in VERTICES)
+    # One changed corner separates bounding-box center from arithmetic vertex mean.
+    points = tuple((28, y, z) if i == 6 else (x, y, z)
+                   for i, (x, y, z) in enumerate(VERTICES)) if asymmetric_mesh else VERTICES
+    vertices = "\n".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x,y,z in points)
     # Reverse *only* source triangle indices; geometry and all build affines
     # remain byte-for-byte equivalent to the negative-volume baseline.
     # The baseline signed volume is -8000 mm^3; reversed faces give +8000.
@@ -153,13 +159,15 @@ if __name__ == "__main__":
                         help="Reverse all Core face indices for a positive-volume three-build control")
     parser.add_argument("--rebase-local-origin", action="store_true",
                         help="Translate source vertices and compensate all three build affines")
+    parser.add_argument('--asymmetric-mesh', action='store_true',
+                        help='Move one corner to separate bounding-box center from vertex mean')
     args = parser.parse_args()
     make_file(args.output, rotated_scaled=args.rotated_scaled,
               distinct_objects=args.distinct_objects,
               reverse_build_order=args.reverse_build_order,
               third_shared_mesh=args.third_shared_mesh,
               positive_winding=args.positive_winding,
-              rebase_local_origin=args.rebase_local_origin)
+              rebase_local_origin=args.rebase_local_origin, asymmetric_mesh=args.asymmetric_mesh)
     print("Generated synthetic two-build-item Core 3MF "
           "(rotated-scaled variant; not desktop parity)" if args.rotated_scaled
           else "Generated synthetic two-build-item Core 3MF (not desktop parity):",
