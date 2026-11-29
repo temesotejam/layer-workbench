@@ -4674,12 +4674,37 @@ try {
       'Editing build 2 must translate only its own mesh in the viewer');
     assert.deepEqual(edited[0].boundsMm,before[0].boundsMm,
       'Editing build 2 must not move build 1');
+    const inspectChangedViewer=async(reason, expectedViewport)=>{
+      await mfPage.locator('#lab-inspect-3mf').click();
+      await mfPage.waitForFunction(()=>{
+        const state=document.querySelector('#lab-status')?.textContent??'';
+        return state.startsWith('Native 3MF read-only import:')||
+          state.startsWith('Native 3MF inspection FAILED:');
+      },null,{timeout:90000});
+      const result=await mfPage.locator('#lab-status').innerText();
+      assert.match(result,/^Native 3MF read-only import: .*2 instances,/);
+      assert.ok(result.includes(reason),result);
+      for(const witness of [
+        'Native/viewer anchor spacing: unavailable (0 pairs)',
+        'Native/viewer linear parts: unavailable (0 instances)',
+        'Native/viewer affine frame offsets: unavailable (0 uniquely matched instances)',
+        'Viewer-local bounds center hypothesis: unavailable (0 matched instances; not proof)',
+        'Native-converted/viewer world facets: unavailable (0 triangles)',
+        'Viewer build-facet partition: unavailable (0 viewer builds)',
+      ]) assert.ok(result.includes(witness),witness);
+      assert.deepEqual(await mfPage.evaluate(()=>globalThis.__layer3mfViewportAudit?.()),expectedViewport);
+      assert.equal(await mfPage.locator('#lab-slice').isDisabled(),true);
+    };
+    await inspectChangedViewer('Viewer comparisons unavailable: browser-only edits; native archive is original.',edited);
     await mfPage.locator('#remove-object').click();
     await mfPage.locator('#object-count').getByText('1 object').waitFor();
     const afterDelete=await mfPage.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     assert.equal(afterDelete.length,1);
     assert.equal(afterDelete[0].buildIndex,1);
     assert.deepEqual(afterDelete[0].boundsMm,before[0].boundsMm);
+    await mfPage.locator('#object-tree [data-object-id]').first().click();
+    await inspectChangedViewer('Viewer comparisons unavailable: build count differs from native original.',afterDelete);
+    console.log('PASS: edited and deleted 3MF viewer comparisons withheld against original WASM archive; viewport unchanged and slice disabled');
     console.log('PASS: isolated two-build 3MF viewport has separate selectable/editable viewer instances; native export/save remains unavailable');
 
     // The previous fixture was translation-only. Test a genuinely rotated,
