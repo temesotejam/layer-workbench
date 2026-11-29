@@ -66,6 +66,7 @@ assert.deepEqual(report,{plates:1,meshes:1,objects:1,instances:1,
   placement:{spacing:'unavailable',comparedPairs:0},
   linear:{linear:'unavailable',comparedInstances:0},
   frameOffsets:{frame:'unavailable',comparedInstances:0},
+  boundsCenterOffsets:{frame:'unavailable',comparedInstances:0},
   sharedMeshReframe:{reframe:'unavailable',comparedInstances:0},
   worldFacets:{facets:'unavailable',comparedTriangles:0},
   worldWinding:{winding:'unavailable',comparedTriangles:0},
@@ -94,6 +95,21 @@ assert.deepEqual(placementReport.frameOffsets,{frame:'common-offset',comparedIns
   'Distinct positions uniquely align under a common offset even with identical linear maps');
 assert.deepEqual(placementReport.worldFacets,{facets:'unavailable',comparedTriangles:0});
 assert.ok(!JSON.stringify(placementReport).includes('"a"'));
+assert.equal(placementEngine.calls.at(-1),'dispose');
+
+const localBuilds=[90,150].map(x=>({
+  matrix:Array.from({length:16},(_,i)=>identityAt(x)[(i%4)*4+Math.floor(i/4)]),
+  bounds:{min:[0,0,0],max:[20,20,20]},
+}));
+const before=JSON.stringify(localBuilds);
+const centerReport=await inspectNative3mf(placementEngine,file(),{viewerLocalBuilds:localBuilds});
+assert.deepEqual(centerReport.boundsCenterOffsets,{frame:'common-offset',comparedInstances:2});
+assert.equal(JSON.stringify(localBuilds),before);
+assert.equal(centerReport.frameOffsets.frame,'unavailable','Optional hypothesis cannot replace the raw audit');
+for(const invalid of [null,localBuilds.slice(0,1),[localBuilds[0],{...localBuilds[1],bounds:null}]]) {
+  const result=await inspectNative3mf(placementEngine,file(),{viewerLocalBuilds:invalid});
+  assert.deepEqual(result.boundsCenterOffsets,{frame:'unavailable',comparedInstances:0});
+}
 assert.equal(placementEngine.calls.at(-1),'dispose');
 
 // The inspector must run a REAL geometry comparator when a native converter
