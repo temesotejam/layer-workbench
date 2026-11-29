@@ -4927,6 +4927,75 @@ try {
     console.log('PASS: real pinned WASM Core negative/positive signed-volume '+
       'control isolates importer auto-orientation as the cause of source/STL winding reversal');
 
+    // Independently test whether the known native translation-frame gap
+    // survives the signed-volume control, and whether the source cube's
+    // local bounding-box center explains it. Fixture only: no raw matrices,
+    // coordinates or IDs leave this evaluation. A fit is not mesh readback.
+    const frameSignReport=await page.evaluate(async ({negative,positive})=>{
+      if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
+      const engine=globalThis.__layerDiagnosticEngine?.engine;
+      const {auditNative3mfFrameOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
+      const angle=Math.PI/6, c=Math.cos(angle), s=Math.sin(angle);
+      // Independently specified Core build transforms (column-major).
+      const source=[
+        [1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,90,90,0,1],
+        [1,0,0,0,0,1,0,0,0,0,1,0,150,90,0,1],
+        [0.8,0,0,0,0,1.2,0,0,0,0,0.9,0,195,90,0,1],
+      ];
+      const read=async archive=>{
+        const session=await engine.createSession();
+        try {
+          await session.initProfile('project.3mf',new Uint8Array(archive));
+          const manifest=await session.getManifest();
+          if(manifest?.schemaVersion!=='0.7.0'||manifest.instances?.length!==3||
+             manifest.objects?.length!==3||manifest.meshes?.length!==3)
+            throw new Error('Unexpected synthetic Core manifest cardinality');
+          const instances=manifest.instances;
+          const matrices=instances.map(item=>item?.transform?.matrix);
+          if(matrices.some(m=>!Array.isArray(m)||m.length!==16||!m.every(Number.isFinite)))
+            throw new Error('Missing native affine for fixture');
+          return instances;
+        } finally { await session.dispose(); }
+      };
+      const a=await read(negative), b=await read(positive);
+      const shifted=center=>source.map(m=>{
+        const out=m.slice();
+        for(let axis=0;axis<3;axis++)
+          out[12+axis]+=m[axis]*center[0]+m[4+axis]*center[1]+m[8+axis]*center[2];
+        return out;
+      });
+      const classify=instances=>({
+        raw:auditNative3mfFrameOffsets(instances,source),
+        xyCenter:auditNative3mfFrameOffsets(instances,shifted([10,10,0])),
+        xyzCenter:auditNative3mfFrameOffsets(instances,shifted([10,10,10])),
+      });
+      // Compare actual native affine multisets between sign variants without
+      // ignoring translation. Unique 3x3 matrices distinguish these builds;
+      // array order or numeric native IDs are not correspondence evidence.
+      const linear=[0,1,2,4,5,6,8,9,10], translation=[3,7,11];
+      const choices=a.map(item=>b.flatMap((other,j)=>
+        linear.every(k=>Math.abs(item.transform.matrix[k]-other.transform.matrix[k])<=1e-5)?[j]:[]));
+      const unique=choices.every(x=>x.length===1)&&new Set(choices.map(x=>x[0])).size===3;
+      const signInvariant=unique&&a.every((item,i)=>translation.every(k=>
+        Math.abs(item.transform.matrix[k]-b[choices[i][0]].transform.matrix[k])<=0.05));
+      return {negative:classify(a),positive:classify(b),unique,signInvariant,
+        nativeMeshVerticesReadBack:false,desktopParity:false};
+    },{negative:coreArchive,positive:positiveArchive});
+    console.log('NATIVE_3MF_FRAME_SIGN_CENTER '+JSON.stringify(frameSignReport));
+    assert.deepEqual(frameSignReport.negative.raw,{frame:'instance-dependent',comparedInstances:3},
+      'Previously observed native Core frame gap must remain explicit');
+    assert.equal(frameSignReport.unique,true,'Signed-volume control requires unique linear matches');
+    assert.equal(frameSignReport.signInvariant,true,'Core winding alone changed native affine placement');
+    assert.deepEqual(frameSignReport.positive,frameSignReport.negative,
+      'Winding variants must give identical frame-hypothesis classifications');
+    for(const key of ['xyCenter','xyzCenter']){
+      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.negative[key].frame),
+        'Center hypothesis must be evaluated, not silently unavailable');
+      assert.equal(frameSignReport.negative[key].comparedInstances,3);
+    }
+    await writeFile('parity-output/core-frame-sign-center-summary.json',
+      JSON.stringify(frameSignReport,null,2)+'\n');
+
     // Observed in the pinned v2.5.0 WASM: one shared Core resource is
     // imported as THREE separate native manifest meshes/objects. Therefore
     // a mesh-ID-based "shared local origin" solver has zero eligible groups;
