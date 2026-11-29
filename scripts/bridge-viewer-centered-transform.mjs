@@ -1,3 +1,4 @@
+import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -44,7 +45,7 @@ export function bridgeViewerCenteredTransform(nativeBefore,viewerBefore,viewerAf
 // Require exactly one passing edge for each viewer build and each native
 // instance; never resolve ambiguity using order. This is not mesh-ID proof.
 // Only aggregate labels/counts leave this helper.
-export function auditViewerCenteredCandidates(instances,builds,frameOffset) {
+function centeredCandidateIndices(instances,builds,frameOffset) {
   const report=(status,matched=0)=>Object.freeze({status,matched});
   if(!Array.isArray(instances)||!Array.isArray(builds)||
      builds.length<2||builds.length>64||instances.length!==builds.length||
@@ -67,5 +68,28 @@ export function auditViewerCenteredCandidates(instances,builds,frameOffset) {
   if(candidates.some(row=>row.length!==1)||
      new Set(candidates.map(row=>row[0])).size!==instances.length)
     return report('ambiguous');
-  return report('unique-candidates',builds.length);
+  return Object.freeze({status:'unique-candidates',matched:builds.length,
+    indices:Object.freeze(candidates.map(row=>row[0]))});
+}
+
+// Keep the inspector's public diagnostic aggregate-only.
+export function auditViewerCenteredCandidates(instances,builds,frameOffset) {
+  const {status,matched}=centeredCandidateIndices(instances,builds,frameOffset);
+  return Object.freeze({status,matched});
+}
+
+// Private diagnostic session only: bind uniquely paired build indices to
+// instance IDs from the SAME manifest snapshot. Callers must establish
+// independent source geometry, retain the session and revalidate before edits.
+// Never display, persist, or reuse these IDs across sessions. This is not
+// native mesh identity or a general-purpose editing authorization.
+export function resolveViewerCandidateInstanceIds(manifest,builds,frameOffset) {
+  if(manifest?.schemaVersion!=='0.7.0'||manifest.plates?.length!==1)
+    return null;
+  const relations=auditNative3mfRelations(manifest);
+  if(relations.ids!=='unique'||relations.references!=='valid'||relations.affineMatrices!=='valid')
+    return null;
+  const match=centeredCandidateIndices(manifest.instances,builds,frameOffset);
+  if(match.status!=='unique-candidates')return null;
+  return Object.freeze(match.indices.map(index=>manifest.instances[index].id));
 }
