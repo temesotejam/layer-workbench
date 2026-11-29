@@ -11,12 +11,12 @@ from make_3mf_two_build_fixture import make_file
 NS = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
 
 
-def read_model(*, distinct=False, reverse=False, rotated=False, third=False, positive=False):
+def read_model(*, distinct=False, reverse=False, rotated=False, third=False, positive=False, rebase=False):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "fixture.3mf"
         make_file(target, distinct_objects=distinct, reverse_build_order=reverse,
                   rotated_scaled=rotated, third_shared_mesh=third,
-                  positive_winding=positive)
+                  positive_winding=positive, rebase_local_origin=rebase)
         with ZipFile(target) as zf:
             return ET.fromstring(zf.read("3D/3dmodel.model"))
 
@@ -72,6 +72,34 @@ class GeneratedCoreFixtureTest(unittest.TestCase):
             return total
         self.assertAlmostEqual(signed_volume(old_tri), -8000.)
         self.assertAlmostEqual(signed_volume(new_tri), 8000.)
+
+    def test_local_origin_rebase_preserves_world_vertices(self):
+        original = read_model(rotated=True, third=True, positive=True)
+        rebased = read_model(rotated=True, third=True, positive=True, rebase=True)
+        def read_vertices(root):
+            return [tuple(float(v.get(k)) for k in ("x", "y", "z"))
+                    for v in root.findall("m:resources/m:object/m:mesh/m:vertices/m:vertex", NS)]
+        def read_transforms(root):
+            return [tuple(float(v) for v in item.get("transform").split())
+                    for item in root.findall("m:build/m:item", NS)]
+        p, q = read_vertices(original), read_vertices(rebased)
+        a, b = read_transforms(original), read_transforms(rebased)
+        self.assertEqual((len(p), len(q), len(a), len(b)), (8, 8, 3, 3))
+        for old, new in zip(p, q):
+            self.assertEqual(tuple(y-x for x,y in zip(old,new)), (7,-3,11))
+        self.assertEqual(ET.tostring(original.find("m:resources/m:object/m:mesh/m:triangles", NS)),
+                         ET.tostring(rebased.find("m:resources/m:object/m:mesh/m:triangles", NS)))
+        for old, new in zip(a,b):
+            self.assertEqual(old[:9], new[:9])
+            self.assertNotEqual(old[9:], new[9:])
+            for v,w in zip(p,q):
+                for j in range(3):
+                    self.assertAlmostEqual(
+                        sum(v[k]*old[3*k+j] for k in range(3)) + old[9+j],
+                        sum(w[k]*new[3*k+j] for k in range(3)) + new[9+j], places=7)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                make_file(Path(tmp) / "invalid.3mf", rebase_local_origin=True)
 
     def test_positive_winding_refuses_non_control_scenes(self):
         with tempfile.TemporaryDirectory() as tmp:
