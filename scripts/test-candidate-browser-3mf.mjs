@@ -159,7 +159,26 @@ try {
           indices.every((k,i)=>Math.abs(m[k]-linear[i])<=1e-5);
       });
       if(candidates.length!==1)throw new Error('Rotated edit target not uniquely identified');
-      const target=candidates[0], matrix=target.transform.matrix.slice();
+      // Resolve the ID in this live session, independently cross-checking
+      // the rotated target against the earlier linear-only oracle.
+      const {resolveViewerCandidateInstanceIds}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      const viewer=[1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,-38,-38,0,1];
+      const siblingViewer=[1,0,0,0,0,1,0,0,0,0,1,0,22,-38,0,1];
+      const builds=[
+        {matrix:siblingViewer,bounds:{min:[0,0,0],max:[10,15,25]}},
+        {matrix:viewer,bounds:{min:[0,0,0],max:[20,20,20]}}
+      ];
+      const frame=[128,128,0];
+      const ids=resolveViewerCandidateInstanceIds(before,builds,frame);
+      if(!ids||ids.length!==2||ids[1]!==candidates[0].id||ids[0]===ids[1])
+        throw new Error('Same-session candidate ID does not match independent target');
+      const reversed=resolveViewerCandidateInstanceIds({...before,instances:before.instances.slice().reverse()},builds,frame);
+      const reversedBuilds=resolveViewerCandidateInstanceIds(before,builds.slice().reverse(),frame);
+      if(!same(ids,reversed)||!same(ids.slice().reverse(),reversedBuilds)||
+         resolveViewerCandidateInstanceIds(before,builds,[0,0,0])!==null||
+         resolveViewerCandidateInstanceIds(before,[builds[1],builds[1]],frame)!==null)
+        throw new Error('Candidate ID reorder or rejection controls failed');
+      const target=before.instances.find(item=>item.id===ids[1]), matrix=target.transform.matrix.slice();
       matrix[3]+=30;
       const mod=session.binding?.module,handle=session.live?.();
       if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
@@ -240,12 +259,7 @@ try {
       // First require the previously validated common-offset hypothesis for
       // BOTH builds; no mapping by enumeration or metadata is inferred.
       const {auditNative3mfBoundsCenterOffsets}=await import('/scripts/audit-native-3mf-frame-offsets.mjs');
-      const viewer=[1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,-38,-38,0,1];
-      const siblingViewer=[1,0,0,0,0,1,0,0,0,0,1,0,22,-38,0,1];
-      const centerAudit=auditNative3mfBoundsCenterOffsets(before.instances,[
-        {matrix:siblingViewer,bounds:{min:[0,0,0],max:[10,15,25]}},
-        {matrix:viewer,bounds:{min:[0,0,0],max:[20,20,20]}}
-      ]);
+      const centerAudit=auditNative3mfBoundsCenterOffsets(before.instances,builds);
       if(centerAudit.frame!=='common-offset'||centerAudit.comparedInstances!==2)
         throw new Error('Viewer/native centered frame baseline not established');
       const viewerEdited=viewer.slice();
@@ -271,7 +285,7 @@ try {
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
         rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,
-        uniqueLinearTarget:true,siblingManifestUnchanged:true,strictRejected,
+        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
   },{archive:distinctArchive,facets:distinctSource.facets});
@@ -282,6 +296,7 @@ try {
   assert.equal(affineEdit.unchangedControl.facets,'mismatch',
     'The original geometry must no longer match after a nonzero translation');
   assert.equal(affineEdit.strictRejected,true);
+  assert.equal(affineEdit.sameSessionCandidateIdVerified,true);
   assert.deepEqual(affineEdit.centerAudit,{frame:'common-offset',comparedInstances:2});
   assert.equal(affineEdit.wrongPivot.geometry.facets,'mismatch','Fixed native center is the wrong viewer-origin pivot');
   for(const operation of ['rotation','scale','viewerAnchorRotation','restored']){
