@@ -222,6 +222,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         viewerAnchors,viewerMatrices,viewerFacets:geometry?.facets??null,
         viewerFacetGroups:geometry?.groups??null,
         viewerLocalBuilds:collectUnedited3mfLocalBuilds(selectedEntries,geometry),
+        // The existing Core Prepare root mapping is -128 mm in XY.
+        // Do not infer the frame from the native anchors being matched.
+        viewerFrameOffset:[128,128,0],
       });
       const visible = selectedEntries.length;
       const countMatch = visible === report.instances;
@@ -250,6 +253,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         " (" + report.worldWinding.comparedTriangles + " triangles; not mesh-ID parity)." +
         " Viewer build-facet partition: " + report.worldGroups.partition +
         " (" + report.worldGroups.comparedBuilds + " viewer builds)." +
+        " Fixed-frame centered candidates: " + report.centeredCandidates.status +
+        " (" + report.centeredCandidates.matched + " matched instances; not identity proof)." +
         " Flattened geometry only; no native instance correspondence." +
         " Imported metadata, edits and native viewport synchronization unverified." +
         " No edit, export or print approval.";

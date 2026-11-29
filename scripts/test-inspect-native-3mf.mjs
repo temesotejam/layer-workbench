@@ -71,7 +71,8 @@ assert.deepEqual(report,{plates:1,meshes:1,objects:1,instances:1,
   sharedMeshReframe:{reframe:'unavailable',comparedInstances:0},
   worldFacets:{facets:'unavailable',comparedTriangles:0},
   worldWinding:{winding:'unavailable',comparedTriangles:0},
-  worldGroups:{partition:'unavailable',comparedBuilds:0,comparedTriangles:0}});
+  worldGroups:{partition:'unavailable',comparedBuilds:0,comparedTriangles:0},
+  centeredCandidates:{status:'unavailable',matched:0}});
 assert.equal(Object.isFrozen(report),true);
 assert.equal(JSON.stringify(report).includes('private-'),false,'Do not leak object IDs or metadata');
 assert.deepEqual(engine.calls,['init','manifest','dispose']);
@@ -155,7 +156,7 @@ for(const [scope,options] of [
   assert.equal(result.viewerScope,scope);
   assert.equal(result.instances,1);
   for(const key of ['placement','linear','frameOffsets','boundsCenterOffsets',
-    'sharedMeshReframe','worldFacets','worldWinding','worldGroups'])
+    'sharedMeshReframe','worldFacets','worldWinding','worldGroups','centeredCandidates'])
     assert.deepEqual(result[key],report[key],key+' must be unavailable');
   assert.equal(conversions,0);
   assert.deepEqual(e.calls,['init','manifest','dispose']);
@@ -166,6 +167,28 @@ const original=await inspectNative3mf(geometryEngine,file(),{
 assert.equal(original.viewerScope,'original-count');
 assert.equal(original.worldFacets.facets,'consistent');
 
+// Two separated synthetic faces, original viewer count and explicit fixed frame.
+const face2=face.map(([x,y,z])=>[x+60,y,z]);
+const twoStl=new Uint8Array(184), twoView=new DataView(twoStl.buffer);
+twoView.setUint32(80,2,true);
+[face,face2].forEach((tri,i)=>tri.forEach((vertex,j)=>vertex.forEach((coord,k)=>
+  twoView.setFloat32(96+50*i+12*j+4*k,coord,true))));
+placementEngine.threeMfToStl=async()=>twoStl;
+// The fake manifest anchors are 90/150; local centered bounds at zero
+// make them coincide with the explicitly offset viewer anchors.
+const candidateBuilds=[-38,22].map(x=>({matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x,-128,0,1],
+  bounds:{min:[-10,-10,-10],max:[10,10,10]}}));
+const candidateOptions={viewerBuildCount:2,viewerFacets:[face,face2],viewerFacetGroups:[[face],[face2]],
+  viewerLocalBuilds:candidateBuilds,viewerFrameOffset:[128,128,0]};
+const candidates=await inspectNative3mf(placementEngine,file(),candidateOptions);
+assert.deepEqual(candidates.centeredCandidates,{status:'unique-candidates',matched:2});
+for(const extra of [{viewerEdited:true},{viewerBuildCount:1},{viewerBuildCount:null},
+  {viewerFacetGroups:null},{viewerFacets:[face]}]){
+  const blocked=await inspectNative3mf(placementEngine,file(),{...candidateOptions,...extra});
+  assert.deepEqual(blocked.centeredCandidates,{status:'unavailable',matched:0});
+}
+const wrongFrame=await inspectNative3mf(placementEngine,file(),{...candidateOptions,viewerFrameOffset:[0,0,0]});
+assert.deepEqual(wrongFrame.centeredCandidates,{status:'no-match',matched:0});
 const incompatible=await inspectNative3mf(geometryEngine,file(),{
   viewerFacets:[[[91,90,0],[111,90,0],[91,110,0]]],
 });

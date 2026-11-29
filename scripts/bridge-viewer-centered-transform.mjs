@@ -39,3 +39,33 @@ export function bridgeViewerCenteredTransform(nativeBefore,viewerBefore,viewerAf
   if(!valid(out))throw new Error('Invalid converted native transform');
   return out;
 }
+
+// Conservative, read-only candidate pairing under a KNOWN frame offset.
+// Require exactly one passing edge for each viewer build and each native
+// instance; never resolve ambiguity using order. This is not mesh-ID proof.
+// Only aggregate labels/counts leave this helper.
+export function auditViewerCenteredCandidates(instances,builds,frameOffset) {
+  const report=(status,matched=0)=>Object.freeze({status,matched});
+  if(!Array.isArray(instances)||!Array.isArray(builds)||
+     builds.length<2||builds.length>64||instances.length!==builds.length||
+     !Array.isArray(frameOffset)||frameOffset.length!==3||
+     !Array.from(frameOffset).every(Number.isFinite))
+    return report('unavailable');
+  const candidates=[];
+  for(const build of builds) {
+    const matches=[];
+    for(let i=0;i<instances.length;i++) {
+      try {
+        bridgeViewerCenteredTransform(instances[i]?.transform?.matrix,
+          build?.matrix,build?.matrix,build?.bounds,frameOffset);
+        matches.push(i);
+      } catch (_error) { /* Unsupported or nonmatching edge. */ }
+    }
+    candidates.push(matches);
+  }
+  if(candidates.some(row=>row.length===0))return report('no-match');
+  if(candidates.some(row=>row.length!==1)||
+     new Set(candidates.map(row=>row[0])).size!==instances.length)
+    return report('ambiguous');
+  return report('unique-candidates',builds.length);
+}
