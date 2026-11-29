@@ -116,3 +116,11 @@ for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
   assert.equal(profile.settings[afterWipeKey],undefined);
 }
 console.log("PASS: pinned Generic PLA preserves nil before-wipe override and absent after-wipe override");
+
+for(const key of ["filament_retract_lift_above","filament_retract_lift_below"]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [undefined,undefined,undefined],"Pinned Generic PLA omits "+key);
+  for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed])
+    assert.equal(profile.settings[key],undefined,"Do not fabricate an absent nullable override");
+}
+console.log("PASS: pinned Generic PLA omits both filament lift gates");

@@ -1382,3 +1382,22 @@ console.log("PASS: exact machine layer-change toggle inheritance and explicit ze
     assert.throws(()=>filament(value),/Invalid|test limits|Expected single-tool/);
 }
 console.log("PASS: bounded machine and nullable filament restart compensation inheritance");
+
+{
+  const keys=["filament_retract_lift_above","filament_retract_lift_below"];
+  const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[keys[0]]:["5"],[keys[1]]:["10"]}:p);
+  for(const [i,key] of keys.entries()){
+    const change=value=>parent.map(p=>p.name===selection.filament?{...p,[key]:value}:p);
+    assert.equal(result.filament.settings[key],undefined);
+    assert.deepEqual(resolve(parent,selection).filament.settings[key],[i===0?"5":"10"]);
+    for(const token of ["0","2.5","1000","nil"]){
+      const f=resolve(change([token]),selection).filament;
+      assert.deepEqual(f.settings[key],[token]);
+      assert.deepEqual(f.settings[keys[1-i]],[i===0?"10":"5"]);
+      assert.ok(!f.unsupported.includes(key));
+    }
+    for(const bad of ["0","nil",[],["0","1"],[["1"]],[null],[true],["-1"],["1000.01"],["1%"],["NIL"]])
+      assert.throws(()=>resolve(change(bad),selection),/Expected single-tool|Invalid|test limits/);
+  }
+}
+console.log("PASS: independent nullable filament lift gates, explicit zero and nil");
