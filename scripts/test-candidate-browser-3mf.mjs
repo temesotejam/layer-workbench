@@ -1,7 +1,7 @@
 // Strict isolated-Chrome acceptance for a newly rebuilt OrcaSlicer WASM
 // candidate. Never publishes engine binaries, G-code or printer profiles.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright';
 import {checkBrowserMultiObject3mf} from './test-browser-3mf-multiobject.mjs';
@@ -106,6 +106,95 @@ try {
   const privateResult=await checkBrowserPrivateImportedInstanceEdit(
     page,new Uint8Array(independent));
   assert.equal(privateResult.reimportObjects,2);
+  // The legacy general probe pins #43144590877, predating this private ABI.
+  // Run this gate only here, with the rebuilt candidate already required by
+  // checkBrowserPrivateImportedInstanceEdit; do not weaken or skip the gate.
+  const distinctPath='parity-output/private-rotated-distinct.3mf';
+  const distinctFacetsPath='parity-output/private-rotated-distinct-source-facets.json';
+  execFileSync('python3',[
+    'scripts/make_3mf_two_build_fixture.py','--output',distinctPath,
+    '--rotated-scaled','--distinct-objects','--reverse-build-order'
+  ],{stdio:'inherit'});
+  execFileSync('python3',[
+    'scripts/export_core_fixture_facets.py','--input',distinctPath,'--output',distinctFacetsPath
+  ],{stdio:'inherit'});
+  const distinctArchive=Array.from(await readFile(distinctPath));
+  const distinctSource=JSON.parse(await readFile(distinctFacetsPath,'utf8'));
+  assert.equal(distinctSource.builds,2);
+  assert.equal(distinctSource.comparedTriangles,24);
+  // First affine edit control beyond the translation-only cube pair:
+  // select the rotated source resource by its unique linear block, never
+  // by manifest order. Only world X translation changes. Independent
+  // source facets (reversed build order) remain the geometry oracle.
+  const affineEdit=await page.evaluate(async ({archive,facets})=>{
+    if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const source=new Uint8Array(archive);
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const baseline=auditNative3mfWorldFacets(await engine.threeMfToStl(source),facets);
+    if(baseline.facets!=='consistent'||baseline.comparedTriangles!==24)
+      throw new Error('Independent original affine geometry must match');
+    const session=await engine.createSession();
+    try {
+      await session.initProfile('project.3mf',source);
+      const before=await session.getManifest();
+      if(before.instances?.length!==2||before.objects?.length!==2)
+        throw new Error('Unexpected affine-edit fixture hierarchy');
+      const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+      const linear=[1.5*c,-0.75*s,0,1.5*s,0.75*c,0,0,0,1.25];
+      const indices=[0,1,2,4,5,6,8,9,10];
+      const candidates=before.instances.filter(item=>{
+        const m=item.transform?.matrix;
+        return Array.isArray(m)&&m.length===16&&m.every(Number.isFinite)&&
+          indices.every((k,i)=>Math.abs(m[k]-linear[i])<=1e-5);
+      });
+      if(candidates.length!==1)throw new Error('Rotated edit target not uniquely identified');
+      const target=candidates[0], matrix=target.transform.matrix.slice();
+      matrix[3]+=30;
+      const mod=session.binding?.module,handle=session.live?.();
+      if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
+         typeof mod._malloc!=='function'||typeof mod._free!=='function'||!mod.HEAPU8)
+        throw new Error('Private test ABI unavailable');
+      const request=new TextEncoder().encode(JSON.stringify({instanceId:target.id,matrix}));
+      const ptr=mod._malloc(request.length);
+      if(!ptr)throw new Error('Private request allocation failed');
+      try{
+        mod.HEAPU8.set(request,ptr);
+        if(mod._orcawasm_project_edit_instance_transform(handle,ptr,request.length)!==0)
+          throw new Error('Private affine translation rejected');
+      }finally{mod._free(ptr);}
+      const expected=JSON.parse(JSON.stringify(before));
+      expected.instances.find(item=>item.id===target.id).transform.matrix=matrix;
+      if(!same(await session.getManifest(),expected))
+        throw new Error('Affine translation changed unrelated manifest data');
+      const opts={schemaVersion:'0.7.0',includeSliceArtifacts:false};
+      let strictRejected=false;
+      try{await session.export('project.3mf',{...opts,preservation:'require'});}
+      catch(_){strictRejected=true;}
+      if(!strictRejected)throw new Error('Dirty import incorrectly accepted strict preservation');
+      const exported=await session.export('project.3mf',{...opts,preservation:'best-effort'});
+      const bytes=await session.getAsset(exported.asset.id);
+      const editedStl=await engine.threeMfToStl(bytes);
+      // Python extracted 12 triangles per build in Core order: first
+      // unrotated sibling, then rotated/nonuniform target. This expected
+      // change is independent of native export and manifest enumeration.
+      const expectedFacets=facets.map((tri,i)=>tri.map(p=>
+        i<12?p.slice():[p[0]+30,p[1],p[2]]));
+      return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
+        unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
+        uniqueLinearTarget:true,siblingManifestUnchanged:true,strictRejected,
+        persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
+    }finally{await session.dispose();}
+  },{archive:distinctArchive,facets:distinctSource.facets});
+  await writeFile('parity-output/private-rotated-translation.json',JSON.stringify(affineEdit,null,2)+'\n');
+  console.log('NATIVE_3MF_ROTATED_PRIVATE_TRANSLATION '+JSON.stringify(affineEdit));
+  assert.deepEqual(affineEdit.edited,{facets:'consistent',comparedTriangles:24},
+    'Best-effort affine edit must translate the target without distorting it or moving its sibling');
+  assert.equal(affineEdit.unchangedControl.facets,'mismatch',
+    'The original geometry must no longer match after a nonzero translation');
+  assert.equal(affineEdit.strictRejected,true);
+
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM
   // importer. The offline edit changes exactly one build transform and leaves

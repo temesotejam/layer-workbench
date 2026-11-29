@@ -5113,6 +5113,7 @@ try {
       distinct:distinctArchive,distinctFacets:distinctSource.facets,
       identity:identityArchive,identityFacets:identitySource.facets});
     console.log('NATIVE_3MF_FRAME_SIGN_CENTER '+JSON.stringify(frameSignReport));
+
     assert.deepEqual(frameSignReport.negative.raw,{frame:'instance-dependent',comparedInstances:3},
       'Previously observed native Core frame gap must remain explicit');
     assert.equal(frameSignReport.unique,true,'Signed-volume control requires unique linear matches');
