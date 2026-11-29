@@ -135,7 +135,7 @@ try {
   // Only the test harness relays matrices to the private engine session;
   // the application still has no native editing or 3MF slicing route.
   const prepare=await browser.newPage({viewport:{width:1440,height:900}});
-  let prepareBefore,prepareAfter;
+  let prepareBefore,prepareAfter,prepareRotated,prepareRestored;
   try {
     const response=await prepare.goto(base+'?engineLab=1',{waitUntil:'domcontentloaded'});
     assert.equal(response?.status(),200);
@@ -160,13 +160,41 @@ try {
     assert.ok(prepareAfter[1].buildWorldMatrix.every((v,i)=>
       Math.abs(v-prepareBefore[1].buildWorldMatrix[i]-(i===12?30:0))<1e-5),
       'Numeric Prepare edit must change only the target world X translation');
+    // Restore translation, then rotate around the actual viewer build origin.
+    await prepare.locator('#transform-x').fill('90');
+    await prepare.locator('#transform-x').press('Tab');
+    const back=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    assert.deepEqual(back[0],prepareBefore[0],'Translation restore must preserve sibling');
+    assert.deepEqual(back.map(item=>item.buildIndex),[1,2]);
+    assert.ok(back[1].buildWorldMatrix.every((v,i)=>Math.abs(v-prepareBefore[1].buildWorldMatrix[i])<1e-5),
+      'Translation restore must return original matrix');
+    assert.ok(Math.abs(Number(await prepare.locator('#transform-rz').inputValue())-30)<0.01);
+    await prepare.locator('#transform-rz').fill('120');
+    await prepare.locator('#transform-rz').press('Tab');
+    prepareRotated=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    assert.deepEqual(prepareRotated[0],prepareBefore[0],'Prepare rotation must preserve sibling');
+    assert.deepEqual(prepareRotated.map(item=>item.buildIndex),[1,2]);
+    const expectedRotation=prepareBefore[1].buildWorldMatrix.slice();
+    for(let col=0;col<3;col++){
+      expectedRotation[4*col]=-prepareBefore[1].buildWorldMatrix[4*col+1];
+      expectedRotation[4*col+1]=prepareBefore[1].buildWorldMatrix[4*col];
+    }
+    assert.ok(prepareRotated[1].buildWorldMatrix.every((v,i)=>Math.abs(v-expectedRotation[i])<1e-5),
+      'Numeric Prepare rotation must be +90 degrees about the original build origin');
+    await prepare.locator('#transform-rz').fill('30');
+    await prepare.locator('#transform-rz').press('Tab');
+    prepareRestored=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    assert.deepEqual(prepareRestored[0],prepareBefore[0],'Prepare restore must preserve sibling');
+    assert.deepEqual(prepareRestored.map(item=>item.buildIndex),[1,2]);
+    assert.ok(prepareRestored[1].buildWorldMatrix.every((v,i)=>
+      Math.abs(v-prepareBefore[1].buildWorldMatrix[i])<1e-5),'Prepare rotation restore must return original matrix');
     assert.equal(await prepare.locator('#lab-slice').isDisabled(),true);
   } finally {await prepare.close();}
   // First affine edit control beyond the translation-only cube pair:
   // select the rotated source resource by its unique linear block, never
   // by manifest order. Only world X translation changes. Independent
   // source facets (reversed build order) remain the geometry oracle.
-  const affineEdit=await page.evaluate(async ({archive,facets,prepareBefore,prepareAfter})=>{
+  const affineEdit=await page.evaluate(async ({archive,facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored})=>{
     if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -304,11 +332,8 @@ try {
       const centerAudit=auditNative3mfBoundsCenterOffsets(before.instances,builds);
       if(centerAudit.frame!=='common-offset'||centerAudit.comparedInstances!==2)
         throw new Error('Viewer/native centered frame baseline not established');
-      const viewerEdited=viewer.slice();
-      for(let col=0;col<3;col++){
-        viewerEdited[4*col]=-viewer[4*col+1];
-        viewerEdited[4*col+1]=viewer[4*col];
-      }
+      // Use the real Prepare rotation, not a synthetic edited matrix.
+      const viewerEdited=prepareRotated[1].buildWorldMatrix;
       // A native centered mesh sees the viewer position of c=(10,10,10).
       // Delta of t+A*c cancels the fixed bed offset. Unlike the earlier
       // centered rotation, a viewer-origin rotation changes native t.
@@ -322,14 +347,25 @@ try {
       // origin oracle. This distinguishes frame conversion from a rotation
       // that happens to produce identical bounding dimensions.
       const wrongPivot=await probe(rotated,anchorFacets);
-      const restored=await probe(original,facets);
+      // Restore from the actual UI matrix after the reverse numeric edit.
+      // First return to the accepted rotation, because the preceding
+      // negative-control probe intentionally used a different pivot.
+      await apply(bridged);
+      const rotatedLive=(await session.getManifest()).instances.find(item=>item.id===target.id);
+      const restoreMatrix=bridgeViewerCenteredTransform(rotatedLive.transform.matrix,viewerEdited,
+        prepareRestored[1].buildWorldMatrix,builds[1].bounds,frame);
+      if(!restoreMatrix.every((v,i)=>Math.abs(v-original[i])<1e-5))
+        throw new Error('Actual Prepare restore did not recover original native matrix');
+      const restored=await probe(restoreMatrix,facets);
+      // Keep the existing exact-original-matrix restoration control too.
+      const exactRestored=await probe(original,facets);
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
-        rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,
-        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,siblingManifestUnchanged:true,strictRejected,
+        rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,exactRestored,
+        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,actualPrepareRotationVerified:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
-  },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter});
+  },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored});
   await writeFile('parity-output/private-rotated-translation.json',JSON.stringify(affineEdit,null,2)+'\n');
   console.log('NATIVE_3MF_ROTATED_PRIVATE_TRANSLATION '+JSON.stringify(affineEdit));
   assert.deepEqual(affineEdit.edited,{facets:'consistent',comparedTriangles:24},
@@ -339,16 +375,19 @@ try {
   assert.equal(affineEdit.strictRejected,true);
   assert.equal(affineEdit.sameSessionCandidateIdVerified,true);
   assert.equal(affineEdit.actualPrepareTranslationVerified,true);
+  assert.equal(affineEdit.actualPrepareRotationVerified,true);
   console.log('PASS: actual numeric Prepare translation matrices -> private same-session WASM edit -> independent 24-facet geometry (test harness only)');
   assert.deepEqual(affineEdit.centerAudit,{frame:'common-offset',comparedInstances:2});
   assert.equal(affineEdit.wrongPivot.geometry.facets,'mismatch','Fixed native center is the wrong viewer-origin pivot');
-  for(const operation of ['rotation','scale','viewerAnchorRotation','restored']){
+  for(const operation of ['rotation','scale','viewerAnchorRotation','restored','exactRestored']){
     const evidence=affineEdit[operation];
     assert.deepEqual(evidence.geometry,{facets:'consistent',comparedTriangles:24},
       operation+' must match independent centered-pivot geometry and retain sibling');
-    assert.equal(evidence.unchangedControl.facets,operation==='restored'?'consistent':'mismatch');
+    assert.equal(evidence.unchangedControl.facets,['restored','exactRestored'].includes(operation)?'consistent':'mismatch');
     assert.equal(evidence.strictRejected,true,operation+' must not claim strict preservation');
   }
+
+  console.log('PASS: actual numeric Prepare rotation and reverse edit -> private WASM centered bridge -> independent 24-facet geometry (test harness only)');
 
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM
