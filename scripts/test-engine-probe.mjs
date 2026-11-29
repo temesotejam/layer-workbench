@@ -4951,7 +4951,18 @@ try {
     assert.equal(asymmetricSource.source,'synthetic-core-indices');
     assert.equal(asymmetricSource.builds,3);
     assert.equal(asymmetricSource.comparedTriangles,36);
-    const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets,asymmetric,asymmetricFacets})=>{
+    // Reuse the independently generated reversed two-resource fixture. Its
+    // mesh centers differ; a single shared local center must not be assumed.
+    execFileSync('python3',['scripts/export_core_fixture_facets.py',
+      '--input','parity-output/two-build-distinct-reversed.3mf',
+      '--output','parity-output/two-build-distinct-source-facets.json']);
+    const distinctArchive=Array.from(await readFile('parity-output/two-build-distinct-reversed.3mf'));
+    const distinctSource=JSON.parse(await readFile(
+      'parity-output/two-build-distinct-source-facets.json','utf8'));
+    assert.equal(distinctSource.source,'synthetic-core-indices');
+    assert.equal(distinctSource.builds,2);
+    assert.equal(distinctSource.comparedTriangles,24);
+    const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets,asymmetric,asymmetricFacets,distinct,distinctFacets})=>{
       if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
       const {auditNative3mfFrameOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
@@ -4962,13 +4973,13 @@ try {
         [1,0,0,0,0,1,0,0,0,0,1,0,150,90,0,1],
         [0.8,0,0,0,0,1.2,0,0,0,0,0.9,0,195,90,0,1],
       ];
-      const read=async archive=>{
+      const read=async (archive,count=3)=>{
         const session=await engine.createSession();
         try {
           await session.initProfile('project.3mf',new Uint8Array(archive));
           const manifest=await session.getManifest();
-          if(manifest?.schemaVersion!=='0.7.0'||manifest.instances?.length!==3||
-             manifest.objects?.length!==3||manifest.meshes?.length!==3)
+          if(manifest?.schemaVersion!=='0.7.0'||manifest.instances?.length!==count||
+             manifest.objects?.length!==count||manifest.meshes?.length!==count)
             throw new Error('Unexpected synthetic Core manifest cardinality');
           const instances=manifest.instances;
           const matrices=instances.map(item=>item?.transform?.matrix);
@@ -4978,12 +4989,13 @@ try {
         } finally { await session.dispose(); }
       };
       const a=await read(negative), b=await read(positive), rebasedInstances=await read(rebased);
-      const shifted=center=>source.map(m=>{
+      const shiftMatrix=(m,center)=>{
         const out=m.slice();
         for(let axis=0;axis<3;axis++)
           out[12+axis]+=m[axis]*center[0]+m[4+axis]*center[1]+m[8+axis]*center[2];
         return out;
-      });
+      };
+      const shifted=center=>source.map(m=>shiftMatrix(m,center));
       const classify=instances=>({
         raw:auditNative3mfFrameOffsets(instances,source),
         xyCenter:auditNative3mfFrameOffsets(instances,shifted([10,10,0])),
@@ -5007,6 +5019,14 @@ try {
       const rebasedStl=await engine.threeMfToStl(new Uint8Array(rebased));
       const asymmetricInstances=await read(asymmetric);
       const asymmetricStl=await engine.threeMfToStl(new Uint8Array(asymmetric));
+      const distinctInstances=await read(distinct,2);
+      const distinctStl=await engine.threeMfToStl(new Uint8Array(distinct));
+      // Build order is object 2 then object 1. The second resource's
+      // dimensions are (10,15,25), rather than (20,20,20).
+      const distinctMatrices=[source[1],source[0]];
+      const distinctCenters=[[5,7.5,12.5],[10,10,10]];
+      const classifyDistinct=centers=>auditNative3mfFrameOffsets(distinctInstances,
+        distinctMatrices.map((m,i)=>shiftMatrix(m,centers[i])));
       return {negative:classify(a),positive:classify(b),unique:sign.unique,signInvariant:sign.invariant,
         rebase:{...origin,
           raw:auditNative3mfFrameOffsets(rebasedInstances,shifted([-7,3,-11])),
@@ -5018,9 +5038,16 @@ try {
           boundsCenter:auditNative3mfFrameOffsets(asymmetricInstances,shifted([14,10,10])),
           vertexMean:auditNative3mfFrameOffsets(asymmetricInstances,shifted([11,10,10])),
           world:auditNative3mfWorldFacets(asymmetricStl,asymmetricFacets)},
+        distinct:{
+          raw:auditNative3mfFrameOffsets(distinctInstances,distinctMatrices),
+          perMeshCenter:classifyDistinct(distinctCenters),
+          sharedCubeCenter:classifyDistinct([[10,10,10],[10,10,10]]),
+          swappedCenters:classifyDistinct([...distinctCenters].reverse()),
+          world:auditNative3mfWorldFacets(distinctStl,distinctFacets)},
         nativeMeshVerticesReadBack:false,desktopParity:false};
     },{negative:coreArchive,positive:positiveArchive,rebased:rebasedArchive,facets:positiveSource.facets,
-      asymmetric:asymmetricArchive,asymmetricFacets:asymmetricSource.facets});
+      asymmetric:asymmetricArchive,asymmetricFacets:asymmetricSource.facets,
+      distinct:distinctArchive,distinctFacets:distinctSource.facets});
     console.log('NATIVE_3MF_FRAME_SIGN_CENTER '+JSON.stringify(frameSignReport));
     assert.deepEqual(frameSignReport.negative.raw,{frame:'instance-dependent',comparedInstances:3},
       'Previously observed native Core frame gap must remain explicit');
@@ -5045,12 +5072,20 @@ try {
     console.log('NATIVE_3MF_ORIGIN_REBASE '+JSON.stringify(frameSignReport.rebase));
     assert.deepEqual(frameSignReport.asymmetric.world,{facets:'consistent',comparedTriangles:36},
       'Asymmetric Core conversion must preserve independently extracted world facets');
-    for(const key of ['raw','boundsCenter','vertexMean']){
-      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.asymmetric[key].frame));
-      assert.equal(frameSignReport.asymmetric[key].comparedInstances,3);
-    }
-    // Do not assume either center fits until measured on the pinned candidate.
+    // Pin the actual observation from #46228138471, not a presumed fit.
+    assert.deepEqual(frameSignReport.asymmetric.raw,{frame:'instance-dependent',comparedInstances:3});
+    assert.deepEqual(frameSignReport.asymmetric.boundsCenter,{frame:'common-offset',comparedInstances:3});
+    assert.deepEqual(frameSignReport.asymmetric.vertexMean,{frame:'instance-dependent',comparedInstances:3});
     console.log('NATIVE_3MF_ASYMMETRIC_CENTER '+JSON.stringify(frameSignReport.asymmetric));
+    assert.deepEqual(frameSignReport.distinct.world,{facets:'consistent',comparedTriangles:24},
+      'Both distinct Core resources must preserve independently extracted world facets');
+    for(const key of ['raw','perMeshCenter','sharedCubeCenter','swappedCenters']){
+      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.distinct[key].frame),
+        'Distinct mesh center hypothesis must be evaluated: '+key);
+      assert.equal(frameSignReport.distinct[key].comparedInstances,2);
+    }
+    // Record the result before enforcing a specific center hypothesis.
+    console.log('NATIVE_3MF_DISTINCT_CENTERS '+JSON.stringify(frameSignReport.distinct));
     await writeFile('parity-output/core-frame-sign-center-summary.json',
       JSON.stringify(frameSignReport,null,2)+'\n');
 
