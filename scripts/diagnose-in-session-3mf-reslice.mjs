@@ -7,6 +7,7 @@
 import {GENERIC_PLA_TEST_CONFIG} from './slice-stl.mjs';
 import {inspectSyntheticCubeExtrusion, requireEditedCubeToolpathShift}
   from './diagnose-edited-3mf-toolpaths.mjs';
+import {parseGcodeToolpaths,isPlanarLayerSegment} from './gcode-preview-parser.mjs';
 
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = new TextDecoder('utf-8',{fatal:true});
@@ -20,6 +21,50 @@ const REQUEST = Object.freeze({
   schemaVersion:'0.7.0',plateSelection:'selected',
   includeGcode:true,includeStatistics:false,
 });
+
+// Independent world-space bounds from the synthetic Core fixture, not from
+// the native manifest or exported STL. Only full positive-E planar G1 strokes
+// inside each original cube ROI contribute; ignore first-layer skirt/priming.
+function inspectInteriorWidths(gcode,targetX) {
+  const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
+  const result={};
+  for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
+    const roi=name==='sibling'?[89,111]:targetX[0]>=179?[179,201]:[149,171];
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+    let occupiedLayers=0,edgeMatchedLayers=0;
+    for(const layer of parsed.layers) {
+      if(layer.z<1||layer.z>19.5)continue;
+      let lo=Infinity,hi=-Infinity,ly=Infinity,hy=-Infinity;
+      for(const p of layer.segments) {
+        if(!p.extrusion||p.sourceMotion!=='G1'||!(p.commandedPositiveEMm>0)||
+           !isPlanarLayerSegment(p,layer.z)||
+           p.x1<roi[0]||p.x1>roi[1]||p.x2<roi[0]||p.x2>roi[1]||
+           p.y1<89||p.y1>111||p.y2<89||p.y2>111)continue;
+        lo=Math.min(lo,p.x1,p.x2);hi=Math.max(hi,p.x1,p.x2);
+        ly=Math.min(ly,p.y1,p.y2);hy=Math.max(hy,p.y1,p.y2);
+      }
+      if(!Number.isFinite(lo))continue;
+      occupiedLayers++;
+      minX=Math.min(minX,lo);maxX=Math.max(maxX,hi);
+      minY=Math.min(minY,ly);maxY=Math.max(maxY,hy);
+      // Allow nozzle-center inset, but require both edges in the same layer.
+      if(Math.abs(lo-range[0])<=1&&Math.abs(hi-range[1])<=1&&
+         Math.abs(ly-90)<=1&&Math.abs(hy-110)<=1)edgeMatchedLayers++;
+    }
+    result[name]={occupiedLayers,edgeMatchedLayers,
+      boundsMm:occupiedLayers?[minX,maxX,minY,maxY]:null};
+  }
+  return result;
+}
+
+function requireInteriorWidths(evidence,targetX) {
+  for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
+    const r=evidence[name],expected=[...range,90,110];
+    if(r.occupiedLayers<3||r.edgeMatchedLayers<3||
+       !r.boundsMm||r.boundsMm.some((x,i)=>Math.abs(x-expected[i])>1))
+      throw new Error('Private scale deposition bounds mismatch: '+name+' '+JSON.stringify(r));
+  }
+}
 
 export async function diagnoseImported3mfInSessionReslice(engine, source) {
   if (!engine || typeof engine.createSession!=='function' ||
@@ -41,7 +86,7 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
     // A Core 3MF has no trusted printer settings. Explicitly apply a bounded,
     // SYNTHETIC generic test profile rather than treating defaults as printable.
     await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
-    const slice=async () => {
+    const slice=async (targetX=[150,170]) => {
       const response=await session.slice({...REQUEST,plateIds:[plate.id]});
       const result=response?.plateResults?.find(p=>p.plateId===plate.id);
       const asset=result?.assets?.find(a=>a.kind==='gcode');
@@ -51,7 +96,10 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
       if(!(bytes instanceof Uint8Array) || bytes.length<200 ||
           bytes.length>12_000_000)
         throw new Error('In-session 3MF G-code is missing or exceeds test bounds');
-      return {...inspectSyntheticCubeExtrusion(decode.decode(bytes)),
+      const gcode=decode.decode(bytes);
+      const widths=inspectInteriorWidths(gcode,targetX);
+      requireInteriorWidths(widths,targetX);
+      return {...inspectSyntheticCubeExtrusion(gcode),widths,
         gcodeBytes:bytes.length};
     };
     const before=await slice();
@@ -89,8 +137,23 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
     // Slice once more without export/reimport, flattening, or setObjects().
     // This proves the manifest edit reaches the bridge's temporary native
     // Slic3r::Model builder, NOT that a persistent Model was edited in place.
-    const after=await slice();
+    const after=await slice([180,200]);
     requireEditedCubeToolpathShift(before,after);
+
+    // Replace the translated transform with a centered local-X half-scale.
+    // The original target is an axis-aligned 20 mm cube at X=150..170,
+    // so keeping its native center fixed predicts X=155..165 and unchanged
+    // Y/Z. The original ROI is deliberately used to catch stale outer paths.
+    const scaledMatrix=original.slice();
+    for(let row=0;row<3;row++)scaledMatrix[row*4]*=0.5;
+    applyPrivateTransform(scaledMatrix);
+    expected.instances[1].transform.matrix=scaledMatrix;
+    if(JSON.stringify(await session.getManifest())!==JSON.stringify(expected))
+      throw new Error('Same-session scale changed unrelated imported state');
+    const scaled=await slice([155,165]);
+    if(scaled.regions.moved!==0||scaled.regions.original===0||
+       scaled.regionLayers.original<3||scaled.regionZSpanMm.original<6)
+      throw new Error('Scaled target lost its original XY region or vertical coverage');
 
     // An edit/undo sequence must not reuse the preceding slice or retain
     // stale placement state. Revert using the SAME private ABI and session.
@@ -103,7 +166,7 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
     // The original and restored placements must both be on the old cube,
     // while the intermediate slice must be at its shifted position.
     requireEditedCubeToolpathShift(restored,after);
-    for(const key of ['regions','regionLayers','regionZSpanMm']){
+    for(const key of ['regions','regionLayers','regionZSpanMm','widths']){
       if(JSON.stringify(restored[key])!==JSON.stringify(before[key]))
         throw new Error('Undo did not restore the original deposited 3D '+key);
     }
@@ -111,12 +174,13 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
       status:'PASS',source:'independent synthetic two-cube Core 3MF',
       imported3mfReslicedInSameSession:true,
       editUndoReslicedInSameSession:true,
+      centeredLocalXScaleReslicedInSameSession:true,
       noExternalStlFlattening:true,noSetObjects:true,
       temporaryNativeModelBuiltForEachSlice:true,
       persistentNativeModelMutation:false,
       source3mfMetadataFullyPreserved:false,
       nativeDesktopGcodeParity:false,printApproved:false,
-      before,after,restored,
+      before,after,scaled,restored,
     };
   } finally {
     await session.dispose();
