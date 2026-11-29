@@ -2364,6 +2364,115 @@ try {
         'retraction_minimum_travel'])delete record[key];
     console.log('PASS: native nullable filament travel threshold matches low/high machine controls');
 
+    // With wipe and Z-hop disabled, identify real deposition-height changes
+    // bracketed by pure-E retract and recovery, not by profile or layer tags.
+    const layerRetracts=code=>{
+      let xyzMode=null,eMode=null,e=0,f=NaN,pos={X:NaN,Y:NaN,Z:NaN};
+      let lastZ=NaN,trial=null;
+      const changes=[],eps=0.00001;
+      for(const line of code.split(/\r?\n/)){
+        const words=line.split(';')[0].trim().split(/\s+/),cmd=words[0].toUpperCase();
+        const args=Object.fromEntries(words.slice(1)
+          .filter(w=>/^[XYZEF][+-]?(?:\d+(?:\.\d*)?|\.\d+)$/i.test(w))
+          .map(w=>[w[0].toUpperCase(),Number(w.slice(1))]));
+        if(cmd==='G90'||cmd==='G91'){xyzMode=cmd;continue;}
+        if(cmd==='M82'||cmd==='M83'){eMode=cmd;continue;}
+        if(cmd==='G28'||cmd==='G92'){
+          if(cmd==='G28'||['X','Y','Z'].some(k=>Object.hasOwn(args,k))){
+            trial=null;lastZ=NaN;
+            for(const k of ['X','Y','Z'])if(cmd==='G28'||Object.hasOwn(args,k))
+              pos[k]=cmd==='G28'?NaN:args[k];
+          }
+          if(cmd==='G92'&&Object.hasOwn(args,'E'))e=args.E;
+          continue;
+        }
+        if(cmd==='G20'||cmd==='G93'||cmd==='G95'){trial=null;lastZ=NaN;continue;}
+        if(!['G0','G1','G2','G3'].includes(cmd))continue;
+        const prev={...pos};
+        for(const k of ['X','Y','Z'])if(Object.hasOwn(args,k))
+          pos[k]=xyzMode==='G90'?args[k]:xyzMode==='G91'?pos[k]+args[k]:NaN;
+        if(Object.hasOwn(args,'F'))f=args.F;
+        const xy=Math.hypot(pos.X-prev.X,pos.Y-prev.Y)>eps;
+        const spatial=['X','Y','Z'].some(k=>Object.hasOwn(args,k));
+        const de=Object.hasOwn(args,'E')?(eMode==='M83'?args.E:eMode==='M82'?args.E-e:NaN):0;
+        if(Object.hasOwn(args,'E'))e=eMode==='M83'?e+de:args.E;
+        if(!Number.isFinite(pos.Z)||!Number.isFinite(de)){trial=null;lastZ=NaN;continue;}
+        if(xy&&de>eps){
+          if(Number.isFinite(lastZ)&&pos.Z>lastZ+eps&&Math.abs(pos.Z-prev.Z)<eps)
+            changes.push({from:lastZ,to:pos.Z,pair:trial?.recovered&&trial.rise?trial:null});
+          lastZ=pos.Z;trial=null;continue;
+        }
+        if(!spatial&&cmd==='G1'&&de< -eps){
+          trial=Number.isFinite(lastZ)&&Math.abs(pos.Z-lastZ)<eps&&Number.isFinite(f)?
+            {length:-de,retractFeed:f,rise:false,recovered:false}:null;
+          continue;
+        }
+        if(!trial)continue;
+        if(de< -eps||pos.Z<lastZ-eps){trial=null;continue;}
+        if(pos.Z>lastZ+eps&&de===0&&!trial.recovered)trial.rise=true;
+        if(!spatial&&cmd==='G1'&&de>eps&&Number.isFinite(f)&&!trial.recovered){
+          trial.recovered=true;trial.recovery=de;trial.recoveryFeed=f;
+        }else if(de>eps)trial=null;
+      }
+      return changes;
+    };
+    const layerFixture='G90\nM83\nG1 X0 Y0 Z0.2\nG1 X1 E0.1\n';
+    for(const [tail,expected] of [
+      ['G1 E-0.8 F2400\nG1 Z0.4\nG1 E0.8 F2400\nG1 X2 E0.1',1],
+      ['G1 Z0.4\nG1 X2 E0.1',0],
+      ['G1 E-0.8 F2400\nG1 Z0.4\nG1 X2 E0.1',0],
+      ['G1 E-0.8 F2400\nG1 Z0.4\nG1 Z0.2\nG1 E0.8 F2400\nG1 X2 E0.1',0],
+      ['G1 E-0.8 F2400\nG1 E0.8 F2400\nG1 Z0.4\nG1 X2 E0.1',0],
+    ])assert.equal(layerRetracts(layerFixture+tail).filter(x=>x.pair).length,expected);
+    const lcKey='retract_when_changing_layer',lfKey='filament_retract_when_changing_layer';
+    const lcCases=[
+      {name:'machine off',machine:'0',parent:null,child:null,effective:'0'},
+      {name:'machine on',machine:'1',parent:null,child:null,effective:'1'},
+      {name:'inherit on',machine:'0',parent:'1',child:null,effective:'1'},
+      {name:'nil clears on',machine:'0',parent:'1',child:'nil',effective:'0'},
+      {name:'explicit off',machine:'1',parent:'1',child:'0',effective:'0'},
+      {name:'explicit on',machine:'0',parent:'0',child:'1',effective:'1'},
+    ];
+    const lcReport=[];
+    for(const test of lcCases){
+      rawOrca[0][lcKey]=['1'];
+      Object.assign(rawOrca[1],{[lcKey]:test.machine,retraction_length:'0.8',retraction_speed:'40',
+        deretraction_speed:'40',retraction_minimum_travel:'100',z_hop:'0',wipe:'0'});
+      for(const [record,value] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+        delete record[lfKey];if(value!==null)record[lfKey]=[value];
+      }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>await(await fetch(link.href)).text());
+      const changes=layerRetracts(code),pairs=changes.filter(x=>x.pair);
+      const matched=pairs.filter(({pair:p})=>Math.abs(p.length-0.8)<0.001&&
+        Math.abs(p.recovery-0.8)<0.001&&Math.abs(p.retractFeed-2400)<0.01&&Math.abs(p.recoveryFeed-2400)<0.01);
+      lcReport.push({...test,changes:changes.length,pairs:pairs.length,matched:matched.length,sample:pairs.slice(0,3)});
+      console.log('LAYER_CHANGE_RETRACTION '+JSON.stringify(lcReport.at(-1)));
+    }
+    await writeFile(parityDir+'/layer-change-retraction.json',JSON.stringify({
+      fixture:'same two STL; high travel threshold, no wipe or Z-hop; isolated localhost',
+      cases:lcReport,desktop_native_parity:false,printer_ready:false},null,2));
+    assert.ok(lcReport[0].changes>=10,'Expected actual deposition-height changes');
+    assert.ok(lcReport[1].pairs>=10&&lcReport[1].pairs>lcReport[0].pairs,'Machine layer toggle must increase actual paired layer retractions');
+    for(const test of lcReport){
+      const control=lcReport[Number(test.effective)];
+      assert.equal(test.changes,control.changes,'Layer change count mismatch');
+      assert.equal(test.pairs,control.pairs,'Effective layer-change toggle mismatch: '+JSON.stringify(test));
+      assert.equal(test.matched,test.pairs,'Layer retract/recovery amount or feed mismatch');
+    }
+    delete rawOrca[0][lcKey];
+    for(const key of [lcKey,'retraction_length','retraction_speed','deretraction_speed','retraction_minimum_travel','z_hop','wipe'])
+      delete rawOrca[1][key];
+    for(const record of rawOrca.slice(2,4))delete record[lfKey];
+    console.log('PASS: actual layer-change retract pairs match machine controls and nullable filament override');
+
+
 
     // Measure a bounded same-layer retract/travel/recover witness using
     // actual modal XYZ and E motion, not comments or Z option echoes.

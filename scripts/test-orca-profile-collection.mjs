@@ -1309,6 +1309,7 @@ console.log("PASS: exact nullable filament Z-hop mode inheritance and nil cleari
 {
   for(const [key,values,bad] of [
     ["filament_wipe",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
+    ["filament_retract_when_changing_layer",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
     ["filament_wipe_distance",["0.5","0","20","nil"],[["-1"],["20.01"],["1%"],[true]]],
   ]){
     const parent=profiles.map(p=>p.name==="Generic PLA @System"?{...p,[key]:[values[0]]}:p);
@@ -1342,3 +1343,18 @@ console.log("PASS: independent nullable filament wipe toggle and distance inheri
   }
 }
 console.log("PASS: nullable filament wipe percentage inheritance, explicit zero and nil");
+
+{
+  const key="retract_when_changing_layer";
+  const parent=profiles.map(p=>p.name==="base printer"?{...p,[key]:["1"]}:p);
+  assert.equal(result.machine.settings[key],undefined);
+  assert.deepEqual(resolve(parent,selection).machine.settings[key],["1"]);
+  for(const token of ["0","1"])for(const value of [token,[token]]){
+    const m=resolve(parent.map(p=>p.name===selection.machine?{...p,[key]:value}:p),selection).machine;
+    assert.deepEqual(m.settings[key],[token]);
+    assert.ok(!m.unsupported.includes(key));
+  }
+  for(const bad of ["nil","true",true,0,null,[],["0","1"],[["1"]],["nil"]])
+    assert.throws(()=>resolve(parent.map(p=>p.name===selection.machine?{...p,[key]:bad}:p),selection),/Invalid single-tool native/);
+}
+console.log("PASS: exact machine layer-change toggle inheritance and explicit zero");

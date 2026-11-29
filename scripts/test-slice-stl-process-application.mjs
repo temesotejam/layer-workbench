@@ -661,6 +661,7 @@ console.log("PASS: exact nullable filament Z-hop mode reaches init separately fr
   const preset={...selected,machine:{settings:{...selected.machine.settings,wipe:["1"],wipe_distance:["2"]}}};
   for(const [key,values,bad] of [
     ["filament_wipe",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
+    ["filament_retract_when_changing_layer",["1","0","nil"],[["true"],[true],[0],["2"],["NIL"]]],
     ["filament_wipe_distance",["0.5","0","20","nil"],[["-1"],["20.01"],["1%"],[true]]],
   ]){
     assert.equal(makeRestrictedInitConfig(preset)[key],undefined);
@@ -708,3 +709,23 @@ console.log("PASS: nullable filament wipe toggle and distance reach init without
   }
 }
 console.log("PASS: independent nullable filament wipe percent init validation");
+
+{
+  const key="retract_when_changing_layer", fk="filament_retract_when_changing_layer";
+  for(const token of ["0","1"]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,machine:{settings:{...selected.machine.settings,[key]:[token]}},
+      filament:{settings:{...selected.filament.settings,[fk]:["nil"]}}};
+    await sliceMultiStlWithEngine(engine,items,null,null,preset);
+    const init=calls.find(c=>c.name==="init").value;
+    assert.deepEqual(init[key],[token]);
+    assert.deepEqual(init[fk],["nil"]);
+  }
+  for(const bad of ["1",[],["0","1"],[true],[1],["true"],["nil"],[null]]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+      {...selected,machine:{settings:{...selected.machine.settings,[key]:bad}}}),/Invalid single-tool native/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: independent machine layer-change toggle reaches init; malformed values rejected");

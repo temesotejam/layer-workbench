@@ -74,6 +74,8 @@ function rawRepresentationHint(kind,key,native,restricted) {
   if(kind==="machine" && Array.isArray(restricted) && restricted.length===1){
     if(key==="wipe" && (native==="0"||native==="1") && restricted[0]===native)
       return "single-machine-wipe-bool-scalar-to-vector";
+    if(key==="retract_when_changing_layer" && (native==="0"||native==="1") && restricted[0]===native)
+      return "single-machine-layer-change-bool-scalar-to-vector";
     if((key==="retract_before_wipe"||key==="retract_after_wipe") &&
         typeof native==="string" && /^\d+(?:\.\d+)?%$/.test(native) &&
         Number(native.slice(0,-1))<=100 &&

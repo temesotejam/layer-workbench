@@ -226,10 +226,10 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       for(const [key,value] of Object.entries(rec)){
         if(type==="machine" && Object.hasOwn(MACHINE_RETRACTION_VECTORS,key)) {
           settings[key]=[validateNum(key,value,MACHINE_RETRACTION_VECTORS[key])];
-        }else if(type==="machine" && key==="wipe") {
+        }else if(type==="machine" && (key==="wipe"||key==="retract_when_changing_layer")) {
           // Pinned coBools: accept only the actual serialized single-slot tokens.
           const token=Array.isArray(value)&&value.length===1?value[0]:value;
-          if(token!=="0"&&token!=="1")throw new Error("Invalid single-tool native wipe toggle");
+          if(token!=="0"&&token!=="1")throw new Error("Invalid single-tool native "+(key==="wipe"?"wipe toggle":key));
           settings[key]=[token];
         }else if(type==="machine" && (key==="retract_before_wipe" || key==="retract_after_wipe")) {
           // Pinned coPercents: retain the explicit percent unit, never mm.
@@ -297,14 +297,14 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[token==="nil"?token:String(Number(token.slice(0,-1)))+"%"];
         unsupported.delete(key);
       }
-      const wipeKey="filament_wipe";
-      const wipeSource=[...chain].reverse().find(p=>Object.hasOwn(p,wipeKey));
-      if(wipeSource){
-        const raw=wipeSource[wipeKey];
+      for(const key of ["filament_wipe","filament_retract_when_changing_layer"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
         if(!Array.isArray(raw)||raw.length!==1||!["0","1","nil"].includes(raw[0]))
-          throw new Error("Invalid single-tool nullable filament wipe toggle");
-        settings[wipeKey]=[raw[0]];
-        unsupported.delete(wipeKey);
+          throw new Error("Invalid single-tool nullable filament "+(key==="filament_wipe"?"wipe toggle":key));
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
       }
       const hopTypeKey="filament_z_hop_types";
       const hopTypeSource=[...chain].reverse().find(p=>Object.hasOwn(p,hopTypeKey));

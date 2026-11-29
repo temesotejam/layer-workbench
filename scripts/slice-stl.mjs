@@ -148,9 +148,9 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_BOUNDS[key]);
     else if (Object.hasOwn(MACHINE_INIT_VECTORS,key))
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_VECTORS[key],true);
-    else if (key==="wipe") {
+    else if (key==="wipe"||key==="retract_when_changing_layer") {
       if(!Array.isArray(value)||value.length!==1||(value[0]!=="0"&&value[0]!=="1"))
-        throw new Error("Invalid single-tool native wipe toggle vector");
+        throw new Error("Invalid single-tool native "+(key==="wipe"?"wipe toggle":key)+" vector");
       machine[key]=[value[0]];
     } else if ((key==="retract_before_wipe" || key==="retract_after_wipe")) {
       const token=Array.isArray(value)&&value.length===1?value[0]:null;
@@ -189,9 +189,9 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(token!=="nil"&&(typeof token!=="string"||!/^\d+(?:\.\d+)?%$/.test(token)||Number(token.slice(0,-1))>100))
         throw new Error("Invalid single-tool nullable filament wipe percent: "+key);
       filament[key]=[token==="nil"?token:String(Number(token.slice(0,-1)))+"%"];
-    } else if (key==="filament_wipe") {
+    } else if (key==="filament_wipe"||key==="filament_retract_when_changing_layer") {
       if(!Array.isArray(value)||value.length!==1||!["0","1","nil"].includes(value[0]))
-        throw new Error("Invalid single-tool nullable filament wipe toggle");
+        throw new Error("Invalid single-tool nullable filament "+(key==="filament_wipe"?"wipe toggle":key));
       filament[key]=[value[0]];
     } else if (key==="filament_z_hop_types") {
       if(!Array.isArray(value)||value.length!==1||
