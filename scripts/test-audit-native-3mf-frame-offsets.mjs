@@ -100,6 +100,6 @@ for(const invalidBounds of [null,{min:[0,0,0],max:[-1,2,3]},
   {min:[0,0,0],max:[1,2,'3']}])
   assert.deepEqual(auditBounds(centered,[{...buildA,bounds:invalidBounds},buildB]),
     {frame:'unavailable',comparedInstances:0});
-assert.deepEqual(auditBounds(centered,[buildA,{...buildB,matrix:row(0,0,0)}]),
+assert.deepEqual(auditBounds(centered,[buildA,{...buildB,matrix:row(1,0,0)}]),
   {frame:'unavailable',comparedInstances:0});
 console.log('PASS: source-local bounds center hypothesis, immutable inputs and fail-closed invalid bounds');
