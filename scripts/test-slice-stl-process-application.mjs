@@ -752,3 +752,29 @@ console.log("PASS: independent machine layer-change toggle reaches init; malform
   }
 }
 console.log("PASS: machine and nullable filament restart compensation reach native init independently");
+
+{
+  const keys=["filament_retract_lift_above","filament_retract_lift_below"];
+  const machine={...selected.machine.settings,retract_lift_above:["5"],retract_lift_below:["10"]};
+  for(const [i,key] of keys.entries()){
+    assert.equal(makeRestrictedInitConfig(selected)[key],undefined);
+    for(const token of ["0","2.5","1000","nil"]){
+      const {engine,calls}=mockedEngine();
+      const preset={...selected,machine:{settings:machine},filament:{settings:{...selected.filament.settings,[key]:[token],[keys[1-i]]:["nil"]}}};
+      await sliceMultiStlWithEngine(engine,items,null,null,preset);
+      const init=calls.find(c=>c.name==="init").value;
+      assert.deepEqual(init[key],[token]);
+      assert.deepEqual(init[keys[1-i]],["nil"]);
+      assert.deepEqual(init.retract_lift_above,["5"]);
+      assert.deepEqual(init.retract_lift_below,["10"]);
+    }
+    for(const bad of ["0","nil",[],["0","1"],[["1"]],[null],[true],["-1"],["1000.01"],["1%"]]){
+      const invalid=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+        {...selected,filament:{settings:{...selected.filament.settings,[key]:bad}}}),
+        /Expected single-tool|Invalid restricted|outside diagnostic bounds/);
+      assert.equal(invalid.calls.length,0);
+    }
+  }
+}
+console.log("PASS: independent nullable filament lift gates reach native init");

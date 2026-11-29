@@ -2862,6 +2862,68 @@ try {
         'retraction_minimum_travel','z_hop','z_hop_types','retract_lift_above','retract_lift_below'])delete record[key];
     console.log('PASS: real same-layer Z-hop absolute height gates');
 
+    // Compare each effective filament gate to the earlier machine-only controls.
+    const liftGateKeys=['filament_retract_lift_above','filament_retract_lift_below'];
+    const filamentGateCases=[
+      {name:'absent',machine:[5,10],parent:null,child:null,effective:[5,10]},
+      {name:'inherited',machine:[0,0],parent:['5','10'],child:null,effective:[5,10]},
+      {name:'nil clears both',machine:[5,10],parent:['0','0'],child:['nil','nil'],effective:[5,10]},
+      {name:'zero overrides both',machine:[5,10],parent:['5','10'],child:['0','0'],effective:[0,0]},
+      {name:'independent lower nil',machine:[0,0],parent:['5','10'],child:['nil',null],effective:[0,10]},
+      {name:'independent upper nil',machine:[0,0],parent:['5','10'],child:[null,'nil'],effective:[5,0]},
+    ];
+    const filamentGateReport=[];
+    for(const test of filamentGateCases){
+      Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+        deretraction_speed:'40',retraction_minimum_travel:'0',z_hop:'0.4',
+        z_hop_types:'Normal Lift',retract_lift_above:String(test.machine[0]),retract_lift_below:String(test.machine[1])});
+      for(const [record,values] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+        for(const [i,key] of liftGateKeys.entries()){
+          delete record[key];
+          if(values&&values[i]!==null)record[key]=[values[i]];
+        }
+      }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>await(await fetch(link.href)).text());
+      const [above,below]=test.effective, observed=sameLayerHopWitness(code,true);
+      const away=observed.filter(v=>Math.abs(v.base-above)>0.002&&(!below||Math.abs(v.base-below)>0.002));
+      const enabled=away.filter(v=>v.base>=above&&(!below||v.base<=below));
+      const disabled=away.filter(v=>v.base<above||(below>0&&v.base>below));
+      filamentGateReport.push({...test,pairs:observed.length,enabled:enabled.length,
+        enabledMatched:enabled.filter(v=>Math.abs(v.height-0.4)<0.002).length,
+        disabled:disabled.length,disabledMatched:disabled.filter(v=>Math.abs(v.height)<0.002).length,
+        boundaryExcluded:observed.length-away.length});
+      console.log('FILAMENT_Z_HOP_HEIGHT_GATES '+JSON.stringify(filamentGateReport.at(-1)));
+    }
+    await writeFile(parityDir+'/filament-z-hop-height-gates.json',JSON.stringify({
+      fixture:'same-layer two synthetic STL models; localhost only',
+      cases:filamentGateReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of filamentGateReport){
+      assert.ok(test.enabled>=10,'Expected actual enabled lift witnesses');
+      assert.equal(test.enabledMatched,test.enabled,'Enabled filament lift must match 0.4 mm');
+      assert.equal(test.disabledMatched,test.disabled,'Disabled filament lift must remain zero');
+      assert.equal(test.pairs,gateReport[0].pairs,'Expected same number of paired travel witnesses');
+      const control=gateReport.find(v=>v.above===test.effective[0]&&v.below===test.effective[1]);
+      if(control){
+        for(const key of ['enabled','disabled','boundaryExcluded'])assert.equal(test[key],control[key],'Filament gate must match machine control: '+key);
+      }else{
+        assert.deepEqual(test.effective,[0,0]);
+        assert.equal(test.disabled,0,'Explicit zero must remove both limits');
+        assert.equal(test.boundaryExcluded,0);
+        assert.equal(test.enabled,test.pairs);
+      }
+    }
+    for(const record of rawOrca.slice(2,4))for(const key of liftGateKeys)delete record[key];
+    for(const key of ['retraction_length','retraction_speed','deretraction_speed','retraction_minimum_travel',
+      'z_hop','z_hop_types','retract_lift_above','retract_lift_below'])delete rawOrca[1][key];
+    console.log('PASS: actual nullable filament lift gates match machine controls');
+
     // The pinned writer emits either 8–128 rising G1 segments returning to
     // the original XY or a G17/G3 P1 full turn with nonzero I/J and rising Z.
     // Isolate the mode switch; normal-lift fallbacks are allowed.

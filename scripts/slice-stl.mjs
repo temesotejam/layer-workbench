@@ -106,6 +106,8 @@ const FILAMENT_RETRACTION_INIT_VECTORS=Object.freeze({
   // Pinned nullable coFloats; same local diagnostic bounds as machine threshold.
   filament_retraction_minimum_travel:[0,100],
   filament_retract_restart_extra:[0,2],
+  // Nullable absolute-Z lift gates; zero upper limit means unbounded.
+  filament_retract_lift_above:[0,1000],filament_retract_lift_below:[0,1000],
 });
 const PLATE_INIT_FIELDS=Object.freeze({
   "High Temp Plate":"hot_plate_temp",
