@@ -256,14 +256,9 @@ try {
       // A native centered mesh sees the viewer position of c=(10,10,10).
       // Delta of t+A*c cancels the fixed bed offset. Unlike the earlier
       // centered rotation, a viewer-origin rotation changes native t.
-      const localCenter=[10,10,10];
-      const viewerCenter=(m,axis)=>m[12+axis]+localCenter.reduce(
-        (sum,v,col)=>sum+m[4*col+axis]*v,0);
-      const bridged=original.slice();
-      for(let axis=0;axis<3;axis++){
-        for(let col=0;col<3;col++)bridged[4*axis+col]=viewerEdited[4*col+axis];
-        bridged[4*axis+3]+=viewerCenter(viewerEdited,axis)-viewerCenter(viewer,axis);
-      }
+      const {bridgeViewerCenteredTransform}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      const bridged=bridgeViewerCenteredTransform(original,viewer,viewerEdited,
+        {min:[0,0,0],max:[20,20,20]},[128,128,0]);
       if(Math.hypot(bridged[3]-original[3],bridged[7]-original[7])<1)
         throw new Error('Viewer-origin control did not distinguish the two pivots');
       const anchorFacets=geometryFor(p=>[90-(p[1]-90),90+(p[0]-90),p[2]]);

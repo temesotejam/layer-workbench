@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {bridgeViewerCenteredTransform} from './bridge-viewer-centered-transform.mjs';
+function runBridgeTests(bridge,assert){
+  // Local box center (2,-3,4), viewport offset (-128,-128,0).
+  // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
+  const b={min:[-1,-7,1],max:[5,1,7]};
+  const n=[2,0,0,104,0,3,0,71,0,0,4,21,0,0,0,1];
+  const v=[2,0,0,0,0,3,0,0,0,0,4,0,-28,-48,5,1];
+  const offset=[128,128,0];
+  const inputs=JSON.stringify([n,v,b,offset]);
+  const rot=[0,2,0,0,-3,0,0,0,0,0,4,0,-28,-48,5,1];
+  assert.deepEqual(bridge(n,v,v,b,offset),n);
+  assert.deepEqual(bridge(n,v,rot,b,offset),[0,-3,0,109,2,0,0,84,0,0,4,21,0,0,0,1]);
+  const shift=v.slice();shift[12]+=7;shift[13]-=9;shift[14]+=2;
+  assert.deepEqual(bridge(n,v,shift,b,offset),[2,0,0,111,0,3,0,62,0,0,4,23,0,0,0,1]);
+  const scale=v.slice();scale[0]=1;scale[5]=6;scale[10]=2;
+  assert.deepEqual(bridge(n,v,scale,b,offset),[1,0,0,102,0,6,0,62,0,0,2,13,0,0,0,1]);
+  const badLinear=n.slice();badLinear[0]=3;
+  const wrongNative=n.slice();wrongNative[3]+=1;
+  const singular=v.slice();singular[0]=0;
+  const shear=v.slice();shear[4]=1;
+  const reflection=v.slice();reflection[0]=-2;
+  const nan=v.slice();nan[0]=NaN;
+  const hole=v.slice();delete hole[0];
+  const perspective=v.slice();perspective[3]=0.1;
+  const overflow=v.slice();overflow[12]=100000;
+  const reversed={min:[5,-7,1],max:[-1,1,7]};
+  for(const args of [[badLinear,v,rot,b,offset],[wrongNative,v,rot,b,offset],
+    [n,v,rot,b,[0,0,0]],[n,v,singular,b,offset],[n,v,shear,b,offset],
+    [n,v,reflection,b,offset],[n,v,nan,b,offset],[n,v,hole,b,offset],
+    [n,v,perspective,b,offset],[n,v,overflow,b,offset],[n,v,rot,reversed,offset],
+    [n,v,rot,null,offset],[n,v,rot,b,null]]){
+    assert.throws(()=>bridge(...args));
+  }
+  assert.equal(JSON.stringify([n,v,b,offset]),inputs);
+}
+runBridgeTests(bridgeViewerCenteredTransform,assert);
+console.log('PASS: viewer centered transform bridge (identity, origin rotation, translation, local scale, invalid/mismatched input, immutability)');

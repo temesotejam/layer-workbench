@@ -18,6 +18,8 @@ on:
       - "scripts/test_compare_3mf_build_preservation.py"
       - "scripts/test-browser-3mf-native-edit.mjs"
       - "scripts/test-candidate-browser-3mf.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
       - "scripts/test-browser-3mf-private-instance-edit.mjs"
       - "scripts/diagnose-edited-3mf-toolpaths.mjs"
       - "scripts/test-diagnose-edited-3mf-toolpaths.mjs"
@@ -33,6 +35,8 @@ on:
       - "scripts/audit-native-3mf-world-facets.mjs"
       - "scripts/test-audit-native-3mf-world-facets.mjs"
       - "scripts/test-candidate-browser-3mf.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
       - "scripts/test-browser-3mf-private-instance-edit.mjs"
       - "scripts/diagnose-edited-3mf-toolpaths.mjs"
       - "scripts/test-diagnose-edited-3mf-toolpaths.mjs"
@@ -88,6 +92,7 @@ jobs:
           node --check scripts/test-browser-3mf-multiobject.mjs
           node scripts/test-audit-native-3mf-world-facets.mjs
           node --check scripts/test-candidate-browser-3mf.mjs
+          node scripts/test-bridge-viewer-centered-transform.mjs
           node --check scripts/test-browser-3mf-private-instance-edit.mjs
           node --check scripts/diagnose-edited-3mf-toolpaths.mjs
           node --check scripts/test-diagnose-edited-3mf-toolpaths.mjs
