@@ -63,6 +63,7 @@ const report=await inspectNative3mf(engine,file());
 assert.deepEqual(report,{plates:1,meshes:1,objects:1,instances:1,
   archiveBytes:archive.byteLength,schemaVersion:'0.7.0',relations:{
     ids:'unique',references:'unavailable',affineMatrices:'unavailable'},
+  viewerScope:'unspecified',
   placement:{spacing:'unavailable',comparedPairs:0},
   linear:{linear:'unavailable',comparedInstances:0},
   frameOffsets:{frame:'unavailable',comparedInstances:0},
@@ -136,6 +137,35 @@ assert.equal(geometryReport.worldGroups.partition,'unavailable',
   'One build cannot establish between-build facet separability');
 assert.ok(!JSON.stringify(geometryReport).includes('90'));
 assert.equal(geometryEngine.calls.at(-1),'dispose');
+// A matching subset of triangles must never be taken as original project
+// evidence after a browser-only edit or deleted/extra build.
+for(const [scope,options] of [
+  ['edited',{viewerBuildCount:1,viewerEdited:true}],
+  ['count-mismatch',{viewerBuildCount:0}],
+  ['count-mismatch',{viewerBuildCount:2}],
+]) {
+  const e=fakeEngine();
+  let conversions=0;
+  e.threeMfToStl=async()=>{conversions++;return singleStl;};
+  const result=await inspectNative3mf(e,file(),{
+    ...options,viewerFacets:[face],viewerFacetGroups:[[face]],
+    viewerAnchors:[[90,0,0]],viewerMatrices:localBuilds.map(b=>b.matrix),
+    viewerLocalBuilds:localBuilds,
+  });
+  assert.equal(result.viewerScope,scope);
+  assert.equal(result.instances,1);
+  for(const key of ['placement','linear','frameOffsets','boundsCenterOffsets',
+    'sharedMeshReframe','worldFacets','worldWinding','worldGroups'])
+    assert.deepEqual(result[key],report[key],key+' must be unavailable');
+  assert.equal(conversions,0);
+  assert.deepEqual(e.calls,['init','manifest','dispose']);
+}
+const original=await inspectNative3mf(geometryEngine,file(),{
+  viewerBuildCount:1,viewerEdited:false,viewerFacets:[face],
+});
+assert.equal(original.viewerScope,'original-count');
+assert.equal(original.worldFacets.facets,'consistent');
+
 const incompatible=await inspectNative3mf(geometryEngine,file(),{
   viewerFacets:[[[91,90,0],[111,90,0],[91,110,0]]],
 });

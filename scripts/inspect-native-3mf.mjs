@@ -10,7 +10,7 @@ import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,auditNative3mfW
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
 export const MAX_INSPECT_3MF_BYTES = 8 * 1024 * 1024;
 
-export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerMatrices=null,viewerFacets=null,viewerFacetGroups=null,viewerLocalBuilds=null}={}) {
+export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerMatrices=null,viewerFacets=null,viewerFacetGroups=null,viewerLocalBuilds=null,viewerBuildCount=null,viewerEdited=false}={}) {
   if (!engine || typeof engine.createSession !== 'function')
     throw new Error('A compatible local WASM engine is required.');
   if (!file || !/\.3mf$/i.test(file.name ?? '') || !Number.isSafeInteger(file.size) ||
@@ -42,6 +42,16 @@ export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerM
         throw new Error('Native ' + name + ' manifest is empty, malformed, or exceeds the diagnostic limit.');
       counts[name] = items.length;
     }
+    // The native archive is ORIGINAL. A browser-only edit or removal must
+    // not produce a misleading parity result against that original archive.
+    // Callers supplying viewer geometry without a count (standalone probes)
+    // retain their existing explicit witness contract.
+    const viewerScope=viewerEdited!==false ? 'edited' :
+      viewerBuildCount===null ? 'unspecified' :
+      viewerBuildCount===counts.instances ? 'original-count' : 'count-mismatch';
+    if (viewerScope==='edited' || viewerScope==='count-mismatch') {
+      viewerAnchors=viewerMatrices=viewerFacets=viewerFacetGroups=viewerLocalBuilds=null;
+    }
     // The converter flattens native geometry. Compare actual triangles, not
     // translation pivots; absence/failure is explicitly unavailable. Only
     // enable the extra conversion when the caller has bounded viewer facets.
@@ -61,7 +71,7 @@ export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerM
     }
     // Do not return arbitrary manifest metadata, paths, profiles, or user IDs.
     return Object.freeze({...counts, archiveBytes: bytes.byteLength, schemaVersion:'0.7.0',
-      relations:auditNative3mfRelations(manifest),
+      relations:auditNative3mfRelations(manifest),viewerScope,
       placement:auditNative3mfAnchorSpacing(manifest.instances,viewerAnchors),
       linear:auditNative3mfLinearParity(manifest.instances,viewerMatrices),
       frameOffsets:auditNative3mfFrameOffsets(manifest.instances,viewerMatrices),

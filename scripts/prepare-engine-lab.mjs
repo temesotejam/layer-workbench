@@ -209,7 +209,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       const selectedEntries = getEntries().filter(entry =>
         entry.format === "3mf" && entry.file === selected.file);
       const viewerMatrices = [];
-       const viewerAnchors = selectedEntries.map(entry => {
+      const viewerAnchors = selectedEntries.map(entry => {
         entry.object.updateMatrixWorld(true);
         const m = Array.from(entry.object.matrixWorld.elements);
         viewerMatrices.push(m);
@@ -217,6 +217,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       });
       const geometry=collectUnedited3mfWorldFacets(selectedEntries);
       const report = await inspectNative3mf(loaded.engine, selected.file, {
+        viewerBuildCount:selectedEntries.length,
+        viewerEdited:selectedEntries.some(entry=>entry.modified!==false),
         viewerAnchors,viewerMatrices,viewerFacets:geometry?.facets??null,
         viewerFacetGroups:geometry?.groups??null,
         viewerLocalBuilds:collectUnedited3mfLocalBuilds(selectedEntries,geometry),
@@ -228,6 +230,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         " plates. Browser build items: " + visible + ". " +
         (countMatch ? "Counts agree (transforms and settings NOT verified)." :
           "COUNT MISMATCH: do not assume native/viewer hierarchy matches.") +
+        (report.viewerScope==="edited" ? " Viewer comparisons unavailable: browser-only edits; native archive is original." :
+          report.viewerScope==="count-mismatch" ? " Viewer comparisons unavailable: build count differs from native original." : "") +
         " Native manifest relations: IDs " + report.relations.ids +
         ", links " + report.relations.references + ", affine matrices " +
         report.relations.affineMatrices + ". Native/viewer anchor spacing: " +
