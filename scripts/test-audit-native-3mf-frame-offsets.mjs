@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {auditNative3mfFrameOffsets as audit} from './audit-native-3mf-frame-offsets.mjs';
+import {auditNative3mfFrameOffsets as audit, auditNative3mfBoundsCenterOffsets as auditBounds} from './audit-native-3mf-frame-offsets.mjs';
 const row=(x,y,z,angle=0,sx=1,sy=1)=>{
   const c=Math.cos(angle),s=Math.sin(angle);
   return [sx*c,-sy*s,0,x,sx*s,sy*c,0,y,0,0,1,z,0,0,0,1];
@@ -75,3 +75,31 @@ assert.ok(Object.isFrozen(report));
 assert.ok(!JSON.stringify(report).includes('90') && !JSON.stringify(report).includes('38'),
   'Do not disclose real file coordinates in diagnostics');
 console.log('PASS: affine frame offsets with uniquely anchored shared translations, repeated transforms, ambiguous placements and mismatches');
+
+const bounds=(min,max)=>({min,max});
+const buildA={matrix:vA,bounds:bounds([0,0,0],[20,20,20])};
+const buildB={matrix:vB,bounds:bounds([0,0,0],[10,15,25])};
+const centered=n([row(90+1.5*Math.cos(Math.PI/6)*10-0.75*Math.sin(Math.PI/6)*10,
+  90+1.5*Math.sin(Math.PI/6)*10+0.75*Math.cos(Math.PI/6)*10,10,Math.PI/6,1.5,0.75),
+  row(155,97.5,12.5)]);
+const before=JSON.stringify([centered,buildA,buildB]);
+assert.deepEqual(auditBounds(centered,[buildB,buildA]),{frame:'common-offset',comparedInstances:2});
+assert.deepEqual(auditBounds(centered,[{...buildA,bounds:buildB.bounds},
+  {...buildB,bounds:buildA.bounds}]),{frame:'instance-dependent',comparedInstances:2});
+assert.equal(JSON.stringify([centered,buildA,buildB]),before,'Bounds audit must not mutate inputs');
+const identityBuildA={matrix:sameViewer[0],bounds:buildA.bounds};
+const identityBuildB={matrix:vB,bounds:buildB.bounds};
+const identityCentered=n([row(100,100,10),row(155,97.5,12.5)]);
+assert.deepEqual(auditBounds(identityCentered,[identityBuildB,identityBuildA]),
+  {frame:'common-offset',comparedInstances:2});
+const shifted=col(row(-45,-35,-11));
+assert.deepEqual(auditBounds(identityCentered,[{matrix:shifted,bounds:bounds([7,-3,11],[27,17,31])},
+  identityBuildB]),{frame:'common-offset',comparedInstances:2});
+for(const invalidBounds of [null,{min:[0,0,0],max:[-1,2,3]},
+  {min:[0,0,0],max:[1,2,Infinity]},{min:[0,0],max:[1,2,3]},
+  {min:[0,0,0],max:[1,2,'3']}])
+  assert.deepEqual(auditBounds(centered,[{...buildA,bounds:invalidBounds},buildB]),
+    {frame:'unavailable',comparedInstances:0});
+assert.deepEqual(auditBounds(centered,[buildA,{...buildB,matrix:row(1,0,0)}]),
+  {frame:'unavailable',comparedInstances:0});
+console.log('PASS: source-local bounds center hypothesis, immutable inputs and fail-closed invalid bounds');

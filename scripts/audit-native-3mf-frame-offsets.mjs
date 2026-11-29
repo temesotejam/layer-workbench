@@ -115,3 +115,28 @@ export function auditNative3mfFrameOffsets(nativeInstances, viewerMatrices,
   return Object.freeze({frame:commonMappings===1?'common-offset':'ambiguous',
     comparedInstances:commonMappings===1?n:0});
 }
+
+// Test the local mesh bounding-box center hypothesis without modifying any
+// original matrix, native instance, or mesh. Bounds must be in the source
+// mesh's local mm coordinates, paired with its build item by the caller.
+// Unsupported/missing bounds fail closed; this is not a native identity map.
+export function auditNative3mfBoundsCenterOffsets(nativeInstances, viewerBuilds,
+    translationToleranceMm=0.05, linearTolerance=1e-5) {
+  if (!Array.isArray(viewerBuilds) || viewerBuilds.length<2 || viewerBuilds.length>64)
+    return unavailable;
+  const corrected=[];
+  for (const build of viewerBuilds) {
+    const m=build?.matrix, lo=build?.bounds?.min, hi=build?.bounds?.max;
+    if (!affine(m,true) || !Array.isArray(lo) || !Array.isArray(hi) ||
+        lo.length!==3 || hi.length!==3 ||
+        ![...lo,...hi].every(finite) || lo.some((v,i)=>v>hi[i]))
+      return unavailable;
+    const center=lo.map((v,i)=>(v+hi[i])/2);
+    const out=m.slice();
+    for(let axis=0;axis<3;axis++)
+      out[12+axis]+=m[axis]*center[0]+m[4+axis]*center[1]+m[8+axis]*center[2];
+    if(!affine(out,true)) return unavailable;
+    corrected.push(out);
+  }
+  return auditNative3mfFrameOffsets(nativeInstances,corrected,translationToleranceMm,linearTolerance);
+}
