@@ -1358,3 +1358,27 @@ console.log("PASS: nullable filament wipe percentage inheritance, explicit zero 
     assert.throws(()=>resolve(parent.map(p=>p.name===selection.machine?{...p,[key]:bad}:p),selection),/Invalid single-tool native/);
 }
 console.log("PASS: exact machine layer-change toggle inheritance and explicit zero");
+
+{
+  const key="retract_restart_extra", fk="filament_retract_restart_extra";
+  const parent=profiles.map(p=>p.name==="base printer"?{...p,[key]:["0.2"]}:
+    p.name==="Generic PLA @System"?{...p,[fk]:["0.3"]}:p);
+  assert.equal(result.machine.settings[key],undefined);
+  assert.equal(result.filament.settings[fk],undefined);
+  assert.deepEqual(resolve(parent,selection).machine.settings[key],["0.2"]);
+  assert.deepEqual(resolve(parent,selection).filament.settings[fk],["0.3"]);
+  const machine=value=>resolve(parent.map(p=>p.name===selection.machine?{...p,[key]:value}:p),selection).machine;
+  const filament=value=>resolve(parent.map(p=>p.name===selection.filament?{...p,[fk]:value}:p),selection).filament;
+  for(const token of ["0","0.25","2"]){
+    for(const value of [token,[token]])assert.deepEqual(machine(value).settings[key],[token]);
+    assert.deepEqual(filament([token]).settings[fk],[token]);
+    assert.ok(!machine(token).unsupported.includes(key));
+    assert.ok(!filament([token]).unsupported.includes(fk));
+  }
+  assert.deepEqual(filament(["nil"]).settings[fk],["nil"]);
+  for(const value of ["-0.1","2.01","1%",true,null,[],["0","1"],[["1"]],["nil"]])
+    assert.throws(()=>machine(value),/Invalid|test limits|Multi-extruder/);
+  for(const value of ["0.2","nil",[],["0","1"],[["1"]],[null],[true],["-0.1"],["2.01"],["1%"]])
+    assert.throws(()=>filament(value),/Invalid|test limits|Expected single-tool/);
+}
+console.log("PASS: bounded machine and nullable filament restart compensation inheritance");

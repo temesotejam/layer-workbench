@@ -63,7 +63,7 @@ function rawRepresentationHint(kind,key,native,restricted) {
   // scalar-to-vector equivalence rule. Keep raw differences in the audit.
   const machineVectors={retraction_length:[0,10],retraction_speed:[1,100],
     deretraction_speed:[0,100],retraction_minimum_travel:[0,100],z_hop:[0,5],
-    travel_slope:[1,90],retract_lift_above:[0,1000],retract_lift_below:[0,1000],wipe_distance:[0,20]};
+    travel_slope:[1,90],retract_lift_above:[0,1000],retract_lift_below:[0,1000],wipe_distance:[0,20],retract_restart_extra:[0,2]};
   if(kind==="machine" && Object.hasOwn(machineVectors,key) &&
       numeric(native) && Number(native)>=machineVectors[key][0] &&
       Number(native)<=machineVectors[key][1] && Array.isArray(restricted) &&

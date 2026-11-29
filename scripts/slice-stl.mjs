@@ -80,6 +80,8 @@ const MACHINE_INIT_VECTORS=Object.freeze({
   retraction_length:[0,10],retraction_speed:[1,100],deretraction_speed:[0,100],
   // Pinned coFloats in mm; zero is an explicit threshold, not absence.
   retraction_minimum_travel:[0,100],
+  // Nonnegative restart compensation only; local diagnostic limit in mm.
+  retract_restart_extra:[0,2],
   z_hop:[0,5],travel_slope:[1,90],
   // Absolute Z in mm, locally bounded; zero below means no upper limit.
   retract_lift_above:[0,1000],retract_lift_below:[0,1000],
@@ -103,6 +105,7 @@ const FILAMENT_RETRACTION_INIT_VECTORS=Object.freeze({
   filament_wipe_distance:[0,20],
   // Pinned nullable coFloats; same local diagnostic bounds as machine threshold.
   filament_retraction_minimum_travel:[0,100],
+  filament_retract_restart_extra:[0,2],
 });
 const PLATE_INIT_FIELDS=Object.freeze({
   "High Temp Plate":"hot_plate_temp",

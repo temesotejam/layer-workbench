@@ -729,3 +729,26 @@ console.log("PASS: independent nullable filament wipe percent init validation");
   }
 }
 console.log("PASS: independent machine layer-change toggle reaches init; malformed values rejected");
+
+{
+  const key="retract_restart_extra", fk="filament_retract_restart_extra";
+  for(const token of ["0","0.25","2","nil"]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,machine:{settings:{...selected.machine.settings,[key]:["0.2"]}},
+      filament:{settings:{...selected.filament.settings,[fk]:[token]}}};
+    await sliceMultiStlWithEngine(engine,items,null,null,preset);
+    const init=calls.find(c=>c.name==="init").value;
+    assert.deepEqual(init[key],["0.2"]);
+    assert.deepEqual(init[fk],[token]);
+  }
+  for(const [family,k] of [["machine",key],["filament",fk]]){
+    for(const bad of ["0.2",[],["0","1"],[["1"]],[null],[true],["-0.1"],["2.01"],["1%"]]){
+      const invalid=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,
+        {...selected,[family]:{settings:{...selected[family].settings,[k]:bad}}}),
+        /Expected single-tool|Invalid restricted|outside diagnostic bounds/);
+      assert.equal(invalid.calls.length,0);
+    }
+  }
+}
+console.log("PASS: machine and nullable filament restart compensation reach native init independently");
