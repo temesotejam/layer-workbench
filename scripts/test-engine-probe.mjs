@@ -3040,6 +3040,70 @@ try {
       'retraction_minimum_travel','z_hop','z_hop_types','travel_slope'])delete rawOrca[1][key];
     console.log('PASS: actual Auto Lift flat-wall slope witness; overhang selection not verified');
 
+    // Compare nullable filament Spiral/Auto modes with real machine-only
+    // controls above on the exact same two-STL flat-wall fixture.
+    const filamentAdvancedLiftCases=[
+      {name:'inherited linear spiral',machine:'Normal Lift',parent:'Spiral Lift',child:null,mode:'Spiral Lift',arcMode:'disabled'},
+      {name:'inherited arc spiral',machine:'Normal Lift',parent:'Spiral Lift',child:null,mode:'Spiral Lift',arcMode:'enabled'},
+      {name:'nil restores machine spiral',machine:'Spiral Lift',parent:'Normal Lift',child:'nil',mode:'Spiral Lift',arcMode:'enabled'},
+      {name:'child selects auto',machine:'Normal Lift',parent:'Spiral Lift',child:'Auto Lift',mode:'Auto Lift',arcMode:'enabled'},
+      {name:'nil restores machine auto',machine:'Auto Lift',parent:'Spiral Lift',child:'nil',mode:'Auto Lift',arcMode:'enabled'},
+    ];
+    const filamentAdvancedLiftReport=[];
+    try {
+      for(const test of filamentAdvancedLiftCases){
+        Object.assign(rawOrca[1],{retraction_length:'0.8',retraction_speed:'40',
+          deretraction_speed:'40',retraction_minimum_travel:'0',z_hop:'0.4',
+          z_hop_types:test.machine,travel_slope:String(test.mode==='Auto Lift'?autoAngle:15)});
+        for(const [record,value] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+          delete record.filament_z_hop_types;
+          if(value!==null)record.filament_z_hop_types=[value];
+        }
+        rawOrca[5].enable_arc_fitting=test.arcMode;
+        await uploadRawOrca();
+        await prepare.locator('#lab-slice').click();
+        await prepare.waitForFunction(()=>{
+          const status=document.querySelector('#lab-status')?.textContent||'';
+          return status.startsWith('PASS:')||status.startsWith('FAILED');
+        },null,{timeout:120000});
+        assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+        const code=await prepare.locator('#lab-download').evaluate(async link=>
+          await(await fetch(link.href)).text());
+        const observed=sameLayerHopWitness(code,true);
+        const positive=observed.filter(v=>v.height>0.001);
+        const matching=positive.filter(v=>Math.abs(v.height-0.4)<0.002);
+        const report={...test,pairs:observed.length,positive:positive.length,matchingHeight:matching.length};
+        let control;
+        if(test.mode==='Spiral Lift'){
+          Object.assign(report,{linear:matching.filter(v=>v.spiralLinear).length,
+            arcs:matching.filter(v=>v.spiralArcs>0).length,
+            otherRise:matching.filter(v=>v.otherRise>0).length});
+          control=spiralReport.find(v=>v.arcMode===test.arcMode);
+        }else{
+          Object.assign(report,{configuredSlope:0,otherSlope:0,spiral:0,vertical:0,unclassified:0});
+          for(const v of matching)report[classifyAutoRise(v)]++;
+          assert.equal(matching.filter(v=>v.spiralLinear).length,0);
+          control=autoReport;
+        }
+        filamentAdvancedLiftReport.push(report);
+        console.log('FILAMENT_ADVANCED_LIFT_MOTION '+JSON.stringify(report));
+        assert.ok(control&&control.positive>=10,'Expected nonempty machine control');
+        for(const key of Object.keys(control).filter(k=>k!=='arcMode'&&k!=='angle'))
+          assert.equal(report[key],control[key],test.name+' differs from machine control: '+key);
+      }
+    } finally {
+      for(const record of rawOrca.slice(2,4))delete record.filament_z_hop_types;
+      delete rawOrca[5].enable_arc_fitting;
+      for(const key of ['retraction_length','retraction_speed','deretraction_speed',
+        'retraction_minimum_travel','z_hop','z_hop_types','travel_slope'])delete rawOrca[1][key];
+      await writeFile(parityDir+'/filament-advanced-lift-motion.json',JSON.stringify({
+        fixture:'same-layer two synthetic STL models; localhost only',
+        cases:filamentAdvancedLiftReport,overhang_selection_verified:false,
+        desktop_native_parity:false,printer_ready:false},null,2));
+    }
+    console.log('PASS: actual nullable filament Spiral and Auto Lift match machine controls');
+
+
 
 
     // Observe negative E during real XY motion; comments alone are not a witness.
