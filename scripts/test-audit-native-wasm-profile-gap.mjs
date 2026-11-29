@@ -133,7 +133,7 @@ function machineVectorAudit(key,native,forwarded){
 }
 for(const [key,lo,hi] of [["retraction_length",0,10],["retraction_speed",1,100],
   ["deretraction_speed",0,100],["retraction_minimum_travel",0,100],["z_hop",0,5],
-  ["travel_slope",1,90],["retract_lift_above",0,1000],["retract_lift_below",0,1000],["wipe_distance",0,20]]){
+  ["travel_slope",1,90],["retract_lift_above",0,1000],["retract_lift_below",0,1000],["wipe_distance",0,20],["retract_restart_extra",0,2]]){
   for(const n of [lo,hi]){
     const audit=machineVectorAudit(key,String(n),[String(n)]);
     assert.ok(audit.families.machine.raw_value_difference_shapes.some(v=>

@@ -59,7 +59,7 @@ console.log("Confirmed native nozzle temperature:",resolved.settings.nozzle_temp
 console.log("Confirmed native inherited flow ratio:",JSON.stringify(resolved.settings.filament_flow_ratio));
 console.log("Unsupported official fields across selected chain:",resolved.unsupported.length);
 
-for(const key of ["filament_retraction_length","filament_retraction_speed","filament_deretraction_speed"]){
+for(const key of ["filament_retraction_length","filament_retraction_speed","filament_deretraction_speed","filament_retract_restart_extra"]){
   assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
     [["nil"],undefined,undefined],"Pinned official nullable inheritance "+key);
   for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){

@@ -2471,6 +2471,56 @@ try {
       delete rawOrca[1][key];
     for(const record of rawOrca.slice(2,4))delete record[lfKey];
     console.log('PASS: actual layer-change retract pairs match machine controls and nullable filament override');
+    
+    // Reuse the actual deposition-height witness with high travel threshold
+    // and no lift/wipe; separate recovery extra from the negative E amount.
+    const extraKey='retract_restart_extra', extraFilament='filament_retract_restart_extra';
+    const extraCases=[
+      {name:'machine zero',machine:'0',parent:null,child:null,extra:0},
+      {name:'machine positive',machine:'0.2',parent:null,child:null,extra:0.2},
+      {name:'inherit filament',machine:'0.2',parent:'0.3',child:null,extra:0.3},
+      {name:'nil clears',machine:'0.2',parent:'0.3',child:'nil',extra:0.2},
+      {name:'explicit zero',machine:'0.2',parent:'0.3',child:'0',extra:0},
+    ];
+    const extraReport=[];
+    for(const test of extraCases){
+      rawOrca[0][extraKey]=['0.1'];
+      Object.assign(rawOrca[1],{[extraKey]:test.machine,retract_when_changing_layer:'1',
+        retraction_length:'0.8',retraction_speed:'40',deretraction_speed:'40',
+        retraction_minimum_travel:'100',z_hop:'0',wipe:'0'});
+      for(const [record,value] of [[rawOrca[2],test.parent],[rawOrca[3],test.child]]){
+        delete record[extraFilament];if(value!==null)record[extraFilament]=[value];
+      }
+      await uploadRawOrca();
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const status=document.querySelector('#lab-status')?.textContent||'';
+        return status.startsWith('PASS:')||status.startsWith('FAILED');
+      },null,{timeout:120000});
+      assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+      const code=await prepare.locator('#lab-download').evaluate(async link=>await(await fetch(link.href)).text());
+      const changes=layerRetracts(code),pairs=changes.filter(x=>x.pair);
+      const matched=pairs.filter(({pair:p})=>Math.abs(p.length-0.8)<0.001&&
+        Math.abs(p.recovery-(0.8+test.extra))<0.001&&
+        Math.abs(p.retractFeed-2400)<0.01&&Math.abs(p.recoveryFeed-2400)<0.01);
+      extraReport.push({...test,changes:changes.length,pairs:pairs.length,matched:matched.length,sample:pairs.slice(0,3)});
+      console.log('RETRACTION_RESTART_EXTRA '+JSON.stringify(extraReport.at(-1)));
+    }
+    await writeFile(parityDir+'/retraction-restart-extra.json',JSON.stringify({
+      fixture:'same two STL; forced layer retraction; no wipe/lift; localhost only',
+      cases:extraReport,desktop_native_parity:false,printer_ready:false},null,2));
+    for(const test of extraReport){
+      assert.equal(test.changes,lcReport[1].changes,'Deposition-height count must match prior control');
+      assert.equal(test.pairs,lcReport[1].pairs,'All layer retraction pairs must be retained');
+      assert.ok(test.pairs>=10,'Expected real retract/recovery pairs');
+      assert.equal(test.matched,test.pairs,'Restart compensation must affect recovery only: '+JSON.stringify(test));
+    }
+    delete rawOrca[0][extraKey];
+    for(const key of [extraKey,'retract_when_changing_layer','retraction_length','retraction_speed',
+      'deretraction_speed','retraction_minimum_travel','z_hop','wipe'])delete rawOrca[1][key];
+    for(const record of rawOrca.slice(2,4))delete record[extraFilament];
+    console.log('PASS: actual restart compensation changes recovery E only, including filament inheritance and nil');
+
 
 
 
