@@ -135,7 +135,7 @@ try {
   // Only the test harness relays matrices to the private engine session;
   // the application still has no native editing or 3MF slicing route.
   const prepare=await browser.newPage({viewport:{width:1440,height:900}});
-  let prepareBefore,prepareAfter,prepareRotated,prepareRestored;
+  let prepareBefore,prepareAfter,prepareRotated,prepareRestored,prepareScaled,prepareUndo,prepareRedo,prepareFinalUndo;
   try {
     const response=await prepare.goto(base+'?engineLab=1',{waitUntil:'domcontentloaded'});
     assert.equal(response?.status(),200);
@@ -188,13 +188,35 @@ try {
     assert.deepEqual(prepareRestored.map(item=>item.buildIndex),[1,2]);
     assert.ok(prepareRestored[1].buildWorldMatrix.every((v,i)=>
       Math.abs(v-prepareBefore[1].buildWorldMatrix[i])<1e-5),'Prepare rotation restore must return original matrix');
+    // Exercise the real history buttons after one local-axis scale change.
+    assert.ok(Math.abs(Number(await prepare.locator('#transform-sx').inputValue())-1.5)<0.01);
+    await prepare.locator('#transform-sx').fill('0.75');
+    await prepare.locator('#transform-sx').press('Tab');
+    prepareScaled=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const expectedScale=prepareBefore[1].buildWorldMatrix.map((v,i)=>i<3?v*0.5:v);
+    const checkHistoryMatrix=(snapshot,expected,label)=>{
+      assert.deepEqual(snapshot.map(item=>item.buildIndex),[1,2],label+' build order');
+      assert.deepEqual(snapshot[0],prepareBefore[0],label+' sibling');
+      assert.ok(snapshot[1].buildWorldMatrix.every((v,i)=>Math.abs(v-expected[i])<1e-5),
+        label+' target world matrix');
+    };
+    checkHistoryMatrix(prepareScaled,expectedScale,'Prepare local X half-scale');
+    await prepare.locator('#undo-viewer').click();
+    prepareUndo=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    checkHistoryMatrix(prepareUndo,prepareBefore[1].buildWorldMatrix,'Prepare Undo');
+    await prepare.locator('#redo-viewer').click();
+    prepareRedo=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    checkHistoryMatrix(prepareRedo,expectedScale,'Prepare Redo');
+    await prepare.locator('#undo-viewer').click();
+    prepareFinalUndo=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    checkHistoryMatrix(prepareFinalUndo,prepareBefore[1].buildWorldMatrix,'Prepare final Undo');
     assert.equal(await prepare.locator('#lab-slice').isDisabled(),true);
   } finally {await prepare.close();}
   // First affine edit control beyond the translation-only cube pair:
   // select the rotated source resource by its unique linear block, never
   // by manifest order. Only world X translation changes. Independent
   // source facets (reversed build order) remain the geometry oracle.
-  const affineEdit=await page.evaluate(async ({archive,facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored})=>{
+  const affineEdit=await page.evaluate(async ({archive,facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored,prepareScaled,prepareUndo,prepareRedo,prepareFinalUndo})=>{
     if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -359,13 +381,43 @@ try {
       const restored=await probe(restoreMatrix,facets);
       // Keep the existing exact-original-matrix restoration control too.
       const exactRestored=await probe(original,facets);
+      // Independent source-facet oracle: halve the local X coordinate
+      // about the original viewer build origin (90,90), not native center.
+      const anchorScaleFacets=geometryFor(p=>{
+        const x=p[0]-90,y=p[1]-90;
+        const u=0.5*(c*x+s*y),v=-s*x+c*y;
+        return [90+c*u-s*v,90+s*u+c*v,p[2]];
+      });
+      const relay=async (previous,next,oracle)=>{
+        const live=(await session.getManifest()).instances.find(item=>item.id===target.id);
+        const m=bridgeViewerCenteredTransform(live.transform.matrix,previous[1].buildWorldMatrix,
+          next[1].buildWorldMatrix,builds[1].bounds,frame);
+        return {matrix:m,evidence:await probe(m,oracle)};
+      };
+      const viewerScale=await relay(prepareRestored,prepareScaled,anchorScaleFacets);
+      const wrongScaleMatrix=viewerScale.matrix.slice();
+      for(const k of [3,7,11])wrongScaleMatrix[k]=original[k];
+      if(Math.hypot(viewerScale.matrix[3]-original[3],viewerScale.matrix[7]-original[7])<1)
+        throw new Error('Scale pivot control must distinguish viewer origin from native center');
+      const wrongScalePivot=await probe(wrongScaleMatrix,anchorScaleFacets);
+      await apply(viewerScale.matrix);
+      const viewerUndo=await relay(prepareScaled,prepareUndo,facets);
+      const viewerRedo=await relay(prepareUndo,prepareRedo,anchorScaleFacets);
+      const viewerFinalUndo=await relay(prepareRedo,prepareFinalUndo,facets);
+      for(const restoredMatrix of [viewerUndo.matrix,viewerFinalUndo.matrix]){
+        if(!restoredMatrix.every((v,i)=>Math.abs(v-original[i])<1e-5))
+          throw new Error('Actual Prepare Undo must recover original native matrix');
+      }
+      if(!viewerRedo.matrix.every((v,i)=>Math.abs(v-viewerScale.matrix[i])<1e-5))
+        throw new Error('Actual Prepare Redo must recover scaled native matrix');
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
         rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,exactRestored,
-        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,actualPrepareRotationVerified:true,siblingManifestUnchanged:true,strictRejected,
+        viewerScale:viewerScale.evidence,viewerUndo:viewerUndo.evidence,viewerRedo:viewerRedo.evidence,viewerFinalUndo:viewerFinalUndo.evidence,wrongScalePivot,
+        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,actualPrepareRotationVerified:true,actualPrepareScaleHistoryVerified:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
-  },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored});
+  },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored,prepareScaled,prepareUndo,prepareRedo,prepareFinalUndo});
   await writeFile('parity-output/private-rotated-translation.json',JSON.stringify(affineEdit,null,2)+'\n');
   console.log('NATIVE_3MF_ROTATED_PRIVATE_TRANSLATION '+JSON.stringify(affineEdit));
   assert.deepEqual(affineEdit.edited,{facets:'consistent',comparedTriangles:24},
@@ -388,6 +440,16 @@ try {
   }
 
   console.log('PASS: actual numeric Prepare rotation and reverse edit -> private WASM centered bridge -> independent 24-facet geometry (test harness only)');
+  assert.equal(affineEdit.actualPrepareScaleHistoryVerified,true);
+  assert.equal(affineEdit.wrongScalePivot.geometry.facets,'mismatch','Native center must not match viewer-origin scale');
+  for(const operation of ['viewerScale','viewerUndo','viewerRedo','viewerFinalUndo']){
+    const evidence=affineEdit[operation];
+    assert.deepEqual(evidence.geometry,{facets:'consistent',comparedTriangles:24},
+      operation+' must match independent source geometry and retain sibling');
+    assert.equal(evidence.unchangedControl.facets,['viewerUndo','viewerFinalUndo'].includes(operation)?'consistent':'mismatch');
+    assert.equal(evidence.strictRejected,true,operation+' must not claim strict preservation');
+  }
+  console.log('PASS: actual Prepare local X scale and Undo/Redo/Undo -> private WASM bridge -> independent 24-facet geometry (test harness only)');
 
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM
