@@ -234,10 +234,48 @@ try {
       const scale=await probe(scaled,scaledFacets);
       // Restore the exact original matrix. Dirty strict preservation is
       // deliberately still refused; geometry restoration is not byte recovery.
+      // Bridge a viewer-origin rotation to the centered native matrix. The
+      // synthetic viewer baseline uses the known Core build transforms and
+      // the Prepare root's -128 mm XY mapping, not native matrix readback.
+      // First require the previously validated common-offset hypothesis for
+      // BOTH builds; no mapping by enumeration or metadata is inferred.
+      const {auditNative3mfBoundsCenterOffsets}=await import('/scripts/audit-native-3mf-frame-offsets.mjs');
+      const viewer=[1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,-38,-38,0,1];
+      const siblingViewer=[1,0,0,0,0,1,0,0,0,0,1,0,22,-38,0,1];
+      const centerAudit=auditNative3mfBoundsCenterOffsets(before.instances,[
+        {matrix:siblingViewer,bounds:{min:[0,0,0],max:[10,15,25]}},
+        {matrix:viewer,bounds:{min:[0,0,0],max:[20,20,20]}}
+      ]);
+      if(centerAudit.frame!=='common-offset'||centerAudit.comparedInstances!==2)
+        throw new Error('Viewer/native centered frame baseline not established');
+      const viewerEdited=viewer.slice();
+      for(let col=0;col<3;col++){
+        viewerEdited[4*col]=-viewer[4*col+1];
+        viewerEdited[4*col+1]=viewer[4*col];
+      }
+      // A native centered mesh sees the viewer position of c=(10,10,10).
+      // Delta of t+A*c cancels the fixed bed offset. Unlike the earlier
+      // centered rotation, a viewer-origin rotation changes native t.
+      const localCenter=[10,10,10];
+      const viewerCenter=(m,axis)=>m[12+axis]+localCenter.reduce(
+        (sum,v,col)=>sum+m[4*col+axis]*v,0);
+      const bridged=original.slice();
+      for(let axis=0;axis<3;axis++){
+        for(let col=0;col<3;col++)bridged[4*axis+col]=viewerEdited[4*col+axis];
+        bridged[4*axis+3]+=viewerCenter(viewerEdited,axis)-viewerCenter(viewer,axis);
+      }
+      if(Math.hypot(bridged[3]-original[3],bridged[7]-original[7])<1)
+        throw new Error('Viewer-origin control did not distinguish the two pivots');
+      const anchorFacets=geometryFor(p=>[90-(p[1]-90),90+(p[0]-90),p[2]]);
+      const viewerAnchorRotation=await probe(bridged,anchorFacets);
+      // The old fixed-native-center result must NOT satisfy the viewer
+      // origin oracle. This distinguishes frame conversion from a rotation
+      // that happens to produce identical bounding dimensions.
+      const wrongPivot=await probe(rotated,anchorFacets);
       const restored=await probe(original,facets);
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
-        rotation,scale,restored,
+        rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,
         uniqueLinearTarget:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
@@ -249,7 +287,9 @@ try {
   assert.equal(affineEdit.unchangedControl.facets,'mismatch',
     'The original geometry must no longer match after a nonzero translation');
   assert.equal(affineEdit.strictRejected,true);
-  for(const operation of ['rotation','scale','restored']){
+  assert.deepEqual(affineEdit.centerAudit,{frame:'common-offset',comparedInstances:2});
+  assert.equal(affineEdit.wrongPivot.geometry.facets,'mismatch','Fixed native center is the wrong viewer-origin pivot');
+  for(const operation of ['rotation','scale','viewerAnchorRotation','restored']){
     const evidence=affineEdit[operation];
     assert.deepEqual(evidence.geometry,{facets:'consistent',comparedTriangles:24},
       operation+' must match independent centered-pivot geometry and retain sibling');
