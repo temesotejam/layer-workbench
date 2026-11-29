@@ -65,6 +65,44 @@ function collectUnedited3mfWorldFacets(entries) {
   return facets.length ? {facets,groups} : null;
 }
 
+// ThreeMFLoader r180 represents a direct mesh resource as a group of
+// meshes; component resources add nested groups. Restrict this hypothesis
+// to a single identity-local mesh per build and an unedited complete root.
+// These are VIEWER-local bounds, not native or source XML vertex readback.
+function collectUnedited3mfLocalBuilds(entries, geometry) {
+  if (!geometry || entries.length<2 || entries.length>64) return null;
+  const root=entries[0].sourceRoot;
+  if (!root || root.children.length!==entries.length ||
+      new Set(entries.map(e=>e.object)).size!==entries.length ||
+      entries.some(e=>e.modified || e.sourceRoot!==root || e.object.parent!==root))
+    return null;
+  const identity=new THREE.Matrix4().elements;
+  let totalVertices=0;
+  const builds=[];
+  for (const {object} of entries) {
+    if (!object.isGroup || object.children.length!==1) return null;
+    const mesh=object.children[0];
+    if (!mesh.isMesh || mesh.children.length ||
+        !mesh.matrix.elements.every((v,i)=>Number.isFinite(v)&&Math.abs(v-identity[i])<=1e-8))
+      return null;
+    const position=mesh.geometry?.getAttribute('position');
+    if (!position || position.itemSize!==3 || !Number.isSafeInteger(position.count) ||
+        position.count<3 || (totalVertices+=position.count)>3*MAX_WORLD_FACETS)
+      return null;
+    const min=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<position.count;i++) {
+      const vertex=[position.getX(i),position.getY(i),position.getZ(i)];
+      if (!vertex.every(Number.isFinite)) return null;
+      for(let axis=0;axis<3;axis++) {
+        min[axis]=Math.min(min[axis],vertex[axis]);
+        max[axis]=Math.max(max[axis],vertex[axis]);
+      }
+    }
+    builds.push({matrix:Array.from(object.matrixWorld.elements),bounds:{min,max}});
+  }
+  return builds;
+}
+
 export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const panel = document.querySelector(".slice-area");
   if (!panel) throw new Error("Prepare slice panel not found.");
@@ -181,6 +219,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       const report = await inspectNative3mf(loaded.engine, selected.file, {
         viewerAnchors,viewerMatrices,viewerFacets:geometry?.facets??null,
         viewerFacetGroups:geometry?.groups??null,
+        viewerLocalBuilds:collectUnedited3mfLocalBuilds(selectedEntries,geometry),
       });
       const visible = selectedEntries.length;
       const countMatch = visible === report.instances;
@@ -197,6 +236,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         " (" + report.linear.comparedInstances + " instances)." +
         " Native/viewer affine frame offsets: " + report.frameOffsets.frame +
         " (" + report.frameOffsets.comparedInstances + " uniquely matched instances)." +
+        " Viewer-local bounds center hypothesis: " + report.boundsCenterOffsets.frame +
+        " (" + report.boundsCenterOffsets.comparedInstances + " matched instances; not proof)." +
         " Shared native mesh local-origin hypothesis: " + report.sharedMeshReframe.reframe +
         " (" + report.sharedMeshReframe.comparedInstances + " matched shared-mesh instances; not proof)." +
         " Native-converted/viewer world facets: " + report.worldFacets.facets +
