@@ -4938,7 +4938,20 @@ try {
       '--output','parity-output/three-build-rebased-origin.3mf','--rotated-scaled',
       '--third-shared-mesh','--positive-winding','--rebase-local-origin']);
     const rebasedArchive=Array.from(await readFile('parity-output/three-build-rebased-origin.3mf'));
-    const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets})=>{
+    // Independent asymmetric shape: distinguish bounding-box center from vertex mean.
+    execFileSync('python3',['scripts/make_3mf_two_build_fixture.py',
+      '--output','parity-output/three-build-asymmetric.3mf','--rotated-scaled',
+      '--third-shared-mesh','--positive-winding','--asymmetric-mesh']);
+    execFileSync('python3',['scripts/export_core_fixture_facets.py',
+      '--input','parity-output/three-build-asymmetric.3mf',
+      '--output','parity-output/three-build-asymmetric-source-facets.json']);
+    const asymmetricArchive=Array.from(await readFile('parity-output/three-build-asymmetric.3mf'));
+    const asymmetricSource=JSON.parse(await readFile(
+      'parity-output/three-build-asymmetric-source-facets.json','utf8'));
+    assert.equal(asymmetricSource.source,'synthetic-core-indices');
+    assert.equal(asymmetricSource.builds,3);
+    assert.equal(asymmetricSource.comparedTriangles,36);
+    const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets,asymmetric,asymmetricFacets})=>{
       if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
       const {auditNative3mfFrameOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
@@ -4992,14 +5005,22 @@ try {
       const origin=compareAbsolute(b,rebasedInstances);
       const {auditNative3mfWorldFacets}=await import('./scripts/audit-native-3mf-world-facets.mjs');
       const rebasedStl=await engine.threeMfToStl(new Uint8Array(rebased));
+      const asymmetricInstances=await read(asymmetric);
+      const asymmetricStl=await engine.threeMfToStl(new Uint8Array(asymmetric));
       return {negative:classify(a),positive:classify(b),unique:sign.unique,signInvariant:sign.invariant,
         rebase:{...origin,
           raw:auditNative3mfFrameOffsets(rebasedInstances,shifted([-7,3,-11])),
           // (t - A*d) + A*(center+d) = t + A*center.
           xyzCenter:auditNative3mfFrameOffsets(rebasedInstances,shifted([10,10,10])),
           world:auditNative3mfWorldFacets(rebasedStl,facets)},
+        asymmetric:{
+          raw:auditNative3mfFrameOffsets(asymmetricInstances,source),
+          boundsCenter:auditNative3mfFrameOffsets(asymmetricInstances,shifted([14,10,10])),
+          vertexMean:auditNative3mfFrameOffsets(asymmetricInstances,shifted([11,10,10])),
+          world:auditNative3mfWorldFacets(asymmetricStl,asymmetricFacets)},
         nativeMeshVerticesReadBack:false,desktopParity:false};
-    },{negative:coreArchive,positive:positiveArchive,rebased:rebasedArchive,facets:positiveSource.facets});
+    },{negative:coreArchive,positive:positiveArchive,rebased:rebasedArchive,facets:positiveSource.facets,
+      asymmetric:asymmetricArchive,asymmetricFacets:asymmetricSource.facets});
     console.log('NATIVE_3MF_FRAME_SIGN_CENTER '+JSON.stringify(frameSignReport));
     assert.deepEqual(frameSignReport.negative.raw,{frame:'instance-dependent',comparedInstances:3},
       'Previously observed native Core frame gap must remain explicit');
@@ -5017,12 +5038,19 @@ try {
     assert.equal(frameSignReport.rebase.unique,true,'Rebase requires unique linear matches');
     assert.deepEqual(frameSignReport.rebase.world,{facets:'consistent',comparedTriangles:36},
       'Rebased Core conversion must preserve independently extracted world facets');
-    for(const key of ['raw','xyzCenter']){
-      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.rebase[key].frame));
-      assert.equal(frameSignReport.rebase[key].comparedInstances,3);
-    }
+    // Pin the measured result of #46221382977 for this candidate and fixture.
+    assert.equal(frameSignReport.rebase.invariant,true,'Observed native rebase invariance changed');
+    assert.deepEqual(frameSignReport.rebase.raw,{frame:'instance-dependent',comparedInstances:3});
+    assert.deepEqual(frameSignReport.rebase.xyzCenter,{frame:'common-offset',comparedInstances:3});
     console.log('NATIVE_3MF_ORIGIN_REBASE '+JSON.stringify(frameSignReport.rebase));
-    // A differing absolute anchor is a valid diagnostic result, not parity.
+    assert.deepEqual(frameSignReport.asymmetric.world,{facets:'consistent',comparedTriangles:36},
+      'Asymmetric Core conversion must preserve independently extracted world facets');
+    for(const key of ['raw','boundsCenter','vertexMean']){
+      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.asymmetric[key].frame));
+      assert.equal(frameSignReport.asymmetric[key].comparedInstances,3);
+    }
+    // Do not assume either center fits until measured on the pinned candidate.
+    console.log('NATIVE_3MF_ASYMMETRIC_CENTER '+JSON.stringify(frameSignReport.asymmetric));
     await writeFile('parity-output/core-frame-sign-center-summary.json',
       JSON.stringify(frameSignReport,null,2)+'\n');
 
