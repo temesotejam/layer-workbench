@@ -41,7 +41,9 @@ RELS = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def make_file(destination: Path, *, rotated_scaled=False, distinct_objects=False, reverse_build_order=False,
-              third_shared_mesh=False, positive_winding=False):
+              third_shared_mesh=False, positive_winding=False, rebase_local_origin=False):
+    if rebase_local_origin and not (rotated_scaled and third_shared_mesh and positive_winding):
+        raise ValueError('Local-origin rebase requires the positive three-build control')
     if positive_winding and not (rotated_scaled and third_shared_mesh):
         raise ValueError('Positive-winding control requires the three-build rotated fixture')
     vertices = "\n".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x,y,z in VERTICES)
@@ -104,6 +106,25 @@ def make_file(destination: Path, *, rotated_scaled=False, distinct_objects=False
         if model_xml.count("</build>") != 1:
             raise ValueError("Unexpected fixture build structure")
         model_xml = model_xml.replace("</build>", third + "\n</build>", 1)
+    if rebase_local_origin:
+        # Change ONLY the coordinate representation: p' = p + d and
+        # t' = t - d A (Core row-vector convention). World geometry is fixed.
+        d = (7, -3, 11)
+        def rebase_vertex(match):
+            xyz = [float(match.group(i+1)) + d[i] for i in range(3)]
+            return f'<vertex x="{xyz[0]:.12g}" y="{xyz[1]:.12g}" z="{xyz[2]:.12g}"/>'
+        def rebase_transform(match):
+            m = [float(v) for v in match.group(1).split()]
+            if len(m) != 12:
+                raise ValueError("Expected a Core affine")
+            for j in range(3):
+                m[9+j] -= sum(d[k]*m[3*k+j] for k in range(3))
+            return 'transform="' + " ".join(f"{v:.12g}" for v in m) + '"'
+        model_xml, vertices_changed = re.subn(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/>',
+                                               rebase_vertex, model_xml)
+        model_xml, transforms_changed = re.subn(r'transform="([^"]+)"', rebase_transform, model_xml)
+        if (vertices_changed, transforms_changed) != (8, 3):
+            raise ValueError("Unexpected rebase fixture cardinality")
     content = model_xml.encode("utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
@@ -130,12 +151,15 @@ if __name__ == "__main__":
                         help="Append a third differently scaled build of object 1 (requires --rotated-scaled)")
     parser.add_argument("--positive-winding", action="store_true",
                         help="Reverse all Core face indices for a positive-volume three-build control")
+    parser.add_argument("--rebase-local-origin", action="store_true",
+                        help="Translate source vertices and compensate all three build affines")
     args = parser.parse_args()
     make_file(args.output, rotated_scaled=args.rotated_scaled,
               distinct_objects=args.distinct_objects,
               reverse_build_order=args.reverse_build_order,
               third_shared_mesh=args.third_shared_mesh,
-              positive_winding=args.positive_winding)
+              positive_winding=args.positive_winding,
+              rebase_local_origin=args.rebase_local_origin)
     print("Generated synthetic two-build-item Core 3MF "
           "(rotated-scaled variant; not desktop parity)" if args.rotated_scaled
           else "Generated synthetic two-build-item Core 3MF (not desktop parity):",

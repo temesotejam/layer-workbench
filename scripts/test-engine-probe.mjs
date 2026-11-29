@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
@@ -4931,7 +4932,13 @@ try {
     // survives the signed-volume control, and whether the source cube's
     // local bounding-box center explains it. Fixture only: no raw matrices,
     // coordinates or IDs leave this evaluation. A fit is not mesh readback.
-    const frameSignReport=await page.evaluate(async ({negative,positive})=>{
+    // Rebase the synthetic local mesh while preserving every world vertex.
+    // The independent Python fixture test checks the Core affine arithmetic.
+    execFileSync('python3',['scripts/make_3mf_two_build_fixture.py',
+      '--output','parity-output/three-build-rebased-origin.3mf','--rotated-scaled',
+      '--third-shared-mesh','--positive-winding','--rebase-local-origin']);
+    const rebasedArchive=Array.from(await readFile('parity-output/three-build-rebased-origin.3mf'));
+    const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets})=>{
       if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
       const {auditNative3mfFrameOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
@@ -4957,7 +4964,7 @@ try {
           return instances;
         } finally { await session.dispose(); }
       };
-      const a=await read(negative), b=await read(positive);
+      const a=await read(negative), b=await read(positive), rebasedInstances=await read(rebased);
       const shifted=center=>source.map(m=>{
         const out=m.slice();
         for(let axis=0;axis<3;axis++)
@@ -4973,14 +4980,26 @@ try {
       // ignoring translation. Unique 3x3 matrices distinguish these builds;
       // array order or numeric native IDs are not correspondence evidence.
       const linear=[0,1,2,4,5,6,8,9,10], translation=[3,7,11];
-      const choices=a.map(item=>b.flatMap((other,j)=>
-        linear.every(k=>Math.abs(item.transform.matrix[k]-other.transform.matrix[k])<=1e-5)?[j]:[]));
-      const unique=choices.every(x=>x.length===1)&&new Set(choices.map(x=>x[0])).size===3;
-      const signInvariant=unique&&a.every((item,i)=>translation.every(k=>
-        Math.abs(item.transform.matrix[k]-b[choices[i][0]].transform.matrix[k])<=0.05));
-      return {negative:classify(a),positive:classify(b),unique,signInvariant,
+      const compareAbsolute=(left,right)=>{
+        const choices=left.map(item=>right.flatMap((other,j)=>
+          linear.every(k=>Math.abs(item.transform.matrix[k]-other.transform.matrix[k])<=1e-5)?[j]:[]));
+        const unique=choices.every(x=>x.length===1)&&new Set(choices.map(x=>x[0])).size===3;
+        const invariant=unique&&left.every((item,i)=>translation.every(k=>
+          Math.abs(item.transform.matrix[k]-right[choices[i][0]].transform.matrix[k])<=0.05));
+        return {unique,invariant};
+      };
+      const sign=compareAbsolute(a,b);
+      const origin=compareAbsolute(b,rebasedInstances);
+      const {auditNative3mfWorldFacets}=await import('./scripts/audit-native-3mf-world-facets.mjs');
+      const rebasedStl=await engine.threeMfToStl(new Uint8Array(rebased));
+      return {negative:classify(a),positive:classify(b),unique:sign.unique,signInvariant:sign.invariant,
+        rebase:{...origin,
+          raw:auditNative3mfFrameOffsets(rebasedInstances,shifted([-7,3,-11])),
+          // (t - A*d) + A*(center+d) = t + A*center.
+          xyzCenter:auditNative3mfFrameOffsets(rebasedInstances,shifted([10,10,10])),
+          world:auditNative3mfWorldFacets(rebasedStl,facets)},
         nativeMeshVerticesReadBack:false,desktopParity:false};
-    },{negative:coreArchive,positive:positiveArchive});
+    },{negative:coreArchive,positive:positiveArchive,rebased:rebasedArchive,facets:positiveSource.facets});
     console.log('NATIVE_3MF_FRAME_SIGN_CENTER '+JSON.stringify(frameSignReport));
     assert.deepEqual(frameSignReport.negative.raw,{frame:'instance-dependent',comparedInstances:3},
       'Previously observed native Core frame gap must remain explicit');
@@ -4993,6 +5012,17 @@ try {
         'Center hypothesis must be evaluated, not silently unavailable');
       assert.equal(frameSignReport.negative[key].comparedInstances,3);
     }
+    assert.deepEqual(frameSignReport.positive.xyzCenter,{frame:'common-offset',comparedInstances:3},
+      'Previously observed XYZ center fit must remain explicit');
+    assert.equal(frameSignReport.rebase.unique,true,'Rebase requires unique linear matches');
+    assert.deepEqual(frameSignReport.rebase.world,{facets:'consistent',comparedTriangles:36},
+      'Rebased Core conversion must preserve independently extracted world facets');
+    for(const key of ['raw','xyzCenter']){
+      assert.ok(['common-offset','instance-dependent'].includes(frameSignReport.rebase[key].frame));
+      assert.equal(frameSignReport.rebase[key].comparedInstances,3);
+    }
+    console.log('NATIVE_3MF_ORIGIN_REBASE '+JSON.stringify(frameSignReport.rebase));
+    // A differing absolute anchor is a valid diagnostic result, not parity.
     await writeFile('parity-output/core-frame-sign-center-summary.json',
       JSON.stringify(frameSignReport,null,2)+'\n');
 
