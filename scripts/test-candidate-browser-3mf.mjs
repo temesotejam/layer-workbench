@@ -106,6 +106,14 @@ try {
   const privateResult=await checkBrowserPrivateImportedInstanceEdit(
     page,new Uint8Array(independent));
   assert.equal(privateResult.reimportObjects,2);
+  const scaleWitness=privateResult.inSessionImported3mfToolpathDiagnostic;
+  assert.equal(scaleWitness.centeredLocalXScaleReslicedInSameSession,true);
+  assert.equal(scaleWitness.printApproved,false);
+  assert.deepEqual(scaleWitness.restored.widths,scaleWitness.before.widths);
+  console.log('PRIVATE_3MF_SAME_SESSION_SCALE_WIDTH '+JSON.stringify({
+    before:scaleWitness.before.widths,scaled:scaleWitness.scaled.widths,
+    restored:scaleWitness.restored.widths,printApproved:false
+  }));
   // The legacy general probe pins #43144590877, predating this private ABI.
   // Run this gate only here, with the rebuilt candidate already required by
   // checkBrowserPrivateImportedInstanceEdit; do not weaken or skip the gate.
