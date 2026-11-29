@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -55,3 +55,29 @@ assert.deepEqual(audit(instances,builds,null),{status:'unavailable',matched:0});
 assert.equal(JSON.stringify([instances,builds,offset]),snapshot);
 assert.equal(JSON.stringify(audit()).includes('private'),false);
 console.log('PASS: fixed-frame centered candidates: reorder, repeated linear maps, ambiguity, wrong offset, invalid bounds, privacy');
+
+const sessionManifest={
+  schemaVersion:'0.7.0',plates:[{id:'plate'}],
+  meshes:[{id:'mesh'}],objects:[{id:'object',meshId:'mesh'}],
+  instances:instances.map(i=>({...i,plateId:'plate',objectId:'object'}))
+};
+const resolve=(m=sessionManifest,b=builds,o=offset)=>resolveViewerCandidateInstanceIds(m,b,o);
+const sessionSnapshot=JSON.stringify(sessionManifest);
+assert.deepEqual(resolve(),['private-90','private-150']);
+assert.equal(Object.isFrozen(resolve()),true);
+assert.deepEqual(resolve({...sessionManifest,instances:sessionManifest.instances.slice().reverse()}),resolve());
+assert.deepEqual(resolve(sessionManifest,builds.slice().reverse()),resolve().slice().reverse());
+assert.equal(resolve(sessionManifest,builds,[0,0,0]),null);
+assert.equal(resolve(sessionManifest,[v(90),v(90)]),null);
+for(const malformed of [
+  {...sessionManifest,schemaVersion:'0.6.0'},
+  {...sessionManifest,plates:[{id:'plate'},{id:'extra'}]},
+  {...sessionManifest,instances:sessionManifest.instances.map(i=>({...i,id:'duplicate'}))},
+  {...sessionManifest,instances:sessionManifest.instances.map(i=>({...i,objectId:'missing'}))},
+  {...sessionManifest,instances:sessionManifest.instances.map(i=>({...i,id:null}))},
+  {...sessionManifest,objects:[{id:'object',meshId:'missing'}]},
+  {...sessionManifest,instances:[sessionManifest.instances[0],{...sessionManifest.instances[1],transform:null}]},
+]) assert.equal(resolve(malformed),null);
+assert.equal(JSON.stringify(sessionManifest),sessionSnapshot);
+assert.equal(JSON.stringify(audit()).includes('private'),false);
+console.log('PASS: same-session candidate IDs: reordered repeated linear maps, invalid links, duplicate IDs, ambiguity, immutability and aggregate privacy');
