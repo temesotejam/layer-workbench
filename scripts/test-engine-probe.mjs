@@ -4979,7 +4979,7 @@ try {
     const frameSignReport=await page.evaluate(async ({negative,positive,rebased,facets,asymmetric,asymmetricFacets,distinct,distinctFacets,identity,identityFacets})=>{
       if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
-      const {auditNative3mfFrameOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
+      const {auditNative3mfFrameOffsets,auditNative3mfBoundsCenterOffsets}=await import('./scripts/audit-native-3mf-frame-offsets.mjs');
       const angle=Math.PI/6, c=Math.cos(angle), s=Math.sin(angle);
       // Independently specified Core build transforms (column-major).
       const source=[
@@ -5047,6 +5047,9 @@ try {
       const identityMatrices=[source[1],shiftMatrix(source[1],[-60,0,0])];
       const classifyIdentity=centers=>auditNative3mfFrameOffsets(identityInstances,
         identityMatrices.map((m,i)=>shiftMatrix(m,centers[i])));
+      const coreBounds=[{min:[0,0,0],max:[10,15,25]},{min:[0,0,0],max:[20,20,20]}];
+      const withBounds=(instances,matrices)=>auditNative3mfBoundsCenterOffsets(instances,
+        matrices.map((matrix,i)=>({matrix,bounds:coreBounds[i]})).reverse());
       return {negative:classify(a),positive:classify(b),unique:sign.unique,signInvariant:sign.invariant,
         rebase:{...origin,
           raw:auditNative3mfFrameOffsets(rebasedInstances,shifted([-7,3,-11])),
@@ -5061,12 +5064,14 @@ try {
         distinct:{
           raw:auditNative3mfFrameOffsets(distinctInstances,distinctMatrices),
           perMeshCenter:classifyDistinct(distinctCenters),
+          boundsAudit:withBounds(distinctInstances,distinctMatrices),
           sharedCubeCenter:classifyDistinct([[10,10,10],[10,10,10]]),
           swappedCenters:classifyDistinct([...distinctCenters].reverse()),
           world:auditNative3mfWorldFacets(distinctStl,distinctFacets)},
         identicalLinearDistinct:{
           raw:auditNative3mfFrameOffsets(identityInstances,identityMatrices),
           perMeshCenter:classifyIdentity(distinctCenters),
+          boundsAudit:withBounds(identityInstances,identityMatrices),
           sharedCubeCenter:classifyIdentity([[10,10,10],[10,10,10]]),
           swappedCenters:classifyIdentity([...distinctCenters].reverse()),
           world:auditNative3mfWorldFacets(identityStl,identityFacets)},
@@ -5112,13 +5117,14 @@ try {
     assert.deepEqual(frameSignReport.distinct.perMeshCenter,{frame:'common-offset',comparedInstances:2});
     console.log('NATIVE_3MF_DISTINCT_CENTERS '+JSON.stringify(frameSignReport.distinct));
     assert.deepEqual(frameSignReport.identicalLinearDistinct.world,{facets:'consistent',comparedTriangles:24});
-    for(const key of ['raw','perMeshCenter','sharedCubeCenter','swappedCenters']){
-      const report=frameSignReport.identicalLinearDistinct[key];
-      assert.ok(['common-offset','ambiguous'].includes(report.frame),
-        'Identical linear maps must use placement evidence or remain ambiguous: '+key);
-      assert.equal(report.comparedInstances,report.frame==='common-offset'?2:0);
-    }
-    // Do not pin a hypothesis for repeated linear maps before real WASM evidence.
+    // Observed on #46234178995: only the per-resource centers resolve the
+    // repeated linear transforms. Keep all negative controls explicit.
+    for(const key of ['raw','sharedCubeCenter','swappedCenters'])
+      assert.deepEqual(frameSignReport.identicalLinearDistinct[key],{frame:'ambiguous',comparedInstances:0});
+    assert.deepEqual(frameSignReport.identicalLinearDistinct.perMeshCenter,{frame:'common-offset',comparedInstances:2});
+    for(const key of ['distinct','identicalLinearDistinct'])
+      assert.deepEqual(frameSignReport[key].boundsAudit,frameSignReport[key].perMeshCenter,
+        'Reusable bounds audit must agree with the independent synthetic center control: '+key);
     console.log('NATIVE_3MF_IDENTICAL_LINEAR_DISTINCT '+JSON.stringify(frameSignReport.identicalLinearDistinct));
     await writeFile('parity-output/core-frame-sign-center-summary.json',
       JSON.stringify(frameSignReport,null,2)+'\n');
