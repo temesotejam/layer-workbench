@@ -156,18 +156,21 @@ try {
       if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
          typeof mod._malloc!=='function'||typeof mod._free!=='function'||!mod.HEAPU8)
         throw new Error('Private test ABI unavailable');
-      const request=new TextEncoder().encode(JSON.stringify({instanceId:target.id,matrix}));
-      const ptr=mod._malloc(request.length);
-      if(!ptr)throw new Error('Private request allocation failed');
-      try{
-        mod.HEAPU8.set(request,ptr);
-        if(mod._orcawasm_project_edit_instance_transform(handle,ptr,request.length)!==0)
-          throw new Error('Private affine translation rejected');
-      }finally{mod._free(ptr);}
-      const expected=JSON.parse(JSON.stringify(before));
-      expected.instances.find(item=>item.id===target.id).transform.matrix=matrix;
-      if(!same(await session.getManifest(),expected))
-        throw new Error('Affine translation changed unrelated manifest data');
+      const apply=async next=>{
+        const request=new TextEncoder().encode(JSON.stringify({instanceId:target.id,matrix:next}));
+        const ptr=mod._malloc(request.length);
+        if(!ptr)throw new Error('Private request allocation failed');
+        try{
+          mod.HEAPU8.set(request,ptr);
+          if(mod._orcawasm_project_edit_instance_transform(handle,ptr,request.length)!==0)
+            throw new Error('Private affine edit rejected');
+        }finally{mod._free(ptr);}
+        const expected=JSON.parse(JSON.stringify(before));
+        expected.instances.find(item=>item.id===target.id).transform.matrix=next;
+        if(!same(await session.getManifest(),expected))
+          throw new Error('Affine edit changed unrelated manifest data');
+      };
+      await apply(matrix);
       const opts={schemaVersion:'0.7.0',includeSliceArtifacts:false};
       let strictRejected=false;
       try{await session.export('project.3mf',{...opts,preservation:'require'});}
@@ -181,8 +184,51 @@ try {
       // change is independent of native export and manifest enumeration.
       const expectedFacets=facets.map((tri,i)=>tri.map(p=>
         i<12?p.slice():[p[0]+30,p[1],p[2]]));
+      // Probe the centered native pivot with independent world-space geometry.
+      // Source item 1 is a box: its transformed AABB center equals its
+      // transformed local bounds center. Do not derive the oracle from WASM.
+      const points=facets.slice(12).flat();
+      const center=[0,1,2].map(k=>(Math.min(...points.map(p=>p[k]))+
+        Math.max(...points.map(p=>p[k])))/2);
+      const original=target.transform.matrix;
+      const rotated=original.slice(),scaled=original.slice();
+      // Pre-multiply the 3x3 linear block by world Rz(+90), leaving the
+      // native translation fixed. Separately post-multiply by local scale.
+      for(let k=0;k<3;k++){
+        rotated[k]=-original[4+k];
+        rotated[4+k]=original[k];
+      }
+      for(let k=0;k<3;k++){
+        scaled[4*k]=original[4*k]*0.8;
+        scaled[4*k+1]=original[4*k+1]*1.2;
+      }
+      const geometryFor=fn=>facets.map((tri,i)=>tri.map(p=>i<12?p.slice():fn(p)));
+      const rotatedFacets=geometryFor(p=>[
+        center[0]-(p[1]-center[1]),center[1]+(p[0]-center[0]),p[2]]);
+      const scaledFacets=geometryFor(p=>{
+        const x=p[0]-center[0],y=p[1]-center[1];
+        const u=0.8*(c*x+s*y),v=1.2*(-s*x+c*y);
+        return [center[0]+c*u-s*v,center[1]+s*u+c*v,p[2]];
+      });
+      const probe=async (next,oracle)=>{
+        await apply(next);
+        const best=await session.export('project.3mf',{...opts,preservation:'best-effort'});
+        const stl=await engine.threeMfToStl(await session.getAsset(best.asset.id));
+        let rejected=false;
+        try{await session.export('project.3mf',{...opts,preservation:'require'});}
+        catch(_){rejected=true;}
+        return {geometry:auditNative3mfWorldFacets(stl,oracle),
+          unchangedControl:auditNative3mfWorldFacets(stl,facets),
+          strictRejected:rejected};
+      };
+      const rotation=await probe(rotated,rotatedFacets);
+      const scale=await probe(scaled,scaledFacets);
+      // Restore the exact original matrix. Dirty strict preservation is
+      // deliberately still refused; geometry restoration is not byte recovery.
+      const restored=await probe(original,facets);
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
+        rotation,scale,restored,
         uniqueLinearTarget:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
@@ -194,6 +240,13 @@ try {
   assert.equal(affineEdit.unchangedControl.facets,'mismatch',
     'The original geometry must no longer match after a nonzero translation');
   assert.equal(affineEdit.strictRejected,true);
+  for(const operation of ['rotation','scale','restored']){
+    const evidence=affineEdit[operation];
+    assert.deepEqual(evidence.geometry,{facets:'consistent',comparedTriangles:24},
+      operation+' must match independent centered-pivot geometry and retain sibling');
+    assert.equal(evidence.unchangedControl.facets,operation==='restored'?'consistent':'mismatch');
+    assert.equal(evidence.strictRejected,true,operation+' must not claim strict preservation');
+  }
 
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM
