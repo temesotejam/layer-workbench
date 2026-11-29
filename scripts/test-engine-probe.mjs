@@ -4718,6 +4718,8 @@ try {
     },null,{timeout:90000});
     const rotatedReport=await mfPage.locator('#lab-status').innerText();
     assert.match(rotatedReport,/^Native 3MF read-only import: .*2 instances,/);
+    assert.match(rotatedReport,/Viewer-local bounds center hypothesis: common-offset \(2 matched instances; not proof\)\./,
+      'Direct mesh local bounds must explain the measured frame gap without changing the scene');
     // Real WASM normalizes the imported rotated/scaled Core transform so
     // its exposed instance translation anchors do NOT retain the same
     // separation as ThreeMFLoader build-item anchors. Record this as a
@@ -4779,6 +4781,8 @@ try {
     },null,{timeout:90000});
     const distinctReport=await mfPage.locator('#lab-status').innerText();
     assert.match(distinctReport,/^Native 3MF read-only import: .*2 instances,/);
+    assert.match(distinctReport,/Viewer-local bounds center hypothesis: common-offset \(2 matched instances; not proof\)\./,
+      'Direct mesh local bounds must explain the measured frame gap without changing the scene');
     assert.match(distinctReport,/Native-converted\/viewer world facets: consistent \(24 triangles\)/,
       'Real WASM and viewer must agree on BOTH distinct resources after build reordering');
     assert.match(distinctReport,/Viewer build-facet partition: separable \(2 viewer builds\)/,
@@ -4787,6 +4791,7 @@ try {
       distinctBefore,'Distinct/reversed Core inspection must not change the viewport');
     assert.equal(await mfPage.locator('#lab-slice').isDisabled(),true,
       'Unverified 3MF project slicing must remain disabled');
+    console.log('NATIVE_3MF_VIEWER_BOUNDS '+distinctReport.match(/Viewer-local bounds center hypothesis: [^.]+\./)[0]);
     console.log('PASS: real Chrome/WASM distinct two-resource 3MF with reversed build order: 24 world triangles consistent; no edit/export/print approval');
 
 
@@ -4820,6 +4825,8 @@ try {
     },null,{timeout:90000});
     const threeReport=await mfPage.locator('#lab-status').innerText();
     assert.match(threeReport,/^Native 3MF read-only import: .*3 instances,/);
+    assert.match(threeReport,/Viewer-local bounds center hypothesis: common-offset \(3 matched instances; not proof\)\./,
+      'Direct mesh local bounds must explain the measured frame gap without changing the scene');
     assert.match(threeReport,/Native\/viewer linear parts: consistent \(3 instances\)/);
     assert.match(threeReport,/Native-converted\/viewer world facets: consistent \(36 triangles\)/);
     assert.match(threeReport,/Viewer build-facet partition: separable \(3 viewer builds\)/);
