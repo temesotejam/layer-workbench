@@ -144,6 +144,22 @@ class GeneratedCoreFixtureTest(unittest.TestCase):
                 with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                     make_file(destination, **kwargs)
 
+    def test_distinct_identity_builds_have_different_local_centers(self):
+        root = read_model(distinct=True, reverse=True)
+        objects = root.findall("m:resources/m:object", NS)
+        items = root.findall("m:build/m:item", NS)
+        centers = {}
+        for obj in objects:
+            vertices = obj.findall("m:mesh/m:vertices/m:vertex", NS)
+            axes = [[float(v.get(k)) for v in vertices] for k in ("x", "y", "z")]
+            centers[obj.get("id")] = tuple((min(a)+max(a))/2 for a in axes)
+        self.assertEqual([i.get("objectid") for i in items], ["2", "1"])
+        self.assertEqual([centers[i.get("objectid")] for i in items],
+                         [(5., 7.5, 12.5), (10., 10., 10.)])
+        transforms = [tuple(float(v) for v in i.get("transform").split()) for i in items]
+        self.assertEqual([m[:9] for m in transforms], [(1.,0.,0.,0.,1.,0.,0.,0.,1.)]*2)
+        self.assertEqual([m[9:] for m in transforms], [(150.,90.,0.), (90.,90.,0.)])
+
     def test_reversed_builds_reference_different_meshes(self):
         root = read_model(distinct=True, reverse=True, rotated=True)
         objects = root.findall("m:resources/m:object", NS)
