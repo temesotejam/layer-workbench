@@ -131,11 +131,42 @@ try {
   const distinctSource=JSON.parse(await readFile(distinctFacetsPath,'utf8'));
   assert.equal(distinctSource.builds,2);
   assert.equal(distinctSource.comparedTriangles,24);
+  // Capture an actual numeric Prepare edit in a separate isolated page.
+  // Only the test harness relays matrices to the private engine session;
+  // the application still has no native editing or 3MF slicing route.
+  const prepare=await browser.newPage({viewport:{width:1440,height:900}});
+  let prepareBefore,prepareAfter;
+  try {
+    const response=await prepare.goto(base+'?engineLab=1',{waitUntil:'domcontentloaded'});
+    assert.equal(response?.status(),200);
+    assert.equal(await prepare.evaluate(()=>globalThis.crossOriginIsolated),true);
+    await prepare.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await prepare.locator('#model-file').setInputFiles({
+      name:'private-rotated-distinct.3mf',mimeType:'model/3mf',
+      buffer:Buffer.from(distinctArchive)
+    });
+    await prepare.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    prepareBefore=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    assert.deepEqual(prepareBefore.map(item=>item.buildIndex),[1,2]);
+    assert.ok(prepareBefore.every(item=>item.meshCount===1&&
+      item.buildWorldMatrix?.length===16&&item.buildWorldMatrix.every(Number.isFinite)));
+    await prepare.locator('#object-tree [data-object-id]').nth(1).click();
+    assert.ok(Math.abs(Number(await prepare.locator('#transform-x').inputValue())-90)<0.01);
+    await prepare.locator('#transform-x').fill('120');
+    await prepare.locator('#transform-x').press('Tab');
+    prepareAfter=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    assert.deepEqual(prepareAfter[0],prepareBefore[0],'Prepare sibling must not move');
+    assert.deepEqual(prepareAfter.map(item=>item.buildIndex),[1,2]);
+    assert.ok(prepareAfter[1].buildWorldMatrix.every((v,i)=>
+      Math.abs(v-prepareBefore[1].buildWorldMatrix[i]-(i===12?30:0))<1e-5),
+      'Numeric Prepare edit must change only the target world X translation');
+    assert.equal(await prepare.locator('#lab-slice').isDisabled(),true);
+  } finally {await prepare.close();}
   // First affine edit control beyond the translation-only cube pair:
   // select the rotated source resource by its unique linear block, never
   // by manifest order. Only world X translation changes. Independent
   // source facets (reversed build order) remain the geometry oracle.
-  const affineEdit=await page.evaluate(async ({archive,facets})=>{
+  const affineEdit=await page.evaluate(async ({archive,facets,prepareBefore,prepareAfter})=>{
     if(!globalThis.crossOriginIsolated)throw new Error('Isolated Chrome required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -162,8 +193,15 @@ try {
       // Resolve the ID in this live session, independently cross-checking
       // the rotated target against the earlier linear-only oracle.
       const {resolveViewerCandidateInstanceIds}=await import('/scripts/bridge-viewer-centered-transform.mjs');
-      const viewer=[1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,-38,-38,0,1];
-      const siblingViewer=[1,0,0,0,0,1,0,0,0,0,1,0,22,-38,0,1];
+      // Independent Core fixture oracle remains separate from the actual
+      // Three.js matrices captured before and after the UI operation.
+      const expectedViewer=[1.5*c,1.5*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.25,0,-38,-38,0,1];
+      const expectedSibling=[1,0,0,0,0,1,0,0,0,0,1,0,22,-38,0,1];
+      const viewer=prepareBefore[1].buildWorldMatrix;
+      const siblingViewer=prepareBefore[0].buildWorldMatrix;
+      if(!viewer.every((v,i)=>Math.abs(v-expectedViewer[i])<1e-5)||
+         !siblingViewer.every((v,i)=>Math.abs(v-expectedSibling[i])<1e-5))
+        throw new Error('Actual Prepare baseline differs from independent Core transform');
       const builds=[
         {matrix:siblingViewer,bounds:{min:[0,0,0],max:[10,15,25]}},
         {matrix:viewer,bounds:{min:[0,0,0],max:[20,20,20]}}
@@ -178,8 +216,12 @@ try {
          resolveViewerCandidateInstanceIds(before,builds,[0,0,0])!==null||
          resolveViewerCandidateInstanceIds(before,[builds[1],builds[1]],frame)!==null)
         throw new Error('Candidate ID reorder or rejection controls failed');
-      const target=before.instances.find(item=>item.id===ids[1]), matrix=target.transform.matrix.slice();
-      matrix[3]+=30;
+      const target=before.instances.find(item=>item.id===ids[1]);
+      const {bridgeViewerCenteredTransform}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      const matrix=bridgeViewerCenteredTransform(target.transform.matrix,viewer,
+        prepareAfter[1].buildWorldMatrix,builds[1].bounds,frame);
+      if(!matrix.every((v,i)=>Math.abs(v-target.transform.matrix[i]-(i===3?30:0))<1e-5))
+        throw new Error('Actual Prepare matrix bridge did not produce the expected native translation');
       const mod=session.binding?.module,handle=session.live?.();
       if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
          typeof mod._malloc!=='function'||typeof mod._free!=='function'||!mod.HEAPU8)
@@ -254,7 +296,7 @@ try {
       // Restore the exact original matrix. Dirty strict preservation is
       // deliberately still refused; geometry restoration is not byte recovery.
       // Bridge a viewer-origin rotation to the centered native matrix. The
-      // synthetic viewer baseline uses the known Core build transforms and
+      // actual viewer baseline was checked against the known Core transforms and
       // the Prepare root's -128 mm XY mapping, not native matrix readback.
       // First require the previously validated common-offset hypothesis for
       // BOTH builds; no mapping by enumeration or metadata is inferred.
@@ -270,7 +312,6 @@ try {
       // A native centered mesh sees the viewer position of c=(10,10,10).
       // Delta of t+A*c cancels the fixed bed offset. Unlike the earlier
       // centered rotation, a viewer-origin rotation changes native t.
-      const {bridgeViewerCenteredTransform}=await import('/scripts/bridge-viewer-centered-transform.mjs');
       const bridged=bridgeViewerCenteredTransform(original,viewer,viewerEdited,
         {min:[0,0,0],max:[20,20,20]},[128,128,0]);
       if(Math.hypot(bridged[3]-original[3],bridged[7]-original[7])<1)
@@ -285,10 +326,10 @@ try {
       return {baseline,edited:auditNative3mfWorldFacets(editedStl,expectedFacets),
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
         rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,
-        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,siblingManifestUnchanged:true,strictRejected,
+        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
-  },{archive:distinctArchive,facets:distinctSource.facets});
+  },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter});
   await writeFile('parity-output/private-rotated-translation.json',JSON.stringify(affineEdit,null,2)+'\n');
   console.log('NATIVE_3MF_ROTATED_PRIVATE_TRANSLATION '+JSON.stringify(affineEdit));
   assert.deepEqual(affineEdit.edited,{facets:'consistent',comparedTriangles:24},
@@ -297,6 +338,8 @@ try {
     'The original geometry must no longer match after a nonzero translation');
   assert.equal(affineEdit.strictRejected,true);
   assert.equal(affineEdit.sameSessionCandidateIdVerified,true);
+  assert.equal(affineEdit.actualPrepareTranslationVerified,true);
+  console.log('PASS: actual numeric Prepare translation matrices -> private same-session WASM edit -> independent 24-facet geometry (test harness only)');
   assert.deepEqual(affineEdit.centerAudit,{frame:'common-offset',comparedInstances:2});
   assert.equal(affineEdit.wrongPivot.geometry.facets,'mismatch','Fixed native center is the wrong viewer-origin pivot');
   for(const operation of ['rotation','scale','viewerAnchorRotation','restored']){

@@ -1080,6 +1080,8 @@ if (isolated3mfViewportLab) {
         buildIndex: entry.buildIndex ?? null,
         viewerPosition: (entry.sourceRoot ?? entry.object).position.toArray(),
         buildWorldPosition: entry.object.getWorldPosition(new THREE.Vector3()).toArray(),
+        // Test harness only: actual Three.js column-major world matrix.
+        buildWorldMatrix: Array.from(entry.object.matrixWorld.elements),
         boundsMm: {min: bounds.min.toArray(), max: bounds.max.toArray()},
         mode: "isolated-3mf-plate-origin-only",
       };
