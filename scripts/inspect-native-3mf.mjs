@@ -7,10 +7,11 @@ import {auditNative3mfLinearParity} from './audit-native-3mf-linear-parity.mjs';
 import {auditNative3mfFrameOffsets,auditNative3mfBoundsCenterOffsets} from './audit-native-3mf-frame-offsets.mjs';
 import {auditNative3mfSharedMeshReframe} from './audit-native-3mf-shared-mesh-reframe.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding} from './audit-native-3mf-world-facets.mjs';
+import {auditViewerCenteredCandidates} from './bridge-viewer-centered-transform.mjs';
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
 export const MAX_INSPECT_3MF_BYTES = 8 * 1024 * 1024;
 
-export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerMatrices=null,viewerFacets=null,viewerFacetGroups=null,viewerLocalBuilds=null,viewerBuildCount=null,viewerEdited=false}={}) {
+export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerMatrices=null,viewerFacets=null,viewerFacetGroups=null,viewerLocalBuilds=null,viewerBuildCount=null,viewerEdited=false,viewerFrameOffset=null}={}) {
   if (!engine || typeof engine.createSession !== 'function')
     throw new Error('A compatible local WASM engine is required.');
   if (!file || !/\.3mf$/i.test(file.name ?? '') || !Number.isSafeInteger(file.size) ||
@@ -69,6 +70,14 @@ export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerM
         // Unsupported conversion is not a geometry match or an import failure.
       }
     }
+    // A fixed-frame candidate is only useful after the original visible
+    // builds have independently matching, separable flattened geometry.
+    // It still does NOT establish native mesh identity or permit editing.
+    const centeredCandidates=viewerScope==='original-count' &&
+      worldFacets.facets==='consistent' && worldGroups.partition==='separable' &&
+      worldGroups.comparedBuilds===counts.instances
+      ? auditViewerCenteredCandidates(manifest.instances,viewerLocalBuilds,viewerFrameOffset)
+      : Object.freeze({status:'unavailable',matched:0});
     // Do not return arbitrary manifest metadata, paths, profiles, or user IDs.
     return Object.freeze({...counts, archiveBytes: bytes.byteLength, schemaVersion:'0.7.0',
       relations:auditNative3mfRelations(manifest),viewerScope,
@@ -77,7 +86,7 @@ export async function inspectNative3mf(engine, file, {viewerAnchors=null,viewerM
       frameOffsets:auditNative3mfFrameOffsets(manifest.instances,viewerMatrices),
       boundsCenterOffsets:auditNative3mfBoundsCenterOffsets(manifest.instances,viewerLocalBuilds),
       sharedMeshReframe:auditNative3mfSharedMeshReframe(manifest,viewerMatrices),
-      worldFacets,worldWinding,worldGroups});
+      worldFacets,worldWinding,worldGroups,centeredCandidates});
   } finally {
     await session.dispose();
   }

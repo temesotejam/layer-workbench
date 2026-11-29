@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -36,3 +36,22 @@ function runBridgeTests(bridge,assert){
 }
 runBridgeTests(bridgeViewerCenteredTransform,assert);
 console.log('PASS: viewer centered transform bridge (identity, origin rotation, translation, local scale, invalid/mismatched input, immutability)');
+
+const v=x=>({matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x-128,-128,0,1],
+  bounds:{min:[0,0,0],max:[20,20,20]}});
+const n=x=>({id:'private-'+x,transform:{matrix:[1,0,0,x+10,0,1,0,10,0,0,1,10,0,0,0,1]}});
+const builds=[v(90),v(150)], instances=[n(150),n(90)], offset=[128,128,0];
+const audit=(a=instances,b=builds,c=offset)=>auditViewerCenteredCandidates(a,b,c);
+const snapshot=JSON.stringify([instances,builds,offset]);
+assert.deepEqual(audit(),{status:'unique-candidates',matched:2});
+assert.deepEqual(audit(instances.slice().reverse()),audit());
+assert.deepEqual(audit(instances,builds.slice().reverse()),audit());
+assert.deepEqual(audit(instances,builds,[0,0,0]),{status:'no-match',matched:0});
+assert.deepEqual(audit([n(90),n(90)],[v(90),v(90)]),{status:'ambiguous',matched:0});
+assert.deepEqual(audit(instances,[v(90),v(90)]),{status:'ambiguous',matched:0});
+assert.deepEqual(audit(instances,[v(90),{...v(150),bounds:null}]),{status:'no-match',matched:0});
+assert.deepEqual(audit(instances,[v(90)]),{status:'unavailable',matched:0});
+assert.deepEqual(audit(instances,builds,null),{status:'unavailable',matched:0});
+assert.equal(JSON.stringify([instances,builds,offset]),snapshot);
+assert.equal(JSON.stringify(audit()).includes('private'),false);
+console.log('PASS: fixed-frame centered candidates: reorder, repeated linear maps, ambiguity, wrong offset, invalid bounds, privacy');

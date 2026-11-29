@@ -41,6 +41,8 @@ on:
       - "scripts/preflight-3mf-zip.mjs"
       - "scripts/test-preflight-3mf-zip.mjs"
       - "scripts/inspect-native-3mf.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
       - "scripts/audit-native-3mf-relations.mjs"
       - "scripts/test-audit-native-3mf-relations.mjs"
       - "scripts/audit-native-3mf-anchor-spacing.mjs"
@@ -101,6 +103,8 @@ on:
       - "scripts/patch-orcawasm-support-smoke.py"
       - "scripts/test_patch_orcawasm_support_smoke.py"
       - "scripts/inspect-native-3mf.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
       - "scripts/audit-native-3mf-relations.mjs"
       - "scripts/test-audit-native-3mf-relations.mjs"
       - "scripts/test-inspect-native-3mf.mjs"
@@ -126,6 +130,7 @@ jobs:
           node --check scripts/prepare-engine-lab.mjs
           node scripts/test-preflight-3mf-zip.mjs
           node scripts/test-inspect-native-3mf.mjs
+          node scripts/test-bridge-viewer-centered-transform.mjs
           node scripts/test-audit-native-3mf-relations.mjs
           node scripts/test-audit-native-3mf-anchor-spacing.mjs
           node scripts/test-audit-native-3mf-linear-parity.mjs

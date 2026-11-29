@@ -4691,6 +4691,7 @@ try {
         'Viewer-local bounds center hypothesis: unavailable (0 matched instances; not proof)',
         'Native-converted/viewer world facets: unavailable (0 triangles)',
         'Viewer build-facet partition: unavailable (0 viewer builds)',
+        'Fixed-frame centered candidates: unavailable (0 matched instances; not identity proof)',
       ]) assert.ok(result.includes(witness),witness);
       assert.deepEqual(await mfPage.evaluate(()=>globalThis.__layer3mfViewportAudit?.()),expectedViewport);
       assert.equal(await mfPage.locator('#lab-slice').isDisabled(),true);
@@ -4812,6 +4813,9 @@ try {
       'Real WASM and viewer must agree on BOTH distinct resources after build reordering');
     assert.match(distinctReport,/Viewer build-facet partition: separable \(2 viewer builds\)/,
       'Distinct/reordered builds must be separable without relying on item order');
+    assert.match(distinctReport,/Fixed-frame centered candidates: unique-candidates \(2 matched instances; not identity proof\)\./,
+      'Actual Three.js direct-build transforms must pair with native matrices under the fixed bed frame');
+    console.log('NATIVE_3MF_CENTERED_CANDIDATES '+distinctReport.match(/Fixed-frame centered candidates: [^.]+\./)[0]);
     assert.deepEqual(await mfPage.evaluate(()=>globalThis.__layer3mfViewportAudit?.()),
       distinctBefore,'Distinct/reversed Core inspection must not change the viewport');
     assert.equal(await mfPage.locator('#lab-slice').isDisabled(),true,
