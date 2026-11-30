@@ -50,6 +50,37 @@ export async function sliceBoundedSyntheticGcode(session) {
   return {gcode,gcodeBytes:bytes.length};
 }
 
+// Test-only deposition witness for two independently projected, disjoint
+// upright prism regions. This neither admits an archive nor verifies every
+// G-code command. Require both endpoints in exactly one expected polygon.
+export function inspectPrismInteriorDeposition(gcode,regions) {
+  if(!Array.isArray(regions)||regions.length!==2||
+     regions.some(r=>!Array.isArray(r?.polygon)||r.polygon.length<3||
+       !Array.isArray(r?.z)||r.z.length!==2||r.z[0]!==0||
+       !Number.isFinite(r.z[1])||r.z[1]<2))
+    throw new Error('Invalid prism deposition regions');
+  const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
+  const levels=regions.map(()=>new Set());
+  for(const layer of parsed.layers){
+    if(layer.z<1)continue;
+    for(const p of layer.segments){
+      if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
+      const matches=regions.map((r,i)=>insideSyntheticPolygon(p.x1,p.y1,r.polygon)&&
+        insideSyntheticPolygon(p.x2,p.y2,r.polygon)?i:-1).filter(i=>i>=0);
+      if(matches.length!==1||layer.z>regions[matches[0]].z[1]+0.25)
+        throw new Error('Unexpected prism/cube interior deposition');
+      levels[matches[0]].add(layer.z);
+    }
+  }
+  return levels.map((set,i)=>{
+    const z=[...set].sort((a,b)=>a-b);
+    const gap=z.reduce((g,v,j)=>j?Math.max(g,v-z[j-1]):g,0);
+    if(z.length<3||z[0]>1.5||z.at(-1)<regions[i].z[1]-0.6||gap>TEST_PROFILE.layer_height+0.002)
+      throw new Error('Prism/cube height or layer continuity mismatch: '+i);
+    return {layers:z.length,maxGapMm:gap,zBoundsMm:[z[0],z.at(-1)]};
+  });
+}
+
 export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }
