@@ -160,9 +160,8 @@ try {
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
-    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
-    const {insideSyntheticPolygon,projectUprightPrism}=await import('/scripts/synthetic-3mf-pose.mjs');
-    const {parseGcodeToolpaths,isPlanarLayerSegment}=await import('/scripts/gcode-preview-parser.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {projectUprightPrism}=await import('/scripts/synthetic-3mf-pose.mjs');
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated test-only prism slice');
@@ -226,26 +225,7 @@ try {
           }
         }
         const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-        const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
-        const levels=regions.map(()=>new Set());
-        for(const layer of parsed.layers){
-          if(layer.z<1)continue;
-          for(const p of layer.segments){
-            if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
-            const i=regions.findIndex(r=>insideSyntheticPolygon(p.x1,p.y1,r.polygon)&&
-              insideSyntheticPolygon(p.x2,p.y2,r.polygon));
-            if(i<0||layer.z>regions[i].z[1]+0.25)
-              throw new Error('Unexpected prism/cube interior deposition');
-            levels[i].add(layer.z);
-          }
-        }
-        const deposition=levels.map((set,i)=>{
-          const z=[...set].sort((a,b)=>a-b);
-          const gap=z.reduce((g,v,j)=>j?Math.max(g,v-z[j-1]):g,0);
-          if(z.length<3||z[0]>1.5||z.at(-1)<regions[i].z[1]-0.6||gap>0.202)
-            throw new Error('Prism/cube height or layer continuity mismatch: '+i);
-          return {layers:z.length,maxGapMm:gap,zBoundsMm:[z[0],z.at(-1)]};
-        });
+        const deposition=inspectPrismInteriorDeposition(gcode,regions);
         return {changed:state.changed,gcodeBytes,deposition,printApproved:false};
       };
       const baseline=await witness(builds,facets);
