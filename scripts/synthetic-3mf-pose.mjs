@@ -2,11 +2,13 @@
 // Column-major Three.js matrices, fixed +128 mm native XY frame.
 // Canonical pose allowlist remains explicit; no arbitrary affine admission.
 const matrix=(x,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+const c30=Math.sqrt(3)/4, s30=0.25;
 const POSES=Object.freeze({
   baseline:matrix(150),
   moved:matrix(180),
   'half-x':matrix(150,0.5),
   'moved-half-x':matrix(180,0.5),
+  'oblique-half-xy':[c30,s30,0,0,-s30,c30,0,0,0,0,1,0,160-128,90-128,0,1],
   'quarter-half-x':[0,0.5,0,0,-1,0,0,0,0,0,1,0,170-128,90-128,0,1],
 });
 const match=(actual,expected)=>Array.isArray(actual)&&actual.length===16&&
@@ -21,9 +23,31 @@ export function requireSyntheticPose(builds,allowEdited) {
   throw new Error('Synthetic reslice supports only explicitly approved stored-fixture poses');
 }
 
-export function syntheticPoseFootprint(name) {
+function poseMatrix(name) {
   if(typeof name!=='string'||!Object.hasOwn(POSES,name))throw new Error('Unknown synthetic slice pose');
-  const m=POSES[name];
+  return POSES[name];
+}
+
+// CCW world-XY projection of the four bottom corners of the exact fixture.
+// All admitted poses preserve vertical Z; this is not a general mesh hull.
+export function syntheticPosePolygon(name) {
+  const m=poseMatrix(name);
+  return [[0,0],[20,0],[20,20],[0,20]].map(([x,y])=>[
+    m[0]*x+m[4]*y+m[12]+128,m[1]*x+m[5]*y+m[13]+128]);
+}
+
+// For a convex CCW polygon, both endpoints inside all expanded halfplanes
+// imply the entire segment is inside. Tolerance is perpendicular world mm.
+export function insideSyntheticPolygon(x,y,polygon,tolerance=1) {
+  return polygon.every(([ax,ay],i)=>{
+    const [bx,by]=polygon[(i+1)%polygon.length];
+    const dx=bx-ax,dy=by-ay;
+    return dx*(y-ay)-dy*(x-ax)>=-tolerance*Math.hypot(dx,dy);
+  });
+}
+
+export function syntheticPoseFootprint(name) {
+  const m=poseMatrix(name);
   // Compute bounds from all eight independent source cube corners rather
   // than duplicate manually entered per-pose XY limits or native readback.
   const points=[];
