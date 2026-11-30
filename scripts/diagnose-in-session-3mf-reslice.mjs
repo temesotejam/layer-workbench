@@ -53,9 +53,14 @@ export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }
 
-export async function sliceSyntheticCubeEvidence(session) {
+export async function sliceSyntheticCubeEvidence(session,{includePreview=false}={}) {
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-  return {...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
+  const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
+  // The exact-fixture UI may receive bounded parsed segments, never raw G-code.
+  if(!includePreview)return evidence;
+  const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
+  if(!preview.layers.length||!preview.extrusions)throw new Error('No synthetic preview paths');
+  return {evidence,preview};
 }
 
 // Independent world-space bounds from the synthetic Core fixture, not from
