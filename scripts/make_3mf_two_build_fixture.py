@@ -8,7 +8,7 @@ import argparse
 import re
 from math import cos, radians, sin
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 TRIANGLES = (
     (0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6),
@@ -42,7 +42,7 @@ RELS = """<?xml version="1.0" encoding="UTF-8"?>
 
 def make_file(destination: Path, *, rotated_scaled=False, distinct_objects=False, reverse_build_order=False,
               third_shared_mesh=False, positive_winding=False, rebase_local_origin=False,
-              asymmetric_mesh=False):
+              asymmetric_mesh=False, stored=False):
     if asymmetric_mesh and not (rotated_scaled and third_shared_mesh and positive_winding and not rebase_local_origin):
         raise ValueError('Asymmetric mesh requires the positive three-build control without rebase')
     if rebase_local_origin and not (rotated_scaled and third_shared_mesh and positive_winding):
@@ -133,14 +133,17 @@ def make_file(destination: Path, *, rotated_scaled=False, distinct_objects=False
             raise ValueError("Unexpected rebase fixture cardinality")
     content = model_xml.encode("utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
+    method = ZIP_STORED if stored else ZIP_DEFLATED
+    with ZipFile(destination, "w", compression=method) as archive:
         for name, data in (
             ("[Content_Types].xml",CONTENT_TYPES.encode()),
             ("_rels/.rels",RELS.encode()),
             ("3D/3dmodel.model",content),
         ):
             meta = ZipInfo(name, (2020, 1, 1, 0, 0, 0))
-            meta.compress_type = ZIP_DEFLATED
+            meta.compress_type = method
+            if stored:
+                meta.create_system = 3  # reproducible fixture bytes on every OS
             archive.writestr(meta, data)
 
 
@@ -161,13 +164,14 @@ if __name__ == "__main__":
                         help="Translate source vertices and compensate all three build affines")
     parser.add_argument('--asymmetric-mesh', action='store_true',
                         help='Move one corner to separate bounding-box center from vertex mean')
+    parser.add_argument('--stored', action='store_true', help='Reproducible uncompressed ZIP for exact synthetic reslice allowlist')
     args = parser.parse_args()
     make_file(args.output, rotated_scaled=args.rotated_scaled,
               distinct_objects=args.distinct_objects,
               reverse_build_order=args.reverse_build_order,
               third_shared_mesh=args.third_shared_mesh,
               positive_winding=args.positive_winding,
-              rebase_local_origin=args.rebase_local_origin, asymmetric_mesh=args.asymmetric_mesh)
+              rebase_local_origin=args.rebase_local_origin, asymmetric_mesh=args.asymmetric_mesh, stored=args.stored)
     print("Generated synthetic two-build-item Core 3MF "
           "(rotated-scaled variant; not desktop parity)" if args.rotated_scaled
           else "Generated synthetic two-build-item Core 3MF (not desktop parity):",

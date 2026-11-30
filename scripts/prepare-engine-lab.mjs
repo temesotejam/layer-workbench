@@ -147,6 +147,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const privateEnabled=checkIsolation() &&
     ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
     new URLSearchParams(location.search).get('private3mfEdit')==='1';
+  const syntheticEnabled=privateEnabled&&new URLSearchParams(location.search).get('private3mfSlice')==='1';
   if(privateEnabled){
     const controls=document.createElement('section');
     controls.innerHTML=`<h4>Private 3MF edit diagnostic (verified snapshots)</h4>
@@ -155,7 +156,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       <button id="lab-private-close" disabled>Close private edit session</button>
       <label><input id="lab-private-auto" type="checkbox" disabled> Verify committed edits automatically</label>
       <small>Off by default. Numeric edits, completed drags and Undo/Redo only; no live drag synchronization. A conflicting edit or topology change closes the diagnostic session.</small>
-      <p id="lab-private-status" role="status">No private session. No save, slicing or printing.</p>`;
+      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture, at baseline or +30 mm X, is supported. Aggregate evidence only; no G-code download or printing.</small>':''}
+      <p id="lab-private-status" role="status">No private session. No save or printing.</p>`;
     root.appendChild(controls);
   }
   const $ = sel => root.querySelector(sel);
@@ -185,7 +187,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   let privateEdit=null;
   const privateOpen=$("#lab-private-open"),privateSync=$("#lab-private-sync"),
     privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status"),
-    privateAuto=$("#lab-private-auto");
+    privateAuto=$("#lab-private-auto"),privateReslice=$("#lab-private-reslice");
   function privateSnapshot(baseline=null){
     const entries=getEntries(),first=entries[0],root=first?.sourceRoot;
     if(entries.length<2||entries.length>64||!root||!first.file||
@@ -225,6 +227,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       privateSync.disabled=busy||!privateEdit;
       privateClose.disabled=busy||!privateEdit;
       privateAuto.disabled=busy||!privateEdit;
+      if(privateReslice)privateReslice.disabled=busy||!privateEdit;
     }
     slice.disabled = busy || !!privateEdit || !loaded || entries.length === 0 || entries.length > 24 ||
       entries.some(e => !["stl","obj"].includes(e.format) || !e.file || e.file.size > 20 * 1024 * 1024) ||
@@ -270,18 +273,34 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         const baseline=privateSnapshot();
         owner=await openPrivateViewerEditSession({engine:loaded.engine,
           archive:new Uint8Array(await baseline.file.arrayBuffer()),builds:baseline.builds,
-          facetGroups:baseline.geometry.groups});
+          facetGroups:baseline.geometry.groups,syntheticSlice:syntheticEnabled});
         if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
         const result=await owner.sync(baseline.builds,baseline.geometry.facets);
         if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
         privateEdit={owner,baseline,conflictingCommit:false};
-        privateStatus.textContent='PASS: opened private snapshot; '+result.comparedTriangles+' triangles. No save or slicing.';
+        privateStatus.textContent='PASS: opened private snapshot; '+result.comparedTriangles+' triangles. '+(syntheticEnabled?'Synthetic fixture only; no G-code export.':'No save or slicing.');
       }catch(_error){
         if(owner)await owner.close();
         privateStatus.textContent='FAILED: private session not opened.';
       }finally{busy=false;refresh();}
     });
     privateSync.addEventListener('click',verifyPrivate);
+    if(privateReslice)privateReslice.addEventListener('click',async()=>{
+      if(busy||!privateEdit)return;
+      busy=true;refresh();
+      privateStatus.textContent='Reslicing verified synthetic fixture…';
+      try{
+        const {owner,baseline}=privateEdit;
+        const current=privateSnapshot(baseline);
+        const result=await owner.sliceSynthetic(current.builds,current.geometry.facets);
+        if(privateEdit.conflictingCommit||!sameMatrices(current,privateSnapshot(baseline)))
+          throw new Error('Viewport changed during reslice');
+        privateStatus.textContent='PASS: synthetic reslice; '+JSON.stringify(result);
+      }catch(_error){
+        await closePrivate();
+        privateStatus.textContent='FAILED: private session closed; viewport was not changed.';
+      }finally{busy=false;refresh();}
+    });
     document.addEventListener('layer-private-viewer-commit',requestAutoVerification);
     privateClose.addEventListener('click',async()=>{
       if(busy||!privateEdit)return;
@@ -293,8 +312,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   // Do not queue writes behind an in-flight verification. The existing
   // session is invalidated rather than claiming an unverified latest state.
   function requestAutoVerification(){
-    if(!privateEdit||!privateAuto?.checked)return;
+    if(!privateEdit)return;
     if(busy){privateEdit.conflictingCommit=true;return;}
+    if(!privateAuto?.checked)return;
     void verifyPrivate();
   }
   async function verifyPrivate(){
@@ -308,7 +328,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         if(privateEdit.conflictingCommit||!sameMatrices(current,privateSnapshot(baseline)))
           throw new Error('Viewport changed during verification');
         privateStatus.textContent='PASS: '+(result.changed?'edited':'unchanged')+' private snapshot; '+
-          result.comparedTriangles+' triangles. No save or slicing.';
+          result.comparedTriangles+' triangles. '+(syntheticEnabled?'Synthetic fixture only; no G-code export.':'No save or slicing.');
       }catch(_error){
         await closePrivate();
         privateStatus.textContent='FAILED: private session closed; viewport was not changed.';

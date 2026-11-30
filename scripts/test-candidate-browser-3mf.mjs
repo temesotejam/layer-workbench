@@ -507,11 +507,14 @@ try {
 
   // Exercise the new owner-held reslice only on the independent two-cube
   // fixture, using its source facets and exact known build matrices.
+  const storedFixturePath='parity-output/private-synthetic-stored.3mf';
+  execFileSync('python3',['scripts/make_3mf_two_build_fixture.py','--output',storedFixturePath,'--stored'],{stdio:'inherit'});
+  const storedFixture=await readFile(storedFixturePath);
   const independentFacetsPath='parity-output/private-synthetic-source-facets.json';
   execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',
     independentPath,'--output',independentFacetsPath],{stdio:'inherit'});
   const independentFacets=JSON.parse(await readFile(independentFacetsPath,'utf8')).facets;
-  const ownedSlices=await page.evaluate(async ({archive,facets})=>{
+  const ownedSlices=await page.evaluate(async ({archive,unapprovedArchive,facets})=>{
     const engine=globalThis.__layerDiagnosticEngine.engine;
     const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {requireEditedCubeToolpathShift}=await import('/scripts/diagnose-edited-3mf-toolpaths.mjs');
@@ -520,6 +523,12 @@ try {
       bounds:{min:[0,0,0],max:[20,20,20]}}));
     const moved=[builds[0],{...builds[1],matrix:matrix(180)}];
     const shifted=facets.map((t,i)=>t.map(p=>i<12?p.slice():[p[0]+30,p[1],p[2]]));
+    let unapprovedRejected=false;
+    try{
+      const rejected=await openPrivateViewerEditSession({engine,archive:new Uint8Array(unapprovedArchive),
+        builds,facetGroups:[facets.slice(0,12),facets.slice(12)],syntheticSlice:true});
+      await rejected.close();
+    }catch(error){unapprovedRejected=error.message.includes('exact stored two-cube fixture');}
     const owner=await openPrivateViewerEditSession({engine,archive:new Uint8Array(archive),
       builds,facetGroups:[facets.slice(0,12),facets.slice(12)],syntheticSlice:true});
     try{
@@ -536,9 +545,10 @@ try {
       catch(error){dirtyRejected=error.message==='Synthetic slice requires a previously verified snapshot';}
       try{await owner.sync(builds,facets);}
       catch(error){closedRejected=error.message==='Private session closed or busy';}
-      return {before,after,restored,dirtyRejected,closedRejected};
+      return {before,after,restored,dirtyRejected,closedRejected,unapprovedRejected};
     }finally{await owner.close();}
-  },{archive:Array.from(independent),facets:independentFacets});
+  },{archive:Array.from(storedFixture),unapprovedArchive:Array.from(independent),facets:independentFacets});
+  assert.equal(ownedSlices.unapprovedRejected,true);
   assert.equal(ownedSlices.dirtyRejected,true);
   assert.equal(ownedSlices.closedRejected,true);
   for(const key of ['regions','regionLayers','regionZSpanMm'])
@@ -634,6 +644,7 @@ try {
     await live.locator('#lab-private-sync').click();
     await live.locator('#lab-private-status').getByText('PASS: unchanged private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
     assert.equal(await live.locator('#lab-slice').isDisabled(),true);
+    assert.equal(await live.locator('#lab-private-reslice').count(),0);
     // Explicit opt-in: the app, not the harness, now forwards committed edits.
     const auto=live.locator('#lab-private-auto');
     assert.equal(await auto.isChecked(),false);
@@ -659,6 +670,51 @@ try {
     assert.equal(await auto.isDisabled(),true);
     console.log('PASS: actual Prepare controls own and verify private manual move/Undo, automatic committed scale/Undo/Redo/Undo, no-op and topology rejection; no slicing');
   }finally{await live.close();}
+  // The exact stored fixture uses a separate explicit opt-in. Exercise the
+  // real application controls without relaying any matrices from the harness.
+  const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    await reslicePage.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});
+    await reslicePage.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await reslicePage.locator('#model-file').setInputFiles({name:'fixture.3mf',mimeType:'model/3mf',buffer:storedFixture});
+    await reslicePage.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+      await reslicePage.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+    await reslicePage.locator('#lab-load').click();
+    await reslicePage.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    await reslicePage.locator('#lab-private-open').click();
+    const diagnostic=reslicePage.locator('#lab-private-status');
+    await diagnostic.getByText('PASS: opened private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    const reslice=async()=>{
+      await reslicePage.locator('#lab-private-reslice').click();
+      await diagnostic.getByText('PASS: synthetic reslice;',{exact:false}).waitFor({timeout:90000});
+      const result=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.equal(result.printApproved,false);
+      assert.equal(await reslicePage.locator('#lab-download').isVisible(),false);
+      return result;
+    };
+    const initial=await reslice();
+    await reslicePage.locator('#lab-private-auto').check();
+    await reslicePage.locator('#object-tree [data-object-id]').nth(1).click();
+    await reslicePage.locator('#transform-x').fill('180');
+    await reslicePage.locator('#transform-x').press('Tab');
+    await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    const moved=await reslice();
+    const {requireEditedCubeToolpathShift}=await import('./diagnose-edited-3mf-toolpaths.mjs');
+    requireEditedCubeToolpathShift(initial,moved);
+    await reslicePage.locator('#undo-viewer').click();
+    await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    const restored=await reslice();
+    for(const key of ['regions','regionLayers','regionZSpanMm'])assert.deepEqual(restored[key],initial[key]);
+    await reslicePage.locator('#lab-private-auto').uncheck();
+    await reslicePage.locator('#transform-x').fill('180');
+    await reslicePage.locator('#transform-x').press('Tab');
+    await reslicePage.locator('#lab-private-reslice').click();
+    await diagnostic.getByText('FAILED: private session closed; viewport was not changed.').waitFor({timeout:90000});
+    assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
+    console.log('PASS: actual Prepare exact-fixture reslice baseline, automatic +30mm edit, Undo restoration, dirty refusal; aggregate only');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored},null,2)+'\n');
+  }finally{await reslicePage.close();}
 } finally {
   await browser.close();
 }

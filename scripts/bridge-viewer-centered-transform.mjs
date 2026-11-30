@@ -150,6 +150,24 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
 }
 
 
+// Exact reproducible synthetic fixture from make_3mf_two_build_fixture.py --stored.
+const SYNTHETIC_ARCHIVE_SHA256='43517990facc404a7101f9e0ea3010e80c110b2e22166c81686dd0b57f4e5ec0';
+async function requireSyntheticArchive(bytes) {
+  const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+  const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hex!==SYNTHETIC_ARCHIVE_SHA256)throw new Error('Synthetic reslice requires the exact stored two-cube fixture');
+}
+function requireSyntheticPose(builds,allowMoved) {
+  const match=(b,x)=> {
+    const expected=[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+    return Array.isArray(b?.matrix)&&b.matrix.length===16&&
+      expected.every((v,i)=>Number.isFinite(b.matrix[i])&&Math.abs(b.matrix[i]-v)<1e-6);
+  };
+  if(builds.length!==2||!match(builds[0],90)||
+     !(match(builds[1],150)||(allowMoved&&match(builds[1],180))))
+    throw new Error('Synthetic reslice supports only the fixture baseline and +30 mm X edit');
+}
+
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
 // escapes this boundary. The caller must supply original independent viewer
 // geometry and stable direct-build keys, then fresh geometry for each edit.
@@ -170,16 +188,18 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const bytes=archive.slice(), originalBuilds=structuredClone(builds);
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
   const zip=await preflight3mfZipVerified(bytes);
-  // This extra path is available only in the synthetic engine-probe harness,
-  // not the Prepare UI. This cardinality gate is not a general profile or
-  // semantic archive validator; only the independent CI fixture is exercised.
+  // Only the exact independently generated fixture may enter the synthetic
+  // slicing path. This is deliberately not a general archive/profile validator.
   let synthetic=null;
   if(syntheticSlice){
-    if(!loc.pathname.endsWith('/engine-probe.html')||
-       new URLSearchParams(loc.search).get('private3mfSlice')!=='1'||
+    const params=new URLSearchParams(loc.search);
+    if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
+       params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
        groups.some(g=>g.length!==12))
       throw new Error('Synthetic reslice requires the isolated two-cube probe');
+    await requireSyntheticArchive(bytes);
+    requireSyntheticPose(originalBuilds,false);
     synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
   }
   const initial=await engine.threeMfToStl(bytes);
@@ -248,6 +268,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
         await verify(next,expectedFacets,true);
+        requireSyntheticPose(next,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session));
       });
     }
