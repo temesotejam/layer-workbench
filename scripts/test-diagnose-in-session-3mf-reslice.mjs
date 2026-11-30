@@ -1,7 +1,7 @@
 // Pure Node regression for in-session import/edit/slice orchestration.
 // Mock G-code is synthetic; ONLY the separate isolated Chrome job tests WASM.
 import assert from 'node:assert/strict';
-import {diagnoseImported3mfInSessionReslice,sliceBoundedSyntheticGcode}
+import {diagnoseImported3mfInSessionReslice,sliceBoundedSyntheticGcode,sliceSyntheticCubeEvidence}
   from './diagnose-in-session-3mf-reslice.mjs';
 
 const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15])=>{
@@ -159,3 +159,16 @@ for(const kind of ['wrongPlate','duplicateGcode','mutatedManifest','shortAsset']
   await assert.rejects(sliceBoundedSyntheticGcode(session));
 }
 console.log('PASS: bounded synthetic slice rejects wrong plate, duplicate G-code, native manifest mutation and short asset');
+
+const previewMock=mockedEngine();
+const previewSession=await previewMock.engine.createSession();
+const aggregate=await sliceSyntheticCubeEvidence(previewSession);
+assert.equal(aggregate.preview,undefined);
+const withPreview=await sliceSyntheticCubeEvidence(previewSession,{includePreview:true});
+assert.deepEqual(withPreview.evidence,aggregate);
+assert.equal(withPreview.gcode,undefined);
+assert.equal(withPreview.preview.extrusions,aggregate.extrusionSegments);
+assert.ok(withPreview.preview.layers.length>=3);
+assert.ok(withPreview.preview.segments<=200_000);
+await previewSession.dispose();
+console.log('PASS: explicit bounded parsed preview preserves evidence and does not expose raw G-code');
