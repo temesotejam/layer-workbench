@@ -157,7 +157,7 @@ const PRISM_ARCHIVE_SHA256='1e329a2ad5393d56527f487a80e72ed0718ed5defbb62c396063
 async function requireSyntheticArchive(bytes,prism=false) {
   const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);
   const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error('Synthetic reslice requires the exact stored fixture');
+  if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error(prism?'Synthetic reslice requires the exact stored prism fixture':'Synthetic reslice requires the exact stored two-cube fixture');
 }
 // Exact independent prism fixture, build order and source anchor are pinned.
 // First integration supports only baseline and the verified numeric X move.
