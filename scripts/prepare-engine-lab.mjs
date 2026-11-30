@@ -10,6 +10,7 @@ import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
+import {openPrivateViewerEditSession} from "./bridge-viewer-centered-transform.mjs";
 import {MAX_WORLD_FACETS} from "./audit-native-3mf-world-facets.mjs";
 import * as THREE from "three";
 
@@ -18,9 +19,9 @@ import * as THREE from "three";
 // that mapping before comparing with native Core 3MF world millimeters.
 // Reject edited/ambiguous roots or missing/oversized geometry; never transmit
 // vertex data to UI text, logging or the published website.
-function collectUnedited3mfWorldFacets(entries) {
+function collectUnedited3mfWorldFacets(entries, allowEdited=false) {
   if (!Array.isArray(entries) || !entries.length ||
-      entries.some(e=>e.modified || !e.sourceRoot || e.sourceRoot!==entries[0].sourceRoot))
+      entries.some(e=>(!allowEdited && e.modified) || !e.sourceRoot || e.sourceRoot!==entries[0].sourceRoot))
     return null;
   const root=entries[0].sourceRoot;
   if (![root.position.x,root.position.y,root.position.z].every(Number.isFinite) ||
@@ -142,6 +143,19 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   `;
   panel.appendChild(root);
   const preview=createLayerPreview(root);
+  // Separate explicit diagnostic gate; no edit controls in the ordinary lab.
+  const privateEnabled=checkIsolation() &&
+    ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
+    new URLSearchParams(location.search).get('private3mfEdit')==='1';
+  if(privateEnabled){
+    const controls=document.createElement('section');
+    controls.innerHTML=`<h4>Private 3MF edit diagnostic (manual snapshot)</h4>
+      <button id="lab-private-open" disabled>Open private edit session</button>
+      <button id="lab-private-sync" disabled>Verify current viewport edit</button>
+      <button id="lab-private-close" disabled>Close private edit session</button>
+      <p id="lab-private-status" role="status">No private session. No save, slicing or printing.</p>`;
+    root.appendChild(controls);
+  }
   const $ = sel => root.querySelector(sel);
   const js = $("#lab-js");
   const wasm = $("#lab-wasm");
@@ -166,11 +180,48 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   let loaded = null;
   let downloadUrl = null;
   let busy = false;
+  let privateEdit=null;
+  const privateOpen=$("#lab-private-open"),privateSync=$("#lab-private-sync"),
+    privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status");
+  function privateSnapshot(baseline=null){
+    const entries=getEntries(),first=entries[0],root=first?.sourceRoot;
+    if(entries.length<2||entries.length>64||!root||!first.file||
+       first.file.size>8*1024*1024||root.children.length!==entries.length||
+       entries.some(e=>e.format!=='3mf'||e.file!==first.file||e.sourceRoot!==root||
+         e.object.parent!==root||!Number.isSafeInteger(e.buildIndex))||
+       new Set(entries.map(e=>e.buildIndex)).size!==entries.length||
+       !root.position.toArray().every((v,i)=>Math.abs(v-[-128,-128,0][i])<1e-8)||
+       (baseline&&(baseline.file!==first.file||baseline.root!==root||
+         entries.length!==baseline.entries.length||entries.some((e,i)=>
+           e.id!==baseline.entries[i].id||e.object!==baseline.entries[i].object||
+           e.buildIndex!==baseline.entries[i].buildIndex))))
+      throw new Error('Changed or unsupported viewer topology');
+    const geometry=collectUnedited3mfWorldFacets(entries,!!baseline);
+    if(!geometry)throw new Error('Unsupported viewer geometry');
+    const builds=baseline ? entries.map(e=>({key:e.buildIndex,
+      matrix:Array.from(e.object.matrixWorld.elements)})) :
+      collectUnedited3mfLocalBuilds(entries,geometry)?.map((b,i)=>({...b,key:entries[i].buildIndex}));
+    if(!builds)throw new Error('Unsupported direct-build layout');
+    return {file:first.file,root,entries:entries.map(e=>({id:e.id,object:e.object,buildIndex:e.buildIndex})),
+      builds,geometry};
+  }
+  const sameMatrices=(a,b)=>JSON.stringify(a.builds.map(x=>x.matrix))===
+    JSON.stringify(b.builds.map(x=>x.matrix));
+  async function closePrivate(){
+    const previous=privateEdit;
+    privateEdit=null;
+    if(previous)await previous.owner.close();
+  }
   const refresh = () => {
     load.disabled = busy || !isolated || !js.files?.length || !wasm.files?.length || !!loaded;
     const entries = getEntries();
-    inspect.disabled = busy || !loaded || getSelection()?.format !== "3mf";
-    slice.disabled = busy || !loaded || entries.length === 0 || entries.length > 24 ||
+    inspect.disabled = busy || !!privateEdit || !loaded || getSelection()?.format !== "3mf";
+    if(privateEnabled){
+      privateOpen.disabled=busy||!loaded||!!privateEdit||entries.length<2||entries.some(e=>e.format!=="3mf"||e.modified);
+      privateSync.disabled=busy||!privateEdit;
+      privateClose.disabled=busy||!privateEdit;
+    }
+    slice.disabled = busy || !!privateEdit || !loaded || entries.length === 0 || entries.length > 24 ||
       entries.some(e => !["stl","obj"].includes(e.format) || !e.file || e.file.size > 20 * 1024 * 1024) ||
       entries.reduce((sum,e)=>sum+e.file.size,0) > 80 * 1024 * 1024;
   };
@@ -196,9 +247,53 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       refresh();
     }
   });
+  if(privateEnabled){
+    privateOpen.addEventListener('click',async()=>{
+      if(busy||!loaded||privateEdit)return;
+      busy=true;refresh();
+      privateStatus.textContent='Opening private session…';
+      let owner=null;
+      try{
+        const baseline=privateSnapshot();
+        owner=await openPrivateViewerEditSession({engine:loaded.engine,
+          archive:new Uint8Array(await baseline.file.arrayBuffer()),builds:baseline.builds,
+          facetGroups:baseline.geometry.groups});
+        if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
+        const result=await owner.sync(baseline.builds,baseline.geometry.facets);
+        if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
+        privateEdit={owner,baseline};
+        privateStatus.textContent='PASS: opened private snapshot; '+result.comparedTriangles+' triangles. No save or slicing.';
+      }catch(_error){
+        if(owner)await owner.close();
+        privateStatus.textContent='FAILED: private session not opened.';
+      }finally{busy=false;refresh();}
+    });
+    privateSync.addEventListener('click',async()=>{
+      if(busy||!privateEdit)return;
+      busy=true;refresh();
+      privateStatus.textContent='Verifying private snapshot…';
+      try{
+        const {owner,baseline}=privateEdit;
+        const current=privateSnapshot(baseline);
+        const result=await owner.sync(current.builds,current.geometry.facets);
+        if(!sameMatrices(current,privateSnapshot(baseline)))throw new Error('Viewport changed during verification');
+        privateStatus.textContent='PASS: '+(result.changed?'edited':'unchanged')+' private snapshot; '+
+          result.comparedTriangles+' triangles. No save or slicing.';
+      }catch(_error){
+        await closePrivate();
+        privateStatus.textContent='FAILED: private session closed; viewport was not changed.';
+      }finally{busy=false;refresh();}
+    });
+    privateClose.addEventListener('click',async()=>{
+      if(busy||!privateEdit)return;
+      busy=true;refresh();
+      try{await closePrivate();privateStatus.textContent='Private session closed.';}
+      finally{busy=false;refresh();}
+    });
+  }
   inspect.addEventListener("click", async () => {
     const selected = getSelection();
-    if (!loaded || selected?.format !== "3mf" || !selected.file) return;
+    if (privateEdit || !loaded || selected?.format !== "3mf" || !selected.file) return;
     busy = true;
     refresh();
     status.textContent = "Inspecting selected original 3MF in native WASM (read only)…";
@@ -270,7 +365,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   });
   slice.addEventListener("click", async () => {
     const selected = getEntries();
-    if (!loaded || selected.length === 0 || selected.length > 24 ||
+    if (privateEdit || !loaded || selected.length === 0 || selected.length > 24 ||
         selected.some(e => !["stl","obj"].includes(e.format) || !e.file)) {
       status.textContent = "This test supports up to 24 STL or OBJ meshes on one plate; STEP must be converted separately.";
       return;
