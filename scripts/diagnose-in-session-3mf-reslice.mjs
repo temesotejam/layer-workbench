@@ -55,13 +55,14 @@ export async function applySynthetic3mfTestProfile(session) {
 
 export async function sliceSyntheticCubeEvidence(session,{includePreview=false,targetPose=null}={}) {
   const targetX=targetPose==='baseline'?[150,170]:targetPose==='moved'?[180,200]:
-    targetPose==='half-x'?[150,160]:null;
+    targetPose==='half-x'?[150,160]:targetPose==='quarter-half-x'?[150,170]:null;
+  const targetY=targetPose==='quarter-half-x'?[90,100]:[90,110];
   if(targetPose!==null&&!targetX)throw new Error('Unknown synthetic slice pose');
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
   if(targetX){
-    const widths=inspectInteriorWidths(gcode,targetX,[90,110],{requireContainment:true});
-    requireInteriorWidths(widths,targetX,[90,110]);
+    const widths=inspectInteriorWidths(gcode,targetX,targetY,{requireContainment:true});
+    requireInteriorWidths(widths,targetX,targetY);
     if(widths.unexpectedInteriorSegments!==0)
       throw new Error('Synthetic slice has unexpected interior deposition outside verified footprints');
     const active=targetPose==='moved'?'moved':'original';
