@@ -701,7 +701,6 @@ try {
       assert.equal(await reslicePage.locator('#lab-download').getAttribute('href'),null);
       assert.equal(await planar.isVisible(),true);
       assert.equal(await spatial.isVisible(),true);
-      assert.ok(Number(await reslicePage.locator('#lab-toolpath-canvas').getAttribute('data-segment-count'))>0);
       assert.ok(Number(await reslicePage.locator('#lab-3d-canvas').getAttribute('data-segment-count'))>=result.extrusionSegments);
       const range=reslicePage.locator('#lab-layer-range');
       const layer=await range.evaluate(el=>{
@@ -710,6 +709,7 @@ try {
         return el.value;
       });
       assert.equal(await reslicePage.locator('#lab-3d-layer-range').inputValue(),layer);
+      assert.ok(Number(await reslicePage.locator('#lab-toolpath-canvas').getAttribute('data-segment-count'))>0);
       assert.ok(Number(await reslicePage.locator('#lab-3d-canvas').getAttribute('data-visible-segments'))>0);
       return result;
     };
