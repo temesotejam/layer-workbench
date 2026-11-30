@@ -253,7 +253,7 @@ assert.equal(requireSyntheticPose([build(90),build(180,0.5)],true),'moved-half-x
 for(const [builds,edited] of [
   [[build(90),build(180,0.5)],false],
   [[build(91),build(180,0.5)],true],
-  [[build(90),build(175,0.5)],true],
+  [[build(90),build(134,0.5)],true],
   [[build(90),build(180,0.6)],true],
 ])assert.throws(()=>requireSyntheticPose(builds,edited),/Synthetic reslice supports only/);
 for(const name of ['toString','__proto__','unknown'])assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
@@ -396,3 +396,39 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: bounded integer XY translation uses independently computed footprint and continuous height; stale, wrong-Y, missing-layer and upper-stray paths refused');
+
+ 
+// Same exact source fixture, independently expected local-X half-width
+// at a non-enumerated translated anchor. No general affine admission.
+const shiftedHalfBuild=(x,y,sx=0.5)=>({matrix:[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1]});
+const shiftedHalfPose='translated-half-x:165:125';
+assert.equal(requireSyntheticPose([build(90),shiftedHalfBuild(165,125)],true),shiftedHalfPose);
+assert.deepEqual(syntheticPoseFootprint(shiftedHalfPose),{x:[165,175],y:[125,145],region:'translated'});
+assert.deepEqual(syntheticPoseHeightBounds(shiftedHalfPose),[0,20]);
+for(const [x,y,sx,edited] of [[165,125,0.5,false],[134,125,0.5,true],[165,216,0.5,true],[165.5,125,0.5,true],[165,125,0.6,true],[165,125,-0.5,true]]){
+  assert.throws(()=>requireSyntheticPose([build(90),shiftedHalfBuild(x,y,sx)],edited),/Synthetic reslice supports only/);
+}
+for(const name of ['translated-half-x:150:90','translated-half-x:165:0125','translated-half-x:216:125'])
+  assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
+for(const [label,gcode,pass] of [
+  ['translated half-X',makeGcode(165,10,125,20,shiftedLevels),true],
+  ['stale full-width',makeGcode(165,20,125,20,shiftedLevels),false],
+  ['wrong centered pivot',makeGcode(170,10,125,20,shiftedLevels),false],
+  ['wrong Y',makeGcode(165,10,120,20,shiftedLevels),false],
+  ['missing layer',makeGcode(165,10,125,20,shiftedLevels.filter(z=>z!==5)),false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:shiftedHalfPose,includePreview:true});
+      assert.deepEqual(evidence.widths.target.boundsMm,[165.4,174.6,125.4,144.6]);
+      assert.equal(evidence.legacyRegionsApplicable,false);
+      assert.equal(evidence.vertical.target.occupiedLayers,95);
+      assert.equal(evidence.vertical.sibling.occupiedLayers,95);
+      assert.equal(evidence.printApproved,false);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:shiftedHalfPose}),
+      /deposition bounds mismatch|unexpected interior deposition|Unexpected vertical synthetic deposition|Synthetic height deposition layer gap/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: translated half-X exact fixture requires independent narrow footprint and continuous height; stale, wrong-pivot, wrong-Y and missing-layer output refused');
