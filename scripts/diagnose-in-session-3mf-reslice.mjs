@@ -60,8 +60,10 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
   if(targetX){
-    const widths=inspectInteriorWidths(gcode,targetX,[90,110]);
+    const widths=inspectInteriorWidths(gcode,targetX,[90,110],{requireContainment:true});
     requireInteriorWidths(widths,targetX,[90,110]);
+    if(widths.unexpectedInteriorSegments!==0)
+      throw new Error('Synthetic slice has unexpected interior deposition outside verified footprints');
     const active=targetPose==='moved'?'moved':'original';
     const inactive=active==='moved'?'original':'moved';
     if(evidence.regions[inactive]!==0||
@@ -80,9 +82,28 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
 // Independent world-space bounds from the synthetic Core fixture, not from
 // the native manifest or exported STL. Only full positive-E planar G1 strokes
 // inside each original cube ROI contribute; ignore first-layer skirt/priming.
-function inspectInteriorWidths(gcode,targetX,targetY) {
+function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false}={}) {
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const result={};
+  if(requireContainment){
+    // Width witnesses alone can miss a third object or an extruded bridge
+    // between the two ROIs. Check every parsed planar interior deposition
+    // segment, including rendered arc pieces, against ONE expected rectangle.
+    // The 1 mm tolerance matches the existing independent edge gate.
+    // Deliberately exclude first/top layers and nonplanar paths: this is a
+    // synthetic interior diagnostic, not complete G-code or print validation.
+    const rectangles=[[[90,110],[90,110]],[targetX,targetY]];
+    const inside=(x,y,xr,yr)=>x>=xr[0]-1&&x<=xr[1]+1&&y>=yr[0]-1&&y<=yr[1]+1;
+    let unexpected=0;
+    for(const layer of parsed.layers){
+      if(layer.z<1||layer.z>19.5)continue;
+      for(const p of layer.segments){
+        if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
+        if(!rectangles.some(([xr,yr])=>inside(p.x1,p.y1,xr,yr)&&inside(p.x2,p.y2,xr,yr)))unexpected++;
+      }
+    }
+    result.unexpectedInteriorSegments=unexpected;
+  }
   for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
     const roi=name==='sibling'?[89,111]:targetX[0]>=179?[179,201]:[149,171];
     const yRange=name==='sibling'?[90,110]:targetY;
