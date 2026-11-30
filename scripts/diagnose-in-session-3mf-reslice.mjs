@@ -158,13 +158,19 @@ function inspectHalfZDeposition(gcode,targetPose) {
     }
   }
   for(const [i,r] of regions.entries()){
-    const values=[...levels[i]];
+    const values=[...levels[i]].sort((a,b)=>a-b);
     const min=Math.min(...values),max=Math.max(...values);
     // 0.2 mm synthetic layer profile; admit 0.6 mm upper witness inset,
     // require a low witness near the start of the checked interior.
     if(values.length<3||min>1.5||max<r.z[1]-0.6)
       throw new Error('Synthetic height deposition bounds mismatch: '+r.name);
-    result[r.name]={occupiedLayers:values.length,boundsMm:[min,max]};
+    // This exact fixture uses a fixed 0.2 mm layer profile. Endpoint
+    // witnesses alone can pass a hollow sequence with missing interior layers.
+    // Allow 0.002 mm for the parser's millimetre rounding, not a whole layer.
+    const maxGap=values.reduce((gap,z,j)=>j?Math.max(gap,z-values[j-1]):gap,0);
+    if(maxGap>TEST_PROFILE.layer_height+0.002)
+      throw new Error('Synthetic height deposition layer gap: '+r.name);
+    result[r.name]={occupiedLayers:values.length,boundsMm:[min,max],maxLayerGapMm:maxGap};
   }
   return result;
 }

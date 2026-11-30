@@ -823,6 +823,7 @@ try {
     assert.ok(halfZ.vertical.target.boundsMm[0]<=1.5);
     assert.ok(Math.abs(halfZ.vertical.target.boundsMm[1]-10)<=0.6);
     assert.ok(Math.abs(halfZ.vertical.sibling.boundsMm[1]-20)<=0.6);
+    for(const r of Object.values(halfZ.vertical))assert.ok(r.maxLayerGapMm>0&&r.maxLayerGapMm<=0.202);
     assert.deepEqual(halfZ.widths.sibling,initial.widths.sibling);
     await reslicePage.locator('#undo-viewer').click();
     await edited();
