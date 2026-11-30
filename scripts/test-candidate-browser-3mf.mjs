@@ -876,6 +876,26 @@ try {
     assert.ok(Math.abs(generalScaled.vertical.target.boundsMm[1]-10)<=0.6);
     assert.ok(Math.abs(generalScaled.vertical.sibling.boundsMm[1]-20)<=0.6);
     for(const r of Object.values(generalScaled.vertical))assert.ok(r.maxLayerGapMm>0&&r.maxLayerGapMm<=0.202);
+    // Compose an oblique Z rotation with the preceding nonuniform XYZ scale.
+    await reslicePage.locator('#transform-rz').fill('30');
+    await reslicePage.locator('#transform-rz').press('Tab');
+    await edited();
+    await assertPreviewCleared();
+    const generalRotated=await reslice();
+    assert.equal(generalRotated.targetPose,'rotated:165:125:3:5:2:1');
+    assert.equal(generalRotated.legacyRegionsApplicable,false);
+    assert.equal(generalRotated.widths.unexpectedInteriorSegments,0);
+    assert.ok(generalRotated.widths.target.boundsMm.every((v,i)=>Math.abs(v-[152.5,177.990381,125,154.150635][i])<=1));
+    assert.deepEqual(generalRotated.widths.sibling,initial.widths.sibling);
+    assert.ok(Math.abs(generalRotated.vertical.target.boundsMm[1]-10)<=0.6);
+    assert.ok(Math.abs(generalRotated.vertical.sibling.boundsMm[1]-20)<=0.6);
+    for(const r of Object.values(generalRotated.vertical))assert.ok(r.maxLayerGapMm>0&&r.maxLayerGapMm<=0.202);
+    await reslicePage.locator('#undo-viewer').click();
+    await edited();
+    await assertPreviewCleared();
+    const generalRotationRestored=await reslice();
+    assert.equal(generalRotationRestored.targetPose,generalScaled.targetPose);
+    for(const key of ['widths','vertical'])assert.deepEqual(generalRotationRestored[key],generalScaled[key]);
     for(let i=0;i<3;i++){await reslicePage.locator('#undo-viewer').click();await edited();}
     await assertPreviewCleared();
     const generalRestored=await reslice();
@@ -894,7 +914,7 @@ try {
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
     console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,oblique,obliqueRestored,quarter,quarterRestored,scaleRestored,halfZ,halfZRestored,translated,translatedHalf,translatedHalfRestored,generalScaled,generalRestored,translatedRestored},null,2)+'\n');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,oblique,obliqueRestored,quarter,quarterRestored,scaleRestored,halfZ,halfZRestored,translated,translatedHalf,translatedHalfRestored,generalScaled,generalRotated,generalRotationRestored,generalRestored,translatedRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();
