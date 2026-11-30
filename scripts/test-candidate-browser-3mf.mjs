@@ -843,6 +843,60 @@ try {
   }finally{await live.close();}
   // The exact stored fixture uses a separate explicit opt-in. Exercise the
   // real application controls without relaying any matrices from the harness.
+  // Connect the independently generated asymmetric prism to the actual
+  // Prepare owner before extending its exact-archive reslice admission.
+  // No harness-supplied transforms or native IDs enter the app.
+  const prismPrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    await prismPrepare.goto(base+'?engineLab=1&private3mfEdit=1',{waitUntil:'domcontentloaded'});
+    assert.equal(await prismPrepare.evaluate(()=>globalThis.crossOriginIsolated),true);
+    await prismPrepare.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await prismPrepare.locator('#model-file').setInputFiles({name:'prism.3mf',
+      mimeType:'model/3mf',buffer:await readFile(prismPath)});
+    await prismPrepare.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    const snapshot=()=>prismPrepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2]);
+    const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+    const sameMatrix=(actual,expected)=>actual?.length===16&&
+      actual.every((v,i)=>Number.isFinite(v)&&Math.abs(v-expected[i])<1e-5);
+    assert.ok(sameMatrix(before[0].buildWorldMatrix,matrix(150)));
+    assert.ok(sameMatrix(before[1].buildWorldMatrix,matrix(90)));
+    for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+      await prismPrepare.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+    await prismPrepare.locator('#lab-load').click();
+    await prismPrepare.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    await prismPrepare.locator('#lab-private-open').click();
+    const diagnostic=prismPrepare.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    await waitStatus('PASS: opened private snapshot; 20 triangles.');
+    await prismPrepare.locator('#object-tree [data-object-id]').nth(0).click();
+    assert.ok(Math.abs(Number(await prismPrepare.locator('#transform-x').inputValue())-150)<0.01);
+    await prismPrepare.locator('#transform-x').fill('175');
+    await prismPrepare.locator('#transform-x').press('Tab');
+    const verify=async(expected,changed)=>{
+      const current=await snapshot();
+      assert.deepEqual(current.map(item=>item.buildIndex),[1,2]);
+      assert.deepEqual(current[1],before[1],'Cube sibling changed');
+      assert.ok(sameMatrix(current[0].buildWorldMatrix,expected),'Prism viewport transform mismatch');
+      const sync=prismPrepare.locator('#lab-private-sync');
+      await sync.click();
+      await waitStatus('PASS: '+(changed?'edited':'unchanged')+' private snapshot; 20 triangles.');
+      // Wait for the button to be re-enabled, not merely an old status.
+      await sync.waitFor({state:'visible'});
+      await prismPrepare.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    await verify(matrix(175),true);
+    await prismPrepare.locator('#undo-viewer').click();
+    await verify(matrix(150),true);
+    await verify(matrix(150),false);
+    assert.equal(await prismPrepare.locator('#lab-slice').isDisabled(),true);
+    assert.equal(await prismPrepare.locator('#lab-private-reslice').count(),0);
+    await prismPrepare.locator('#lab-private-close').click();
+    await waitStatus('Private session closed.');
+    assert.equal(await prismPrepare.locator('#lab-private-sync').isDisabled(),true);
+    console.log('PASS: actual Prepare private prism owner opens, moves, undoes and verifies 20 facets; cube unchanged; no slice admission');
+  }finally{await prismPrepare.close();}
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     await reslicePage.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});
