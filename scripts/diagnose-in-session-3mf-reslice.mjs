@@ -1,4 +1,4 @@
-import {syntheticPoseFootprint,syntheticPosePolygon,insideSyntheticPolygon,syntheticPoseHeightBounds} from './synthetic-3mf-pose.mjs';
+import {syntheticPoseFootprint,syntheticPosePolygon,insideSyntheticPolygon,syntheticPoseHeightBounds,isBoundedSyntheticTranslation} from './synthetic-3mf-pose.mjs';
 // Isolated-Chrome / synthetic Core 3MF ONLY: test whether an imported
 // session can be sliced, privately edited, and re-sliced IN THAT SAME SESSION.
 // There is no 3MF->STL flattening, best-effort export, or setObjects() here.
@@ -60,17 +60,22 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
   if(targetX){
-    const widths=inspectInteriorWidths(gcode,targetX,targetY,{requireContainment:true,targetPolygon:syntheticPosePolygon(targetPose)});
+    const dynamic=isBoundedSyntheticTranslation(targetPose);
+    const widths=inspectInteriorWidths(gcode,targetX,targetY,{requireContainment:true,targetPolygon:syntheticPosePolygon(targetPose),dynamic});
     requireInteriorWidths(widths,targetX,targetY);
     if(widths.unexpectedInteriorSegments!==0)
       throw new Error('Synthetic slice has unexpected interior deposition outside verified footprints');
     const active=footprint.region;
     const inactive=active==='moved'?'original':'moved';
-    if(evidence.regions[inactive]!==0||
-       ['unchanged',active].some(k=>evidence.regionLayers[k]<3||evidence.regionZSpanMm[k]<6))
+    if(!dynamic&&(evidence.regions[inactive]!==0||
+       ['unchanged',active].some(k=>evidence.regionLayers[k]<3||evidence.regionZSpanMm[k]<6)))
       throw new Error('Synthetic slice deposition region does not match verified pose');
     evidence.widths=widths;
-    if(targetPose==='half-z')evidence.vertical=inspectHalfZDeposition(gcode,targetPose);
+    // Fixed historical region counters are not an acceptance oracle for
+    // translated poses. Instead require computed XY edges and full height
+    // continuity per disjoint footprint.
+    if(dynamic)evidence.legacyRegionsApplicable=false;
+    if(targetPose==='half-z'||dynamic)evidence.vertical=inspectVerticalDeposition(gcode,targetPose);
     evidence.targetPose=targetPose;
   }
   // The exact-fixture UI may receive bounded parsed segments, never raw G-code.
@@ -83,7 +88,7 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
 // Independent world-space bounds from the synthetic Core fixture, not from
 // the native manifest or exported STL. Only full positive-E planar G1 strokes
 // inside each original cube ROI contribute; ignore first-layer skirt/priming.
-function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,targetPolygon=null}={}) {
+function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,targetPolygon=null,dynamic=false}={}) {
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const result={};
   if(requireContainment){
@@ -106,8 +111,9 @@ function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,t
     result.unexpectedInteriorSegments=unexpected;
   }
   for(const [name,range] of [['sibling',[90,110]],['target',targetX]]) {
-    const roi=name==='sibling'?[89,111]:targetX[0]>=179?[179,201]:[149,171];
     const yRange=name==='sibling'?[90,110]:targetY;
+    const roi=name==='sibling'?[89,111]:dynamic?[range[0]-1,range[1]+1]:targetX[0]>=179?[179,201]:[149,171];
+    const roiY=dynamic&&name==='target'?[yRange[0]-1,yRange[1]+1]:[89,111];
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     let occupiedLayers=0,edgeMatchedLayers=0;
     for(const layer of parsed.layers) {
@@ -117,7 +123,7 @@ function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,t
         if(!p.extrusion||p.sourceMotion!=='G1'||!(p.commandedPositiveEMm>0)||
            !isPlanarLayerSegment(p,layer.z)||
            p.x1<roi[0]||p.x1>roi[1]||p.x2<roi[0]||p.x2>roi[1]||
-           p.y1<89||p.y1>111||p.y2<89||p.y2>111)continue;
+           p.y1<roiY[0]||p.y1>roiY[1]||p.y2<roiY[0]||p.y2>roiY[1])continue;
         lo=Math.min(lo,p.x1,p.x2);hi=Math.max(hi,p.x1,p.x2);
         ly=Math.min(ly,p.y1,p.y2);hy=Math.max(hy,p.y1,p.y2);
       }
@@ -135,10 +141,10 @@ function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,t
   return result;
 }
 
-// Exact half-Z pose only. Use independently transformed source corners, not
+// Exact half-Z or bounded XY-only pose. Use independently transformed source corners, not
 // native manifest dimensions. Exclude first-layer priming, but do not truncate
 // at the old 19.5 mm interior ceiling: stale high deposition must be visible.
-function inspectHalfZDeposition(gcode,targetPose) {
+function inspectVerticalDeposition(gcode,targetPose) {
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const regions=[
     {name:'sibling',polygon:[[90,90],[110,90],[110,110],[90,110]],z:[0,20]},
