@@ -542,3 +542,33 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: bounded Z rotation with independent nonuniform scale, bed and sibling margins, polygon and height controls');
+
+
+// Independent non-cube geometry: a source triangle prism with nonzero
+// local origin and unequal extents. +90 deg Rz * S and frame offset.
+const {projectUprightPrism}=await import('./synthetic-3mf-pose.mjs');
+const triangle=[[2,1],[12,1],[2,7]];
+const prismMatrix=[0,0.5,0,0,-1.5,0,0,0,0,0,2,0,37,-3,4,1];
+const prism=projectUprightPrism(triangle,[-2,8],prismMatrix,[128,128,0]);
+assert.deepEqual(prism,{
+  polygon:[[163.5,126],[163.5,131],[154.5,126]],
+  x:[154.5,163.5],y:[126,131],z:[0,20]
+});
+assert.equal(insideSyntheticPolygon(161,127,prism.polygon,0),true);
+assert.equal(insideSyntheticPolygon(155,130,prism.polygon,0),false);
+const uprightIdentity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+const rectangle=projectUprightPrism([[-3,-2],[7,-2],[7,4],[-3,4]],[2,9],uprightIdentity,[0,0,0]);
+assert.deepEqual([rectangle.x,rectangle.y,rectangle.z],[[-3,7],[-2,4],[2,9]]);
+for(const bad of [
+  [...triangle].reverse(),[[0,0],[4,0],[2,1],[4,4],[0,4]],
+  [[0,0],[4,4],[0,4],[4,0]],[[0,0],[2,0],[4,0],[0,4]],
+  [[0,0],[4,0],[4,0],[0,4]],[[0,0],[NaN,0],[0,4]],[],
+  Array.from({length:5},(_,i)=>[Math.cos(4*Math.PI*i/5),Math.sin(4*Math.PI*i/5)])
+])assert.throws(()=>projectUprightPrism(bad,[0,10],uprightIdentity,[0,0,0]),/prism/);
+for(const [i,v] of [[0,-1],[4,0.1],[2,0.1],[8,0.1],[10,0],[15,0]]){
+  const bad=uprightIdentity.slice();bad[i]=v;
+  assert.throws(()=>projectUprightPrism(triangle,[0,10],bad,[0,0,0]),/prism/);
+}
+assert.throws(()=>projectUprightPrism(triangle,[10,0],uprightIdentity,[0,0,0]),/prism/);
+assert.throws(()=>projectUprightPrism(triangle,[0,10],uprightIdentity,[100000,0,0]),/prism/);
+console.log('PASS: independent upright prism oracle handles a non-cube triangle and rectangular prism; rejects invalid source polygons and transforms');
