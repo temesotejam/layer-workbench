@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -81,3 +81,54 @@ for(const malformed of [
 assert.equal(JSON.stringify(sessionManifest),sessionSnapshot);
 assert.equal(JSON.stringify(audit()).includes('private'),false);
 console.log('PASS: same-session candidate IDs: reordered repeated linear maps, invalid links, duplicate IDs, ambiguity, immutability and aggregate privacy');
+
+const clone=x=>JSON.parse(JSON.stringify(x));
+const keyed=builds.map((b,i)=>({...b,key:i+1}));
+const next=(dx=0,dy=0)=>keyed.map((b,i)=>{
+  const matrix=b.matrix.slice();matrix[12]+=i===0?dx:dy;
+  return {key:b.key,matrix};
+});
+async function makeRelay() {
+  let live=clone(sessionManifest),writes=0,mode='normal';
+  const session={getManifest:async()=>clone(live)};
+  const relay=await createPrivateViewerEditRelay({session,builds:keyed,frameOffset:offset,
+    writeTransform:async(id,matrix)=>{
+      writes++;
+      live.instances.find(i=>i.id===id).transform.matrix=matrix;
+      if(mode==='corrupt')live.instances.find(i=>i.id!==id).transform.matrix[3]+=1;
+      if(mode==='throw')throw new Error('partial write');
+    }});
+  return {relay,get live(){return live},get writes(){return writes},setMode:m=>mode=m};
+}
+const good=await makeRelay();
+assert.deepEqual(await good.relay.sync(next()),{changed:false});
+assert.equal(good.writes,0);
+assert.deepEqual(await good.relay.sync(next(7)),{changed:true});
+assert.equal(good.live.instances.find(i=>i.id==='private-90').transform.matrix[3],107);
+assert.equal(good.live.instances.find(i=>i.id==='private-150').transform.matrix[3],160);
+assert.deepEqual(await good.relay.sync(next()),{changed:true});
+assert.deepEqual(good.live,sessionManifest);
+for(const invalid of [next(1,1),next().reverse(),next().slice(1),
+  next().map((b,i)=>i===0?{...b,matrix:b.matrix.map((v,k)=>k===0?0:v)}:b)]){
+  const test=await makeRelay();
+  await assert.rejects(test.relay.sync(invalid));
+  assert.equal(test.writes,0);
+  await assert.rejects(test.relay.sync(next(1)),/invalid or busy/);
+}
+const stale=await makeRelay();
+stale.live.instances[0].transform.matrix[3]+=2;
+await assert.rejects(stale.relay.sync(next()),/Stale native manifest/);
+assert.equal(stale.writes,0);
+for(const mode of ['corrupt','throw']){
+  const test=await makeRelay();test.setMode(mode);
+  await assert.rejects(test.relay.sync(next(1)));
+  await assert.rejects(test.relay.sync(next()),/invalid or busy/);
+  assert.equal(test.writes,1);
+}
+const concurrent=await makeRelay();
+const pending=concurrent.relay.sync(next(1));
+await assert.rejects(concurrent.relay.sync(next(2)),/invalid or busy/);
+await pending;
+assert.equal(concurrent.writes,1);
+assert.equal(JSON.stringify(sessionManifest),sessionSnapshot);
+console.log('PASS: guarded private relay: no-op, identity-bound edit and restore, stale state, topology, multi-edit, bad transform, partial write, readback and concurrency');
