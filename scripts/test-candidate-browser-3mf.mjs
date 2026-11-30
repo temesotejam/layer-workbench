@@ -171,6 +171,20 @@ try {
       {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[20,20,20]}}];
     const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
     const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
+    // Oblique Rz * S around the authored nonzero local mesh origin, not
+    // the native centered mesh. Move to a disjoint region so stale paths
+    // from either previous pose cannot satisfy the deposition witness.
+    const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+    const affine=[{...builds[0],matrix:[1.5*c,1.5*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,0.8,0,195-128,130-128,0,1]},builds[1]];
+    // Independent source facets in world coordinates: subtract the authored
+    // Core translation, apply local scales then +30 degrees, add new anchor.
+    // Do not derive this witness from the native readback or oracle matrix.
+    const affineFacets=facets.map((face,i)=>face.map(([x,y,z])=>{
+      if(i>=8)return [x,y,z];
+      const u=(x-150)*1.5,v=(y-90)*1.25;
+      return [195+Math.sqrt(3)*u/2-v/2,130+u/2+Math.sqrt(3)*v/2,z*0.8];
+    }));
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',new Uint8Array(archive));
@@ -187,17 +201,30 @@ try {
               throw new Error('Prism private edit rejected');
           }finally{mod._free(ptr);}
         }});
-      const witness=async(next,expected)=>{
+      const witness=async(next,expected,staleExpected=null)=>{
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
         const stl=await engine.threeMfToStl(await session.getAsset(exported.asset.id));
         if(auditNative3mfWorldFacets(stl,expected).facets!=='consistent')
           throw new Error('Prism same-session source facet mismatch');
+        if(staleExpected&&auditNative3mfWorldFacets(stl,staleExpected).facets!=='mismatch')
+          throw new Error('Stale prism facet negative control did not reject');
         const regions=[
           projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],next[0].matrix,[128,128,0]),
           projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],next[1].matrix,[128,128,0])
         ];
+        // Cross-check the independent facet witness against the oracle's
+        // expected bounds for each prism/cube, including nonzero local origin.
+        for(const [i,faces] of [expected.slice(0,8),expected.slice(8)].entries()){
+          const points=faces.flat();
+          for(const [axis,range] of [regions[i].x,regions[i].y,regions[i].z].entries()){
+            const values=points.map(p=>p[axis]);
+            if(Math.abs(Math.min(...values)-range[0])>1e-6||
+               Math.abs(Math.max(...values)-range[1])>1e-6)
+              throw new Error('Prism/cube independent facet/oracle bounds mismatch');
+          }
+        }
         const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
         const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
         const levels=regions.map(()=>new Set());
@@ -222,17 +249,28 @@ try {
         return {changed:state.changed,gcodeBytes,deposition,printApproved:false};
       };
       const baseline=await witness(builds,facets);
-      const edited=await witness(moved,movedFacets);
-      const restored=await witness(builds,facets);
-      return {baseline,edited,restored};
+      const edited=await witness(moved,movedFacets,facets);
+      const transformed=await witness(affine,affineFacets,movedFacets);
+      const restored=await witness(builds,facets,affineFacets);
+      return {baseline,edited,transformed,restored};
     }finally{await session.dispose();}
   },{archive:Array.from(await readFile(prismPath)),facets:prismSource.facets});
   assert.equal(prismSliceWitness.baseline.changed,false);
   assert.equal(prismSliceWitness.edited.changed,true);
+  assert.equal(prismSliceWitness.transformed.changed,true);
   assert.equal(prismSliceWitness.restored.changed,true);
+  assert.ok(prismSliceWitness.transformed.deposition[0].zBoundsMm[1]<=8.25);
+  assert.ok(prismSliceWitness.transformed.deposition[0].layers<prismSliceWitness.baseline.deposition[0].layers);
+  assert.deepEqual(prismSliceWitness.transformed.deposition[1],prismSliceWitness.baseline.deposition[1]);
+  assert.equal(prismSliceWitness.transformed.printApproved,false);
   assert.deepEqual(prismSliceWitness.baseline.deposition,prismSliceWitness.restored.deposition);
   await writeFile('parity-output/private-prism-core-reslice.json',JSON.stringify(prismSliceWitness,null,2)+'\n');
-  console.log('PASS: independent prism/cube source facets and interior deposition before same-session translation, after edit, and after restore; no G-code export');
+  console.log('PASS: independent prism/cube source facets and interior deposition before same-session translation, after nonuniform XYZ scale and oblique Z rotation, and after restore; no G-code export');
+  console.log('PRIVATE_PRISM_AFFINE_LAYER_WITNESS '+JSON.stringify({
+    baseline:prismSliceWitness.baseline.deposition,
+    transformed:prismSliceWitness.transformed.deposition,
+    restored:prismSliceWitness.restored.deposition,printApproved:false
+  }));
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
