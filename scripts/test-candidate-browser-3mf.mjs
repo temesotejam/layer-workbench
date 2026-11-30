@@ -33,7 +33,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
-  const response = await page.goto(base + 'engine-probe.html',{waitUntil:'domcontentloaded'});
+  const response = await page.goto(base + 'engine-probe.html?private3mfEdit=1',{waitUntil:'domcontentloaded'});
   assert.equal(response?.status(),200);
   assert.equal(await page.evaluate(() => crossOriginIsolated),true,'COOP/COEP missing');
   await page.locator('#engine-js').setInputFiles({
@@ -468,6 +468,40 @@ try {
     assert.equal(evidence.strictRejected,true,operation+' must not claim strict preservation');
   }
   console.log('PASS: actual Prepare local X scale and Undo/Redo/Undo -> private WASM bridge -> independent 24-facet geometry (test harness only)');
+
+  // The new owner, unlike the previous harness relay, allocates, checks,
+  // mutates and disposes its own session without handing out native IDs.
+  const ownedEdit=await page.evaluate(async ({archive,facets,before,after,restored})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const snapshot=items=>items.map(item=>({key:item.buildIndex,matrix:item.buildWorldMatrix}));
+    const builds=snapshot(before).map((b,i)=>({...b,bounds:{min:[0,0,0],
+      max:i===0?[10,15,25]:[20,20,20]}}));
+    const input={engine,archive:new Uint8Array(archive),builds,
+      facetGroups:[facets.slice(0,12),facets.slice(12)]};
+    const translated=facets.map((tri,i)=>tri.map(p=>i<12?p.slice():[p[0]+30,p[1],p[2]]));
+    const owned=await openPrivateViewerEditSession(input);
+    try {
+      const initial=await owned.sync(snapshot(before),facets);
+      const moved=await owned.sync(snapshot(after),translated);
+      const back=await owned.sync(snapshot(restored),facets);
+      // Correct manifest change with a stale independent geometry witness
+      // must still fail, dispose the owned session, and refuse another edit.
+      let staleGeometryRejected=false,closedRejected=false;
+      try{await owned.sync(snapshot(after),facets);}
+      catch(error){staleGeometryRejected=error.message==='Private edit geometry mismatch';}
+      try{await owned.sync(snapshot(restored),facets);}
+      catch(error){closedRejected=error.message==='Private session closed or busy';}
+      return {initial,moved,back,staleGeometryRejected,closedRejected,
+        surface:Object.keys(owned).sort()};
+    } finally {await owned.close();await owned.close();}
+  },{archive:distinctArchive,facets:distinctSource.facets,before:prepareBefore,
+    after:prepareAfter,restored:prepareRestored});
+  assert.deepEqual(ownedEdit,{initial:{changed:false,comparedTriangles:24},
+    moved:{changed:true,comparedTriangles:24},back:{changed:true,comparedTriangles:24},
+    staleGeometryRejected:true,closedRejected:true,surface:['close','sync']});
+  console.log('PASS: owned private 3MF session: original geometry, actual Prepare move and restore, stale geometry rejection, disposal and closed-session rejection');
+  await writeFile('parity-output/private-owned-session.json',JSON.stringify(ownedEdit,null,2)+'\n');
 
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM

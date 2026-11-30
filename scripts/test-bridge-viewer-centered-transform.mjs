@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -132,3 +132,12 @@ await pending;
 assert.equal(concurrent.writes,1);
 assert.equal(JSON.stringify(sessionManifest),sessionSnapshot);
 console.log('PASS: guarded private relay: no-op, identity-bound edit and restore, stale state, topology, multi-edit, bad transform, partial write, readback and concurrency');
+
+
+// Node has no isolated localhost opt-in: even a fake engine must not be
+// consulted or allocated in this environment.
+let called=false;
+await assert.rejects(openPrivateViewerEditSession({engine:{createSession(){called=true;}},
+  archive:new Uint8Array(4),builds:keyed,facetGroups:[]}),/isolated localhost opt-in/);
+assert.equal(called,false);
+console.log('PASS: owned private 3MF edit cannot start outside isolated localhost opt-in');

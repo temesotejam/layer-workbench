@@ -1,4 +1,6 @@
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
+import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
+import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -144,4 +146,92 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
     }finally{busy=false;}
   }
   return Object.freeze({sync});
+}
+
+
+// Local diagnostic session owner: no handle, IDs, archive, G-code or export
+// escapes this boundary. The caller must supply original independent viewer
+// geometry and stable direct-build keys, then fresh geometry for each edit.
+// Do not use for public Pages, arbitrary 3MF preservation or printing.
+export async function openPrivateViewerEditSession({engine,archive,builds,facetGroups}) {
+  const loc=globalThis.location;
+  if(globalThis.crossOriginIsolated!==true||
+     !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
+     new URLSearchParams(loc.search).get('private3mfEdit')!=='1')
+    throw new Error('Private 3MF edit requires isolated localhost opt-in');
+  if(!(archive instanceof Uint8Array)||archive.length<4||archive.length>8*1024*1024||
+     !Array.isArray(builds)||builds.length<2||builds.length>64||
+     !Array.isArray(facetGroups)||facetGroups.length!==builds.length||
+     facetGroups.some(g=>!Array.isArray(g)||g.length<1)||
+     facetGroups.reduce((n,g)=>n+g.length,0)>MAX_WORLD_FACETS||
+     typeof engine?.threeMfToStl!=='function'||typeof engine?.createSession!=='function')
+    throw new Error('Invalid private session input');
+  const bytes=archive.slice(), originalBuilds=structuredClone(builds);
+  const groups=structuredClone(facetGroups), originalFacets=groups.flat();
+  await preflight3mfZipVerified(bytes);
+  const initial=await engine.threeMfToStl(bytes);
+  if(auditNative3mfWorldFacets(initial,originalFacets).facets!=='consistent'||
+     auditNative3mfWorldFacetGroups(initial,groups).partition!=='separable')
+    throw new Error('Unverified original 3MF geometry');
+  let session=null, closed=false, busy=false;
+  async function dispose() {
+    if(closed)return;
+    closed=true;
+    const owned=session;
+    session=null;
+    if(owned&&typeof owned.dispose==='function')await owned.dispose();
+  }
+  try {
+    session=await engine.createSession();
+    if(typeof session?.initProfile!=='function'||typeof session?.getManifest!=='function'||
+       typeof session?.export!=='function'||typeof session?.getAsset!=='function'||
+       typeof session?.dispose!=='function')
+      throw new Error('Private session API unavailable');
+    await session.initProfile('project.3mf',bytes);
+    const mod=session.binding?.module,handle=session.live?.();
+    if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
+       typeof mod._malloc!=='function'||typeof mod._free!=='function'||!mod.HEAPU8)
+      throw new Error('Private edit ABI unavailable');
+    const relay=await createPrivateViewerEditRelay({session,builds:originalBuilds,
+      frameOffset:[128,128,0],writeTransform:async(instanceId,matrix)=>{
+        const request=new TextEncoder().encode(JSON.stringify({instanceId,matrix}));
+        const ptr=mod._malloc(request.length);
+        if(!ptr)throw new Error('Private request allocation failed');
+        try {
+          mod.HEAPU8.set(request,ptr);
+          if(mod._orcawasm_project_edit_instance_transform(handle,ptr,request.length)!==0)
+            throw new Error('Private affine edit rejected');
+        } finally {mod._free(ptr);}
+      }});
+    let lastStl=initial.slice();
+    async function sync(next,expectedFacets) {
+      if(closed||busy)throw new Error('Private session closed or busy');
+      busy=true;
+      try {
+        if(!Array.isArray(expectedFacets)||expectedFacets.length!==originalFacets.length)
+          throw new Error('Missing or changed geometry witness');
+        const witness=structuredClone(expectedFacets);
+        const result=await relay.sync(next);
+        if(result.changed) {
+          const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+            includeSliceArtifacts:false,preservation:'best-effort'});
+          lastStl=(await engine.threeMfToStl(await session.getAsset(exported.asset.id))).slice();
+        }
+        const geometry=auditNative3mfWorldFacets(lastStl,witness);
+        if(geometry.facets!=='consistent')throw new Error('Private edit geometry mismatch');
+        return Object.freeze({changed:result.changed,comparedTriangles:geometry.comparedTriangles});
+      } catch(error) {
+        await dispose();
+        throw error;
+      } finally {busy=false;}
+    }
+    async function close() {
+      if(busy)throw new Error('Private session busy');
+      await dispose();
+    }
+    return Object.freeze({sync,close});
+  } catch(error) {
+    await dispose();
+    throw error;
+  }
 }
