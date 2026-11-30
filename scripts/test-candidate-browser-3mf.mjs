@@ -728,6 +728,22 @@ try {
     await assertPreviewCleared();
     const restored=await reslice();
     for(const key of ['regions','regionLayers','regionZSpanMm'])assert.deepEqual(restored[key],initial[key]);
+    // Scale at the actual Core build anchor, not the native mesh center.
+    await reslicePage.locator('#transform-sx').fill('0.5');
+    await reslicePage.locator('#transform-sx').press('Tab');
+    await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await assertPreviewCleared();
+    const scaled=await reslice();
+    assert.equal(scaled.targetPose,'half-x');
+    assert.ok(scaled.widths.target.edgeMatchedLayers>=3);
+    assert.ok(scaled.widths.target.boundsMm.every((v,i)=>Math.abs(v-[150,160,90,110][i])<=1));
+    assert.deepEqual(scaled.widths.sibling,initial.widths.sibling);
+    await reslicePage.locator('#undo-viewer').click();
+    await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await assertPreviewCleared();
+    const scaleRestored=await reslice();
+    assert.equal(scaleRestored.targetPose,'baseline');
+    for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(scaleRestored[key],initial[key]);
     await reslicePage.locator('#lab-private-auto').uncheck();
     await reslicePage.locator('#transform-x').fill('180');
     await reslicePage.locator('#transform-x').press('Tab');
@@ -735,8 +751,8 @@ try {
     await diagnostic.getByText('FAILED: private session closed; viewport was not changed.').waitFor({timeout:90000});
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
-    console.log('PASS: actual Prepare exact-fixture reslice, 2D/3D paths, linked layer control, edit/Undo invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored},null,2)+'\n');
+    console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,scaleRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();
