@@ -211,6 +211,7 @@ try {
     prepareFinalUndo=await prepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     checkHistoryMatrix(prepareFinalUndo,prepareBefore[1].buildWorldMatrix,'Prepare final Undo');
     assert.equal(await prepare.locator('#lab-slice').isDisabled(),true);
+    assert.equal(await prepare.locator('#lab-private-open').count(),0,'Ordinary lab must not expose private edit controls');
   } finally {await prepare.close();}
   // First affine edit control beyond the translation-only cube pair:
   // select the rotated source resource by its unique linear block, never
@@ -560,6 +561,43 @@ try {
   if (process.env.CHECK_REPLACEMENT_GUARD === '1') {
     await checkImportedProjectReplacementGuard(page,new Uint8Array(independent),new Uint8Array(cube));
   }
+  // Test application-owned session through visible controls only, after
+  // releasing the separate probe engine. The test does not relay matrices.
+  await page.close();
+  const live=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    await live.goto(base+'?engineLab=1&private3mfEdit=1',{waitUntil:'domcontentloaded'});
+    await live.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await live.locator('#model-file').setInputFiles({name:'private.3mf',mimeType:'model/3mf',
+      buffer:Buffer.from(distinctArchive)});
+    await live.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    await live.locator('#lab-js').setInputFiles({name:'slicer-mt.js',mimeType:'text/javascript',
+      buffer:await readFile(artifactDir+'/slicer-mt.js')});
+    await live.locator('#lab-wasm').setInputFiles({name:'slicer-mt.wasm',mimeType:'application/wasm',
+      buffer:await readFile(artifactDir+'/slicer-mt.wasm')});
+    await live.locator('#lab-load').click();
+    await live.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    await live.locator('#lab-private-open').click();
+    await live.locator('#lab-private-status').getByText('PASS: opened private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await live.locator('#object-tree [data-object-id]').nth(1).click();
+    await live.locator('#transform-x').fill('120');
+    await live.locator('#transform-x').press('Tab');
+    await live.locator('#lab-private-sync').click();
+    await live.locator('#lab-private-status').getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await live.locator('#undo-viewer').click();
+    await live.locator('#lab-private-sync').click();
+    await live.locator('#lab-private-status').getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await live.locator('#lab-private-sync').click();
+    await live.locator('#lab-private-status').getByText('PASS: unchanged private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    assert.equal(await live.locator('#lab-slice').isDisabled(),true);
+    // Adding a new archive changes the build set: close rather than mutate.
+    await live.locator('#model-file').setInputFiles({name:'extra.stl',mimeType:'model/stl',buffer:cube});
+    await live.locator('#object-count').getByText('3 objects').waitFor({timeout:30000});
+    await live.locator('#lab-private-sync').click();
+    await live.locator('#lab-private-status').getByText('FAILED: private session closed; viewport was not changed.').waitFor({timeout:90000});
+    assert.equal(await live.locator('#lab-private-sync').isDisabled(),true);
+    console.log('PASS: actual Prepare controls own and verify private move, Undo, no-op and topology rejection; no slicing');
+  }finally{await live.close();}
 } finally {
   await browser.close();
 }
