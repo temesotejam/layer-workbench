@@ -1,3 +1,4 @@
+import {requireSyntheticPose} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
@@ -157,28 +158,6 @@ async function requireSyntheticArchive(bytes) {
   const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
   if(hex!==SYNTHETIC_ARCHIVE_SHA256)throw new Error('Synthetic reslice requires the exact stored two-cube fixture');
 }
-function requireSyntheticPose(builds,allowEdited) {
-  const match=(b,x,sx=1)=> {
-    const expected=[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
-    return Array.isArray(b?.matrix)&&b.matrix.length===16&&
-      expected.every((v,i)=>Number.isFinite(b.matrix[i])&&Math.abs(b.matrix[i]-v)<1e-6);
-  };
-  if(builds.length===2&&match(builds[0],90)){
-    if(match(builds[1],150))return 'baseline';
-    if(allowEdited&&match(builds[1],180))return 'moved';
-    // The viewer scales around the Core build anchor (150,90,0), not
-    // the native centered mesh origin. Its X extent becomes 150..160.
-    if(allowEdited&&match(builds[1],150,0.5))return 'half-x';
-    // Rz(+90) * local half-X, with the Core anchor moved to (170,90,0).
-    // Local [0,10] x [0,20] maps to world [150,170] x [90,100].
-    const quarter=[0,0.5,0,0,-1,0,0,0,0,0,1,0,170-128,90-128,0,1];
-    const m=builds[1]?.matrix;
-    if(allowEdited&&Array.isArray(m)&&m.length===16&&
-       quarter.every((v,i)=>Number.isFinite(m[i])&&Math.abs(m[i]-v)<1e-6))return 'quarter-half-x';
-  }
-  throw new Error('Synthetic reslice supports only baseline, +30 mm X, anchored half-X scale or approved quarter-turn half-X');
-}
-
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
 // escapes this boundary. The caller must supply original independent viewer
 // geometry and stable direct-build keys, then fresh geometry for each edit.
