@@ -212,6 +212,7 @@ try {
     checkHistoryMatrix(prepareFinalUndo,prepareBefore[1].buildWorldMatrix,'Prepare final Undo');
     assert.equal(await prepare.locator('#lab-slice').isDisabled(),true);
     assert.equal(await prepare.locator('#lab-private-open').count(),0,'Ordinary lab must not expose private edit controls');
+    assert.equal(await prepare.locator('#lab-private-auto').count(),0,'Ordinary lab must not expose automatic verification');
   } finally {await prepare.close();}
   // First affine edit control beyond the translation-only cube pair:
   // select the rotated source resource by its unique linear block, never
@@ -590,13 +591,30 @@ try {
     await live.locator('#lab-private-sync').click();
     await live.locator('#lab-private-status').getByText('PASS: unchanged private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
     assert.equal(await live.locator('#lab-slice').isDisabled(),true);
-    // Adding a new archive changes the build set: close rather than mutate.
+    // Explicit opt-in: the app, not the harness, now forwards committed edits.
+    const auto=live.locator('#lab-private-auto');
+    assert.equal(await auto.isChecked(),false);
+    await auto.check();
+    const edited=()=>live.locator('#lab-private-status').getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await live.locator('#transform-sx').fill('0.75');
+    await live.locator('#transform-sx').press('Tab');
+    await edited();
+    await live.locator('#undo-viewer').click();
+    await edited();
+    await live.locator('#redo-viewer').click();
+    await edited();
+    await live.locator('#undo-viewer').click();
+    await edited();
+    await live.locator('#lab-private-sync').click();
+    await live.locator('#lab-private-status').getByText('PASS: unchanged private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    // Adding a new archive changes the build set: automatically close rather than mutate.
     await live.locator('#model-file').setInputFiles({name:'extra.stl',mimeType:'model/stl',buffer:cube});
     await live.locator('#object-count').getByText('3 objects').waitFor({timeout:30000});
-    await live.locator('#lab-private-sync').click();
     await live.locator('#lab-private-status').getByText('FAILED: private session closed; viewport was not changed.').waitFor({timeout:90000});
     assert.equal(await live.locator('#lab-private-sync').isDisabled(),true);
-    console.log('PASS: actual Prepare controls own and verify private move, Undo, no-op and topology rejection; no slicing');
+    assert.equal(await auto.isChecked(),false);
+    assert.equal(await auto.isDisabled(),true);
+    console.log('PASS: actual Prepare controls own and verify private manual move/Undo, automatic committed scale/Undo/Redo/Undo, no-op and topology rejection; no slicing');
   }finally{await live.close();}
 } finally {
   await browser.close();
