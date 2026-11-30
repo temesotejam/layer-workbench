@@ -572,3 +572,35 @@ for(const [i,v] of [[0,-1],[4,0.1],[2,0.1],[8,0.1],[10,0],[15,0]]){
 assert.throws(()=>projectUprightPrism(triangle,[10,0],uprightIdentity,[0,0,0]),/prism/);
 assert.throws(()=>projectUprightPrism(triangle,[0,10],uprightIdentity,[100000,0,0]),/prism/);
 console.log('PASS: independent upright prism oracle handles a non-cube triangle and rectangular prism; rejects invalid source polygons and transforms');
+
+
+// Independent triangular-prism deposition controls. All mock moves are
+// synthetic, not printer instructions. Actual WASM uses the same oracle.
+const {inspectPrismInteriorDeposition}=await import('./diagnose-in-session-3mf-reslice.mjs');
+const triRegion=projectUprightPrism([[152,91],[162,91],[152,97]],[0,10],uprightIdentity,[0,0,0]);
+const cubeRegion=projectUprightPrism([[90,90],[110,90],[110,110],[90,110]],[0,20],uprightIdentity,[0,0,0]);
+const prismRegions=[triRegion,cubeRegion];
+const prismLevels=Array.from({length:46},(_,i)=>Number((1+i*0.2).toFixed(3)));
+const cubeLevels=Array.from({length:96},(_,i)=>Number((1+i*0.2).toFixed(3)));
+function prismMock({target=prismLevels,sibling=cubeLevels,points=[[153,92],[159,92]],extra=[]}={}){
+  let e=0;
+  const stroke=(p,z)=>[`G0 X${p[0][0]} Y${p[0][1]} Z${z}`,`G1 X${p[1][0]} Y${p[1][1]} E${++e}`];
+  return ['G21','G90','M82',...sibling.flatMap(z=>stroke([[91,91],[109,91]],z)),
+    ...target.flatMap(z=>stroke(points,z)),...extra.flatMap(([p,z])=>stroke(p,z))].join('\n');
+}
+const prismEvidence=inspectPrismInteriorDeposition(prismMock(),prismRegions);
+assert.deepEqual(prismEvidence.map(r=>[r.layers,r.zBoundsMm]),[[46,[1,10]],[96,[1,20]]]);
+assert.ok(prismEvidence.every(r=>r.maxGapMm<=0.202));
+for(const [label,options] of [
+  ['stale translated footprint',{points:[[178,107],[184,107]]}],
+  ['triangle AABB false positive',{points:[[159,96],[161,96]]}],
+  ['cross-object stroke',{extra:[[[[91,91],[153,92]],5]]}],
+  ['missing prism layer',{target:prismLevels.filter(z=>z!==5)}],
+  ['missing cube layer',{sibling:cubeLevels.filter(z=>z!==5)}],
+  ['stale prism height',{extra:[[[[153,92],[159,92]],11]]}],
+  ['missing target',{target:[]}],
+])assert.throws(()=>inspectPrismInteriorDeposition(prismMock(options),prismRegions),
+  /Unexpected prism\/cube interior deposition|Prism\/cube height or layer continuity mismatch/,label);
+assert.throws(()=>inspectPrismInteriorDeposition(prismMock(),[triRegion,triRegion]),
+  /Unexpected prism\/cube interior deposition/);
+console.log('PASS: shared prism interior deposition oracle rejects stale geometry, triangle AABB false positive, cross-object paths, missing layers and stale height');
