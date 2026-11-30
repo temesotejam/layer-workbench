@@ -192,3 +192,27 @@ for(const [pose,x,width,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: pose-specific multilayer deposition gate rejects stale and wrong-pivot scale paths');
+
+// A positive witness in both expected boxes is insufficient when other
+// interior extrusion is present. Reject extra objects, cross-box bridges,
+// and stale deposition just beyond a scaled edge. Travel and first-layer
+// priming remain outside the scope of this interior-only check.
+for(const [label,pose,width,extra,pass] of [
+  ['third footprint','baseline',20,'G0 X220 Y100 Z10\nG1 X230 Y100 E1',false],
+  ['bridge','baseline',20,'G0 X100 Y100 Z10\nG1 X155 Y100 E1',false],
+  ['outside Y','baseline',20,'G0 X155 Y120 Z10\nG1 X165 Y120 E1',false],
+  ['stale scaled edge','half-x',10,'G0 X162 Y95 Z10\nG1 X165 Y95 E1',false],
+  ['outside travel','baseline',20,'G0 X220 Y100 Z10\nG0 X230 Y100',true],
+  ['first layer priming','baseline',20,'G0 X220 Y100 Z0.2\nG1 X230 Y100 E1',true],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(makeGcode(150,width)+'\nG92 E0\n'+extra+'\n');
+  try{
+    if(pass){
+      const result=await sliceSyntheticCubeEvidence(s,{targetPose:pose,includePreview:true});
+      assert.equal(result.evidence.widths.unexpectedInteriorSegments,0,label);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:pose,includePreview:true}),
+      /deposition bounds mismatch|unexpected interior deposition/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: synthetic interior containment rejects extra footprint, crossing, out-of-Y and stale scaled-edge deposition; travel/priming allowed');

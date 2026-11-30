@@ -735,6 +735,10 @@ try {
     await assertPreviewCleared();
     const scaled=await reslice();
     assert.equal(scaled.targetPose,'half-x');
+    assert.equal(initial.widths.unexpectedInteriorSegments,0);
+    assert.equal(moved.widths.unexpectedInteriorSegments,0);
+    assert.equal(restored.widths.unexpectedInteriorSegments,0);
+    assert.equal(scaled.widths.unexpectedInteriorSegments,0);
     assert.ok(scaled.widths.target.edgeMatchedLayers>=3);
     assert.ok(scaled.widths.target.boundsMm.every((v,i)=>Math.abs(v-[150,160,90,110][i])<=1));
     assert.deepEqual(scaled.widths.sibling,initial.widths.sibling);
