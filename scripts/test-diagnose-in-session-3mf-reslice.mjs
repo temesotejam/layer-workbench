@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {diagnoseImported3mfInSessionReslice,sliceBoundedSyntheticGcode,sliceSyntheticCubeEvidence}
   from './diagnose-in-session-3mf-reslice.mjs';
 
-const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15])=>{
+const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15],siblingLevels=null)=>{
   let e=1;
   // Closed inset rectangles provide independent XY edge evidence on each
   // interior layer; a single horizontal line cannot establish a cube width.
@@ -19,7 +19,9 @@ const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15])=>{
     ];
   };
   return ['G21','G90','M82','G1 X90 Y95 Z0.2','G1 X100 Y95 E1',
-    ...levels.flatMap(z=>[...outline(90,20,z),...outline(x,width,z,y,height)]),
+    ...(siblingLevels===null
+      ?levels.flatMap(z=>[...outline(90,20,z),...outline(x,width,z,y,height)])
+      :[...siblingLevels.flatMap(z=>outline(90,20,z)),...levels.flatMap(z=>outline(x,width,z,y,height))]),
     '','; synthetic unit test, not machine instructions '.repeat(8)
   ].join('\n');
 };
@@ -432,3 +434,48 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: translated half-X exact fixture requires independent narrow footprint and continuous height; stale, wrong-pivot, wrong-Y and missing-layer output refused');
+
+ 
+// A new bounded family: independent nonuniform positive X/Y/Z scales in
+// quarter-units, at integer XY anchors. Use literal expected dimensions.
+const generalScaleBuild=(x,y,sx,sy,sz)=>({matrix:[sx,0,0,0,0,sy,0,0,0,0,sz,0,x-128,y-128,0,1]});
+const generalPose='scaled:165:125:3:5:2';
+const generalBuild=generalScaleBuild(165,125,0.75,1.25,0.5);
+assert.equal(requireSyntheticPose([build(90),generalBuild],true),generalPose);
+assert.deepEqual(syntheticPoseFootprint(generalPose),{x:[165,180],y:[125,150],region:'translated'});
+assert.deepEqual(syntheticPoseHeightBounds(generalPose),[0,10]);
+assert.equal(requireSyntheticPose([build(90),generalScaleBuild(215,215,1.25,1.25,1.25)],true),'scaled:215:215:5:5:5');
+assert.deepEqual(syntheticPoseFootprint('scaled:215:215:5:5:5'),{x:[215,240],y:[215,240],region:'translated'});
+assert.deepEqual(syntheticPoseHeightBounds('scaled:215:215:5:5:5'),[0,25]);
+for(const candidate of [
+  generalScaleBuild(165,125,0.25,1,1),generalScaleBuild(165,125,1,1.5,1),
+  generalScaleBuild(165,125,1,1,0),generalScaleBuild(165,125,1,1,-0.5),
+  generalScaleBuild(165,125,0.6,1,1),generalScaleBuild(216,125,1.25,1,1),
+  generalScaleBuild(165,125.5,1,0.75,1),
+  {matrix:generalBuild.matrix.map((v,i)=>i===4?0.1:v)},
+])assert.throws(()=>requireSyntheticPose([build(90),candidate],true),/Synthetic reslice supports only/);
+assert.throws(()=>requireSyntheticPose([build(90),generalBuild],false),/Synthetic reslice supports only/);
+for(const name of ['scaled:165:0125:3:5:2','scaled:165:125:1:5:2','scaled:165:125:4:4:4','scaled:165:125:2:4:4','scaled:150:90:4:4:2'])
+  assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
+const generalMock=(w,h,levels=targetDense)=>makeGcode(165,w,125,h,levels,siblingDense);
+for(const [label,gcode,pass] of [
+  ['correct 15x25x10',generalMock(15,25),true],
+  ['stale full width',generalMock(20,25),false],
+  ['stale Y dimension',generalMock(15,20),false],
+  ['stale full height',generalMock(15,25,siblingDense),false],
+  ['missing target layer',generalMock(15,25,targetDense.filter(z=>z!==5)),false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:generalPose,includePreview:true});
+      assert.deepEqual(evidence.widths.target.boundsMm,[165.4,179.6,125.4,149.6]);
+      assert.equal(evidence.vertical.target.occupiedLayers,45);
+      assert.equal(evidence.vertical.sibling.occupiedLayers,95);
+      assert.equal(evidence.printApproved,false);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:generalPose}),
+      /deposition bounds mismatch|unexpected interior deposition|Unexpected vertical synthetic deposition|Synthetic height deposition layer gap/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: bounded independent XYZ scales admit quarter-step positive diagonals only and reject stale dimensions or layer gaps');
