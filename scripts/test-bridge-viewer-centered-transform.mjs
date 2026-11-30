@@ -115,6 +115,14 @@ for(const invalid of [next(1,1),next().reverse(),next().slice(1),
   assert.equal(test.writes,0);
   await assert.rejects(test.relay.sync(next(1)),/invalid or busy/);
 }
+const dirtySlice=await makeRelay();
+await assert.rejects(dirtySlice.relay.sync(next(1),{requireUnchanged:true}),
+  /previously verified snapshot/);
+assert.equal(dirtySlice.writes,0);
+await assert.rejects(dirtySlice.relay.sync(next()),/invalid or busy/);
+const cleanSlice=await makeRelay();
+assert.deepEqual(await cleanSlice.relay.sync(next(),{requireUnchanged:true}),{changed:false});
+assert.equal(cleanSlice.writes,0);
 const stale=await makeRelay();
 stale.live.instances[0].transform.matrix[3]+=2;
 await assert.rejects(stale.relay.sync(next()),/Stale native manifest/);
