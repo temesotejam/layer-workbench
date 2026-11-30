@@ -156,7 +156,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       <button id="lab-private-close" disabled>Close private edit session</button>
       <label><input id="lab-private-auto" type="checkbox" disabled> Verify committed edits automatically</label>
       <small>Off by default. Numeric edits, completed drags and Undo/Redo only; no live drag synchronization. A conflicting edit or topology change closes the diagnostic session.</small>
-      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture at baseline, +30 mm X, anchored half-X scale, moved half-X at X=180 mm or its approved quarter-turn at X=170 mm is supported. Local 2D/3D line preview of the last verified snapshot; cleared on committed edits or session close. No G-code download or printing.</small>':''}
+      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture at baseline, +30 mm X, anchored half-X scale, moved half-X at X=180 mm its approved quarter-turn at X=170 mm, or half-XY at X=160 mm and +30 degrees is supported. Local 2D/3D line preview of the last verified snapshot; cleared on committed edits or session close. No G-code download or printing.</small>':''}
       <p id="lab-private-status" role="status">No private session. No save or printing.</p>`;
     root.appendChild(controls);
   }

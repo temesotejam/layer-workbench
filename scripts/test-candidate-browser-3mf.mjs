@@ -761,6 +761,27 @@ try {
     await assertPreviewCleared();
     const movedHalfRestored=await reslice();
     for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(movedHalfRestored[key],scaled[key]);
+    // Non-axis-aligned pose: independently expected footprint is a 10 mm
+    // square rotated 30 degrees at the Core anchor (160,90,0).
+    for(const [id,value] of [['transform-sy','0.5'],['transform-x','160'],['transform-rz','30']]){
+      await reslicePage.locator('#'+id).fill(value);
+      await reslicePage.locator('#'+id).press('Tab');
+      await edited();
+    }
+    await assertPreviewCleared();
+    const oblique=await reslice();
+    assert.equal(oblique.targetPose,'oblique-half-xy');
+    assert.equal(oblique.widths.unexpectedInteriorSegments,0);
+    assert.ok(oblique.widths.target.edgeMatchedLayers>=3);
+    assert.ok(oblique.widths.target.boundsMm.every((v,i)=>Math.abs(v-[155,168.660254,90,103.660254][i])<=1));
+    assert.deepEqual(oblique.widths.sibling,initial.widths.sibling);
+    for(let i=0;i<3;i++){
+      await reslicePage.locator('#undo-viewer').click();
+      await edited();
+    }
+    await assertPreviewCleared();
+    const obliqueRestored=await reslice();
+    for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(obliqueRestored[key],scaled[key]);
     await reslicePage.locator('#transform-x').fill('170');
     await reslicePage.locator('#transform-x').press('Tab');
     await edited();
@@ -798,7 +819,7 @@ try {
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
     console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,quarter,quarterRestored,scaleRestored},null,2)+'\n');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,oblique,obliqueRestored,quarter,quarterRestored,scaleRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();

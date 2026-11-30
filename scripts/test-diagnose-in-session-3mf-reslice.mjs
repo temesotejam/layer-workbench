@@ -270,3 +270,44 @@ for(const [x,width,pass] of [[180,10,true],[180,20,false],[150,10,false],[185,10
   }finally{await s.dispose();}
 }
 console.log('PASS: independent canonical source-corner footprints and moved half-X stale/pivot rejection');
+
+// Independent oblique-square oracle: use explicit world coordinates, not
+// the implementation's matrix or polygon, to construct the deposition.
+const {syntheticPosePolygon,insideSyntheticPolygon}=await import('./synthetic-3mf-pose.mjs');
+const obliqueBounds=[155,168.6602540378444,90,103.6602540378444];
+const oblique=syntheticPoseFootprint('oblique-half-xy');
+assert.ok([...oblique.x,...oblique.y].every((v,i)=>Math.abs(v-obliqueBounds[i])<1e-9));
+assert.equal(oblique.region,'original');
+const poly=syntheticPosePolygon('oblique-half-xy');
+assert.equal(insideSyntheticPolygon(162,97,poly),true);
+assert.equal(insideSyntheticPolygon(155.4,90.4,poly),false);
+assert.equal(insideSyntheticPolygon(168.2,103.2,poly),false);
+const obliqueMatrix=[0.4330127018922193,0.25,0,0,-0.25,0.4330127018922193,0,0,0,0,1,0,32,-38,0,1];
+assert.equal(requireSyntheticPose([build(90),{matrix:obliqueMatrix}],true),'oblique-half-xy');
+assert.throws(()=>requireSyntheticPose([build(90),{matrix:obliqueMatrix}],false),/Synthetic reslice supports only/);
+const rotatedOutline=[[160.146410,90.546410],[168.113844,95.146410],[163.513844,103.113844],[155.546410,98.513844]];
+function obliqueMockGcode(){
+  let e=0;
+  const outline=(points,z)=>[
+    'G0 X'+points[0][0]+' Y'+points[0][1]+' Z'+z,
+    ...[...points.slice(1),points[0]].map(([x,y])=>'G1 X'+x+' Y'+y+' E'+(++e))
+  ];
+  const sibling=[[90.4,90.4],[109.6,90.4],[109.6,109.6],[90.4,109.6]];
+  return ['G21','G90','M82',...[5,10,15].flatMap(z=>[...outline(sibling,z),...outline(rotatedOutline,z)])].join('\n');
+}
+for(const [label,gcode,pass] of [
+  ['rotated inset square',obliqueMockGcode(),true],
+  ['same AABB but axis-aligned square',makeGcode(155,13.6602540378444,90,13.6602540378444),false],
+  ['stray deposition within AABB but outside polygon',obliqueMockGcode()+'\nG92 E0\nG0 X155.4 Y90.4 Z10\nG1 X156 Y90.4 E1\n',false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const result=await sliceSyntheticCubeEvidence(s,{targetPose:'oblique-half-xy',includePreview:true});
+      assert.equal(result.evidence.widths.unexpectedInteriorSegments,0);
+      assert.ok(result.evidence.widths.target.edgeMatchedLayers>=3);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'oblique-half-xy',includePreview:true}),/unexpected interior deposition/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: oblique convex footprint rejects deposition in empty AABB corners');

@@ -1,4 +1,4 @@
-import {syntheticPoseFootprint} from './synthetic-3mf-pose.mjs';
+import {syntheticPoseFootprint,syntheticPosePolygon,insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 // Isolated-Chrome / synthetic Core 3MF ONLY: test whether an imported
 // session can be sliced, privately edited, and re-sliced IN THAT SAME SESSION.
 // There is no 3MF->STL flattening, best-effort export, or setObjects() here.
@@ -60,7 +60,7 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
   if(targetX){
-    const widths=inspectInteriorWidths(gcode,targetX,targetY,{requireContainment:true});
+    const widths=inspectInteriorWidths(gcode,targetX,targetY,{requireContainment:true,targetPolygon:syntheticPosePolygon(targetPose)});
     requireInteriorWidths(widths,targetX,targetY);
     if(widths.unexpectedInteriorSegments!==0)
       throw new Error('Synthetic slice has unexpected interior deposition outside verified footprints');
@@ -82,24 +82,24 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
 // Independent world-space bounds from the synthetic Core fixture, not from
 // the native manifest or exported STL. Only full positive-E planar G1 strokes
 // inside each original cube ROI contribute; ignore first-layer skirt/priming.
-function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false}={}) {
+function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,targetPolygon=null}={}) {
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const result={};
   if(requireContainment){
     // Width witnesses alone can miss a third object or an extruded bridge
     // between the two ROIs. Check every parsed planar interior deposition
-    // segment, including rendered arc pieces, against ONE expected rectangle.
+    // segment, including rendered arc pieces, against ONE expected convex polygon (not merely its AABB).
     // The 1 mm tolerance matches the existing independent edge gate.
     // Deliberately exclude first/top layers and nonplanar paths: this is a
     // synthetic interior diagnostic, not complete G-code or print validation.
-    const rectangles=[[[90,110],[90,110]],[targetX,targetY]];
-    const inside=(x,y,xr,yr)=>x>=xr[0]-1&&x<=xr[1]+1&&y>=yr[0]-1&&y<=yr[1]+1;
+    if(!targetPolygon)throw new Error('Missing independent synthetic footprint polygon');
+    const polygons=[[[90,90],[110,90],[110,110],[90,110]],targetPolygon];
     let unexpected=0;
     for(const layer of parsed.layers){
       if(layer.z<1||layer.z>19.5)continue;
       for(const p of layer.segments){
         if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
-        if(!rectangles.some(([xr,yr])=>inside(p.x1,p.y1,xr,yr)&&inside(p.x2,p.y2,xr,yr)))unexpected++;
+        if(!polygons.some(poly=>insideSyntheticPolygon(p.x1,p.y1,poly)&&insideSyntheticPolygon(p.x2,p.y2,poly)))unexpected++;
       }
     }
     result.unexpectedInteriorSegments=unexpected;
