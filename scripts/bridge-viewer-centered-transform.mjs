@@ -169,8 +169,14 @@ function requireSyntheticPose(builds,allowEdited) {
     // The viewer scales around the Core build anchor (150,90,0), not
     // the native centered mesh origin. Its X extent becomes 150..160.
     if(allowEdited&&match(builds[1],150,0.5))return 'half-x';
+    // Rz(+90) * local half-X, with the Core anchor moved to (170,90,0).
+    // Local [0,10] x [0,20] maps to world [150,170] x [90,100].
+    const quarter=[0,0.5,0,0,-1,0,0,0,0,0,1,0,170-128,90-128,0,1];
+    const m=builds[1]?.matrix;
+    if(allowEdited&&Array.isArray(m)&&m.length===16&&
+       quarter.every((v,i)=>Number.isFinite(m[i])&&Math.abs(m[i]-v)<1e-6))return 'quarter-half-x';
   }
-  throw new Error('Synthetic reslice supports only baseline, +30 mm X or anchored half-X scale');
+  throw new Error('Synthetic reslice supports only baseline, +30 mm X, anchored half-X scale or approved quarter-turn half-X');
 }
 
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export

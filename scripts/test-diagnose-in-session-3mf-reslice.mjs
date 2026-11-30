@@ -216,3 +216,25 @@ for(const [label,pose,width,extra,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: synthetic interior containment rejects extra footprint, crossing, out-of-Y and stale scaled-edge deposition; travel/priming allowed');
+
+// The asymmetric rotated half-scale must deposit the shortened dimension
+// along Y, not merely pass the old X bounds or rotate about the mesh center.
+for(const [label,x,w,y,h,pass] of [
+  ['quarter turn',150,20,90,10,true],
+  ['stale unrotated scale',150,10,90,20,false],
+  ['stale baseline',150,20,90,20,false],
+  ['wrong centered pivot',150,20,95,10,false],
+  ['wrong anchor X',130,20,90,10,false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(makeGcode(x,w,y,h));
+  try{
+    if(pass){
+      const result=await sliceSyntheticCubeEvidence(s,{targetPose:'quarter-half-x',includePreview:true});
+      assert.deepEqual(result.evidence.widths.target.boundsMm,[150.4,169.6,90.4,99.6]);
+      assert.equal(result.evidence.widths.unexpectedInteriorSegments,0);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'quarter-half-x',includePreview:true}),
+      /deposition bounds mismatch|unexpected interior deposition/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: approved anchored quarter-turn footprint rejects stale, wrong-center and wrong-anchor paths');

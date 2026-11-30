@@ -742,6 +742,32 @@ try {
     assert.ok(scaled.widths.target.edgeMatchedLayers>=3);
     assert.ok(scaled.widths.target.boundsMm.every((v,i)=>Math.abs(v-[150,160,90,110][i])<=1));
     assert.deepEqual(scaled.widths.sibling,initial.widths.sibling);
+    // Apply two additional actual UI commits. Rotate the asymmetric local
+    // half-X shape around the new Core anchor, not the native mesh center.
+    const edited=()=>diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await reslicePage.locator('#transform-x').fill('170');
+    await reslicePage.locator('#transform-x').press('Tab');
+    await edited();
+    await reslicePage.locator('#transform-rz').fill('90');
+    await reslicePage.locator('#transform-rz').press('Tab');
+    await edited();
+    await assertPreviewCleared();
+    const quarter=await reslice();
+    assert.equal(quarter.targetPose,'quarter-half-x');
+    assert.equal(quarter.widths.unexpectedInteriorSegments,0);
+    assert.ok(quarter.widths.target.edgeMatchedLayers>=3);
+    assert.ok(quarter.widths.target.boundsMm.every((v,i)=>Math.abs(v-[150,170,90,100][i])<=1));
+    assert.deepEqual(quarter.widths.sibling,initial.widths.sibling);
+    // Undo rotation and anchor translation; the original half-scale
+    // geometry and deposited evidence must be recovered in the same session.
+    await reslicePage.locator('#undo-viewer').click();
+    await edited();
+    await reslicePage.locator('#undo-viewer').click();
+    await edited();
+    await assertPreviewCleared();
+    const quarterRestored=await reslice();
+    assert.equal(quarterRestored.targetPose,'half-x');
+    for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(quarterRestored[key],scaled[key]);
     await reslicePage.locator('#undo-viewer').click();
     await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
     await assertPreviewCleared();
@@ -756,7 +782,7 @@ try {
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
     console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,scaleRestored},null,2)+'\n');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,quarter,quarterRestored,scaleRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();
