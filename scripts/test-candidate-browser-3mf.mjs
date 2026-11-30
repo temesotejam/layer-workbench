@@ -100,6 +100,60 @@ try {
   const independent=await readFile(independentPath);
   assert.ok(independent.length>300 && independent[0]===0x50 && independent[1]===0x4b,
     'Independent Core 3MF fixture generation failed');
+  // Distinct non-cube source mesh: verify independently extracted world
+  // facets, same-session pairing, translation and reversal. The fixture is
+  // NOT admitted to the cube-only reslice path and no UI is enabled.
+  const prismPath='parity-output/private-prism-core.3mf';
+  const prismFacetsPath='parity-output/private-prism-source-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--output',prismPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',prismPath,
+    '--output',prismFacetsPath],{stdio:'inherit'});
+  const prismSource=JSON.parse(await readFile(prismFacetsPath,'utf8'));
+  assert.equal(prismSource.builds,2);
+  assert.equal(prismSource.comparedTriangles,20);
+  const prismWitness=await page.evaluate(async ({archive,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const {projectUprightPrism}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const groups=[facets.slice(0,8),facets.slice(8)];
+    // Core XML lists the right-hand prism before the left-hand cube.
+    // Coordinates below are authored independently of native manifest order.
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[12,7,10]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[20,20,20]}}
+    ];
+    const projected=projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],
+      builds[0].matrix,[128,128,0]);
+    const points=groups[0].flat();
+    for(const [axis,range] of [projected.x,projected.y,projected.z].entries()){
+      if(Math.min(...points.map(p=>p[axis]))!==range[0]||
+         Math.max(...points.map(p=>p[axis]))!==range[1])
+        throw new Error('Independent source prism bounds disagree with geometry oracle');
+    }
+    const input={engine,archive:new Uint8Array(archive),builds,facetGroups:groups};
+    let rejected=false;
+    try{
+      const forbidden=await openPrivateViewerEditSession({...input,syntheticSlice:true});
+      await forbidden.close();
+    }catch(error){rejected=String(error.message).includes('two-cube probe');}
+    if(!rejected)throw new Error('Non-cube archive must remain outside synthetic reslice gate');
+    const owner=await openPrivateViewerEditSession(input);
+    try{
+      const original=await owner.sync(builds,facets);
+      const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
+      const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
+      const edited=await owner.sync(moved,movedFacets);
+      const restored=await owner.sync(builds,facets);
+      return {original,edited,restored,resliceRejected:rejected,printApproved:false};
+    }finally{await owner.close();}
+  },{archive:Array.from(await readFile(prismPath)),facets:prismSource.facets});
+  assert.deepEqual(prismWitness.original,{changed:false,comparedTriangles:20});
+  assert.deepEqual(prismWitness.edited,{changed:true,comparedTriangles:20});
+  assert.deepEqual(prismWitness.restored,{changed:true,comparedTriangles:20});
+  assert.equal(prismWitness.resliceRejected,true);
+  await writeFile('parity-output/private-prism-core-edit.json',JSON.stringify(prismWitness,null,2)+'\n');
+  console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
