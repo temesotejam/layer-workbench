@@ -149,10 +149,12 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     new URLSearchParams(location.search).get('private3mfEdit')==='1';
   if(privateEnabled){
     const controls=document.createElement('section');
-    controls.innerHTML=`<h4>Private 3MF edit diagnostic (manual snapshot)</h4>
+    controls.innerHTML=`<h4>Private 3MF edit diagnostic (verified snapshots)</h4>
       <button id="lab-private-open" disabled>Open private edit session</button>
       <button id="lab-private-sync" disabled>Verify current viewport edit</button>
       <button id="lab-private-close" disabled>Close private edit session</button>
+      <label><input id="lab-private-auto" type="checkbox" disabled> Verify committed edits automatically</label>
+      <small>Off by default. Numeric edits, completed drags and Undo/Redo only; no live drag synchronization. A conflicting edit or topology change closes the diagnostic session.</small>
       <p id="lab-private-status" role="status">No private session. No save, slicing or printing.</p>`;
     root.appendChild(controls);
   }
@@ -182,7 +184,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   let busy = false;
   let privateEdit=null;
   const privateOpen=$("#lab-private-open"),privateSync=$("#lab-private-sync"),
-    privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status");
+    privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status"),
+    privateAuto=$("#lab-private-auto");
   function privateSnapshot(baseline=null){
     const entries=getEntries(),first=entries[0],root=first?.sourceRoot;
     if(entries.length<2||entries.length>64||!root||!first.file||
@@ -210,6 +213,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   async function closePrivate(){
     const previous=privateEdit;
     privateEdit=null;
+    if(privateAuto)privateAuto.checked=false;
     if(previous)await previous.owner.close();
   }
   const refresh = () => {
@@ -220,6 +224,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       privateOpen.disabled=busy||!loaded||!!privateEdit||entries.length<2||entries.some(e=>e.format!=="3mf"||e.modified);
       privateSync.disabled=busy||!privateEdit;
       privateClose.disabled=busy||!privateEdit;
+      privateAuto.disabled=busy||!privateEdit;
     }
     slice.disabled = busy || !!privateEdit || !loaded || entries.length === 0 || entries.length > 24 ||
       entries.some(e => !["stl","obj"].includes(e.format) || !e.file || e.file.size > 20 * 1024 * 1024) ||
@@ -227,7 +232,15 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   };
   js.addEventListener("change", refresh);
   wasm.addEventListener("change", refresh);
-  const selectionObserver = new MutationObserver(refresh);
+  const selectionObserver = new MutationObserver(()=>{
+    refresh();
+    if(privateEdit&&privateAuto?.checked){
+      const entries=getEntries(),prior=privateEdit.baseline.entries;
+      if(entries.length!==prior.length||entries.some((e,i)=>
+         e.id!==prior[i].id||e.object!==prior[i].object||e.buildIndex!==prior[i].buildIndex))
+        requestAutoVerification();
+    }
+  });
   selectionObserver.observe(document.querySelector("#object-tree"), {childList:true, subtree:true});
   // Observe user-visible transform updates as well as object selection changes.
   const transformObserver = new MutationObserver(refresh);
@@ -261,14 +274,30 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
         const result=await owner.sync(baseline.builds,baseline.geometry.facets);
         if(!sameMatrices(baseline,privateSnapshot(baseline)))throw new Error('Viewport changed while opening');
-        privateEdit={owner,baseline};
+        privateEdit={owner,baseline,conflictingCommit:false};
         privateStatus.textContent='PASS: opened private snapshot; '+result.comparedTriangles+' triangles. No save or slicing.';
       }catch(_error){
         if(owner)await owner.close();
         privateStatus.textContent='FAILED: private session not opened.';
       }finally{busy=false;refresh();}
     });
-    privateSync.addEventListener('click',async()=>{
+    privateSync.addEventListener('click',verifyPrivate);
+    document.addEventListener('layer-private-viewer-commit',requestAutoVerification);
+    privateClose.addEventListener('click',async()=>{
+      if(busy||!privateEdit)return;
+      busy=true;refresh();
+      try{await closePrivate();privateStatus.textContent='Private session closed.';}
+      finally{busy=false;refresh();}
+    });
+  }
+  // Do not queue writes behind an in-flight verification. The existing
+  // session is invalidated rather than claiming an unverified latest state.
+  function requestAutoVerification(){
+    if(!privateEdit||!privateAuto?.checked)return;
+    if(busy){privateEdit.conflictingCommit=true;return;}
+    void verifyPrivate();
+  }
+  async function verifyPrivate(){
       if(busy||!privateEdit)return;
       busy=true;refresh();
       privateStatus.textContent='Verifying private snapshot…';
@@ -276,20 +305,14 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         const {owner,baseline}=privateEdit;
         const current=privateSnapshot(baseline);
         const result=await owner.sync(current.builds,current.geometry.facets);
-        if(!sameMatrices(current,privateSnapshot(baseline)))throw new Error('Viewport changed during verification');
+        if(privateEdit.conflictingCommit||!sameMatrices(current,privateSnapshot(baseline)))
+          throw new Error('Viewport changed during verification');
         privateStatus.textContent='PASS: '+(result.changed?'edited':'unchanged')+' private snapshot; '+
           result.comparedTriangles+' triangles. No save or slicing.';
       }catch(_error){
         await closePrivate();
         privateStatus.textContent='FAILED: private session closed; viewport was not changed.';
       }finally{busy=false;refresh();}
-    });
-    privateClose.addEventListener('click',async()=>{
-      if(busy||!privateEdit)return;
-      busy=true;refresh();
-      try{await closePrivate();privateStatus.textContent='Private session closed.';}
-      finally{busy=false;refresh();}
-    });
   }
   inspect.addEventListener("click", async () => {
     const selected = getSelection();

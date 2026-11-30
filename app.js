@@ -256,6 +256,9 @@ function recordViewerEdit(entry, before) {
   // Keep deleted objects: an earlier deletion may still be reachable via Undo.
   if (changed) detachedViewerDuplicates.clear();
   updateViewerHistoryButtons();
+  // Commit only, not intermediate TransformControls objectChange events.
+  if (changed && isolated3mfViewportLab && entry.format === "3mf")
+    document.dispatchEvent(new Event("layer-private-viewer-commit"));
 }
 function updateViewerProjectHeader() {
   emptyHint.hidden = entries.length > 0;
@@ -409,6 +412,8 @@ function restoreViewerHistory(step) {
   updateViewerHistoryButtons();
   status.textContent = "Restored viewer-only transform for " + entry.name +
     " (original file unchanged)";
+  if (isolated3mfViewportLab && entry.format === "3mf")
+    document.dispatchEvent(new Event("layer-private-viewer-commit"));
 }
 undoButton?.addEventListener("click", () => restoreViewerHistory(viewerHistory.undo()));
 redoButton?.addEventListener("click", () => restoreViewerHistory(viewerHistory.redo()));
