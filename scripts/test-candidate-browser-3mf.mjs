@@ -745,6 +745,22 @@ try {
     // Apply two additional actual UI commits. Rotate the asymmetric local
     // half-X shape around the new Core anchor, not the native mesh center.
     const edited=()=>diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    // New approved translation of the half-scale object. Its footprint
+    // comes from source corners, with an independent numeric CI oracle.
+    await reslicePage.locator('#transform-x').fill('180');
+    await reslicePage.locator('#transform-x').press('Tab');
+    await edited();
+    await assertPreviewCleared();
+    const movedHalf=await reslice();
+    assert.equal(movedHalf.targetPose,'moved-half-x');
+    assert.equal(movedHalf.widths.unexpectedInteriorSegments,0);
+    assert.ok(movedHalf.widths.target.boundsMm.every((v,i)=>Math.abs(v-[180,190,90,110][i])<=1));
+    assert.deepEqual(movedHalf.widths.sibling,initial.widths.sibling);
+    await reslicePage.locator('#undo-viewer').click();
+    await edited();
+    await assertPreviewCleared();
+    const movedHalfRestored=await reslice();
+    for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(movedHalfRestored[key],scaled[key]);
     await reslicePage.locator('#transform-x').fill('170');
     await reslicePage.locator('#transform-x').press('Tab');
     await edited();
@@ -782,7 +798,7 @@ try {
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
     console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,quarter,quarterRestored,scaleRestored},null,2)+'\n');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,quarter,quarterRestored,scaleRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();

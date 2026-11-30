@@ -1,3 +1,4 @@
+import {syntheticPoseFootprint} from './synthetic-3mf-pose.mjs';
 // Isolated-Chrome / synthetic Core 3MF ONLY: test whether an imported
 // session can be sliced, privately edited, and re-sliced IN THAT SAME SESSION.
 // There is no 3MF->STL flattening, best-effort export, or setObjects() here.
@@ -54,10 +55,8 @@ export async function applySynthetic3mfTestProfile(session) {
 }
 
 export async function sliceSyntheticCubeEvidence(session,{includePreview=false,targetPose=null}={}) {
-  const targetX=targetPose==='baseline'?[150,170]:targetPose==='moved'?[180,200]:
-    targetPose==='half-x'?[150,160]:targetPose==='quarter-half-x'?[150,170]:null;
-  const targetY=targetPose==='quarter-half-x'?[90,100]:[90,110];
-  if(targetPose!==null&&!targetX)throw new Error('Unknown synthetic slice pose');
+  const footprint=targetPose===null?null:syntheticPoseFootprint(targetPose);
+  const targetX=footprint?.x,targetY=footprint?.y;
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
   if(targetX){
@@ -65,7 +64,7 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
     requireInteriorWidths(widths,targetX,targetY);
     if(widths.unexpectedInteriorSegments!==0)
       throw new Error('Synthetic slice has unexpected interior deposition outside verified footprints');
-    const active=targetPose==='moved'?'moved':'original';
+    const active=footprint.region;
     const inactive=active==='moved'?'original':'moved';
     if(evidence.regions[inactive]!==0||
        ['unchanged',active].some(k=>evidence.regionLayers[k]<3||evidence.regionZSpanMm[k]<6))

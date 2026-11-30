@@ -238,3 +238,35 @@ for(const [label,x,w,y,h,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: approved anchored quarter-turn footprint rejects stale, wrong-center and wrong-anchor paths');
+
+// Independent fixed numeric expectations for all approved source transforms.
+const {requireSyntheticPose,syntheticPoseFootprint}=await import('./synthetic-3mf-pose.mjs');
+for(const [name,x,y,region] of [
+  ['baseline',[150,170],[90,110],'original'],
+  ['moved',[180,200],[90,110],'moved'],
+  ['half-x',[150,160],[90,110],'original'],
+  ['moved-half-x',[180,190],[90,110],'moved'],
+  ['quarter-half-x',[150,170],[90,100],'original'],
+])assert.deepEqual(syntheticPoseFootprint(name),{x,y,region});
+const build=(x,sx=1)=>({matrix:[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,-38,0,1]});
+assert.equal(requireSyntheticPose([build(90),build(180,0.5)],true),'moved-half-x');
+for(const [builds,edited] of [
+  [[build(90),build(180,0.5)],false],
+  [[build(91),build(180,0.5)],true],
+  [[build(90),build(175,0.5)],true],
+  [[build(90),build(180,0.6)],true],
+])assert.throws(()=>requireSyntheticPose(builds,edited),/Synthetic reslice supports only/);
+for(const name of ['toString','__proto__','unknown'])assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
+for(const [x,width,pass] of [[180,10,true],[180,20,false],[150,10,false],[185,10,false]]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(makeGcode(x,width));
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:'moved-half-x',includePreview:true});
+      assert.deepEqual(evidence.widths.target.boundsMm,[180.4,189.6,90.4,109.6]);
+      assert.equal(evidence.regions.original,0);
+      assert.equal(evidence.widths.unexpectedInteriorSegments,0);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'moved-half-x'}),/deposition bounds mismatch|unexpected interior deposition/);
+  }finally{await s.dispose();}
+}
+console.log('PASS: independent canonical source-corner footprints and moved half-X stale/pivot rejection');
