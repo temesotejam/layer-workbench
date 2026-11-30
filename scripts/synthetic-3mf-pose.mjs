@@ -103,12 +103,59 @@ function poseMatrix(name) {
   throw new Error('Unknown synthetic slice pose');
 }
 
-// CCW world-XY projection of the four bottom corners of the exact fixture.
-// All admitted poses preserve vertical Z; this is not a general mesh hull.
+// Pure geometric oracle for an independently specified, strictly convex,
+// upright right prism. Not an archive parser or a general mesh admission
+// gate. The caller must prove source geometry and frame independently.
+// Column-major affine matrix; positive orthogonal XY scale/rotation only.
+export function projectUprightPrism(polygon,zRange,m,frame) {
+  const finite=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=100000;
+  const vector=(v,n)=>Array.isArray(v)&&v.length===n&&Array.from(v).every(finite);
+  if(!Array.isArray(polygon)||polygon.length<3||polygon.length>64||
+     !Array.from(polygon).every(p=>vector(p,2))||
+     !vector(zRange,2)||zRange[0]>=zRange[1]||!vector(m,16)||!vector(frame,3))
+    throw new Error('Invalid independent upright prism');
+  const eps=1e-8;
+  // All other vertices must lie strictly to the left of every directed
+  // edge. Unlike local turn checks, this also rejects self-intersecting
+  // star orderings, duplicate points and collinear edges.
+  function requireConvex(points) {
+    for(let i=0;i<points.length;i++){
+      const a=points[i],b=points[(i+1)%points.length];
+      const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+      if(length<=eps)throw new Error('Invalid convex prism polygon');
+      for(let j=0;j<points.length;j++){
+        if(j===i||j===(i+1)%points.length)continue;
+        const p=points[j];
+        if((dx*(p[1]-a[1])-dy*(p[0]-a[0]))/length<=eps)
+          throw new Error('Invalid convex prism polygon');
+      }
+    }
+  }
+  requireConvex(polygon);
+  const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]);
+  if([2,3,6,7,8,9,11].some(i=>Math.abs(m[i])>eps)||
+     Math.abs(m[15]-1)>eps||sx<=eps||sy<=eps||m[10]<=eps||
+     m[0]*m[5]-m[1]*m[4]<=0||
+     Math.abs(m[0]*m[4]+m[1]*m[5])/(sx*sy)>eps)
+    throw new Error('Unsupported upright prism transform');
+  const points=polygon.map(([x,y])=>[
+    m[0]*x+m[4]*y+m[12]+frame[0],m[1]*x+m[5]*y+m[13]+frame[1]]);
+  const z=zRange.map(h=>m[10]*h+m[14]+frame[2]);
+  if(!points.every(p=>vector(p,2))||!vector(z,2)||z[1]-z[0]<=eps)
+    throw new Error('Invalid projected prism bounds');
+  requireConvex(points);
+  const bounds=axis=>[Math.min(...points.map(p=>p[axis])),Math.max(...points.map(p=>p[axis]))];
+  return {polygon:points,x:bounds(0),y:bounds(1),z};
+}
+
+// Keep the exact source cube and known viewer/native frame. The generic
+// oracle does not broaden the existing hash or pose admission rules.
+function projectSyntheticPose(name) {
+  return projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],
+    poseMatrix(name),[128,128,0]);
+}
 export function syntheticPosePolygon(name) {
-  const m=poseMatrix(name);
-  return [[0,0],[20,0],[20,20],[0,20]].map(([x,y])=>[
-    m[0]*x+m[4]*y+m[12]+128,m[1]*x+m[5]*y+m[13]+128]);
+  return projectSyntheticPose(name).polygon;
 }
 
 // For a convex CCW polygon, both endpoints inside all expanded halfplanes
@@ -122,24 +169,10 @@ export function insideSyntheticPolygon(x,y,polygon,tolerance=1) {
 }
 
 export function syntheticPoseHeightBounds(name) {
-  const m=poseMatrix(name);
-  const z=[];
-  for(const x of [0,20])for(const y of [0,20])for(const h of [0,20])
-    z.push(m[2]*x+m[6]*y+m[10]*h+m[14]);
-  return [Math.min(...z),Math.max(...z)];
+  return projectSyntheticPose(name).z;
 }
 
 export function syntheticPoseFootprint(name) {
-  const m=poseMatrix(name);
-  // Compute bounds from all eight independent source cube corners rather
-  // than duplicate manually entered per-pose XY limits or native readback.
-  const points=[];
-  for(const x of [0,20])for(const y of [0,20])for(const z of [0,20]){
-    points.push([m[0]*x+m[4]*y+m[8]*z+m[12]+128,
-      m[1]*x+m[5]*y+m[9]*z+m[13]+128,
-      m[2]*x+m[6]*y+m[10]*z+m[14]]);
-  }
-  const bounds=axis=>[Math.min(...points.map(p=>p[axis])),Math.max(...points.map(p=>p[axis]))];
-  const x=bounds(0),y=bounds(1);
+  const {x,y}=projectSyntheticPose(name);
   return {x,y,region:isBoundedSyntheticTranslation(name)?'translated':x[0]>=179?'moved':'original'};
 }
