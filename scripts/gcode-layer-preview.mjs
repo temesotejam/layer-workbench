@@ -120,8 +120,13 @@ export function createLayerPreview(container) {
   });
   return {
     show(gcode) {
-      parsed=parseGcodeToolpaths(gcode);
-      if(!parsed.layers.length || !parsed.extrusions) {
+      return this.showParsed(parseGcodeToolpaths(gcode));
+    },
+    // Only accept data from the shared bounded parser, not arbitrary files.
+    showParsed(data) {
+      parsed=data;
+      if(!Array.isArray(parsed?.layers)||!parsed.layers.length||!parsed.extrusions||
+         !Number.isSafeInteger(parsed.segments)||parsed.segments>200_000) {
         section.hidden=true;
         throw new Error("No drawable linear extrusion toolpaths in G-code");
       }
