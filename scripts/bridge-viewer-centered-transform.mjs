@@ -114,7 +114,7 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
   if(!ids)throw new Error('Unverified private relay mapping');
   let matrices=baseline.map(b=>b.matrix);
   let busy=false,invalid=false;
-  async function sync(next) {
+  async function sync(next,{requireUnchanged=false}={}) {
     if(invalid||busy)throw new Error('Private relay invalid or busy');
     busy=true;
     try {
@@ -126,6 +126,7 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
       const live=await session.getManifest();
       if(!same(live,expected))throw new Error('Stale native manifest');
       const changed=requested.map((m,i)=>same(m,matrices[i])?-1:i).filter(i=>i>=0);
+      if(requireUnchanged&&changed.length)throw new Error('Synthetic slice requires a previously verified snapshot');
       if(changed.length>1)throw new Error('Multiple edits are not an atomic transaction');
       if(!changed.length)return Object.freeze({changed:false});
       const i=changed[0],id=ids[i];
@@ -153,7 +154,7 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
 // escapes this boundary. The caller must supply original independent viewer
 // geometry and stable direct-build keys, then fresh geometry for each edit.
 // Do not use for public Pages, arbitrary 3MF preservation or printing.
-export async function openPrivateViewerEditSession({engine,archive,builds,facetGroups}) {
+export async function openPrivateViewerEditSession({engine,archive,builds,facetGroups,syntheticSlice=false}) {
   const loc=globalThis.location;
   if(globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
@@ -168,7 +169,19 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     throw new Error('Invalid private session input');
   const bytes=archive.slice(), originalBuilds=structuredClone(builds);
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
-  await preflight3mfZipVerified(bytes);
+  const zip=await preflight3mfZipVerified(bytes);
+  // This extra path is available only in the synthetic engine-probe harness,
+  // not the Prepare UI. This cardinality gate is not a general profile or
+  // semantic archive validator; only the independent CI fixture is exercised.
+  let synthetic=null;
+  if(syntheticSlice){
+    if(!loc.pathname.endsWith('/engine-probe.html')||
+       new URLSearchParams(loc.search).get('private3mfSlice')!=='1'||
+       bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
+       groups.some(g=>g.length!==12))
+      throw new Error('Synthetic reslice requires the isolated two-cube probe');
+    synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
+  }
   const initial=await engine.threeMfToStl(bytes);
   if(auditNative3mfWorldFacets(initial,originalFacets).facets!=='consistent'||
      auditNative3mfWorldFacetGroups(initial,groups).partition!=='separable')
@@ -188,6 +201,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
        typeof session?.dispose!=='function')
       throw new Error('Private session API unavailable');
     await session.initProfile('project.3mf',bytes);
+    if(synthetic)await synthetic.applySynthetic3mfTestProfile(session);
     const mod=session.binding?.module,handle=session.live?.();
     if(!handle||typeof mod?._orcawasm_project_edit_instance_transform!=='function'||
        typeof mod._malloc!=='function'||typeof mod._free!=='function'||!mod.HEAPU8)
@@ -204,14 +218,12 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         } finally {mod._free(ptr);}
       }});
     let lastStl=initial.slice();
-    async function sync(next,expectedFacets) {
-      if(closed||busy)throw new Error('Private session closed or busy');
-      busy=true;
-      try {
+    // Called exclusively under the same busy guard by sync and test slice.
+    async function verify(next,expectedFacets,requireUnchanged=false) {
         if(!Array.isArray(expectedFacets)||expectedFacets.length!==originalFacets.length)
           throw new Error('Missing or changed geometry witness');
         const witness=structuredClone(expectedFacets);
-        const result=await relay.sync(next);
+        const result=await relay.sync(next,{requireUnchanged});
         if(result.changed) {
           const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
             includeSliceArtifacts:false,preservation:'best-effort'});
@@ -220,16 +232,30 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         const geometry=auditNative3mfWorldFacets(lastStl,witness);
         if(geometry.facets!=='consistent')throw new Error('Private edit geometry mismatch');
         return Object.freeze({changed:result.changed,comparedTriangles:geometry.comparedTriangles});
-      } catch(error) {
-        await dispose();
-        throw error;
-      } finally {busy=false;}
+    }
+    async function runExclusive(operation) {
+      if(closed||busy)throw new Error('Private session closed or busy');
+      busy=true;
+      try {return await operation();}
+      catch(error){await dispose();throw error;}
+      finally{busy=false;}
+    }
+    async function sync(next,expectedFacets) {
+      return runExclusive(()=>verify(next,expectedFacets));
+    }
+    async function sliceSynthetic(next,expectedFacets) {
+      return runExclusive(async()=>{
+        // No implicit edit on the slice path. A changed snapshot is rejected
+        // and the session discarded, rather than slicing a stale state.
+        await verify(next,expectedFacets,true);
+        return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session));
+      });
     }
     async function close() {
       if(busy)throw new Error('Private session busy');
       await dispose();
     }
-    return Object.freeze({sync,close});
+    return Object.freeze(synthetic?{sync,close,sliceSynthetic}:{sync,close});
   } catch(error) {
     await dispose();
     throw error;

@@ -33,7 +33,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
-  const response = await page.goto(base + 'engine-probe.html?private3mfEdit=1',{waitUntil:'domcontentloaded'});
+  const response = await page.goto(base + 'engine-probe.html?private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});
   assert.equal(response?.status(),200);
   assert.equal(await page.evaluate(() => crossOriginIsolated),true,'COOP/COEP missing');
   await page.locator('#engine-js').setInputFiles({
@@ -504,6 +504,49 @@ try {
     staleGeometryRejected:true,closedRejected:true,surface:['close','sync']});
   console.log('PASS: owned private 3MF session: original geometry, actual Prepare move and restore, stale geometry rejection, disposal and closed-session rejection');
   await writeFile('parity-output/private-owned-session.json',JSON.stringify(ownedEdit,null,2)+'\n');
+
+  // Exercise the new owner-held reslice only on the independent two-cube
+  // fixture, using its source facets and exact known build matrices.
+  const independentFacetsPath='parity-output/private-synthetic-source-facets.json';
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',
+    independentPath,'--output',independentFacetsPath],{stdio:'inherit'});
+  const independentFacets=JSON.parse(await readFile(independentFacetsPath,'utf8')).facets;
+  const ownedSlices=await page.evaluate(async ({archive,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const {requireEditedCubeToolpathShift}=await import('/scripts/diagnose-edited-3mf-toolpaths.mjs');
+    const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+    const builds=[90,150].map((x,i)=>({key:i+1,matrix:matrix(x),
+      bounds:{min:[0,0,0],max:[20,20,20]}}));
+    const moved=[builds[0],{...builds[1],matrix:matrix(180)}];
+    const shifted=facets.map((t,i)=>t.map(p=>i<12?p.slice():[p[0]+30,p[1],p[2]]));
+    const owner=await openPrivateViewerEditSession({engine,archive:new Uint8Array(archive),
+      builds,facetGroups:[facets.slice(0,12),facets.slice(12)],syntheticSlice:true});
+    try{
+      await owner.sync(builds,facets);
+      const before=await owner.sliceSynthetic(builds,facets);
+      await owner.sync(moved,shifted);
+      const after=await owner.sliceSynthetic(moved,shifted);
+      requireEditedCubeToolpathShift(before,after);
+      await owner.sync(builds,facets);
+      const restored=await owner.sliceSynthetic(builds,facets);
+      requireEditedCubeToolpathShift(restored,after);
+      let dirtyRejected=false,closedRejected=false;
+      try{await owner.sliceSynthetic(moved,shifted);}
+      catch(error){dirtyRejected=error.message==='Synthetic slice requires a previously verified snapshot';}
+      try{await owner.sync(builds,facets);}
+      catch(error){closedRejected=error.message==='Private session closed or busy';}
+      return {before,after,restored,dirtyRejected,closedRejected};
+    }finally{await owner.close();}
+  },{archive:Array.from(independent),facets:independentFacets});
+  assert.equal(ownedSlices.dirtyRejected,true);
+  assert.equal(ownedSlices.closedRejected,true);
+  for(const key of ['regions','regionLayers','regionZSpanMm'])
+    assert.deepEqual(ownedSlices.restored[key],ownedSlices.before[key]);
+  for(const result of [ownedSlices.before,ownedSlices.after,ownedSlices.restored])
+    assert.equal(result.printApproved,false);
+  console.log('PASS: owned synthetic private session reslice, moved deposition, restored deposition, dirty snapshot and closed-session rejection; no G-code export');
+  await writeFile('parity-output/private-owned-synthetic-reslice.json',JSON.stringify(ownedSlices,null,2)+'\n');
 
   const external=await probeIndependentCore3mfImport(page,new Uint8Array(independent));
   // Validate a genuine modified Core 3MF archive in the accepted native WASM

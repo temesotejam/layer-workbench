@@ -1,7 +1,7 @@
 // Pure Node regression for in-session import/edit/slice orchestration.
 // Mock G-code is synthetic; ONLY the separate isolated Chrome job tests WASM.
 import assert from 'node:assert/strict';
-import {diagnoseImported3mfInSessionReslice}
+import {diagnoseImported3mfInSessionReslice,sliceBoundedSyntheticGcode}
   from './diagnose-in-session-3mf-reslice.mjs';
 
 const makeGcode=(x,width=20,y=90,height=20,levels=[5,10,15])=>{
@@ -29,6 +29,7 @@ const source=new Uint8Array(400);source.set([0x50,0x4b]);
 function mockedEngine({stale=false,staleScale=false,staleRotation=false,badConfig=false,ignoreUndo=false}={}){
   const calls=[];
   let manifest={
+    schemaVersion:'0.7.0',
     plates:[{id:'plate-0',index:0}],
     objects:[{id:'o0'},{id:'o1'}],
     instances:[
@@ -145,3 +146,16 @@ assert.equal(invalid.isDisposed(),true);
 await assert.rejects(diagnoseImported3mfInSessionReslice(happy.engine,new Uint8Array(0)),
   /Invalid bounded/);
 console.log('PASS: in-session Core 3MF slice → edit → scale → rotate → undo with strict multi-layer XY edge witnesses and stale edit/scale/rotation rejection');
+
+// Selected-plate gate: reject ambiguous assets, wrong plate and native
+// manifest changes after a slice, independently of geometry parsing.
+for(const kind of ['wrongPlate','duplicateGcode','mutatedManifest','shortAsset']){
+  const manifest={schemaVersion:'0.7.0',plates:[{id:'p'}],instances:[]};
+  const session={getManifest:async()=>cloned(manifest),slice:async()=>{
+    if(kind==='mutatedManifest')manifest.instances.push({id:'changed'});
+    return {schemaVersion:'0.7.0',plateResults:[{plateId:kind==='wrongPlate'?'q':'p',
+      assets:kind==='duplicateGcode'?[{kind:'gcode',id:'a'},{kind:'gcode',id:'b'}]:[{kind:'gcode',id:'a'}]}]};
+  },getAsset:async()=>new Uint8Array(kind==='shortAsset'?20:300)};
+  await assert.rejects(sliceBoundedSyntheticGcode(session));
+}
+console.log('PASS: bounded synthetic slice rejects wrong plate, duplicate G-code, native manifest mutation and short asset');
