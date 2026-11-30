@@ -1,4 +1,4 @@
-import {requireSyntheticPose} from './synthetic-3mf-pose.mjs';
+import {requireSyntheticPose,projectUprightPrism} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
@@ -153,10 +153,22 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
 
 // Exact reproducible synthetic fixture from make_3mf_two_build_fixture.py --stored.
 const SYNTHETIC_ARCHIVE_SHA256='43517990facc404a7101f9e0ea3010e80c110b2e22166c81686dd0b57f4e5ec0';
-async function requireSyntheticArchive(bytes) {
+const PRISM_ARCHIVE_SHA256='1e329a2ad5393d56527f487a80e72ed0718ed5defbb62c3960632275f0d89981';
+async function requireSyntheticArchive(bytes,prism=false) {
   const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);
   const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hex!==SYNTHETIC_ARCHIVE_SHA256)throw new Error('Synthetic reslice requires the exact stored two-cube fixture');
+  if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error('Synthetic reslice requires the exact stored fixture');
+}
+// Exact independent prism fixture, build order and source anchor are pinned.
+// First integration supports only baseline and the verified numeric X move.
+function requirePrismRegions(builds,allowEdited) {
+  const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+  const match=(a,b)=>Array.isArray(a)&&a.length===16&&Array.from(a).every((v,i)=>Number.isFinite(v)&&Math.abs(v-b[i])<1e-6);
+  if(!Array.isArray(builds)||builds.length!==2||!match(builds[1]?.matrix,matrix(90))||
+     !(match(builds[0]?.matrix,matrix(150))||(allowEdited&&match(builds[0]?.matrix,matrix(175)))))
+    throw new Error('Unsupported exact prism fixture pose');
+  return [projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],builds[0].matrix,[128,128,0]),
+    projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
 }
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
 // escapes this boundary. The caller must supply original independent viewer
@@ -180,16 +192,18 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const zip=await preflight3mfZipVerified(bytes);
   // Only the exact independently generated fixture may enter the synthetic
   // slicing path. This is deliberately not a general archive/profile validator.
-  let synthetic=null;
+  let synthetic=null,prism=false;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
+    prism=params.get('privatePrismSlice')==='1';
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
-       groups.some(g=>g.length!==12))
-      throw new Error('Synthetic reslice requires the isolated two-cube probe');
-    await requireSyntheticArchive(bytes);
-    requireSyntheticPose(originalBuilds,false);
+       (prism?(groups[0].length!==8||groups[1].length!==12):groups.some(g=>g.length!==12)))
+      throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
+    await requireSyntheticArchive(bytes,prism);
+    if(prism)requirePrismRegions(originalBuilds,false);
+    else requireSyntheticPose(originalBuilds,false);
     synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
   }
   const initial=await engine.threeMfToStl(bytes);
@@ -258,6 +272,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
         await verify(next,expectedFacets,true);
+        if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,requirePrismRegions(next,true),{includePreview}));
         const targetPose=requireSyntheticPose(next,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview,targetPose}));
       });
