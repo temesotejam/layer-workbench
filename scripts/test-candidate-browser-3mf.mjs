@@ -154,6 +154,85 @@ try {
   assert.equal(prismWitness.resliceRejected,true);
   await writeFile('parity-output/private-prism-core-edit.json',JSON.stringify(prismWitness,null,2)+'\n');
   console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
+  // Independent non-cube same-session deposition witness. Test runner only:
+  // do not broaden the existing exact-cube owner/UI reslice authorization.
+  const prismSliceWitness=await page.evaluate(async ({archive,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {insideSyntheticPolygon,projectUprightPrism}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const {parseGcodeToolpaths,isPlanarLayerSegment}=await import('/scripts/gcode-preview-parser.mjs');
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfSlice')!=='1')
+      throw new Error('Expected isolated test-only prism slice');
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[{key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[12,7,10]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[20,20,20]}}];
+    const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
+    const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',new Uint8Array(archive));
+      await applySynthetic3mfTestProfile(session);
+      const mod=session.binding.module,handle=session.live();
+      const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
+        writeTransform:async(instanceId,m)=>{
+          const req=new TextEncoder().encode(JSON.stringify({instanceId,matrix:m}));
+          const ptr=mod._malloc(req.length);
+          if(!ptr)throw new Error('Prism edit allocation failed');
+          try{
+            mod.HEAPU8.set(req,ptr);
+            if(mod._orcawasm_project_edit_instance_transform(handle,ptr,req.length)!==0)
+              throw new Error('Prism private edit rejected');
+          }finally{mod._free(ptr);}
+        }});
+      const witness=async(next,expected)=>{
+        const state=await relay.sync(next);
+        const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+          includeSliceArtifacts:false,preservation:'best-effort'});
+        const stl=await engine.threeMfToStl(await session.getAsset(exported.asset.id));
+        if(auditNative3mfWorldFacets(stl,expected).facets!=='consistent')
+          throw new Error('Prism same-session source facet mismatch');
+        const regions=[
+          projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],next[0].matrix,[128,128,0]),
+          projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],next[1].matrix,[128,128,0])
+        ];
+        const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+        const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
+        const levels=regions.map(()=>new Set());
+        for(const layer of parsed.layers){
+          if(layer.z<1)continue;
+          for(const p of layer.segments){
+            if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
+            const i=regions.findIndex(r=>insideSyntheticPolygon(p.x1,p.y1,r.polygon)&&
+              insideSyntheticPolygon(p.x2,p.y2,r.polygon));
+            if(i<0||layer.z>regions[i].z[1]+0.25)
+              throw new Error('Unexpected prism/cube interior deposition');
+            levels[i].add(layer.z);
+          }
+        }
+        const deposition=levels.map((set,i)=>{
+          const z=[...set].sort((a,b)=>a-b);
+          const gap=z.reduce((g,v,j)=>j?Math.max(g,v-z[j-1]):g,0);
+          if(z.length<3||z[0]>1.5||z.at(-1)<regions[i].z[1]-0.6||gap>0.202)
+            throw new Error('Prism/cube height or layer continuity mismatch: '+i);
+          return {layers:z.length,maxGapMm:gap,zBoundsMm:[z[0],z.at(-1)]};
+        });
+        return {changed:state.changed,gcodeBytes,deposition,printApproved:false};
+      };
+      const baseline=await witness(builds,facets);
+      const edited=await witness(moved,movedFacets);
+      const restored=await witness(builds,facets);
+      return {baseline,edited,restored};
+    }finally{await session.dispose();}
+  },{archive:Array.from(await readFile(prismPath)),facets:prismSource.facets});
+  assert.equal(prismSliceWitness.baseline.changed,false);
+  assert.equal(prismSliceWitness.edited.changed,true);
+  assert.equal(prismSliceWitness.restored.changed,true);
+  assert.deepEqual(prismSliceWitness.baseline.deposition,prismSliceWitness.restored.deposition);
+  await writeFile('parity-output/private-prism-core-reslice.json',JSON.stringify(prismSliceWitness,null,2)+'\n');
+  console.log('PASS: independent prism/cube source facets and interior deposition before same-session translation, after edit, and after restore; no G-code export');
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
