@@ -685,12 +685,32 @@ try {
     await reslicePage.locator('#lab-private-open').click();
     const diagnostic=reslicePage.locator('#lab-private-status');
     await diagnostic.getByText('PASS: opened private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    const planar=reslicePage.locator('.gcode-layer-preview');
+    const spatial=reslicePage.locator('.gcode-3d-preview');
+    const assertPreviewCleared=async()=>{
+      assert.equal(await planar.isVisible(),false);
+      assert.equal(await spatial.isVisible(),false);
+      assert.equal(await reslicePage.locator('#lab-3d-canvas').getAttribute('data-segment-count'),'0');
+    };
     const reslice=async()=>{
       await reslicePage.locator('#lab-private-reslice').click();
       await diagnostic.getByText('PASS: synthetic reslice;',{exact:false}).waitFor({timeout:90000});
       const result=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
       assert.equal(result.printApproved,false);
       assert.equal(await reslicePage.locator('#lab-download').isVisible(),false);
+      assert.equal(await reslicePage.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await planar.isVisible(),true);
+      assert.equal(await spatial.isVisible(),true);
+      assert.ok(Number(await reslicePage.locator('#lab-3d-canvas').getAttribute('data-segment-count'))>=result.extrusionSegments);
+      const range=reslicePage.locator('#lab-layer-range');
+      const layer=await range.evaluate(el=>{
+        el.value=String(Math.floor(Number(el.max)/2));
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+        return el.value;
+      });
+      assert.equal(await reslicePage.locator('#lab-3d-layer-range').inputValue(),layer);
+      assert.ok(Number(await reslicePage.locator('#lab-toolpath-canvas').getAttribute('data-segment-count'))>0);
+      assert.ok(Number(await reslicePage.locator('#lab-3d-canvas').getAttribute('data-visible-segments'))>0);
       return result;
     };
     const initial=await reslice();
@@ -699,11 +719,13 @@ try {
     await reslicePage.locator('#transform-x').fill('180');
     await reslicePage.locator('#transform-x').press('Tab');
     await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await assertPreviewCleared();
     const moved=await reslice();
     const {requireEditedCubeToolpathShift}=await import('./diagnose-edited-3mf-toolpaths.mjs');
     requireEditedCubeToolpathShift(initial,moved);
     await reslicePage.locator('#undo-viewer').click();
     await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await assertPreviewCleared();
     const restored=await reslice();
     for(const key of ['regions','regionLayers','regionZSpanMm'])assert.deepEqual(restored[key],initial[key]);
     await reslicePage.locator('#lab-private-auto').uncheck();
@@ -712,7 +734,8 @@ try {
     await reslicePage.locator('#lab-private-reslice').click();
     await diagnostic.getByText('FAILED: private session closed; viewport was not changed.').waitFor({timeout:90000});
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
-    console.log('PASS: actual Prepare exact-fixture reslice baseline, automatic +30mm edit, Undo restoration, dirty refusal; aggregate only');
+    await assertPreviewCleared();
+    console.log('PASS: actual Prepare exact-fixture reslice, 2D/3D paths, linked layer control, edit/Undo invalidation and dirty refusal; no G-code export');
     await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {

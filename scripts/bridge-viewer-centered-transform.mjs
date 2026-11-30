@@ -263,13 +263,13 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     async function sync(next,expectedFacets) {
       return runExclusive(()=>verify(next,expectedFacets));
     }
-    async function sliceSynthetic(next,expectedFacets) {
+    async function sliceSynthetic(next,expectedFacets,{includePreview=false}={}) {
       return runExclusive(async()=>{
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
         await verify(next,expectedFacets,true);
         requireSyntheticPose(next,true);
-        return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session));
+        return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview}));
       });
     }
     async function close() {
