@@ -53,9 +53,23 @@ export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }
 
-export async function sliceSyntheticCubeEvidence(session,{includePreview=false}={}) {
+export async function sliceSyntheticCubeEvidence(session,{includePreview=false,targetPose=null}={}) {
+  const targetX=targetPose==='baseline'?[150,170]:targetPose==='moved'?[180,200]:
+    targetPose==='half-x'?[150,160]:null;
+  if(targetPose!==null&&!targetX)throw new Error('Unknown synthetic slice pose');
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
   const evidence={...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
+  if(targetX){
+    const widths=inspectInteriorWidths(gcode,targetX,[90,110]);
+    requireInteriorWidths(widths,targetX,[90,110]);
+    const active=targetPose==='moved'?'moved':'original';
+    const inactive=active==='moved'?'original':'moved';
+    if(evidence.regions[inactive]!==0||
+       ['unchanged',active].some(k=>evidence.regionLayers[k]<3||evidence.regionZSpanMm[k]<6))
+      throw new Error('Synthetic slice deposition region does not match verified pose');
+    evidence.widths=widths;
+    evidence.targetPose=targetPose;
+  }
   // The exact-fixture UI may receive bounded parsed segments, never raw G-code.
   if(!includePreview)return evidence;
   const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});

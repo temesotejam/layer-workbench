@@ -157,15 +157,20 @@ async function requireSyntheticArchive(bytes) {
   const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
   if(hex!==SYNTHETIC_ARCHIVE_SHA256)throw new Error('Synthetic reslice requires the exact stored two-cube fixture');
 }
-function requireSyntheticPose(builds,allowMoved) {
-  const match=(b,x)=> {
-    const expected=[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+function requireSyntheticPose(builds,allowEdited) {
+  const match=(b,x,sx=1)=> {
+    const expected=[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
     return Array.isArray(b?.matrix)&&b.matrix.length===16&&
       expected.every((v,i)=>Number.isFinite(b.matrix[i])&&Math.abs(b.matrix[i]-v)<1e-6);
   };
-  if(builds.length!==2||!match(builds[0],90)||
-     !(match(builds[1],150)||(allowMoved&&match(builds[1],180))))
-    throw new Error('Synthetic reslice supports only the fixture baseline and +30 mm X edit');
+  if(builds.length===2&&match(builds[0],90)){
+    if(match(builds[1],150))return 'baseline';
+    if(allowEdited&&match(builds[1],180))return 'moved';
+    // The viewer scales around the Core build anchor (150,90,0), not
+    // the native centered mesh origin. Its X extent becomes 150..160.
+    if(allowEdited&&match(builds[1],150,0.5))return 'half-x';
+  }
+  throw new Error('Synthetic reslice supports only baseline, +30 mm X or anchored half-X scale');
 }
 
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
@@ -268,8 +273,8 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
         await verify(next,expectedFacets,true);
-        requireSyntheticPose(next,true);
-        return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview}));
+        const targetPose=requireSyntheticPose(next,true);
+        return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview,targetPose}));
       });
     }
     async function close() {

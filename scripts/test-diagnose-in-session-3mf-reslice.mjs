@@ -172,3 +172,23 @@ assert.ok(withPreview.preview.layers.length>=3);
 assert.ok(withPreview.preview.segments<=200_000);
 await previewSession.dispose();
 console.log('PASS: explicit bounded parsed preview preserves evidence and does not expose raw G-code');
+
+// A verified viewer pose must be matched by deposited edges, not merely by
+// triangle readback or nonempty paths. Independent mock outlines expose stale
+// full-size and incorrect native-centered half-scale output.
+for(const [pose,x,width,pass] of [
+  ['baseline',150,20,true],['moved',180,20,true],['half-x',150,10,true],
+  ['half-x',150,20,false],['half-x',155,10,false],['moved',150,20,false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(makeGcode(x,width));
+  try{
+    if(pass){
+      const result=await sliceSyntheticCubeEvidence(s,{targetPose:pose,includePreview:true});
+      assert.equal(result.evidence.targetPose,pose);
+      assert.deepEqual(result.evidence.widths.target.boundsMm,[x+0.4,x+width-0.4,90.4,109.6]);
+      assert.equal(result.gcode,undefined);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:pose}),/deposition bounds mismatch/);
+  }finally{await s.dispose();}
+}
+console.log('PASS: pose-specific multilayer deposition gate rejects stale and wrong-pivot scale paths');
