@@ -114,7 +114,7 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
   if(!ids)throw new Error('Unverified private relay mapping');
   let matrices=baseline.map(b=>b.matrix);
   let busy=false,invalid=false;
-  async function sync(next) {
+  async function sync(next,{requireUnchanged=false}={}) {
     if(invalid||busy)throw new Error('Private relay invalid or busy');
     busy=true;
     try {
@@ -126,6 +126,7 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
       const live=await session.getManifest();
       if(!same(live,expected))throw new Error('Stale native manifest');
       const changed=requested.map((m,i)=>same(m,matrices[i])?-1:i).filter(i=>i>=0);
+      if(requireUnchanged&&changed.length)throw new Error('Synthetic slice requires a previously verified snapshot');
       if(changed.length>1)throw new Error('Multiple edits are not an atomic transaction');
       if(!changed.length)return Object.freeze({changed:false});
       const i=changed[0],id=ids[i];
@@ -170,7 +171,8 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
   const zip=await preflight3mfZipVerified(bytes);
   // This extra path is available only in the synthetic engine-probe harness,
-  // not the Prepare UI. Do not apply the test profile to arbitrary projects.
+  // not the Prepare UI. This cardinality gate is not a general profile or
+  // semantic archive validator; only the independent CI fixture is exercised.
   let synthetic=null;
   if(syntheticSlice){
     if(!loc.pathname.endsWith('/engine-probe.html')||
@@ -217,11 +219,11 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       }});
     let lastStl=initial.slice();
     // Called exclusively under the same busy guard by sync and test slice.
-    async function verify(next,expectedFacets) {
+    async function verify(next,expectedFacets,requireUnchanged=false) {
         if(!Array.isArray(expectedFacets)||expectedFacets.length!==originalFacets.length)
           throw new Error('Missing or changed geometry witness');
         const witness=structuredClone(expectedFacets);
-        const result=await relay.sync(next);
+        const result=await relay.sync(next,{requireUnchanged});
         if(result.changed) {
           const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
             includeSliceArtifacts:false,preservation:'best-effort'});
@@ -245,8 +247,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       return runExclusive(async()=>{
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
-        const result=await verify(next,expectedFacets);
-        if(result.changed)throw new Error('Synthetic slice requires a previously verified snapshot');
+        await verify(next,expectedFacets,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session));
       });
     }
