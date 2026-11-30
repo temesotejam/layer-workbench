@@ -319,7 +319,9 @@ assert.deepEqual(syntheticPoseHeightBounds('baseline'),[0,20]);
 const halfZMatrix=[1,0,0,0,0,1,0,0,0,0,0.5,0,22,-38,0,1];
 assert.equal(requireSyntheticPose([build(90),{matrix:halfZMatrix}],true),'half-z');
 assert.throws(()=>requireSyntheticPose([build(90),{matrix:halfZMatrix}],false),/Synthetic reslice supports only/);
-function verticalMock(targetLevels,siblingLevels=[1,5,10,15,19.8]){
+const denseLevels=(from,to)=>Array.from({length:Math.round((to-from)/0.2)+1},(_,i)=>Number((from+i*0.2).toFixed(3)));
+const targetDense=denseLevels(1,9.8),siblingDense=denseLevels(1,19.8);
+function verticalMock(targetLevels,siblingLevels=siblingDense){
   let e=0;
   const outline=(x,z)=>[
     `G0 X${x+0.4} Y90.4 Z${z}`,
@@ -331,13 +333,16 @@ function verticalMock(targetLevels,siblingLevels=[1,5,10,15,19.8]){
   return ['G21','G90','M82',...siblingLevels.flatMap(z=>outline(90,z)),
     ...targetLevels.flatMap(z=>outline(150,z))].join('\n');
 }
-const validVertical=verticalMock([1,4,7,9.8]);
+const validVertical=verticalMock(targetDense);
 for(const [label,gcode,pass] of [
   ['correct half-height',validVertical,true],
-  ['stale full height',verticalMock([1,5,10,15,19.8]),false],
-  ['missing upper witness',verticalMock([1,4,8]),false],
-  ['raised target',verticalMock([3,6,9.8]),false],
-  ['shortened sibling',verticalMock([1,4,7,9.8],[1,5,10,15]),false],
+  ['stale full height',verticalMock(siblingDense),false],
+  ['missing upper witness',verticalMock(denseLevels(1,8)),false],
+  ['raised target',verticalMock(denseLevels(3,9.8)),false],
+  ['shortened sibling',verticalMock(targetDense,denseLevels(1,15)),false],
+  ['missing target interior layer',verticalMock(targetDense.filter(z=>z!==5)),false],
+  ['missing sibling interior layer',verticalMock(targetDense,siblingDense.filter(z=>z!==12)),false],
+  ['sparse endpoints and witnesses',verticalMock([1,4,7,9.8]),false],
   ['stray upper target',validVertical+'\nG92 E0\nG0 X155 Y95 Z21\nG1 X160 Y95 E1\n',false],
   ['upper travel',validVertical+'\nG0 X155 Y95 Z21\nG0 X160 Y95\n',true],
 ]){
@@ -348,9 +353,12 @@ for(const [label,gcode,pass] of [
       const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:'half-z',includePreview:true});
       assert.deepEqual(evidence.vertical.target.boundsMm,[1,9.8]);
       assert.deepEqual(evidence.vertical.sibling.boundsMm,[1,19.8]);
+      assert.equal(evidence.vertical.target.occupiedLayers,45);
+      assert.equal(evidence.vertical.sibling.occupiedLayers,95);
+      for(const r of Object.values(evidence.vertical))assert.ok(Math.abs(r.maxLayerGapMm-0.2)<1e-9);
       assert.equal(evidence.printApproved,false);
     }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'half-z'}),
-      /Unexpected vertical synthetic deposition|Synthetic height deposition bounds mismatch/,label);
+      /Unexpected vertical synthetic deposition|Synthetic height deposition bounds mismatch|Synthetic height deposition layer gap/,label);
   }finally{await s.dispose();}
 }
 console.log('PASS: anchored half-Z deposition rejects stale height, missing witnesses, shifted height and stray upper paths');
