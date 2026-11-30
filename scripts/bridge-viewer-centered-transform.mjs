@@ -93,3 +93,55 @@ export function resolveViewerCandidateInstanceIds(manifest,builds,frameOffset) {
   if(match.status!=='unique-candidates')return null;
   return Object.freeze(match.indices.map(index=>manifest.instances[index].id));
 }
+
+// Private opt-in diagnostic relay. Caller verifies independent geometry and
+// stable build keys. No UI activation, persistence or multi-build transaction.
+// Stale state or failed write invalidates the relay; discard the session.
+export async function createPrivateViewerEditRelay({session,builds,frameOffset,writeTransform}) {
+  if(typeof session?.getManifest!=='function'||typeof writeTransform!=='function'||
+     !Array.isArray(builds)||builds.length<2||builds.length>64||
+     builds.some(b=>!Number.isSafeInteger(b?.key)||b.key<1)||
+     new Set(builds.map(b=>b.key)).size!==builds.length)
+    throw new Error('Invalid private relay setup');
+  const clone=value=>JSON.parse(JSON.stringify(value));
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const baseline=clone(builds);
+  const frame=clone(frameOffset);
+  let expected=clone(await session.getManifest());
+  const ids=resolveViewerCandidateInstanceIds(expected,baseline,frame);
+  if(!ids)throw new Error('Unverified private relay mapping');
+  let matrices=baseline.map(b=>b.matrix);
+  let busy=false,invalid=false;
+  async function sync(next) {
+    if(invalid||busy)throw new Error('Private relay invalid or busy');
+    busy=true;
+    try {
+      if(!Array.isArray(next)||next.length!==baseline.length||
+         next.some((b,i)=>b?.key!==baseline[i].key||!Array.isArray(b.matrix)||
+           b.matrix.length!==16||!Array.from(b.matrix).every(Number.isFinite)))
+        throw new Error('Changed or invalid viewer build set');
+      const requested=next.map(b=>b.matrix.slice());
+      const live=await session.getManifest();
+      if(!same(live,expected))throw new Error('Stale native manifest');
+      const changed=requested.map((m,i)=>same(m,matrices[i])?-1:i).filter(i=>i>=0);
+      if(changed.length>1)throw new Error('Multiple edits are not an atomic transaction');
+      if(!changed.length)return Object.freeze({changed:false});
+      const i=changed[0],id=ids[i];
+      const native=expected.instances.find(item=>item.id===id);
+      const matrix=bridgeViewerCenteredTransform(native.transform.matrix,matrices[i],
+        requested[i],baseline[i].bounds,frame);
+      const predicted=clone(expected);
+      predicted.instances.find(item=>item.id===id).transform.matrix=matrix.slice();
+      await writeTransform(id,matrix.slice());
+      const actual=await session.getManifest();
+      if(!same(actual,predicted))throw new Error('Unexpected native edit readback');
+      expected=predicted;
+      matrices=requested;
+      return Object.freeze({changed:true});
+    }catch(error){
+      invalid=true;
+      throw error;
+    }finally{busy=false;}
+  }
+  return Object.freeze({sync});
+}
