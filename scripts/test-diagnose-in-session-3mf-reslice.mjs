@@ -362,3 +362,37 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: anchored half-Z deposition rejects stale height, missing witnesses, shifted height and stray upper paths');
+
+ // Dynamic translation still admits only the exact source cube and identity
+ // linear block; verify source-frame bounds independently of the native slice.
+const xyBuild=(x,y)=>({matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1]});
+assert.equal(requireSyntheticPose([build(90),xyBuild(165,125)],true),'translated:165:125');
+assert.deepEqual(syntheticPoseFootprint('translated:165:125'),{x:[165,185],y:[125,145],region:'translated'});
+assert.deepEqual(syntheticPoseHeightBounds('translated:165:125'),[0,20]);
+for(const [x,y,edited] of [[165,125,false],[134,125,true],[216,125,true],[165,29,true],[165,216,true],[165.5,125,true]])
+  assert.throws(()=>requireSyntheticPose([build(90),xyBuild(x,y)],edited),/Synthetic reslice supports only/);
+for(const name of ['translated:165:0125','translated:150:90','translated:165:216'])
+  assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
+const shiftedLevels=denseLevels(1,19.8);
+for(const [label,gcode,pass] of [
+  ['translated XY',makeGcode(165,20,125,20,shiftedLevels),true],
+  ['stale original',makeGcode(150,20,90,20,shiftedLevels),false],
+  ['wrong Y',makeGcode(165,20,120,20,shiftedLevels),false],
+  ['missing interior layer',makeGcode(165,20,125,20,shiftedLevels.filter(z=>z!==5)),false],
+  ['stray above old ceiling',makeGcode(165,20,125,20,shiftedLevels)+'\nG92 E0\nG0 X230 Y130 Z21\nG1 X240 Y130 E1\n',false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:'translated:165:125',includePreview:true});
+      assert.deepEqual(evidence.widths.target.boundsMm,[165.4,184.6,125.4,144.6]);
+      assert.equal(evidence.legacyRegionsApplicable,false);
+      assert.equal(evidence.vertical.target.occupiedLayers,95);
+      assert.equal(evidence.vertical.sibling.occupiedLayers,95);
+      assert.equal(evidence.printApproved,false);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'translated:165:125'}),
+      /deposition bounds mismatch|unexpected interior deposition|Unexpected vertical synthetic deposition|Synthetic height deposition layer gap/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: bounded integer XY translation uses independently computed footprint and continuous height; stale, wrong-Y, missing-layer and upper-stray paths refused');

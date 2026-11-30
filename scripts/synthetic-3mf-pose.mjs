@@ -1,7 +1,17 @@
 // Exact stored two-cube fixture only (make_3mf_two_build_fixture.py).
 // Column-major Three.js matrices, fixed +128 mm native XY frame.
-// Canonical pose allowlist remains explicit; no arbitrary affine admission.
+// Canonical transforms plus a bounded integer XY-only translation family; no arbitrary affine admission.
 const matrix=(x,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+// Keep the fixed sibling disjoint in X and leave generous bed margins.
+const translatedMatrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+const safeXY=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=135&&x<=215&&y>=30&&y<=215;
+function translatedCoordinates(name){
+  const m=typeof name==='string'&&/^translated:(\d{3}):(\d{2,3})$/.exec(name);
+  if(!m)return null;
+  const x=Number(m[1]),y=Number(m[2]);
+  return safeXY(x,y)&&name===`translated:${x}:${y}`&&!(y===90&&(x===150||x===180))?[x,y]:null;
+}
+export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null;
 const c30=Math.sqrt(3)/4, s30=0.25;
 const POSES=Object.freeze({
   baseline:matrix(150),
@@ -20,13 +30,21 @@ export function requireSyntheticPose(builds,allowEdited) {
     for(const [name,m] of Object.entries(POSES)){
       if((name==='baseline'||allowEdited)&&match(builds[1]?.matrix,m))return name;
     }
+    const actual=builds[1]?.matrix;
+    if(allowEdited&&Array.isArray(actual)){
+      const x=Math.round(actual[12]+128),y=Math.round(actual[13]+128);
+      const name=`translated:${x}:${y}`;
+      if(isBoundedSyntheticTranslation(name)&&match(actual,translatedMatrix(x,y)))return name;
+    }
   }
   throw new Error('Synthetic reslice supports only explicitly approved stored-fixture poses');
 }
 
 function poseMatrix(name) {
-  if(typeof name!=='string'||!Object.hasOwn(POSES,name))throw new Error('Unknown synthetic slice pose');
-  return POSES[name];
+  if(typeof name==='string'&&Object.hasOwn(POSES,name))return POSES[name];
+  const xy=translatedCoordinates(name);
+  if(xy)return translatedMatrix(...xy);
+  throw new Error('Unknown synthetic slice pose');
 }
 
 // CCW world-XY projection of the four bottom corners of the exact fixture.
@@ -67,5 +85,5 @@ export function syntheticPoseFootprint(name) {
   }
   const bounds=axis=>[Math.min(...points.map(p=>p[axis])),Math.max(...points.map(p=>p[axis]))];
   const x=bounds(0),y=bounds(1);
-  return {x,y,region:x[0]>=179?'moved':'original'};
+  return {x,y,region:isBoundedSyntheticTranslation(name)?'translated':x[0]>=179?'moved':'original'};
 }
