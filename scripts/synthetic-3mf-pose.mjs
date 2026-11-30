@@ -1,6 +1,6 @@
 // Exact stored two-cube fixture only (make_3mf_two_build_fixture.py).
 // Column-major Three.js matrices, fixed +128 mm native XY frame.
-// Canonical transforms plus bounded integer XY anchors and positive quarter-step axis scales; no arbitrary affine admission.
+// Canonical transforms plus bounded integer XY anchors and positive quarter-step axis scales and bounded Z rotations; no arbitrary affine admission.
 const matrix=(x,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
 // Keep the fixed sibling disjoint in X and leave generous bed margins.
 const translatedMatrix=(x,y,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
@@ -42,9 +42,30 @@ function scaledCoordinates(name){
   const args=[x,y,qx,qy,qz];
   return Object.values(POSES).some(p=>match(scaledMatrix(...args),p))?null:args;
 }
-// Historical export name retained: both families use the same dynamic
+// Rz * S, preserving the exact Core anchor. Admit only nonzero 30-degree
+// steps and the existing positive quarter-unit scales. Check every rotated
+// corner against conservative bed and sibling separation margins.
+const rotatedMatrix=(x,y,qx,qy,qz,k)=>{
+  const a=k*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+  return [c*qx/4,s*qx/4,0,0,-s*qy/4,c*qy/4,0,0,0,0,qz/4,0,x-128,y-128,0,1];
+};
+function rotatedCoordinates(name){
+  const m=typeof name==='string'&&/^rotated:(\d{3}):(\d{2,3}):([2-5]):([2-5]):([2-5]):(\d{1,2})$/.exec(name);
+  if(!m)return null;
+  const [x,y,qx,qy,qz,k]=m.slice(1).map(Number);
+  if(!safeXY(x,y)||![qx,qy,qz].every(safeQuarter)||!Number.isInteger(k)||k<1||k>11||
+     name!==`rotated:${x}:${y}:${qx}:${qy}:${qz}:${k}`)return null;
+  const args=[x,y,qx,qy,qz,k],a=rotatedMatrix(...args);
+  if(Object.values(POSES).some(p=>match(a,p)))return null;
+  for(const u of [0,20])for(const v of [0,20]){
+    const px=x+a[0]*u+a[4]*v,py=y+a[1]*u+a[5]*v;
+    if(px<125-1e-9||px>240+1e-9||py<15-1e-9||py>240+1e-9)return null;
+  }
+  return args;
+}
+// Historical export name retained: all bounded families share the dynamic
 // independent XY polygon, source-corner height and continuous-layer oracle.
-export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null||scaledCoordinates(name)!==null;
+export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null||scaledCoordinates(name)!==null||rotatedCoordinates(name)!==null;
 
 export function requireSyntheticPose(builds,allowEdited) {
   if(Array.isArray(builds)&&builds.length===2&&match(builds[0]?.matrix,matrix(90))){
@@ -61,6 +82,11 @@ export function requireSyntheticPose(builds,allowEdited) {
       const qx=Math.round(actual[0]*4),qy=Math.round(actual[5]*4),qz=Math.round(actual[10]*4);
       const name=`scaled:${x}:${y}:${qx}:${qy}:${qz}`;
       if(scaledCoordinates(name)&&match(actual,scaledMatrix(x,y,qx,qy,qz)))return name;
+      const rx=Math.round(Math.hypot(actual[0],actual[1])*4);
+      const ry=Math.round(Math.hypot(actual[4],actual[5])*4);
+      const k=(Math.round(Math.atan2(actual[1],actual[0])*6/Math.PI)+12)%12;
+      const rotated=`rotated:${x}:${y}:${rx}:${ry}:${qz}:${k}`;
+      if(rotatedCoordinates(rotated)&&match(actual,rotatedMatrix(x,y,rx,ry,qz,k)))return rotated;
     }
   }
   throw new Error('Synthetic reslice supports only explicitly approved stored-fixture poses');
@@ -72,6 +98,8 @@ function poseMatrix(name) {
   if(xy)return translatedMatrix(...xy);
   const scaled=scaledCoordinates(name);
   if(scaled)return scaledMatrix(...scaled);
+  const rotated=rotatedCoordinates(name);
+  if(rotated)return rotatedMatrix(...rotated);
   throw new Error('Unknown synthetic slice pose');
 }
 
