@@ -7,6 +7,7 @@ const POSES=Object.freeze({
   baseline:matrix(150),
   moved:matrix(180),
   'half-x':matrix(150,0.5),
+  'half-z':[1,0,0,0,0,1,0,0,0,0,0.5,0,150-128,90-128,0,1],
   'moved-half-x':matrix(180,0.5),
   'oblique-half-xy':[c30,s30,0,0,-s30,c30,0,0,0,0,1,0,160-128,90-128,0,1],
   'quarter-half-x':[0,0.5,0,0,-1,0,0,0,0,0,1,0,170-128,90-128,0,1],
@@ -44,6 +45,14 @@ export function insideSyntheticPolygon(x,y,polygon,tolerance=1) {
     const dx=bx-ax,dy=by-ay;
     return dx*(y-ay)-dy*(x-ax)>=-tolerance*Math.hypot(dx,dy);
   });
+}
+
+export function syntheticPoseHeightBounds(name) {
+  const m=poseMatrix(name);
+  const z=[];
+  for(const x of [0,20])for(const y of [0,20])for(const h of [0,20])
+    z.push(m[2]*x+m[6]*y+m[10]*h+m[14]);
+  return [Math.min(...z),Math.max(...z)];
 }
 
 export function syntheticPoseFootprint(name) {

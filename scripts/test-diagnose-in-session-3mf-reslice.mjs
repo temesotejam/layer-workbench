@@ -311,3 +311,46 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: oblique convex footprint rejects deposition in empty AABB corners');
+
+ // Independent Z-only fixtures: identical XY footprints, different heights.
+const {syntheticPoseHeightBounds}=await import('./synthetic-3mf-pose.mjs');
+assert.deepEqual(syntheticPoseHeightBounds('half-z'),[0,10]);
+assert.deepEqual(syntheticPoseHeightBounds('baseline'),[0,20]);
+const halfZMatrix=[1,0,0,0,0,1,0,0,0,0,0.5,0,22,-38,0,1];
+assert.equal(requireSyntheticPose([build(90),{matrix:halfZMatrix}],true),'half-z');
+assert.throws(()=>requireSyntheticPose([build(90),{matrix:halfZMatrix}],false),/Synthetic reslice supports only/);
+function verticalMock(targetLevels,siblingLevels=[1,5,10,15,19.8]){
+  let e=0;
+  const outline=(x,z)=>[
+    `G0 X${x+0.4} Y90.4 Z${z}`,
+    `G1 X${x+19.6} Y90.4 E${++e}`,
+    `G1 X${x+19.6} Y109.6 E${++e}`,
+    `G1 X${x+0.4} Y109.6 E${++e}`,
+    `G1 X${x+0.4} Y90.4 E${++e}`,
+  ];
+  return ['G21','G90','M82',...siblingLevels.flatMap(z=>outline(90,z)),
+    ...targetLevels.flatMap(z=>outline(150,z))].join('\n');
+}
+const validVertical=verticalMock([1,4,7,9.8]);
+for(const [label,gcode,pass] of [
+  ['correct half-height',validVertical,true],
+  ['stale full height',verticalMock([1,5,10,15,19.8]),false],
+  ['missing upper witness',verticalMock([1,4,8]),false],
+  ['raised target',verticalMock([3,6,9.8]),false],
+  ['shortened sibling',verticalMock([1,4,7,9.8],[1,5,10,15]),false],
+  ['stray upper target',validVertical+'\nG92 E0\nG0 X155 Y95 Z21\nG1 X160 Y95 E1\n',false],
+  ['upper travel',validVertical+'\nG0 X155 Y95 Z21\nG0 X160 Y95\n',true],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:'half-z',includePreview:true});
+      assert.deepEqual(evidence.vertical.target.boundsMm,[1,9.8]);
+      assert.deepEqual(evidence.vertical.sibling.boundsMm,[1,19.8]);
+      assert.equal(evidence.printApproved,false);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:'half-z'}),
+      /Unexpected vertical synthetic deposition|Synthetic height deposition bounds mismatch/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: anchored half-Z deposition rejects stale height, missing witnesses, shifted height and stray upper paths');
