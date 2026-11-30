@@ -148,6 +148,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
     new URLSearchParams(location.search).get('private3mfEdit')==='1';
   const syntheticEnabled=privateEnabled&&new URLSearchParams(location.search).get('private3mfSlice')==='1';
+  const prismEnabled=syntheticEnabled&&new URLSearchParams(location.search).get('privatePrismSlice')==='1';
   if(privateEnabled){
     const controls=document.createElement('section');
     controls.innerHTML=`<h4>Private 3MF edit diagnostic (verified snapshots)</h4>
@@ -156,7 +157,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       <button id="lab-private-close" disabled>Close private edit session</button>
       <label><input id="lab-private-auto" type="checkbox" disabled> Verify committed edits automatically</label>
       <small>Off by default. Numeric edits, completed drags and Undo/Redo only; no live drag synchronization. A conflicting edit or topology change closes the diagnostic session.</small>
-      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture at baseline, +30 mm X, anchored half-X scale, moved half-X at X=180 mm, its approved quarter-turn at X=170 mm, half-XY at X=160 mm and +30 degrees, anchored half-Z scale, or integer XY translation (X=135..215 mm, Y=30..215 mm) with independent positive X/Y/Z scales of 0.5, 0.75, 1 or 1.25 and Z rotation in 30-degree steps (rotated corners must remain inside conservative bed and sibling separation margins) is supported. Local 2D/3D line preview of the last verified snapshot; cleared on committed edits or session close. No G-code download or printing.</small>':''}
+      ${prismEnabled?'<button id="lab-private-reslice" disabled>Reslice verified prism fixture (test only)</button><small>Exact stored triangular prism and cube only; original position or prism X=175 mm at original Y and Z, with fixed cube. Local 2D/3D preview only. No G-code download or printing.</small>':syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture at baseline, +30 mm X, anchored half-X scale, moved half-X at X=180 mm, its approved quarter-turn at X=170 mm, half-XY at X=160 mm and +30 degrees, anchored half-Z scale, or integer XY translation (X=135..215 mm, Y=30..215 mm) with independent positive X/Y/Z scales of 0.5, 0.75, 1 or 1.25 and Z rotation in 30-degree steps (rotated corners must remain inside conservative bed and sibling separation margins) is supported. Local 2D/3D line preview of the last verified snapshot; cleared on committed edits or session close. No G-code download or printing.</small>':''}
       <p id="lab-private-status" role="status">No private session. No save or printing.</p>`;
     root.appendChild(controls);
   }
