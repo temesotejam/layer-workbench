@@ -861,6 +861,26 @@ try {
     const translatedHalfRestored=await reslice();
     assert.equal(translatedHalfRestored.targetPose,translated.targetPose);
     for(const key of ['widths','vertical'])assert.deepEqual(translatedHalfRestored[key],translated[key]);
+    // A non-enumerated nonuniform XYZ edit, including expansion on Y.
+    for(const [id,value] of [['transform-sx','0.75'],['transform-sy','1.25'],['transform-sz','0.5']]){
+      await reslicePage.locator('#'+id).fill(value);
+      await reslicePage.locator('#'+id).press('Tab');
+      await edited();
+    }
+    await assertPreviewCleared();
+    const generalScaled=await reslice();
+    assert.equal(generalScaled.targetPose,'scaled:165:125:3:5:2');
+    assert.equal(generalScaled.legacyRegionsApplicable,false);
+    assert.ok(generalScaled.widths.target.boundsMm.every((v,i)=>Math.abs(v-[165,180,125,150][i])<=1));
+    assert.deepEqual(generalScaled.widths.sibling,initial.widths.sibling);
+    assert.ok(Math.abs(generalScaled.vertical.target.boundsMm[1]-10)<=0.6);
+    assert.ok(Math.abs(generalScaled.vertical.sibling.boundsMm[1]-20)<=0.6);
+    for(const r of Object.values(generalScaled.vertical))assert.ok(r.maxLayerGapMm>0&&r.maxLayerGapMm<=0.202);
+    for(let i=0;i<3;i++){await reslicePage.locator('#undo-viewer').click();await edited();}
+    await assertPreviewCleared();
+    const generalRestored=await reslice();
+    assert.equal(generalRestored.targetPose,translated.targetPose);
+    for(const key of ['widths','vertical'])assert.deepEqual(generalRestored[key],translated[key]);
     for(let i=0;i<2;i++){await reslicePage.locator('#undo-viewer').click();await edited();}
     await assertPreviewCleared();
     const translatedRestored=await reslice();
@@ -874,7 +894,7 @@ try {
     assert.equal(await reslicePage.locator('#lab-private-reslice').isDisabled(),true);
     await assertPreviewCleared();
     console.log('PASS: actual Prepare exact-fixture reslice, anchored half-X scale and Undo deposition, 2D/3D paths, linked layer control, invalidation and dirty refusal; no G-code export');
-    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,oblique,obliqueRestored,quarter,quarterRestored,scaleRestored,halfZ,halfZRestored,translated,translatedHalf,translatedHalfRestored,translatedRestored},null,2)+'\n');
+    await writeFile('parity-output/private-prepare-synthetic-reslice.json',JSON.stringify({initial,moved,restored,scaled,movedHalf,movedHalfRestored,oblique,obliqueRestored,quarter,quarterRestored,scaleRestored,halfZ,halfZRestored,translated,translatedHalf,translatedHalfRestored,generalScaled,generalRestored,translatedRestored},null,2)+'\n');
   }finally{await reslicePage.close();}
 } finally {
   await browser.close();

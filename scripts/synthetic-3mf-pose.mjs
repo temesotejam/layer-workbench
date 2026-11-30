@@ -1,6 +1,6 @@
 // Exact stored two-cube fixture only (make_3mf_two_build_fixture.py).
 // Column-major Three.js matrices, fixed +128 mm native XY frame.
-// Canonical transforms plus bounded integer XY translations at unit or half-X scale; no arbitrary affine admission.
+// Canonical transforms plus bounded integer XY anchors and positive quarter-step axis scales; no arbitrary affine admission.
 const matrix=(x,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
 // Keep the fixed sibling disjoint in X and leave generous bed margins.
 const translatedMatrix=(x,y,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
@@ -13,7 +13,6 @@ function translatedCoordinates(name){
   return safeXY(x,y)&&name===`${kind}:${x}:${y}`&&!(y===90&&(x===150||x===180))
     ?[x,y,kind==='translated-half-x'?0.5:1]:null;
 }
-export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null;
 const c30=Math.sqrt(3)/4, s30=0.25;
 const POSES=Object.freeze({
   baseline:matrix(150),
@@ -27,6 +26,26 @@ const POSES=Object.freeze({
 const match=(actual,expected)=>Array.isArray(actual)&&actual.length===16&&
   expected.every((v,i)=>Number.isFinite(actual[i])&&Math.abs(actual[i]-v)<1e-6);
 
+// Integer quarter-units avoid ambiguous floating-point pose names. Positive
+// diagonal scales only; at the maximum anchor the 25 mm cube ends at 240 mm
+// on the 256 mm bed. The fixed sibling remains separated in X.
+const safeQuarter=q=>Number.isInteger(q)&&q>=2&&q<=5;
+const scaledMatrix=(x,y,qx,qy,qz)=>[qx/4,0,0,0,0,qy/4,0,0,0,0,qz/4,0,x-128,y-128,0,1];
+function scaledCoordinates(name){
+  const m=typeof name==='string'&&/^scaled:(\d{3}):(\d{2,3}):([2-5]):([2-5]):([2-5])$/.exec(name);
+  if(!m)return null;
+  const [x,y,qx,qy,qz]=m.slice(1).map(Number);
+  // Preserve existing public diagnostic labels, without duplicate aliases.
+  if(!safeXY(x,y)||![qx,qy,qz].every(safeQuarter)||
+     name!==`scaled:${x}:${y}:${qx}:${qy}:${qz}`||
+     (qy===4&&qz===4&&(qx===4||qx===2)))return null;
+  const args=[x,y,qx,qy,qz];
+  return Object.values(POSES).some(p=>match(scaledMatrix(...args),p))?null:args;
+}
+// Historical export name retained: both families use the same dynamic
+// independent XY polygon, source-corner height and continuous-layer oracle.
+export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null||scaledCoordinates(name)!==null;
+
 export function requireSyntheticPose(builds,allowEdited) {
   if(Array.isArray(builds)&&builds.length===2&&match(builds[0]?.matrix,matrix(90))){
     for(const [name,m] of Object.entries(POSES)){
@@ -39,6 +58,9 @@ export function requireSyntheticPose(builds,allowEdited) {
         const name=`${kind}:${x}:${y}`;
         if(isBoundedSyntheticTranslation(name)&&match(actual,translatedMatrix(x,y,sx)))return name;
       }
+      const qx=Math.round(actual[0]*4),qy=Math.round(actual[5]*4),qz=Math.round(actual[10]*4);
+      const name=`scaled:${x}:${y}:${qx}:${qy}:${qz}`;
+      if(scaledCoordinates(name)&&match(actual,scaledMatrix(x,y,qx,qy,qz)))return name;
     }
   }
   throw new Error('Synthetic reslice supports only explicitly approved stored-fixture poses');
@@ -48,6 +70,8 @@ function poseMatrix(name) {
   if(typeof name==='string'&&Object.hasOwn(POSES,name))return POSES[name];
   const xy=translatedCoordinates(name);
   if(xy)return translatedMatrix(...xy);
+  const scaled=scaledCoordinates(name);
+  if(scaled)return scaledMatrix(...scaled);
   throw new Error('Unknown synthetic slice pose');
 }
 
