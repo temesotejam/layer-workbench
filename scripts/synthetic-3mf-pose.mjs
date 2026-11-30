@@ -1,15 +1,17 @@
 // Exact stored two-cube fixture only (make_3mf_two_build_fixture.py).
 // Column-major Three.js matrices, fixed +128 mm native XY frame.
-// Canonical transforms plus a bounded integer XY-only translation family; no arbitrary affine admission.
+// Canonical transforms plus bounded integer XY translations at unit or half-X scale; no arbitrary affine admission.
 const matrix=(x,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
 // Keep the fixed sibling disjoint in X and leave generous bed margins.
-const translatedMatrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+const translatedMatrix=(x,y,sx=1)=>[sx,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
 const safeXY=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=135&&x<=215&&y>=30&&y<=215;
 function translatedCoordinates(name){
-  const m=typeof name==='string'&&/^translated:(\d{3}):(\d{2,3})$/.exec(name);
+  const m=typeof name==='string'&&/^(translated|translated-half-x):(\d{3}):(\d{2,3})$/.exec(name);
   if(!m)return null;
-  const x=Number(m[1]),y=Number(m[2]);
-  return safeXY(x,y)&&name===`translated:${x}:${y}`&&!(y===90&&(x===150||x===180))?[x,y]:null;
+  const [,kind,xText,yText]=m;
+  const x=Number(xText),y=Number(yText);
+  return safeXY(x,y)&&name===`${kind}:${x}:${y}`&&!(y===90&&(x===150||x===180))
+    ?[x,y,kind==='translated-half-x'?0.5:1]:null;
 }
 export const isBoundedSyntheticTranslation=name=>translatedCoordinates(name)!==null;
 const c30=Math.sqrt(3)/4, s30=0.25;
@@ -33,8 +35,10 @@ export function requireSyntheticPose(builds,allowEdited) {
     const actual=builds[1]?.matrix;
     if(allowEdited&&Array.isArray(actual)){
       const x=Math.round(actual[12]+128),y=Math.round(actual[13]+128);
-      const name=`translated:${x}:${y}`;
-      if(isBoundedSyntheticTranslation(name)&&match(actual,translatedMatrix(x,y)))return name;
+      for(const [kind,sx] of [['translated',1],['translated-half-x',0.5]]){
+        const name=`${kind}:${x}:${y}`;
+        if(isBoundedSyntheticTranslation(name)&&match(actual,translatedMatrix(x,y,sx)))return name;
+      }
     }
   }
   throw new Error('Synthetic reslice supports only explicitly approved stored-fixture poses');
