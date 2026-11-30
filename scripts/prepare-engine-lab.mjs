@@ -156,7 +156,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       <button id="lab-private-close" disabled>Close private edit session</button>
       <label><input id="lab-private-auto" type="checkbox" disabled> Verify committed edits automatically</label>
       <small>Off by default. Numeric edits, completed drags and Undo/Redo only; no live drag synchronization. A conflicting edit or topology change closes the diagnostic session.</small>
-      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture, at baseline or +30 mm X, is supported. Aggregate evidence only; no G-code download or printing.</small>':''}
+      ${syntheticEnabled?'<button id="lab-private-reslice" disabled>Reslice verified synthetic fixture (test only)</button><small>Only the exact stored two-cube fixture, at baseline or +30 mm X, is supported. Local 2D/3D line preview of the last verified snapshot; cleared on committed edits or session close. No G-code download or printing.</small>':''}
       <p id="lab-private-status" role="status">No private session. No save or printing.</p>`;
     root.appendChild(controls);
   }
@@ -215,6 +215,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   async function closePrivate(){
     const previous=privateEdit;
     privateEdit=null;
+    if(syntheticEnabled)preview.clear();
     if(privateAuto)privateAuto.checked=false;
     if(previous)await previous.owner.close();
   }
@@ -237,7 +238,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   wasm.addEventListener("change", refresh);
   const selectionObserver = new MutationObserver(()=>{
     refresh();
-    if(privateEdit&&privateAuto?.checked){
+    if(privateEdit){
       const entries=getEntries(),prior=privateEdit.baseline.entries;
       if(entries.length!==prior.length||entries.some((e,i)=>
          e.id!==prior[i].id||e.object!==prior[i].object||e.buildIndex!==prior[i].buildIndex))
@@ -268,6 +269,13 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       if(busy||!loaded||privateEdit)return;
       busy=true;refresh();
       privateStatus.textContent='Opening private session…';
+      if(syntheticEnabled){
+        preview.clear();
+        download.hidden=true;
+        download.removeAttribute('href');
+        if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+        downloadUrl=null;
+      }
       let owner=null;
       try{
         const baseline=privateSnapshot();
@@ -288,14 +296,16 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     if(privateReslice)privateReslice.addEventListener('click',async()=>{
       if(busy||!privateEdit)return;
       busy=true;refresh();
+      preview.clear();
       privateStatus.textContent='Reslicing verified synthetic fixture…';
       try{
         const {owner,baseline}=privateEdit;
         const current=privateSnapshot(baseline);
-        const result=await owner.sliceSynthetic(current.builds,current.geometry.facets);
+        const result=await owner.sliceSynthetic(current.builds,current.geometry.facets,{includePreview:true});
         if(privateEdit.conflictingCommit||!sameMatrices(current,privateSnapshot(baseline)))
           throw new Error('Viewport changed during reslice');
-        privateStatus.textContent='PASS: synthetic reslice; '+JSON.stringify(result);
+        preview.showParsed(result.preview);
+        privateStatus.textContent='PASS: synthetic reslice; '+JSON.stringify(result.evidence);
       }catch(_error){
         await closePrivate();
         privateStatus.textContent='FAILED: private session closed; viewport was not changed.';
@@ -313,6 +323,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   // session is invalidated rather than claiming an unverified latest state.
   function requestAutoVerification(){
     if(!privateEdit)return;
+    if(syntheticEnabled)preview.clear();
     if(busy){privateEdit.conflictingCommit=true;return;}
     if(!privateAuto?.checked)return;
     void verifyPrivate();
@@ -320,6 +331,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   async function verifyPrivate(){
       if(busy||!privateEdit)return;
       busy=true;refresh();
+      if(syntheticEnabled)preview.clear();
       privateStatus.textContent='Verifying private snapshot…';
       try{
         const {owner,baseline}=privateEdit;
