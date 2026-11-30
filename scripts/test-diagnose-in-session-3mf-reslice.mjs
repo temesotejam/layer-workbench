@@ -479,3 +479,66 @@ for(const [label,gcode,pass] of [
   }finally{await s.dispose();}
 }
 console.log('PASS: bounded independent XYZ scales admit quarter-step positive diagonals only and reject stale dimensions or layer gaps');
+
+ // Independent nonuniform rotated rectangle: 15x25x10 mm, +30 degrees,
+ // Core anchor (165,125). Literal rotation coefficients and bounds.
+const r30=0.8660254037844386;
+const rotatedBuild=(x,y,angle,sx=0.75,sy=1.25,sz=0.5)=>{
+  const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+  return {matrix:[c*sx,s*sx,0,0,-s*sy,c*sy,0,0,0,0,sz,0,x-128,y-128,0,1]};
+};
+const rotatedPose='rotated:165:125:3:5:2:1';
+assert.equal(requireSyntheticPose([build(90),rotatedBuild(165,125,30)],true),rotatedPose);
+const rotatedBounds=[152.5,177.99038105676658,125,154.15063509461098];
+const rf=syntheticPoseFootprint(rotatedPose);
+assert.ok([...rf.x,...rf.y].every((v,i)=>Math.abs(v-rotatedBounds[i])<1e-9));
+assert.equal(rf.region,'translated');
+assert.deepEqual(syntheticPoseHeightBounds(rotatedPose),[0,10]);
+for(let k=1;k<12;k++)
+  assert.equal(requireSyntheticPose([build(90),rotatedBuild(175,125,k*30)],true),'rotated:175:125:3:5:2:'+k);
+for(const candidate of [
+  rotatedBuild(135,125,90),rotatedBuild(215,215,30),
+  rotatedBuild(165,125,31),rotatedBuild(165,125,30,-0.75),
+  rotatedBuild(165,125,30,0.6),rotatedBuild(165,125.5,30),
+  {matrix:rotatedBuild(165,125,30).matrix.map((v,i)=>i===4?v+0.01:v)},
+  {matrix:rotatedBuild(165,125,30).matrix.map((v,i)=>i===2?0.01:v)},
+])assert.throws(()=>requireSyntheticPose([build(90),candidate],true),/Synthetic reslice supports only/);
+assert.throws(()=>requireSyntheticPose([build(90),rotatedBuild(165,125,30)],false),/Synthetic reslice supports only/);
+for(const name of ['rotated:165:0125:3:5:2:1','rotated:165:125:3:5:2:01',
+  'rotated:165:125:3:5:2:0','rotated:165:125:3:5:2:12','rotated:135:125:3:5:2:3',
+  'rotated:160:90:2:2:4:1','rotated:170:90:2:4:4:3'])
+  assert.throws(()=>syntheticPoseFootprint(name),/Unknown synthetic slice pose/);
+
+function denseRotatedMock(points,levels=targetDense){
+  let e=0;
+  const outline=(p,z)=>[
+    `G0 X${p[0][0]} Y${p[0][1]} Z${z}`,
+    ...[...p.slice(1),p[0]].map(([x,y])=>`G1 X${x} Y${y} E${++e}`)
+  ];
+  const sib=[[90.4,90.4],[109.6,90.4],[109.6,109.6],[90.4,109.6]];
+  return ['G21','G90','M82',...siblingDense.flatMap(z=>outline(sib,z)),...levels.flatMap(z=>outline(points,z))].join('\n');
+}
+const insetRotated=[[0.4,0.4],[14.6,0.4],[14.6,24.6],[0.4,24.6]]
+  .map(([x,y])=>[165+r30*x-0.5*y,125+0.5*x+r30*y]);
+const goodRotated=denseRotatedMock(insetRotated);
+for(const [label,gcode,pass] of [
+  ['correct oblique nonuniform footprint',goodRotated,true],
+  ['stale unrotated rectangle',generalMock(15,25),false],
+  ['axis-aligned same AABB',makeGcode(152.5,25.49038105676658,125,29.15063509461098,targetDense,siblingDense),false],
+  ['missing layer',denseRotatedMock(insetRotated,targetDense.filter(z=>z!==5)),false],
+  ['stale upper height',denseRotatedMock(insetRotated,siblingDense),false],
+]){
+  const s=await mockedEngine().engine.createSession();
+  s.getAsset=async()=>new TextEncoder().encode(gcode);
+  try{
+    if(pass){
+      const {evidence}=await sliceSyntheticCubeEvidence(s,{targetPose:rotatedPose,includePreview:true});
+      assert.equal(evidence.widths.unexpectedInteriorSegments,0);
+      assert.equal(evidence.vertical.target.occupiedLayers,45);
+      assert.equal(evidence.vertical.sibling.occupiedLayers,95);
+      assert.equal(evidence.printApproved,false);
+    }else await assert.rejects(sliceSyntheticCubeEvidence(s,{targetPose:rotatedPose}),
+      /deposition bounds mismatch|unexpected interior deposition|Unexpected vertical synthetic deposition|Synthetic height deposition layer gap/,label);
+  }finally{await s.dispose();}
+}
+console.log('PASS: bounded Z rotation with independent nonuniform scale, bed and sibling margins, polygon and height controls');
