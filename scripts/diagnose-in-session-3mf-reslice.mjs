@@ -1,4 +1,4 @@
-import {syntheticPoseFootprint,syntheticPosePolygon,insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
+import {syntheticPoseFootprint,syntheticPosePolygon,insideSyntheticPolygon,syntheticPoseHeightBounds} from './synthetic-3mf-pose.mjs';
 // Isolated-Chrome / synthetic Core 3MF ONLY: test whether an imported
 // session can be sliced, privately edited, and re-sliced IN THAT SAME SESSION.
 // There is no 3MF->STL flattening, best-effort export, or setObjects() here.
@@ -70,6 +70,7 @@ export async function sliceSyntheticCubeEvidence(session,{includePreview=false,t
        ['unchanged',active].some(k=>evidence.regionLayers[k]<3||evidence.regionZSpanMm[k]<6))
       throw new Error('Synthetic slice deposition region does not match verified pose');
     evidence.widths=widths;
+    if(targetPose==='half-z')evidence.vertical=inspectHalfZDeposition(gcode,targetPose);
     evidence.targetPose=targetPose;
   }
   // The exact-fixture UI may receive bounded parsed segments, never raw G-code.
@@ -130,6 +131,40 @@ function inspectInteriorWidths(gcode,targetX,targetY,{requireContainment=false,t
     }
     result[name]={occupiedLayers,edgeMatchedLayers,
       boundsMm:occupiedLayers?[minX,maxX,minY,maxY]:null};
+  }
+  return result;
+}
+
+// Exact half-Z pose only. Use independently transformed source corners, not
+// native manifest dimensions. Exclude first-layer priming, but do not truncate
+// at the old 19.5 mm interior ceiling: stale high deposition must be visible.
+function inspectHalfZDeposition(gcode,targetPose) {
+  const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
+  const regions=[
+    {name:'sibling',polygon:[[90,90],[110,90],[110,110],[90,110]],z:[0,20]},
+    {name:'target',polygon:syntheticPosePolygon(targetPose),z:syntheticPoseHeightBounds(targetPose)}
+  ];
+  const result={};
+  const levels=regions.map(()=>new Set());
+  for(const layer of parsed.layers){
+    if(layer.z<1)continue;
+    for(const p of layer.segments){
+      if(!p.extrusion||!isPlanarLayerSegment(p,layer.z))continue;
+      const i=regions.findIndex(r=>insideSyntheticPolygon(p.x1,p.y1,r.polygon)&&
+        insideSyntheticPolygon(p.x2,p.y2,r.polygon));
+      if(i<0||layer.z>regions[i].z[1]+0.25)
+        throw new Error('Unexpected vertical synthetic deposition');
+      levels[i].add(layer.z);
+    }
+  }
+  for(const [i,r] of regions.entries()){
+    const values=[...levels[i]];
+    const min=Math.min(...values),max=Math.max(...values);
+    // 0.2 mm synthetic layer profile; admit 0.6 mm upper witness inset,
+    // require a low witness near the start of the checked interior.
+    if(values.length<3||min>1.5||max<r.z[1]-0.6)
+      throw new Error('Synthetic height deposition bounds mismatch: '+r.name);
+    result[r.name]={occupiedLayers:values.length,boundsMm:[min,max]};
   }
   return result;
 }
