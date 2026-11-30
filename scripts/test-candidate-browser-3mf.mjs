@@ -267,7 +267,7 @@ try {
          resolveViewerCandidateInstanceIds(before,[builds[1],builds[1]],frame)!==null)
         throw new Error('Candidate ID reorder or rejection controls failed');
       const target=before.instances.find(item=>item.id===ids[1]);
-      const {bridgeViewerCenteredTransform}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      const {bridgeViewerCenteredTransform,createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
       const matrix=bridgeViewerCenteredTransform(target.transform.matrix,viewer,
         prepareAfter[1].buildWorldMatrix,builds[1].bounds,frame);
       if(!matrix.every((v,i)=>Math.abs(v-target.transform.matrix[i]-(i===3?30:0))<1e-5))
@@ -330,8 +330,7 @@ try {
         const u=0.8*(c*x+s*y),v=1.2*(-s*x+c*y);
         return [center[0]+c*u-s*v,center[1]+s*u+c*v,p[2]];
       });
-      const probe=async (next,oracle)=>{
-        await apply(next);
+      const evidence=async oracle=>{
         const best=await session.export('project.3mf',{...opts,preservation:'best-effort'});
         const stl=await engine.threeMfToStl(await session.getAsset(best.asset.id));
         let rejected=false;
@@ -341,6 +340,7 @@ try {
           unchangedControl:auditNative3mfWorldFacets(stl,facets),
           strictRejected:rejected};
       };
+      const probe=async (next,oracle)=>{await apply(next);return evidence(oracle);};
       const rotation=await probe(rotated,rotatedFacets);
       const scale=await probe(scaled,scaledFacets);
       // Restore the exact original matrix. Dirty strict preservation is
@@ -388,22 +388,38 @@ try {
         const u=0.5*(c*x+s*y),v=-s*x+c*y;
         return [90+c*u-s*v,90+s*u+c*v,p[2]];
       });
-      const relay=async (previous,next,oracle)=>{
+      // Keep one guarded relay alive across the entire real UI history.
+      // It derives the prior state internally and rechecks the full native
+      // manifest before and after each edit, instead of trusting the harness.
+      const snapshot=items=>items.map(item=>({key:item.buildIndex,matrix:item.buildWorldMatrix}));
+      const relay=await createPrivateViewerEditRelay({session,
+        builds:builds.map((b,i)=>({...b,...snapshot(prepareRestored)[i]})),frameOffset:frame,
+        writeTransform:async (id,matrix)=>{
+          if(id!==target.id)throw new Error('Unexpected history target');
+          await apply(matrix);
+        }});
+      if((await relay.sync(snapshot(prepareRestored))).changed)
+        throw new Error('Unchanged viewport must not write a native edit');
+      const relayStep=async (next,oracle)=>{
+        if(!(await relay.sync(snapshot(next))).changed)
+          throw new Error('Expected one native history edit');
         const live=(await session.getManifest()).instances.find(item=>item.id===target.id);
-        const m=bridgeViewerCenteredTransform(live.transform.matrix,previous[1].buildWorldMatrix,
-          next[1].buildWorldMatrix,builds[1].bounds,frame);
-        return {matrix:m,evidence:await probe(m,oracle)};
+        return {matrix:live.transform.matrix,evidence:await evidence(oracle)};
       };
-      const viewerScale=await relay(prepareRestored,prepareScaled,anchorScaleFacets);
+      const viewerScale=await relayStep(prepareScaled,anchorScaleFacets);
+      const viewerUndo=await relayStep(prepareUndo,facets);
+      const viewerRedo=await relayStep(prepareRedo,anchorScaleFacets);
+      const viewerFinalUndo=await relayStep(prepareFinalUndo,facets);
       const wrongScaleMatrix=viewerScale.matrix.slice();
       for(const k of [3,7,11])wrongScaleMatrix[k]=original[k];
       if(Math.hypot(viewerScale.matrix[3]-original[3],viewerScale.matrix[7]-original[7])<1)
         throw new Error('Scale pivot control must distinguish viewer origin from native center');
       const wrongScalePivot=await probe(wrongScaleMatrix,anchorScaleFacets);
-      await apply(viewerScale.matrix);
-      const viewerUndo=await relay(prepareScaled,prepareUndo,facets);
-      const viewerRedo=await relay(prepareUndo,prepareRedo,anchorScaleFacets);
-      const viewerFinalUndo=await relay(prepareRedo,prepareFinalUndo,facets);
+      let staleRejected=false;
+      try{await relay.sync(snapshot(prepareFinalUndo));}
+      catch(error){staleRejected=error.message==='Stale native manifest';}
+      if(!staleRejected)throw new Error('Out-of-band native edit must invalidate relay');
+      await apply(original);
       for(const restoredMatrix of [viewerUndo.matrix,viewerFinalUndo.matrix]){
         if(!restoredMatrix.every((v,i)=>Math.abs(v-original[i])<1e-5))
           throw new Error('Actual Prepare Undo must recover original native matrix');
@@ -414,7 +430,7 @@ try {
         unchangedControl:auditNative3mfWorldFacets(editedStl,facets),
         rotation,scale,viewerAnchorRotation,wrongPivot,centerAudit,restored,exactRestored,
         viewerScale:viewerScale.evidence,viewerUndo:viewerUndo.evidence,viewerRedo:viewerRedo.evidence,viewerFinalUndo:viewerFinalUndo.evidence,wrongScalePivot,
-        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,actualPrepareRotationVerified:true,actualPrepareScaleHistoryVerified:true,siblingManifestUnchanged:true,strictRejected,
+        uniqueLinearTarget:true,sameSessionCandidateIdVerified:true,actualPrepareTranslationVerified:true,actualPrepareRotationVerified:true,actualPrepareScaleHistoryVerified:true,guardedHistoryRelayVerified:true,staleRelayRejected:staleRejected,siblingManifestUnchanged:true,strictRejected,
         persistentNativeModelMutation:false,desktopParity:false,printApproved:false};
     }finally{await session.dispose();}
   },{archive:distinctArchive,facets:distinctSource.facets,prepareBefore,prepareAfter,prepareRotated,prepareRestored,prepareScaled,prepareUndo,prepareRedo,prepareFinalUndo});
@@ -441,6 +457,8 @@ try {
 
   console.log('PASS: actual numeric Prepare rotation and reverse edit -> private WASM centered bridge -> independent 24-facet geometry (test harness only)');
   assert.equal(affineEdit.actualPrepareScaleHistoryVerified,true);
+  assert.equal(affineEdit.guardedHistoryRelayVerified,true);
+  assert.equal(affineEdit.staleRelayRejected,true);
   assert.equal(affineEdit.wrongScalePivot.geometry.facets,'mismatch','Native center must not match viewer-origin scale');
   for(const operation of ['viewerScale','viewerUndo','viewerRedo','viewerFinalUndo']){
     const evidence=affineEdit[operation];
