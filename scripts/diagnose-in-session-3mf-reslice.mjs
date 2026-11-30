@@ -22,6 +22,42 @@ const REQUEST = Object.freeze({
   includeGcode:true,includeStatistics:false,
 });
 
+// Reusable, test-only slice operation for an already initialized synthetic
+// session. It does not apply profiles, export, or replace the project.
+// The caller owns the profile and verified geometry; raw bytes stay internal
+// to the diagnostic caller and are never an approval for physical printing.
+export async function sliceBoundedSyntheticGcode(session) {
+  const before=await session.getManifest();
+  if(before?.schemaVersion!=='0.7.0'||before.plates?.length!==1||
+     typeof before.plates[0]?.id!=='string'||!before.plates[0].id)
+    throw new Error('Expected one stable synthetic native plate');
+  const plateId=before.plates[0].id;
+  const snapshot=JSON.stringify(before);
+  const response=await session.slice({...REQUEST,plateIds:[plateId]});
+  const plates=response?.plateResults;
+  const assets=plates?.[0]?.assets?.filter(a=>a.kind==='gcode');
+  if(response?.schemaVersion!=='0.7.0'||plates?.length!==1||
+     plates[0].plateId!==plateId||assets?.length!==1||
+     typeof assets[0].id!=='string'||!assets[0].id)
+    throw new Error('In-session 3MF slice produced no unique selected-plate G-code');
+  const bytes=await session.getAsset(assets[0].id);
+  if(!(bytes instanceof Uint8Array)||bytes.length<200||bytes.length>12_000_000)
+    throw new Error('In-session 3MF G-code is missing or exceeds test bounds');
+  const gcode=decode.decode(bytes);
+  if(JSON.stringify(await session.getManifest())!==snapshot)
+    throw new Error('Synthetic slice changed the native manifest');
+  return {gcode,gcodeBytes:bytes.length};
+}
+
+export async function applySynthetic3mfTestProfile(session) {
+  await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
+}
+
+export async function sliceSyntheticCubeEvidence(session) {
+  const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+  return {...inspectSyntheticCubeExtrusion(gcode),gcodeBytes,printApproved:false};
+}
+
 // Independent world-space bounds from the synthetic Core fixture, not from
 // the native manifest or exported STL. Only full positive-E planar G1 strokes
 // inside each original cube ROI contribute; ignore first-layer skirt/priming.
@@ -86,22 +122,12 @@ export async function diagnoseImported3mfInSessionReslice(engine, source) {
 
     // A Core 3MF has no trusted printer settings. Explicitly apply a bounded,
     // SYNTHETIC generic test profile rather than treating defaults as printable.
-    await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
+    await applySynthetic3mfTestProfile(session);
     const slice=async (targetX=[150,170],targetY=[90,110]) => {
-      const response=await session.slice({...REQUEST,plateIds:[plate.id]});
-      const result=response?.plateResults?.find(p=>p.plateId===plate.id);
-      const asset=result?.assets?.find(a=>a.kind==='gcode');
-      if(response?.schemaVersion!=='0.7.0' || !asset?.id)
-        throw new Error('In-session 3MF slice produced no selected-plate G-code');
-      const bytes=await session.getAsset(asset.id);
-      if(!(bytes instanceof Uint8Array) || bytes.length<200 ||
-          bytes.length>12_000_000)
-        throw new Error('In-session 3MF G-code is missing or exceeds test bounds');
-      const gcode=decode.decode(bytes);
+      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
       const widths=inspectInteriorWidths(gcode,targetX,targetY);
       requireInteriorWidths(widths,targetX,targetY);
-      return {...inspectSyntheticCubeExtrusion(gcode),widths,
-        gcodeBytes:bytes.length};
+      return {...inspectSyntheticCubeExtrusion(gcode),widths,gcodeBytes};
     };
     const before=await slice();
 
