@@ -7,6 +7,7 @@ listed first but placed to the right, with a nonzero local XY origin.
 import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+from xml.etree import ElementTree as ET
 
 from make_3mf_two_build_fixture import CONTENT_TYPES, RELS, TRIANGLES, VERTICES
 
@@ -55,8 +56,8 @@ def make_file(destination, pentagon=False):
             archive.writestr(info, data.encode("utf-8"))
 
 
-def repack_file(source, destination, deflate=False):
-    """Test-only: preserve literal Core parts while changing ZIP order/date."""
+def repack_file(source, destination, deflate=False, xml_layout=False):
+    """Test-only: change ZIP order/date, optionally reserialize model XML."""
     if source.resolve() == destination.resolve():
         raise ValueError("repack requires a separate destination")
     expected = {"[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"}
@@ -71,6 +72,15 @@ def repack_file(source, destination, deflate=False):
             info = ZipInfo(name, (2024, 2, 3, 4, 5, 6))
             info.compress_type = ZIP_DEFLATED if deflate else ZIP_STORED
             info.create_system = 3
+            if xml_layout and name == "3D/3dmodel.model":
+                ET.register_namespace("", "http://schemas.microsoft.com/3dmanufacturing/core/2015/02")
+                root = ET.fromstring(data)
+                for element in root.iter():
+                    attributes = list(element.attrib.items())[::-1]
+                    element.attrib.clear()
+                    element.attrib.update(attributes)
+                ET.indent(root, space="  ")
+                data = ET.tostring(root, encoding="utf-8")
             archive.writestr(info, data)
 
 
@@ -80,12 +90,13 @@ if __name__ == "__main__":
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
+    parser.add_argument('--xml-layout', action='store_true', help='Reserialize only the Core model XML')
     args = parser.parse_args()
-    if args.deflate and not args.repack_source:
-        parser.error('--deflate requires --repack-source')
+    if (args.deflate or args.xml_layout) and not args.repack_source:
+        parser.error('--deflate and --xml-layout require --repack-source')
     if args.repack_source:
         if args.pentagon:
             parser.error('--pentagon and --repack-source are mutually exclusive')
-        repack_file(args.repack_source, args.output, args.deflate)
+        repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
         make_file(args.output, args.pentagon)
