@@ -317,3 +317,48 @@ function mesh(poly,z0,z1,anchor){
  }
  console.log('PASS: source-derived owner regions cross-check full footprint, height, group order and unchanged exact pose restrictions');
 }
+
+
+// A shape-independent pose witness is separate from the exact owner gate.
+{
+ const {createBoundedDirectPrismPoseWitness}=await import('./synthetic-3mf-pose.mjs');
+ const polygon=[[-3,2],[5,-1],[12,3],[13,9],[6,14],[-2,10]];
+ const source=[mesh(polygon,0,15,[150,90,0]),
+   mesh([[0,0],[20,0],[20,20],[0,20]],0,20,[90,90,0])];
+ const base=[{key:1,matrix:prismAt(150,90)},{key:2,matrix:prismAt(90,90)}];
+ const gate=createBoundedDirectPrismPoseWitness(source,base);
+ const initial=gate(base,false);
+ assert.deepEqual(initial[0].x,[147,163]);
+ assert.deepEqual(initial[0].y,[89,104]);
+ assert.deepEqual(initial[0].z,[0,15]);
+ const affine=[{key:1,matrix:prismOblique.matrix},base[1]];
+ const result=gate(affine,true);
+ assert.deepEqual(result[0].z,[0,12]);
+ assert.deepEqual(result[1],initial[1]);
+ const points=polygon.map(([u,v])=>[195+Math.sqrt(3)*1.5*u/2-1.25*v/2,
+    130+1.5*u/2+Math.sqrt(3)*1.25*v/2]);
+ for(const [i,axis] of ['x','y'].entries()){
+   const values=points.map(p=>p[i]);
+   assert.ok(result[0][axis].every((v,j)=>Math.abs(v-(j?Math.max(...values):Math.min(...values)))<1e-8));
+ }
+ assert.throws(()=>gate(affine,false));
+ const withMatrix=m=>[{key:1,matrix:m},base[1]];
+ // Bed-edge and insufficient sibling clearance, despite legal translations.
+ for(const m of [prismAt(15,90),prismAt(230,90),prismAt(120,90),prismAt(150.2,90)])
+   assert.throws(()=>gate(withMatrix(m),true));
+ // Reflection, shear, vertical translation, off-grid angle, scale.
+ for(const [i,v] of [[0,-1],[4,0.2],[14,1],[10,1.6],[0,NaN]]){
+   const m=prismAt(150,90);m[i]=v;assert.throws(()=>gate(withMatrix(m),true));
+ }
+ const a=Math.PI/12;
+ assert.throws(()=>gate(withMatrix([Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,22,-38,0,1]),true));
+ assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(91,90)}],true));
+ assert.throws(()=>gate(base.slice().reverse(),true));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(source,[base[0],{...base[1],key:1}]));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness([source[0].slice(1),source[1]],base));
+ // Snapshot: caller mutations must not alter the retained source/pose.
+ const copy=clone(source),input=clone(base),snapshot=createBoundedDirectPrismPoseWitness(copy,input);
+ copy[0][0][0][0]+=10;input[1].matrix[12]+=10;
+ assert.deepEqual(snapshot(base,false),initial);
+ console.log('PASS: bounded direct prism pose witness: independent hexagon projection, bed and sibling margins, invalid transforms, keys and immutable source');
+}

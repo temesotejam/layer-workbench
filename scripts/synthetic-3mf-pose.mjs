@@ -239,3 +239,53 @@ export function deriveSourcePrism(facets,anchor){
   }
   return {polygon,zRange:z};
 }
+
+
+// Test-only pose witness for two independently audited direct Core prisms.
+// Derive local geometry once, keep the second build fixed, and bound the
+// actual projected footprints instead of relying on fixture-specific AABBs.
+// This is not archive admission or a general mesh/print safety validator.
+export function createBoundedDirectPrismPoseWitness(groups,builds){
+  const fail=()=>{throw new Error('Unsupported bounded direct prism pose');};
+  const frame=[128,128,0],eps=1e-6;
+  const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
+  const same=(a,b)=>matrixOk(a)&&matrixOk(b)&&a.every((v,i)=>Math.abs(v-b[i])<=eps);
+  const translation=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  if(!Array.isArray(groups)||groups.length!==2||!Array.isArray(builds)||builds.length!==2||
+     builds.some(b=>!Number.isSafeInteger(b?.key)||!matrixOk(b.matrix))||
+     builds[0].key===builds[1].key)fail();
+  const keys=builds.map(b=>b.key),original=builds.map(b=>b.matrix.slice());
+  const anchor=m=>[m[12]+128,m[13]+128,0];
+  const integralAnchor=m=>anchor(m).slice(0,2).every(v=>Math.abs(v-Math.round(v))<=eps&&v>=15&&v<=240);
+  const source=groups.map((group,i)=>{
+    const m=original[i];
+    if(!integralAnchor(m)||!same(m,translation(...anchor(m))))fail();
+    const region=deriveSourcePrism(group,anchor(m));
+    if(region.zRange[0]!==0||region.zRange[1]>40||
+       region.polygon.some(p=>p.some(v=>!Number.isInteger(v)||Math.abs(v)>64))||
+       !Number.isInteger(region.zRange[1]))fail();
+    return region;
+  });
+  function requirePose(next,allowEdited){
+    if(!Array.isArray(next)||next.length!==2||next.some((b,i)=>b?.key!==keys[i]||!matrixOk(b.matrix))||
+       !same(next[1].matrix,original[1]))fail();
+    const m=next[0].matrix;
+    if(allowEdited!==true&&!same(m,original[0]))fail();
+    if(!integralAnchor(m))fail();
+    const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
+    if([sx,sy,sz].some(v=>v<0.75-eps||v>1.5+eps))fail();
+    const step=Math.round(Math.atan2(m[1],m[0])*6/Math.PI);
+    const c=Math.cos(step*Math.PI/6),s=Math.sin(step*Math.PI/6);
+    const expected=[sx*c,sx*s,0,0,-sy*s,sy*c,0,0,0,0,sz,0,m[12],m[13],0,1];
+    if(!same(m,expected))fail();
+    const regions=source.map(({polygon,zRange},i)=>projectUprightPrism(polygon,zRange,next[i].matrix,frame));
+    if(regions.some(r=>r.x[0]<15||r.x[1]>240||r.y[0]<15||r.y[1]>240||
+        Math.abs(r.z[0])>eps||r.z[1]>60))fail();
+    const [a,b]=regions;
+    if(!(a.x[1]+10<=b.x[0]||b.x[1]+10<=a.x[0]||
+         a.y[1]+10<=b.y[0]||b.y[1]+10<=a.y[0]))fail();
+    return regions;
+  }
+  requirePose(builds,false);
+  return requirePose;
+}

@@ -163,7 +163,7 @@ try {
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
-    const {projectUprightPrism,deriveSourcePrism}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const {projectUprightPrism,deriveSourcePrism,createBoundedDirectPrismPoseWitness}=await import('/scripts/synthetic-3mf-pose.mjs');
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated test-only prism slice');
@@ -176,6 +176,17 @@ try {
       bounds:{min:[Math.min(...polygon.map(p=>p[0])),Math.min(...polygon.map(p=>p[1])),zRange[0]],
         max:[Math.max(...polygon.map(p=>p[0])),Math.max(...polygon.map(p=>p[1])),zRange[1]]}
     }));
+    const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds);
+    // These controls must reject before any native session or relay allocation.
+    for(const bad of [
+      [{...builds[0],matrix:matrix(90,90)},builds[1]],
+      [{...builds[0],matrix:matrix(240,90)},builds[1]],
+      [builds[0],{...builds[1],matrix:matrix(91,90)}]
+    ]){
+      let refused=false;
+      try{boundedPose(bad,true);}catch{refused=true;}
+      if(!refused)throw new Error('Unsafe source-derived prism pose accepted');
+    }
     const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
     const movedFacets=facets.map((face,i)=>face.map(p=>i<prismFaceCount?[p[0]+25,p[1]+15,p[2]]:p));
     // Oblique Rz * S around the authored nonzero local mesh origin, not
@@ -209,6 +220,7 @@ try {
           }finally{mod._free(ptr);}
         }});
       const witness=async(next,expected,staleExpected=null)=>{
+        const bounded=boundedPose(next,staleExpected!==null);
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -219,6 +231,8 @@ try {
           throw new Error('Stale prism facet negative control did not reject');
         const regions=sourceRegions.map(({polygon,zRange},i)=>
           projectUprightPrism(polygon,zRange,next[i].matrix,[128,128,0]));
+        if(JSON.stringify(bounded)!==JSON.stringify(regions))
+          throw new Error('Bounded source-derived pose projection disagrees');
         // Cross-check the independent facet witness against the oracle's
         // expected bounds for each prism/cube, including nonzero local origin.
         for(const [i,faces] of [expected.slice(0,prismFaceCount),expected.slice(prismFaceCount)].entries()){
