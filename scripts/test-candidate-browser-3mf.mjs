@@ -1062,17 +1062,41 @@ try {
   // Real application owner with the alternate exact stored fixture. Compare
   // against the independent same-session witness above, without passing IDs
   // or transforms to the owner. Only the three validated poses are admitted.
+  for(const repack of [false,true]){
   const pentagonPrepare=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     const ui=pentagonPrepare;
-    await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1',{waitUntil:'domcontentloaded'});
+    await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1'+(repack?'&privatePrismRepack=1':''),{waitUntil:'domcontentloaded'});
     assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
     await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
-    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:await readFile(pentagonPath)});
+    await ui.locator('#model-file').setInputFiles({name:repack?'pentagon-repacked.3mf':'pentagon.3mf',mimeType:'model/3mf',buffer:repack?alternateRepack.bytes:await readFile(pentagonPath)});
     await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
     assert.deepEqual(before.map(item=>item.buildIndex),[1,2]);
+    // Probe the real owner with a sentinel engine before any native mutation.
+    // A repack without opt-in must fail before the engine is called; with
+    // opt-in the first native call must receive the pinned canonical bytes.
+    const admission=await ui.evaluate(async ({archive,facets})=>{
+      const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+      const builds=[{key:1,matrix:matrix(150),bounds:{min:[1,2,0],max:[15,12,12]}},
+        {key:2,matrix:matrix(90),bounds:{min:[0,0,0],max:[20,20,20]}}];
+      let received=null;
+      const engine={async threeMfToStl(bytes){received=Array.from(bytes);throw new Error('sentinel');},
+        createSession(){throw new Error('unexpected session');}};
+      try{await openPrivateViewerEditSession({engine,archive:new Uint8Array(archive),builds,
+        facetGroups:[facets.slice(0,16),facets.slice(16)],syntheticSlice:true});}
+      catch(error){return {received,message:error.message};}
+      throw new Error('Unexpected owner admission');
+    },{archive:Array.from(alternateRepack.bytes),facets:pentagonSource.facets});
+    if(repack){
+      assert.equal(admission.message,'sentinel');
+      assert.deepEqual(Buffer.from(admission.received),await readFile(pentagonPath));
+    }else{
+      assert.equal(admission.received,null);
+      assert.match(admission.message,/exact stored prism fixture/);
+    }
     for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
       await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
     await ui.locator('#lab-load').click();
@@ -1127,8 +1151,9 @@ try {
     await waitStatus('FAILED: private session closed; viewport was not changed.');
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: exact pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
+    console.log('PASS: '+(repack?'canonical repacked':'exact')+' pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
   }finally{await pentagonPrepare.close();}
+  }
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
