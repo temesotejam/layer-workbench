@@ -274,8 +274,10 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
     if(!integralAnchor(m))fail();
     const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
     if([sx,sy,sz].some(v=>v<0.75-eps||v>1.5+eps))fail();
-    const step=Math.round(Math.atan2(m[1],m[0])*6/Math.PI);
-    const c=Math.cos(step*Math.PI/6),s=Math.sin(step*Math.PI/6);
+    // Recover the continuous Z angle, but still require a positive Rz*S
+    // matrix and the same independent projected bed/sibling bounds.
+    const angle=Math.atan2(m[1],m[0]);
+    const c=Math.cos(angle),s=Math.sin(angle);
     const expected=[sx*c,sx*s,0,0,-sy*s,sy*c,0,0,0,0,sz,0,m[12],m[13],0,1];
     if(!same(m,expected))fail();
     const regions=source.map(({polygon,zRange},i)=>projectUprightPrism(polygon,zRange,next[i].matrix,frame));
