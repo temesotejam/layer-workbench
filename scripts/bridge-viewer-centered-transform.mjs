@@ -1,4 +1,4 @@
-import {requireSyntheticPose,projectUprightPrism} from './synthetic-3mf-pose.mjs';
+import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
@@ -210,6 +210,34 @@ export function requirePentagonRegions(builds,allowEdited){
   return [projectUprightPrism([[1,2],[13,2],[15,7],[9,12],[1,8]],[0,12],actual,[128,128,0]),
     projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
 }
+// Derive the deposition regions once from the original viewer facet groups.
+// The exact archive and pose gate still decides admission; this independent
+// cross-check must agree on the full convex footprint, not just its AABB.
+// No shape data is exposed beyond the isolated diagnostic owner.
+export function createSourcePrismRegionWitness(groups,builds,requireRegions){
+  const frame=[128,128,0];
+  const baseline=requireRegions(builds,false);
+  if(!Array.isArray(groups)||groups.length!==2)
+    throw new Error('Missing source prism facet groups');
+  const source=groups.map((group,i)=>{
+    const m=builds[i].matrix;
+    return deriveSourcePrism(group,[m[12]+frame[0],m[13]+frame[1],m[14]]);
+  });
+  const near=(a,b)=>Math.abs(a-b)<=1e-6;
+  const same=(a,b)=>a.polygon.length===b.polygon.length&&
+    a.polygon.some((_,offset)=>a.polygon.every((p,i)=>
+      p.every((v,j)=>near(v,b.polygon[(i+offset)%b.polygon.length][j]))))&&
+    ['x','y','z'].every(axis=>a[axis].every((v,i)=>near(v,b[axis][i])));
+  function project(next,expected){
+    const regions=source.map(({polygon,zRange},i)=>
+      projectUprightPrism(polygon,zRange,next[i].matrix,frame));
+    if(!regions.every((r,i)=>same(r,expected[i])))
+      throw new Error('Source prism footprint disagrees with exact fixture');
+    return regions;
+  }
+  project(builds,baseline);
+  return (next,allowEdited)=>project(next,requireRegions(next,allowEdited));
+}
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
 // escapes this boundary. The caller must supply original independent viewer
 // geometry and stable direct-build keys, then fresh geometry for each edit.
@@ -245,7 +273,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     if(prism){
       if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
       prismRegions=fixture==='pentagon'?requirePentagonRegions:requirePrismRegions;
-      prismRegions(originalBuilds,false);
+      prismRegions=createSourcePrismRegionWitness(groups,originalBuilds,prismRegions);
     }
     else requireSyntheticPose(originalBuilds,false);
     synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
