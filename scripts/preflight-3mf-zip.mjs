@@ -319,7 +319,10 @@ export async function sameCoreFixtureXmlLayout(a,b) {
     if(x.end-x.start!==y.end-y.start)return false;
     for(let j=0;j<x.end-x.start;j++)if(left[x.start+j]!==right[y.start+j])return false;
   }
-  const signature=(bytes,part)=>{
+  return JSON.stringify(coreFixtureXmlTree(left,partsA[2]))===JSON.stringify(coreFixtureXmlTree(right,partsB[2]));
+}
+
+function coreFixtureXmlTree(bytes,part) {
     if(typeof DOMParser!=='function')fail();
     let xml;
     try{xml=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(part.start,part.end));}
@@ -352,7 +355,37 @@ export async function sameCoreFixtureXmlLayout(a,b) {
       return [name,actual,nested];
     };
     if(doc.documentElement?.localName!=='model'||doc.childNodes.length!==1)fail();
-    return JSON.stringify(visit(doc.documentElement,0));
+    return visit(doc.documentElement,0);
+}
+
+// Test-only witness: reconstruct the exact generator layout without copying
+// any raw XML markup. The existing owner digest gate is NOT widened.
+export async function canonicalCoreFixtureXmlZip(bytes) {
+  const canonical=await canonicalCompressedCoreFixtureZip(bytes);
+  const members=storedCoreParts(canonical);
+  const tree=coreFixtureXmlTree(canonical,members[2]);
+  const order={model:['unit','xmlns'],resources:[],object:['id','type'],mesh:[],
+    vertices:[],vertex:['x','y','z'],triangles:[],triangle:['v1','v2','v3'],
+    build:[],item:['objectid','transform']};
+  const serialize=([name,attrs,children])=>{
+    const values=new Map(attrs);
+    // Refuse anything requiring XML escaping, rather than emit new markup
+    // or silently change a parsed attribute's value.
+    const attributes=order[name].map(key=>{
+      const value=values.get(key);
+      if(typeof value!=='string'||/[^\x20-\x7e]|["<>&]/.test(value))fail();
+      return ' '+key+'="'+value+'"';
+    }).join('');
+    const start='<'+name+attributes;
+    if(['vertex','triangle','item'].includes(name))return start+'/>';
+    return start+'>'+children.map(serialize).join('')+'</'+name+'>';
   };
-  return signature(left,partsA[2])===signature(right,partsB[2]);
+  const model=new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8"?>'+serialize(tree));
+  const parts=members.map((m,i)=>{
+    const data=i===2?model:canonical.subarray(m.start,m.end);
+    return {name:new TextEncoder().encode(m.name),data,crc:crc32Stored(data,0,data.length)};
+  });
+  const out=writeCanonicalStoredCore(parts);
+  if(out.length>1_000_000)fail();
+  return out;
 }

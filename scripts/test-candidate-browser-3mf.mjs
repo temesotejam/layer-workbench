@@ -340,6 +340,15 @@ try {
       return sameCoreFixtureXmlLayout(new Uint8Array(a),new Uint8Array(b));
     },{a:Array.from(a),b:Array.from(b)});
     assert.equal(await xmlLayoutEqual(original,layout),true);
+    const xmlCanonical=raw=>page.evaluate(async bytes=>{
+      const {canonicalCoreFixtureXmlZip}=await import('/scripts/preflight-3mf-zip.mjs');
+      return Array.from(await canonicalCoreFixtureXmlZip(new Uint8Array(bytes)));
+    },Array.from(raw));
+    const restored=Buffer.from(await xmlCanonical(layout));
+    assert.deepEqual(restored,original,'Independent XML layout must reconstruct exact pinned archive');
+    assert.equal(hash(restored),expectedHash);
+    assert.deepEqual(Buffer.from(await xmlCanonical(original)),original);
+    assert.deepEqual(Buffer.from(await xmlCanonical(restored)),restored,'XML reconstruction must be idempotent');
     // Negative controls: alter only a build transform; introduce a DTD.
     const rewriteModel=(suffix,oldText,newText)=>{
       const target=layoutPath.replace(/\.3mf$/,suffix+'.3mf');
@@ -352,6 +361,15 @@ try {
     assert.equal(await xmlLayoutEqual(original,moved),false,'Changed build transform must not compare equal');
     const dtd=await rewriteModel('-dtd','<model','<!DOCTYPE model><model');
     await assert.rejects(()=>xmlLayoutEqual(original,dtd),/Unsupported or unsafe 3MF ZIP envelope/);
+    assert.notEqual(hash(Buffer.from(await xmlCanonical(moved))),expectedHash,
+      'Reconstruction must not erase a changed transform');
+    await assert.rejects(()=>xmlCanonical(dtd),/Unsupported or unsafe 3MF ZIP envelope/);
+    const changedVertex=await rewriteModel('-vertex','x="0"','x="1"');
+    assert.notEqual(hash(Buffer.from(await xmlCanonical(changedVertex))),expectedHash,
+      'Reconstruction must not erase changed geometry');
+    const unknown=await rewriteModel('-unknown','<vertex ','<vertex extra="1" ');
+    await assert.rejects(()=>xmlCanonical(unknown),/Unsupported or unsafe 3MF ZIP envelope/);
+    console.log('PASS: restricted Core XML reconstruction matches pinned archive and preserves changed pose/vertex distinctions');
     console.log('PASS: browser Core XML layout witness ignores indentation and attribute ordering, not placement or DTD; no admission change');
     const repackedSource=JSON.parse(await readFile(repackedFacetsPath,'utf8'));
     assert.equal(repackedSource.builds,source.builds);
