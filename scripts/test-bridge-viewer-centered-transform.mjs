@@ -346,12 +346,27 @@ function mesh(poly,z0,z1,anchor){
  // Bed-edge and insufficient sibling clearance, despite legal translations.
  for(const m of [prismAt(15,90),prismAt(230,90),prismAt(120,90),prismAt(150.2,90)])
    assert.throws(()=>gate(withMatrix(m),true));
- // Reflection, shear, vertical translation, off-grid angle, scale.
- for(const [i,v] of [[0,-1],[4,0.2],[14,1],[10,1.6],[0,NaN]]){
+ // Reflection, shear, vertical translation, tilt and scale.
+ for(const [i,v] of [[0,-1],[4,0.2],[14,1],[10,1.6],[2,0.1],[0,NaN]]){
    const m=prismAt(150,90);m[i]=v;assert.throws(()=>gate(withMatrix(m),true));
  }
- const a=Math.PI/12;
- assert.throws(()=>gate(withMatrix([Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,22,-38,0,1]),true));
+ // A continuous yaw must preserve the independently projected geometry.
+ for(const degrees of [15,-17.5,179.75]){
+   const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+   const m=[1.2*c,1.2*s,0,0,-0.9*s,0.9*c,0,0,0,0,1,0,67,2,0,1];
+   const actual=gate(withMatrix(m),true);
+   const expected=polygon.map(([x,y])=>[195+1.2*x*c-0.9*y*s,130+1.2*x*s+0.9*y*c]);
+   for(const [i,axis] of ['x','y'].entries()){
+     const values=expected.map(p=>p[i]);
+     assert.ok(actual[0][axis].every((v,j)=>Math.abs(v-(j?Math.max(...values):Math.min(...values)))<1e-8));
+   }
+   assert.deepEqual(actual[1],initial[1]);
+   assert.throws(()=>gate(withMatrix(m),false));
+   const nearSibling=m.slice();nearSibling[12]=90-128;nearSibling[13]=90-128;
+   assert.throws(()=>gate(withMatrix(nearSibling),true));
+   const nearEdge=m.slice();nearEdge[12]=240-128;
+   assert.throws(()=>gate(withMatrix(nearEdge),true));
+ }
  assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(91,90)}],true));
  assert.throws(()=>gate(base.slice().reverse(),true));
  assert.throws(()=>createBoundedDirectPrismPoseWitness(source,[base[0],{...base[1],key:1}]));
