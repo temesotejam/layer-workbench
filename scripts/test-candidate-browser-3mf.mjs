@@ -161,13 +161,15 @@ try {
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
-    const {projectUprightPrism}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const {projectUprightPrism,deriveSourcePrism}=await import('/scripts/synthetic-3mf-pose.mjs');
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated test-only prism slice');
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
     const builds=[{key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[12,7,10]}},
       {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[20,20,20]}}];
+    const sourceRegions=[deriveSourcePrism(facets.slice(0,8),[150,90,0]),
+      deriveSourcePrism(facets.slice(8),[90,90,0])];
     const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
     const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
     // Oblique Rz * S around the authored nonzero local mesh origin, not
@@ -209,10 +211,8 @@ try {
           throw new Error('Prism same-session source facet mismatch');
         if(staleExpected&&auditNative3mfWorldFacets(stl,staleExpected).facets!=='mismatch')
           throw new Error('Stale prism facet negative control did not reject');
-        const regions=[
-          projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],next[0].matrix,[128,128,0]),
-          projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],next[1].matrix,[128,128,0])
-        ];
+        const regions=sourceRegions.map(({polygon,zRange},i)=>
+          projectUprightPrism(polygon,zRange,next[i].matrix,[128,128,0]));
         // Cross-check the independent facet witness against the oracle's
         // expected bounds for each prism/cube, including nonzero local origin.
         for(const [i,faces] of [expected.slice(0,8),expected.slice(8)].entries()){
