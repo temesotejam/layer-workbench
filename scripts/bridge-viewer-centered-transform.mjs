@@ -154,10 +154,13 @@ export async function createPrivateViewerEditRelay({session,builds,frameOffset,w
 // Exact reproducible synthetic fixture from make_3mf_two_build_fixture.py --stored.
 const SYNTHETIC_ARCHIVE_SHA256='43517990facc404a7101f9e0ea3010e80c110b2e22166c81686dd0b57f4e5ec0';
 const PRISM_ARCHIVE_SHA256='1e329a2ad5393d56527f487a80e72ed0718ed5defbb62c3960632275f0d89981';
+const PENTAGON_ARCHIVE_SHA256='e7ea138342bcf7a796630a256267b6619a7dfbfd7f71805204ff217a527e6ca5';
 async function requireSyntheticArchive(bytes,prism=false) {
   const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);
   const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  if(prism&&hex===PENTAGON_ARCHIVE_SHA256)return 'pentagon';
   if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error(prism?'Synthetic reslice requires the exact stored prism fixture':'Synthetic reslice requires the exact stored two-cube fixture');
+  return prism?'triangle':'cube';
 }
 // Exact independent prism fixture, build order and source anchor are pinned.
 // Admit bounded integer XY anchors, quarter-step positive scales and 30-degree
@@ -193,6 +196,20 @@ export function requirePrismRegions(builds,allowEdited) {
   return [projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],builds[0].matrix,[128,128,0]),
     projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
 }
+// The alternate exact stored pentagon is admitted only at independently
+// verified poses, not the wider triangle family. Archive selection is by hash.
+export function requirePentagonRegions(builds,allowEdited){
+  const at=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  const c=Math.sqrt(3)/2,s=0.5;
+  const oblique=[1.5*c,1.5*s,0,0,-1.25*s,1.25*c,0,0,0,0,0.8,0,67,2,0,1];
+  const match=(a,b)=>Array.isArray(a)&&a.length===16&&b.every((v,i)=>Number.isFinite(a[i])&&Math.abs(a[i]-v)<1e-6);
+  const actual=builds?.[0]?.matrix;
+  if(!Array.isArray(builds)||builds.length!==2||!match(builds[1]?.matrix,at(90,90))||
+     !(match(actual,at(150,90))||(allowEdited&&(match(actual,at(175,105))||match(actual,oblique)))))
+    throw new Error('Unsupported exact pentagon fixture pose');
+  return [projectUprightPrism([[1,2],[13,2],[15,7],[9,12],[1,8]],[0,12],actual,[128,128,0]),
+    projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
+}
 // Local diagnostic session owner: no handle, IDs, archive, G-code or export
 // escapes this boundary. The caller must supply original independent viewer
 // geometry and stable direct-build keys, then fresh geometry for each edit.
@@ -215,17 +232,21 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const zip=await preflight3mfZipVerified(bytes);
   // Only the exact independently generated fixture may enter the synthetic
   // slicing path. This is deliberately not a general archive/profile validator.
-  let synthetic=null,prism=false;
+  let synthetic=null,prism=false,prismRegions=null;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
     prism=params.get('privatePrismSlice')==='1';
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
-       (prism?(groups[0].length!==8||groups[1].length!==12):groups.some(g=>g.length!==12)))
+       (prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
-    await requireSyntheticArchive(bytes,prism);
-    if(prism)requirePrismRegions(originalBuilds,false);
+    const fixture=await requireSyntheticArchive(bytes,prism);
+    if(prism){
+      if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
+      prismRegions=fixture==='pentagon'?requirePentagonRegions:requirePrismRegions;
+      prismRegions(originalBuilds,false);
+    }
     else requireSyntheticPose(originalBuilds,false);
     synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
   }
@@ -295,7 +316,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
         await verify(next,expectedFacets,true);
-        if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,requirePrismRegions(next,true),{includePreview}));
+        if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview}));
         const targetPose=requireSyntheticPose(next,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview,targetPose}));
       });
