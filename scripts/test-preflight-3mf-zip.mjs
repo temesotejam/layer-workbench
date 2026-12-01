@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {deflateRawSync} from 'node:zlib';
-import {preflight3mfZip,preflight3mfZipVerified,sameStoredCoreParts} from './preflight-3mf-zip.mjs';
+import {preflight3mfZip,preflight3mfZipVerified,sameStoredCoreParts,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
 
 // A deterministic stored ZIP: tests ZIP integrity, not 3MF XML semantics.
 // Deliberately use a bit-by-bit CRC implementation independent of the preflight.
@@ -253,6 +253,16 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   assert.equal(sameStoredCoreParts(source,repacked),true);
   assert.equal(sameStoredCoreParts(repacked,source),true);
   assert.deepEqual(source,before);assert.deepEqual(repacked,after);
+  const canonical=canonicalStoredCoreFixtureZip(source);
+  assert.deepEqual(canonicalStoredCoreFixtureZip(repacked),canonical);
+  assert.deepEqual(canonicalStoredCoreFixtureZip(canonical),canonical);
+  assert.equal(sameStoredCoreParts(source,canonical),true);
+  assert.deepEqual(preflight3mfZip(canonical),preflight3mfZip(source));
+  assert.deepEqual(source,before);assert.deepEqual(repacked,after);
+  for (const i of [0,1,2]){
+    const changed=fixture(members.map((m,j)=>j===i?{...m,data:m.data+' '}:m));
+    assert.notDeepEqual(canonicalStoredCoreFixtureZip(changed),canonical);
+  }
   for(const i of [0,1,2]){
     const changed=members.map((m,j)=>j===i?{...m,data:m.data.replace('/', ' ')}:m);
     assert.equal(sameStoredCoreParts(source,fixture(changed)),false);
@@ -265,7 +275,10 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
     withModel({name:'3D/3DMODEL.model'}),withModel({method:8}),
     withModel({flags:8,descriptor:true}),withModel({external:0x10}),
     withModel({localExtra:timestampExtra}),withModel({centralExtra:timestampExtra})
-  ]) assert.throws(()=>sameStoredCoreParts(source,other),/unsafe 3MF ZIP/);
+  ]){
+    assert.throws(()=>sameStoredCoreParts(source,other),/unsafe 3MF ZIP/);
+    assert.throws(()=>canonicalStoredCoreFixtureZip(other),/unsafe 3MF ZIP/);
+  }
   const corrupt=source.slice();
   corrupt[30+members[0].name.length]^=1;
   assert.throws(()=>sameStoredCoreParts(source,corrupt),/unsafe 3MF ZIP/);
@@ -277,5 +290,7 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   new DataView(gap.buffer).setUint32(gap.length-22+16,cd+1,true);
   assert.equal(preflight3mfZip(gap).entries,3);
   assert.throws(()=>sameStoredCoreParts(source,gap),/unsafe 3MF ZIP/);
+  assert.throws(()=>canonicalStoredCoreFixtureZip(gap),/unsafe 3MF ZIP/);
+  assert.throws(()=>canonicalStoredCoreFixtureZip(corrupt),/unsafe 3MF ZIP/);
   console.log('PASS: narrow stored Core part equivalence across repack, changed parts and ambiguous container rejection; exact admission unchanged');
 }
