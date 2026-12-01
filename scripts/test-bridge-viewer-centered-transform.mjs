@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession,requirePrismRegions} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -149,3 +149,26 @@ await assert.rejects(openPrivateViewerEditSession({engine:{createSession(){calle
   archive:new Uint8Array(4),builds:keyed,facetGroups:[]}),/isolated localhost opt-in/);
 assert.equal(called,false);
 console.log('PASS: owned private 3MF edit cannot start outside isolated localhost opt-in');
+
+ // Exact prism pose admission has its own independent negative controls.
+ const prismAt=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+ const prismFixed={matrix:prismAt(90,90)};
+ const prismBase={matrix:prismAt(150,90)};
+ const prismMoved={matrix:prismAt(175,90)};
+ const prismOblique={matrix:[3*Math.sqrt(3)/4,0.75,0,0,-0.625,5*Math.sqrt(3)/8,0,0,0,0,0.8,0,67,2,0,1]};
+ const regions=requirePrismRegions([prismOblique,prismFixed],true);
+ assert.equal(regions.length,2);
+ assert.deepEqual(regions[0].z,[0,8]);
+ assert.deepEqual(regions[1].x,[90,110]);
+ assert.deepEqual(requirePrismRegions([prismBase,prismFixed],false)[0].x,[152,162]);
+ assert.deepEqual(requirePrismRegions([prismMoved,prismFixed],true)[0].x,[177,187]);
+ assert.throws(()=>requirePrismRegions([prismOblique,prismFixed],false));
+ for(const [index,value] of [[0,1],[3,0.1],[4,0],[10,1],[12,68],[13,3],[14,1],[15,0],[0,NaN]]){
+   const invalid=prismOblique.matrix.slice();invalid[index]=value;
+   assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
+ }
+ const missing=prismOblique.matrix.slice();delete missing[0];
+ assert.throws(()=>requirePrismRegions([{matrix:missing},prismFixed],true));
+ assert.throws(()=>requirePrismRegions([prismFixed,prismOblique],true));
+ assert.throws(()=>requirePrismRegions([prismOblique,{matrix:prismAt(91,90)}],true));
+ console.log('PASS: exact prism pose admission, oblique height, fixed sibling and malformed/off-pose rejection');
