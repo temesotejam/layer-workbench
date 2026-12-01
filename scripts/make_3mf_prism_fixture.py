@@ -6,7 +6,7 @@ listed first but placed to the right, with a nonzero local XY origin.
 """
 import argparse
 from pathlib import Path
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from make_3mf_two_build_fixture import CONTENT_TYPES, RELS, TRIANGLES, VERTICES
 
@@ -55,7 +55,7 @@ def make_file(destination, pentagon=False):
             archive.writestr(info, data.encode("utf-8"))
 
 
-def repack_file(source, destination):
+def repack_file(source, destination, deflate=False):
     """Test-only: preserve literal Core parts while changing ZIP order/date."""
     if source.resolve() == destination.resolve():
         raise ValueError("repack requires a separate destination")
@@ -69,7 +69,7 @@ def repack_file(source, destination):
     with ZipFile(destination, "w", compression=ZIP_STORED) as archive:
         for name, data in parts:
             info = ZipInfo(name, (2024, 2, 3, 4, 5, 6))
-            info.compress_type = ZIP_STORED
+            info.compress_type = ZIP_DEFLATED if deflate else ZIP_STORED
             info.create_system = 3
             archive.writestr(info, data)
 
@@ -79,10 +79,13 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
+    parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
     args = parser.parse_args()
+    if args.deflate and not args.repack_source:
+        parser.error('--deflate requires --repack-source')
     if args.repack_source:
         if args.pentagon:
             parser.error('--pentagon and --repack-source are mutually exclusive')
-        repack_file(args.repack_source, args.output)
+        repack_file(args.repack_source, args.output, args.deflate)
     else:
         make_file(args.output, args.pentagon)
