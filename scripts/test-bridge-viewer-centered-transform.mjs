@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession,requirePrismRegions,requirePentagonRegions} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession,requirePrismRegions,requirePentagonRegions,createSourcePrismRegionWitness} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -282,4 +282,38 @@ function mesh(poly,z0,z1,anchor){
  assert.throws(()=>requirePentagonRegions([base,{matrix:prismAt(91,90)}],true));
  assert.throws(()=>requirePentagonRegions([fixed,base],true));
  console.log('PASS: exact pentagon pose admission, independent bounds, unchanged sibling and unverified pose rejection');
+}
+
+// The owner must derive its regions from the original independent source
+// facets, without expanding either the hash or the exact pose gate.
+{
+ const anchor=[150,90,0], fixedAnchor=[90,90,0];
+ const triangle=[[2,1],[12,1],[2,7]];
+ const pentagon=[[1,2],[13,2],[15,7],[9,12],[1,8]];
+ const cube=mesh([[0,0],[20,0],[20,20],[0,20]],0,20,fixedAnchor);
+ const base=[prismBase,prismFixed];
+ const close=(actual,expected)=>{
+   for(let i=0;i<2;i++)for(const axis of ['x','y','z'])
+     assert.ok(actual[i][axis].every((v,j)=>Math.abs(v-expected[i][axis][j])<1e-6));
+ };
+ for(const [poly,height,gate] of [[triangle,10,requirePrismRegions],[pentagon,12,requirePentagonRegions]]){
+   const facets=mesh(poly,0,height,anchor);
+   const groups=[facets,cube], before=JSON.stringify(groups);
+   const witness=createSourcePrismRegionWitness(groups,base,gate);
+   close(witness(base,false),gate(base,false));
+   close(witness([prismOblique,prismFixed],true),gate([prismOblique,prismFixed],true));
+   assert.throws(()=>witness([prismOblique,prismFixed],false));
+   assert.throws(()=>witness([prismBase,{matrix:prismAt(91,90)}],true));
+   assert.equal(JSON.stringify(groups),before);
+   const reversed=groups.map(g=>g.slice().reverse().map(f=>f.slice().reverse()));
+   close(createSourcePrismRegionWitness(reversed,base,gate)(base,false),gate(base,false));
+   assert.throws(()=>createSourcePrismRegionWitness([facets.slice(1),cube],base,gate));
+   assert.throws(()=>createSourcePrismRegionWitness([cube,facets],base,gate));
+   // Same AABB and height but a different footprint must not pass.
+   const changed=poly.map(p=>p.slice());
+   changed[1][1]+=1;
+   assert.throws(()=>createSourcePrismRegionWitness([mesh(changed,0,height,anchor),cube],base,gate),/footprint disagrees/);
+   assert.throws(()=>createSourcePrismRegionWitness([mesh(poly,0,height+1,anchor),cube],base,gate),/footprint disagrees/);
+ }
+ console.log('PASS: source-derived owner regions cross-check full footprint, height, group order and unchanged exact pose restrictions');
 }
