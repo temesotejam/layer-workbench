@@ -326,7 +326,7 @@ try {
     assert.equal(repackedSource.builds,source.builds);
     assert.equal(repackedSource.comparedTriangles,source.comparedTriangles);
     assert.deepEqual(repackedSource.facets,source.facets,'Independent Core source facets differ after repack');
-    repackedFixtures.push({bytes:repacked,source:repackedSource,faceCount});
+    repackedFixtures.push({bytes:repacked,compressed,source:repackedSource,faceCount});
   }
   assert.equal(sameStoredCoreParts(repackedFixtures[0].bytes,repackedFixtures[1].bytes),false,
     'Different source geometries must not compare equal');
@@ -934,7 +934,7 @@ try {
     assert.equal(await prismPrepare.evaluate(()=>globalThis.crossOriginIsolated),true);
     await prismPrepare.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
     await prismPrepare.locator('#model-file').setInputFiles({name:'prism.3mf',
-      mimeType:'model/3mf',buffer:repackedFixtures[0].bytes});
+      mimeType:'model/3mf',buffer:repackedFixtures[0].compressed});
     await prismPrepare.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>prismPrepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
@@ -958,6 +958,13 @@ try {
     const mutated=await readFile(mutatedPath);
     assert.notEqual(createHash('sha256').update(canonicalStoredCoreFixtureZip(mutated)).digest('hex'),
       createHash('sha256').update(await readFile(prismPath)).digest('hex'));
+    const mutatedCompressedPath='parity-output/private-prism-mutated-deflated.3mf';
+    execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',mutatedPath,
+      '--deflate','--output',mutatedCompressedPath],{stdio:'inherit'});
+    const mutatedCompressed=await readFile(mutatedCompressedPath);
+    assert.deepEqual(Buffer.from(await canonicalCompressedCoreFixtureZip(mutatedCompressed)),
+      Buffer.from(canonicalStoredCoreFixtureZip(mutated)));
+    for(const rejectedArchive of [mutated,mutatedCompressed]){
     const rejection=await prismPrepare.evaluate(async raw=>{
       const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
       let calls=0;
@@ -970,9 +977,10 @@ try {
         });
         return {calls,error:null};
       }catch(error){return {calls,error:error.message};}
-    },Array.from(mutated));
+    },Array.from(rejectedArchive));
     assert.deepEqual(rejection,{calls:0,error:'Synthetic reslice requires the exact stored prism fixture'});
-    console.log('PASS: valid STORED repack with changed XML rejected before native calls');
+    }
+    console.log('PASS: valid STORED and DEFLATE repacks with changed XML rejected before native calls');
     await prismPrepare.locator('#lab-private-open').click();
     const diagnostic=prismPrepare.locator('#lab-private-status');
     const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
@@ -1097,7 +1105,7 @@ try {
     assert.equal(await prismPrepare.locator('#lab-private-sync').isDisabled(),true);
     assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
-    console.log('PASS: explicitly opted-in canonical repacked prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
+    console.log('PASS: explicitly opted-in canonical DEFLATE repacked prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
   }finally{await prismPrepare.close();}
   // Real application owner with the alternate exact stored fixture. Compare
   // against the independent same-session witness above, without passing IDs
@@ -1108,7 +1116,7 @@ try {
     await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1',{waitUntil:'domcontentloaded'});
     assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
     await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
-    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:repackedFixtures[1].bytes});
+    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:repackedFixtures[1].compressed});
     await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
@@ -1167,7 +1175,7 @@ try {
     await waitStatus('FAILED: private session closed; viewport was not changed.');
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: canonical repacked pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
+    console.log('PASS: canonical DEFLATE repacked pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
   }finally{await pentagonPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
