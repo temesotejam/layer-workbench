@@ -163,7 +163,7 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
  assert.deepEqual(requirePrismRegions([prismBase,prismFixed],false)[0].x,[152,162]);
  assert.deepEqual(requirePrismRegions([prismMoved,prismFixed],true)[0].x,[177,187]);
  assert.throws(()=>requirePrismRegions([prismOblique,prismFixed],false));
- for(const [index,value] of [[0,1],[3,0.1],[4,0],[10,1],[12,68],[13,3],[14,1],[15,0],[0,NaN]]){
+ for(const [index,value] of [[0,1],[3,0.1],[4,0],[10,0.9],[12,68],[13,3],[14,1],[15,0],[0,NaN]]){
    const invalid=prismOblique.matrix.slice();invalid[index]=value;
    assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
  }
