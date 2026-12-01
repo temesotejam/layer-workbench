@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {deflateRawSync} from 'node:zlib';
-import {preflight3mfZip,preflight3mfZipVerified,sameStoredCoreParts,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
+import {preflight3mfZip,preflight3mfZipVerified,sameStoredCoreParts,canonicalStoredCoreFixtureZip,canonicalCompressedCoreFixtureZip} from './preflight-3mf-zip.mjs';
 
 // A deterministic stored ZIP: tests ZIP integrity, not 3MF XML semantics.
 // Deliberately use a bit-by-bit CRC implementation independent of the preflight.
@@ -293,4 +293,56 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   assert.throws(()=>canonicalStoredCoreFixtureZip(gap),/unsafe 3MF ZIP/);
   assert.throws(()=>canonicalStoredCoreFixtureZip(corrupt),/unsafe 3MF ZIP/);
   console.log('PASS: narrow stored Core part equivalence across repack, changed parts and ambiguous container rejection; exact admission unchanged');
+}
+
+ // Independent node:zlib repacks, not authorization to send raw compressed bytes to WASM.
+{
+  const members=[
+    {name:'[Content_Types].xml',data:'<Types/>'},
+    {name:'_rels/.rels',data:'<Relationships/>'},
+    {name:'3D/3dmodel.model',data:'<model/>'}
+  ];
+  const expected=canonicalStoredCoreFixtureZip(fixture(members));
+  const allDeflated=fixture(members.map(m=>({...m,method:8})).reverse());
+  const mixed=fixture(members.map((m,i)=>({...m,method:i===2?8:0})));
+  const before=allDeflated.slice();
+  for(const zip of [allDeflated,mixed,expected]){
+    assert.deepEqual(await canonicalCompressedCoreFixtureZip(zip),expected);
+    assert.deepEqual(preflight3mfZip(await canonicalCompressedCoreFixtureZip(zip)),
+      preflight3mfZip(expected));
+  }
+  assert.deepEqual(allDeflated,before);
+  // Owned snapshot survives mutation after the first asynchronous decoder read.
+  const mutable=Buffer.from(allDeflated);
+  const pending=canonicalCompressedCoreFixtureZip(mutable);
+  mutable.fill(0);
+  assert.deepEqual(await pending,expected);
+  const changed=fixture(members.map((m,i)=>({...m,method:8,data:i===2?m.data+' ':m.data})));
+  assert.notDeepEqual(await canonicalCompressedCoreFixtureZip(changed),expected);
+  const withModel=patch=>fixture(members.map((m,i)=>i===2?{...m,method:8,...patch}:m));
+  for(const invalid of [
+    fixture(members.slice(1)),
+    fixture([...members,{name:'extra.xml',method:8}]),
+    withModel({name:'3D/3DMODEL.model'}),
+    withModel({flags:8,descriptor:true}),
+    withModel({localExtra:timestampExtra}),
+    withModel({centralExtra:timestampExtra}),
+    withModel({external:0x10}),
+    withModel({data:'A'.repeat(1_000_001)}),
+    withModel({data:'A'.repeat(512*1024),size:1}),
+    withModel({size:1})
+  ]) await assert.rejects(canonicalCompressedCoreFixtureZip(invalid),/unsafe 3MF ZIP/);
+  const corrupt=allDeflated.slice();
+  corrupt[30+members[2].name.length]^=1;
+  await assert.rejects(canonicalCompressedCoreFixtureZip(corrupt),/unsafe 3MF ZIP/);
+  const badCrc=allDeflated.slice(), view=new DataView(badCrc.buffer);
+  const cd=view.getUint32(badCrc.length-22+16,true);
+  view.setUint32(14,0,true);view.setUint32(cd+16,0,true);
+  await assert.rejects(canonicalCompressedCoreFixtureZip(badCrc),/unsafe 3MF ZIP/);
+  const saved=globalThis.DecompressionStream;
+  try {
+    globalThis.DecompressionStream=undefined;
+    await assert.rejects(canonicalCompressedCoreFixtureZip(allDeflated),/unsafe 3MF ZIP/);
+  } finally { globalThis.DecompressionStream=saved; }
+  console.log('PASS: bounded compressed Core canonical witness; exact Prepare admission unchanged');
 }

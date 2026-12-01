@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {sameStoredCoreParts,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
+import {sameStoredCoreParts,canonicalStoredCoreFixtureZip,canonicalCompressedCoreFixtureZip} from './preflight-3mf-zip.mjs';
 import {chromium} from 'playwright';
 import {checkBrowserMultiObject3mf} from './test-browser-3mf-multiobject.mjs';
 import {checkNativeManifestEditRoundTrip} from './test-browser-3mf-native-edit.mjs';
@@ -305,6 +305,21 @@ try {
       :'e7ea138342bcf7a796630a256267b6619a7dfbfd7f71805204ff217a527e6ca5';
     assert.equal(hash(canonical),expectedHash,'Reconstruction must match existing exact admission hash');
     assert.deepEqual(canonicalStoredCoreFixtureZip(canonical),canonical);
+    // Independently generated DEFLATE archives must reproduce the exact
+    // pinned canonical bytes in both Node and the actual isolated Chrome.
+    // Raw compressed input is never passed to the native engine.
+    const compressedPath=originalPath.replace(/\.3mf$/,'-deflated.3mf');
+    execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',originalPath,
+      '--deflate','--output',compressedPath],{stdio:'inherit'});
+    const compressed=await readFile(compressedPath);
+    assert.notEqual(hash(compressed),expectedHash);
+    assert.deepEqual(Buffer.from(await canonicalCompressedCoreFixtureZip(compressed)),original);
+    const chromeCanonical=await page.evaluate(async raw=>{
+      const {canonicalCompressedCoreFixtureZip}=await import('/scripts/preflight-3mf-zip.mjs');
+      return Array.from(await canonicalCompressedCoreFixtureZip(new Uint8Array(raw)));
+    },Array.from(compressed));
+    assert.deepEqual(Buffer.from(chromeCanonical),original,'Chrome DEFLATE canonical bytes differ');
+    console.log('PASS: Python DEFLATE repack reconstructs pinned STORED bytes in Node and isolated Chrome ('+faceCount+' prism facets)');
     execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',repackedPath,
       '--output',repackedFacetsPath],{stdio:'inherit'});
     const repackedSource=JSON.parse(await readFile(repackedFacetsPath,'utf8'));
