@@ -160,12 +160,14 @@ async function requireSyntheticArchive(bytes,prism=false) {
   if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error(prism?'Synthetic reslice requires the exact stored prism fixture':'Synthetic reslice requires the exact stored two-cube fixture');
 }
 // Exact independent prism fixture, build order and source anchor are pinned.
-// First integration supports only baseline and the verified numeric X move.
-function requirePrismRegions(builds,allowEdited) {
+// Admit only the baseline, verified X move and independently tested oblique pose.
+export function requirePrismRegions(builds,allowEdited) {
   const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
-  const match=(a,b)=>Array.isArray(a)&&a.length===16&&Array.from(a).every((v,i)=>Number.isFinite(v)&&Math.abs(v-b[i])<1e-6);
+  const c=Math.sqrt(3)/2,s=0.5;
+  const oblique=[1.5*c,1.5*s,0,0,-1.25*s,1.25*c,0,0,0,0,0.8,0,195-128,130-128,0,1];
+  const match=(a,b)=>Array.isArray(a)&&a.length===16&&b.every((v,i)=>Number.isFinite(a[i])&&Math.abs(a[i]-v)<1e-6);
   if(!Array.isArray(builds)||builds.length!==2||!match(builds[1]?.matrix,matrix(90))||
-     !(match(builds[0]?.matrix,matrix(150))||(allowEdited&&match(builds[0]?.matrix,matrix(175)))))
+     !(match(builds[0]?.matrix,matrix(150))||(allowEdited&&(match(builds[0]?.matrix,matrix(175))||match(builds[0]?.matrix,oblique)))))
     throw new Error('Unsupported exact prism fixture pose');
   return [projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],builds[0].matrix,[128,128,0]),
     projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
