@@ -282,6 +282,65 @@ try {
   assert.deepEqual(pentagonWitness.restored.deposition,pentagonWitness.baseline.deposition);
   await writeFile('parity-output/private-pentagon-core-reslice.json',JSON.stringify(pentagonWitness,null,2)+'\n');
   console.log('PASS: alternate pentagonal prism/cube source facets and same-session deposition, translation, oblique affine and restoration; no G-code export');
+  // A third shape is deliberately outside the pinned owner admission list.
+  // Cross-check original XML topology against independent Python world facets
+  // before the private test-only four-state WASM witness.
+  const hexPath='parity-output/private-hexagon-core.3mf';
+  const hexFacetsPath='parity-output/private-hexagon-source-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--hexagon','--output',hexPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',hexPath,
+    '--output',hexFacetsPath],{stdio:'inherit'});
+  const hexSource=JSON.parse(await readFile(hexFacetsPath,'utf8'));
+  assert.equal(hexSource.comparedTriangles,32);
+  const reference=await readFile(prismPath),hexBytes=await readFile(hexPath);
+  const auditSource=(raw,expected)=>page.evaluate(async({raw,reference,expected})=>{
+    const {auditDirectCorePrismSource}=await import('/scripts/preflight-3mf-zip.mjs');
+    return auditDirectCorePrismSource(new Uint8Array(raw),new Uint8Array(reference),expected);
+  },{raw:Array.from(raw),reference:Array.from(reference),expected});
+  for(const [raw,source,count] of [
+    [reference,prismSource,8],[await readFile(pentagonPath),pentagonSource,16],
+    [hexBytes,hexSource,20]
+  ]){
+    assert.deepEqual(await auditSource(raw,source.facets),{
+      builds:2,comparedTriangles:count+12,facetCounts:[count,12],admission:false
+    });
+  }
+  const hexLayout=hexPath.replace(/\.3mf$/,'-layout.3mf');
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',hexPath,
+    '--deflate','--xml-layout','--output',hexLayout],{stdio:'inherit'});
+  assert.deepEqual(await auditSource(await readFile(hexLayout),hexSource.facets),{
+    builds:2,comparedTriangles:32,facetCounts:[20,12],admission:false
+  });
+  const rewriteHex=async(suffix,part,oldText,newText)=>{
+    const target=hexPath.replace(/\.3mf$/,suffix+'.3mf');
+    execFileSync('python3',['-c',
+      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:\n for item in src.infolist():\n  data=src.read(item.filename)\n  if item.filename==sys.argv[3]:\n   old,new=sys.argv[4].encode(),sys.argv[5].encode()\n   assert old in data\n   data=data.replace(old,new,1)\n  dst.writestr(item,data)',
+      hexPath,target,part,oldText,newText],{stdio:'inherit'});
+    return readFile(target);
+  };
+  for(const [suffix,part,oldText,newText] of [
+    ['-index','3D/3dmodel.model','v1="0"','v1="99"'],
+    ['-duplicate-id','3D/3dmodel.model','id="2" type','id="1" type'],
+    ['-overlap','3D/3dmodel.model','150 90 0','90 90 0'],
+    ['-route','_rels/.rels','Id="rel0"','Id="other"']
+  ]){
+    const bad=await rewriteHex(suffix,part,oldText,newText);
+    await assert.rejects(()=>auditSource(bad,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
+  }
+  await assert.rejects(()=>auditSource(hexBytes,hexSource.facets.slice().reverse()),
+    /Unsupported or unsafe 3MF ZIP envelope/);
+  const hexWitness=await runPrismSliceWitness(Array.from(hexBytes),hexSource.facets,20);
+  assert.equal(hexWitness.baseline.changed,false);
+  for(const key of ['edited','transformed','restored']){
+    assert.equal(hexWitness[key].changed,true);
+    assert.equal(hexWitness[key].printApproved,false);
+  }
+  assert.ok(hexWitness.transformed.deposition[0].zBoundsMm[1]<=12.25);
+  assert.ok(hexWitness.transformed.deposition[0].layers<hexWitness.baseline.deposition[0].layers);
+  assert.deepEqual(hexWitness.transformed.deposition[1],hexWitness.baseline.deposition[1]);
+  assert.deepEqual(hexWitness.restored.deposition,hexWitness.baseline.deposition);
+  await writeFile('parity-output/private-hexagon-core-reslice.json',JSON.stringify(hexWitness,null,2)+'\n');
+  console.log('PASS: bounded direct Core XML topology and independent source facets for three prism shapes; hexagon private reslice only, no admission or G-code export');
   // Repack actual generated Core packages with independent Python zipfile.
   // Check different raw SHA-256, identical literal members and source facets.
   // Both prisms exercise the complete private WASM witness and canonical bytes;

@@ -390,3 +390,87 @@ export async function canonicalCoreFixtureXmlZip(bytes) {
   if(out.length>1_000_000)fail();
   return out;
 }
+
+
+// Test-only source witness: validate direct-mesh topology independently of
+// the fixture digest. Routing must match the reference literally; the caller
+// supplies independent ordered world facets. Never authorizes native import.
+export async function auditDirectCorePrismSource(bytes,reference,expectedFacets) {
+  const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
+  const canonical=await canonicalCompressedCoreFixtureZip(bytes);
+  const pinned=await canonicalCompressedCoreFixtureZip(reference);
+  const parts=storedCoreParts(canonical),refParts=storedCoreParts(pinned);
+  for(let i=0;i<2;i++){
+    const a=parts[i],b=refParts[i];
+    if(a.end-a.start!==b.end-b.start)fail();
+    for(let j=0;j<a.end-a.start;j++)
+      if(canonical[a.start+j]!==pinned[b.start+j])fail();
+  }
+  const tree=coreFixtureXmlTree(canonical,parts[2]);
+  const fields=node=>Object.fromEntries(node[1]);
+  const children=(node,names)=>{
+    if(node[2].length!==names.length||names.some((n,i)=>node[2][i][0]!==n))fail();
+    return node[2];
+  };
+  // First proof: canonical integer coordinates and translation only.
+  const integer=(value,min,max)=>{
+    if(typeof value!=='string'||!/^(?:0|-?[1-9][0-9]*)$/.test(value))fail();
+    const n=Number(value);
+    if(!Number.isSafeInteger(n)||n<min||n>max)fail();
+    return n;
+  };
+  const [resources,build]=children(tree,['resources','build']);
+  if(resources[2].length!==2||build[2].length!==2)fail();
+  const meshes=new Map();
+  for(const object of resources[2]){
+    const a=fields(object),id=integer(a.id,1,2147483647);
+    if(a.type!=='model'||meshes.has(id))fail();
+    const [mesh]=children(object,['mesh']);
+    const [vs,ts]=children(mesh,['vertices','triangles']);
+    if(vs[2].length<6||vs[2].length>32||ts[2].length<8||ts[2].length>60)fail();
+    const vertices=vs[2].map(node=>{
+      const a=fields(node);
+      return ['x','y','z'].map(k=>integer(a[k],-64,64));
+    });
+    if(new Set(vertices.map(p=>JSON.stringify(p))).size!==vertices.length)fail();
+    const faces=ts[2].map(node=>{
+      const a=fields(node);
+      const ids=['v1','v2','v3'].map(k=>integer(a[k],0,vertices.length-1));
+      if(new Set(ids).size!==3)fail();
+      return ids;
+    });
+    if(new Set(faces.flat()).size!==vertices.length)fail();
+    const facets=faces.map(f=>f.map(i=>vertices[i]));
+    const region=deriveSourcePrism(facets,[0,0,0]);
+    // The geometry oracle accepts both consistent windings; this narrower
+    // witness requires outward caps and positive volume.
+    for(const [a,b,c] of facets){
+      if(a[2]!==b[2]||b[2]!==c[2])continue;
+      const area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      if((a[2]===region.zRange[0]&&area>=0)||(a[2]===region.zRange[1]&&area<=0))fail();
+    }
+    if(region.zRange[0]!==0||region.zRange[1]>40)fail();
+    meshes.set(id,facets);
+  }
+  const used=new Set(),world=[],counts=[],bounds=[];
+  for(const item of build[2]){
+    const a=fields(item),id=integer(a.objectid,1,2147483647);
+    if(!meshes.has(id)||used.has(id))fail();
+    used.add(id);
+    const raw=a.transform.split(' ');
+    if(raw.length!==12||raw.slice(0,9).join(' ')!=='1 0 0 0 1 0 0 0 1')fail();
+    const anchor=raw.slice(9).map(v=>integer(v,0,256));
+    if(anchor[2]!==0)fail();
+    const facets=meshes.get(id);
+    const placed=facets.map(face=>face.map(p=>p.map((v,i)=>v+anchor[i])));
+    const points=placed.flat(),x=points.map(p=>p[0]),y=points.map(p=>p[1]);
+    const box=[Math.min(...x),Math.max(...x),Math.min(...y),Math.max(...y)];
+    if(box[0]<15||box[1]>240||box[2]<15||box[3]>240)fail();
+    bounds.push(box);counts.push(facets.length);world.push(...placed);
+  }
+  const [a,b]=bounds;
+  if(!(a[1]+10<=b[0]||b[1]+10<=a[0]||a[3]+10<=b[2]||b[3]+10<=a[2]))fail();
+  if(!Array.isArray(expectedFacets)||expectedFacets.length!==world.length||
+     JSON.stringify(world)!==JSON.stringify(expectedFacets))fail();
+  return Object.freeze({builds:2,comparedTriangles:world.length,facetCounts:Object.freeze(counts),admission:false});
+}

@@ -24,10 +24,13 @@ def mesh(oid, points, faces):
 
 
 def pentagonal_prism():
+    return convex_prism(((1,2),(13,2),(15,7),(9,12),(1,8)), 12)
+
+
+def convex_prism(ring, height):
     # Independent strictly convex CCW ring, with nonzero local origin.
-    ring = ((1,2),(13,2),(15,7),(9,12),(1,8))
     n = len(ring)
-    points = tuple((x,y,z) for z in (0,12) for x,y in ring)
+    points = tuple((x,y,z) for z in (0,height) for x,y in ring)
     faces = [(0,i+1,i) for i in range(1,n-1)]
     faces += [(n,n+i,n+i+1) for i in range(1,n-1)]
     for i in range(n):
@@ -36,10 +39,13 @@ def pentagonal_prism():
     return points, faces
 
 
-def make_file(destination, pentagon=False):
+def make_file(destination, pentagon=False, hexagon=False):
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
-    prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
+    if hexagon:
+        prism = mesh(2, *convex_prism(((-3,2),(5,-1),(12,3),(13,9),(6,14),(-2,10)), 15))
+    else:
+        prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
     model = ('<?xml version="1.0" encoding="UTF-8"?>'
              '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
              f'<resources>{cube}{prism}</resources><build>'
@@ -87,6 +93,7 @@ def repack_file(source, destination, deflate=False, xml_layout=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
@@ -94,9 +101,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.deflate or args.xml_layout) and not args.repack_source:
         parser.error('--deflate and --xml-layout require --repack-source')
+    if args.pentagon and args.hexagon:
+        parser.error('--pentagon and --hexagon are mutually exclusive')
     if args.repack_source:
-        if args.pentagon:
-            parser.error('--pentagon and --repack-source are mutually exclusive')
+        if args.pentagon or args.hexagon:
+            parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon)
+        make_file(args.output, args.pentagon, args.hexagon)
