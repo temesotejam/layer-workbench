@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {deflateRawSync} from 'node:zlib';
-import {preflight3mfZip,preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
+import {preflight3mfZip,preflight3mfZipVerified,sameStoredCoreParts} from './preflight-3mf-zip.mjs';
 
 // A deterministic stored ZIP: tests ZIP integrity, not 3MF XML semantics.
 // Deliberately use a bit-by-bit CRC implementation independent of the preflight.
@@ -232,3 +232,50 @@ try {
   globalThis.DecompressionStream=originalDecompressionStream;
 }
 console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declared expansion limits, local records, overlaps, descriptors, extras and flags');
+
+// Diagnostic only: raw ZIP identity is not necessary for identical stored
+// XML bytes, but this does not change the exact archive admission gate.
+{
+  const members=[
+    {name:'[Content_Types].xml',data:'<Types/>'},
+    {name:'_rels/.rels',data:'<Relationships/>'},
+    {name:'3D/3dmodel.model',data:'<model/>'}
+  ];
+  const source=fixture(members);
+  const repacked=fixture(members.slice().reverse());
+  // Change DOS dates in local and central records without touching payload.
+  const view=new DataView(repacked.buffer);
+  view.setUint16(12,0x5821,true);
+  const dir=view.getUint32(repacked.length-22+16,true);
+  view.setUint16(dir+14,0x5821,true);
+  const before=source.slice(), after=repacked.slice();
+  assert.notDeepEqual(source,repacked);
+  assert.equal(sameStoredCoreParts(source,repacked),true);
+  assert.equal(sameStoredCoreParts(repacked,source),true);
+  assert.deepEqual(source,before);assert.deepEqual(repacked,after);
+  for(const i of [0,1,2]){
+    const changed=members.map((m,j)=>j===i?{...m,data:m.data.replace('/', ' ')}:m);
+    assert.equal(sameStoredCoreParts(source,fixture(changed)),false);
+    const longer=members.map((m,j)=>j===i?{...m,data:m.data+' '}:m);
+    assert.equal(sameStoredCoreParts(source,fixture(longer)),false);
+  }
+  const withModel=patch=>fixture(members.map((m,i)=>i===2?{...m,...patch}:m));
+  for(const other of [
+    fixture(members.slice(1)),fixture([...members,{name:'extra.xml'}]),
+    withModel({name:'3D/3DMODEL.model'}),withModel({method:8}),
+    withModel({flags:8,descriptor:true}),withModel({external:0x10}),
+    withModel({localExtra:timestampExtra}),withModel({centralExtra:timestampExtra})
+  ]) assert.throws(()=>sameStoredCoreParts(source,other),/unsafe 3MF ZIP/);
+  const corrupt=source.slice();
+  corrupt[30+members[0].name.length]^=1;
+  assert.throws(()=>sameStoredCoreParts(source,corrupt),/unsafe 3MF ZIP/);
+  // Insert an unindexed byte before the central directory, updating its EOCD
+  // location. Ordinary preflight permits this gap; the narrow comparison does not.
+  const sv=new DataView(source.buffer), cd=sv.getUint32(source.length-22+16,true);
+  const gap=new Uint8Array(source.length+1);
+  gap.set(source.subarray(0,cd));gap.set(source.subarray(cd),cd+1);
+  new DataView(gap.buffer).setUint32(gap.length-22+16,cd+1,true);
+  assert.equal(preflight3mfZip(gap).entries,3);
+  assert.throws(()=>sameStoredCoreParts(source,gap),/unsafe 3MF ZIP/);
+  console.log('PASS: narrow stored Core part equivalence across repack, changed parts and ambiguous container rejection; exact admission unchanged');
+}
