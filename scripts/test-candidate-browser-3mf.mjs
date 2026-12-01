@@ -176,6 +176,8 @@ try {
       bounds:{min:[Math.min(...polygon.map(p=>p[0])),Math.min(...polygon.map(p=>p[1])),zRange[0]],
         max:[Math.max(...polygon.map(p=>p[0])),Math.max(...polygon.map(p=>p[1])),zRange[1]]}
     }));
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const verifiedArchive=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(archive),facets);
     const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds);
     // These controls must reject before any native session or relay allocation.
     for(const bad of [
@@ -205,7 +207,7 @@ try {
     }));
     const session=await engine.createSession();
     try{
-      await session.initProfile('project.3mf',new Uint8Array(archive));
+      await session.initProfile('project.3mf',verifiedArchive);
       await applySynthetic3mfTestProfile(session);
       const mod=session.binding.module,handle=session.live();
       const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
@@ -343,7 +345,29 @@ try {
   }
   await assert.rejects(()=>auditSource(hexBytes,hexSource.facets.slice().reverse()),
     /Unsupported or unsafe 3MF ZIP envelope/);
-  const hexWitness=await runPrismSliceWitness(Array.from(hexBytes),hexSource.facets,20);
+  const verifyCanonical=(raw,expected)=>page.evaluate(async({raw,expected})=>{
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    return Array.from(await canonicalVerifiedDirectCorePrismZip(new Uint8Array(raw),expected));
+  },{raw:Array.from(raw),expected});
+  const hexLayoutBytes=await readFile(hexLayout);
+  assert.deepEqual(Buffer.from(await verifyCanonical(hexLayoutBytes,hexSource.facets)),hexBytes,
+    'Independently reserialized compressed hexagon must reconstruct the audited stored bytes');
+  assert.deepEqual(Buffer.from(await verifyCanonical(hexBytes,hexSource.facets)),hexBytes);
+  await assert.rejects(()=>verifyCanonical(hexBytes,hexSource.facets.slice().reverse()),
+    /Unsupported or unsafe 3MF ZIP envelope/);
+  const badRoute=await rewriteHex('-route-fixed','_rels/.rels','Id="rel0"','Id="other"');
+  await assert.rejects(()=>verifyCanonical(badRoute,hexSource.facets),
+    /Unsupported or unsafe 3MF ZIP envelope/);
+  // The reference-based witness alone would accept two identically changed
+  // routing parts. The new handoff must not trust such a reference.
+  const matchedBad=await page.evaluate(async({raw,expected})=>{
+    const {auditDirectCorePrismSource}=await import('/scripts/preflight-3mf-zip.mjs');
+    return auditDirectCorePrismSource(new Uint8Array(raw),new Uint8Array(raw),expected);
+  },{raw:Array.from(badRoute),expected:hexSource.facets});
+  assert.equal(matchedBad.admission,false);
+  assert.equal(matchedBad.comparedTriangles,32);
+  const hexWitness=await runPrismSliceWitness(Array.from(hexLayoutBytes),hexSource.facets,20);
+  console.log('PASS: fixed OPC route and exact source topology verified on canonical bytes before private WASM session; compressed hexagon input normalized, changed routing and reordered facets rejected');
   assert.equal(hexWitness.baseline.changed,false);
   for(const key of ['edited','transformed','restored']){
     assert.equal(hexWitness[key].changed,true);

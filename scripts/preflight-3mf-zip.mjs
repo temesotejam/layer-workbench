@@ -396,7 +396,6 @@ export async function canonicalCoreFixtureXmlZip(bytes) {
 // the fixture digest. Routing must match the reference literally; the caller
 // supplies independent ordered world facets. Never authorizes native import.
 export async function auditDirectCorePrismSource(bytes,reference,expectedFacets) {
-  const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
   const canonical=await canonicalCompressedCoreFixtureZip(bytes);
   const pinned=await canonicalCompressedCoreFixtureZip(reference);
   const parts=storedCoreParts(canonical),refParts=storedCoreParts(pinned);
@@ -406,7 +405,44 @@ export async function auditDirectCorePrismSource(bytes,reference,expectedFacets)
     for(let j=0;j<a.end-a.start;j++)
       if(canonical[a.start+j]!==pinned[b.start+j])fail();
   }
-  const tree=coreFixtureXmlTree(canonical,parts[2]);
+  return auditCanonicalDirectCorePrism(canonical,parts[2],expectedFacets);
+}
+
+// The two literal routing parts are from the independently authored Python
+// test generator, not from caller-supplied reference bytes or upstream code.
+const DIRECT_CORE_ROUTES=Object.freeze([
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n<Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>\n</Types>",
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n<Relationship Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\" Target=\"/3D/3dmodel.model\"/>\n</Relationships>"
+]);
+
+// Test-only handoff: normalize XML and ZIP, pin OPC routing independently of
+// the input, then audit the exact bytes that the isolated harness will use.
+// This never enables the Prepare owner or authorizes arbitrary 3MF import.
+export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets) {
+  const loc=globalThis.location;
+  if(globalThis.crossOriginIsolated!==true||
+     !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
+     new URLSearchParams(loc.search).get('private3mfSlice')!=='1')
+    throw new Error('Direct Core prism verification requires isolated localhost opt-in');
+  if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>120||
+     !Array.from(expectedFacets).every(face=>Array.isArray(face)&&face.length===3&&
+       Array.from(face).every(p=>Array.isArray(p)&&p.length===3&&
+         Array.from(p).every(Number.isSafeInteger))))fail();
+  const witness=structuredClone(expectedFacets);
+  const canonical=await canonicalCoreFixtureXmlZip(bytes);
+  const parts=storedCoreParts(canonical);
+  for(let i=0;i<2;i++){
+    const part=parts[i],literal=new TextEncoder().encode(DIRECT_CORE_ROUTES[i]);
+    if(part.end-part.start!==literal.length)fail();
+    for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
+  }
+  await auditCanonicalDirectCorePrism(canonical,parts[2],witness);
+  return canonical;
+}
+
+async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets) {
+  const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
+  const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
   const children=(node,names)=>{
     if(node[2].length!==names.length||names.some((n,i)=>node[2][i][0]!==n))fail();
