@@ -344,7 +344,7 @@ try {
     const rewriteModel=(suffix,oldText,newText)=>{
       const target=layoutPath.replace(/\.3mf$/,suffix+'.3mf');
       execFileSync('python3',['-c',
-        'import sys, zipfile\\nwith zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:\\n for item in src.infolist():\\n  data=src.read(item.filename)\\n  if item.filename=="3D/3dmodel.model":\\n   old,new=sys.argv[3].encode(),sys.argv[4].encode()\\n   assert old in data\\n   data=data.replace(old,new,1)\\n  dst.writestr(item,data)',
+        'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:\n for item in src.infolist():\n  data=src.read(item.filename)\n  if item.filename=="3D/3dmodel.model":\n   old,new=sys.argv[3].encode(),sys.argv[4].encode()\n   assert old in data\n   data=data.replace(old,new,1)\n  dst.writestr(item,data)',
         layoutPath,target,oldText,newText],{stdio:'inherit'});
       return readFile(target);
     };
