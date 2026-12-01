@@ -823,12 +823,11 @@ try {
   }finally{await live.close();}
   // The exact stored fixture uses a separate explicit opt-in. Exercise the
   // real application controls without relaying any matrices from the harness.
-  // Connect the independently generated asymmetric prism to the actual
-  // Prepare owner before extending its exact-archive reslice admission.
+  // Explicitly opt in to the exact prism archive/pose gate in actual Prepare.
   // No harness-supplied transforms or native IDs enter the app.
   const prismPrepare=await browser.newPage({viewport:{width:1440,height:900}});
   try{
-    await prismPrepare.goto(base+'?engineLab=1&private3mfEdit=1',{waitUntil:'domcontentloaded'});
+    await prismPrepare.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1',{waitUntil:'domcontentloaded'});
     assert.equal(await prismPrepare.evaluate(()=>globalThis.crossOriginIsolated),true);
     await prismPrepare.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
     await prismPrepare.locator('#model-file').setInputFiles({name:'prism.3mf',
@@ -850,6 +849,21 @@ try {
     const diagnostic=prismPrepare.locator('#lab-private-status');
     const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
     await waitStatus('PASS: opened private snapshot; 20 triangles.');
+    const reslice=async()=>{
+      await prismPrepare.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.equal(evidence.printApproved,false);
+      assert.equal(evidence.deposition.length,2);
+      assert.equal(await prismPrepare.locator('#lab-download').isVisible(),false);
+      assert.equal(await prismPrepare.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),true);
+      assert.ok(Number(await prismPrepare.locator('#lab-3d-canvas').getAttribute('data-segment-count'))>0);
+      return evidence.deposition;
+    };
+    const initial=await reslice();
+    assert.deepEqual(initial,prismSliceWitness.baseline.deposition);
     await prismPrepare.locator('#object-tree [data-object-id]').nth(0).click();
     assert.ok(Math.abs(Number(await prismPrepare.locator('#transform-x').inputValue())-150)<0.01);
     await prismPrepare.locator('#transform-x').fill('175');
@@ -867,15 +881,22 @@ try {
       await prismPrepare.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
     };
     await verify(matrix(175),true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    const moved=await reslice();
+    assert.deepEqual(moved[1],initial[1]);
+    assert.equal(moved[0].layers,initial[0].layers);
     await prismPrepare.locator('#undo-viewer').click();
     await verify(matrix(150),true);
     await verify(matrix(150),false);
     assert.equal(await prismPrepare.locator('#lab-slice').isDisabled(),true);
-    assert.equal(await prismPrepare.locator('#lab-private-reslice').count(),0);
+    const restored=await reslice();
+    assert.deepEqual(restored,initial);
     await prismPrepare.locator('#lab-private-close').click();
     await waitStatus('Private session closed.');
     assert.equal(await prismPrepare.locator('#lab-private-sync').isDisabled(),true);
-    console.log('PASS: actual Prepare private prism owner opens, moves, undoes and verifies 20 facets; cube unchanged; no slice admission');
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
+    console.log('PASS: explicitly opted-in exact prism Prepare reslice before move, after move and undo; verified deposition and local 2D/3D preview, no G-code export');
   }finally{await prismPrepare.close();}
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
