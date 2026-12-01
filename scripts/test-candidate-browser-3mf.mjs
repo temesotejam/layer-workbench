@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {sameStoredCoreParts} from './preflight-3mf-zip.mjs';
 import {chromium} from 'playwright';
 import {checkBrowserMultiObject3mf} from './test-browser-3mf-multiobject.mjs';
 import {checkNativeManifestEditRoundTrip} from './test-browser-3mf-native-edit.mjs';
@@ -280,6 +282,46 @@ try {
   assert.deepEqual(pentagonWitness.restored.deposition,pentagonWitness.baseline.deposition);
   await writeFile('parity-output/private-pentagon-core-reslice.json',JSON.stringify(pentagonWitness,null,2)+'\n');
   console.log('PASS: alternate pentagonal prism/cube source facets and same-session deposition, translation, oblique affine and restoration; no G-code export');
+  // Repack actual generated Core packages with independent Python zipfile.
+  // Check different raw SHA-256, identical literal members and source facets.
+  // The alternate pentagon also exercises the complete private WASM witness;
+  // this is not authorization to open repacked archives in Prepare.
+  const repackedFixtures=[];
+  for(const [originalPath,source,faceCount] of [
+    [prismPath,prismSource,8],[pentagonPath,pentagonSource,16]
+  ]){
+    const repackedPath=originalPath.replace(/\.3mf$/,'-repacked.3mf');
+    const repackedFacetsPath=repackedPath.replace(/\.3mf$/,'-facets.json');
+    execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',originalPath,
+      '--output',repackedPath],{stdio:'inherit'});
+    const original=await readFile(originalPath), repacked=await readFile(repackedPath);
+    const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+    assert.notEqual(hash(original),hash(repacked),'Container-only repack must differ by SHA-256');
+    assert.equal(sameStoredCoreParts(original,repacked),true,'Stored Core payload bytes must match');
+    execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',repackedPath,
+      '--output',repackedFacetsPath],{stdio:'inherit'});
+    const repackedSource=JSON.parse(await readFile(repackedFacetsPath,'utf8'));
+    assert.equal(repackedSource.builds,source.builds);
+    assert.equal(repackedSource.comparedTriangles,source.comparedTriangles);
+    assert.deepEqual(repackedSource.facets,source.facets,'Independent Core source facets differ after repack');
+    repackedFixtures.push({bytes:repacked,source:repackedSource,faceCount});
+  }
+  assert.equal(sameStoredCoreParts(repackedFixtures[0].bytes,repackedFixtures[1].bytes),false,
+    'Different source geometries must not compare equal');
+  const alternateRepack=repackedFixtures[1];
+  const repackWitness=await runPrismSliceWitness(
+    Array.from(alternateRepack.bytes),alternateRepack.source.facets,alternateRepack.faceCount);
+  for(const key of ['baseline','edited','transformed','restored']){
+    assert.equal(repackWitness[key].changed,pentagonWitness[key].changed);
+    assert.deepEqual(repackWitness[key].deposition,pentagonWitness[key].deposition,
+      'Repacked pentagon deposition differs at '+key);
+    assert.equal(repackWitness[key].printApproved,false);
+  }
+  await writeFile('parity-output/private-core-repack-witness.json',JSON.stringify({
+    verifiedStoredCorePackages:2,distinctPayloadRejected:true,
+    pentagonSameSessionDeposition:repackWitness,printApproved:false
+  },null,2)+'\n');
+  console.log('PASS: actual triangle and pentagon Core ZIP repacks preserve member bytes and independent source facets; pentagon repack matches real WASM baseline, translation, affine and restore deposition; no admission or G-code export');
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
