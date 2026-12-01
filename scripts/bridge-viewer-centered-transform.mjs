@@ -1,7 +1,7 @@
 import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
-import {preflight3mfZipVerified,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
+import {preflight3mfZipVerified,canonicalCompressedCoreFixtureZip} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -255,7 +255,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
      facetGroups.reduce((n,g)=>n+g.length,0)>MAX_WORLD_FACETS||
      typeof engine?.threeMfToStl!=='function'||typeof engine?.createSession!=='function')
     throw new Error('Invalid private session input');
-  let bytes=archive.slice();
+  let bytes=new Uint8Array(archive);
   const originalBuilds=structuredClone(builds);
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
   const zip=await preflight3mfZipVerified(bytes);
@@ -273,7 +273,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     // In the explicit prism path only, discard ZIP container metadata before
     // checking the pinned digest. Both native conversion and session import
     // below receive the verified canonical bytes, never the raw repack.
-    if(prism)bytes=canonicalStoredCoreFixtureZip(bytes);
+    if(prism)bytes=await canonicalCompressedCoreFixtureZip(bytes);
     const fixture=await requireSyntheticArchive(bytes,prism);
     if(prism){
       if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
