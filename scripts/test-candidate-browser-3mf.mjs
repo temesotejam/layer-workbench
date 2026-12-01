@@ -322,6 +322,37 @@ try {
     console.log('PASS: Python DEFLATE repack reconstructs pinned STORED bytes in Node and isolated Chrome ('+faceCount+' prism facets)');
     execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',repackedPath,
       '--output',repackedFacetsPath],{stdio:'inherit'});
+    // Diagnostic only: independently reserialize Core XML. The actual owner
+    // still requires the original byte-level digest; do not broaden admission.
+    const layoutPath=originalPath.replace(/\.3mf$/,'-xml-layout.3mf');
+    const layoutFacetsPath=layoutPath.replace(/\.3mf$/,'-facets.json');
+    execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',originalPath,
+      '--deflate','--xml-layout','--output',layoutPath],{stdio:'inherit'});
+    const layout=await readFile(layoutPath);
+    assert.notEqual(hash(await canonicalCompressedCoreFixtureZip(layout)),hash(original),
+      'Reserialized XML must not pass the existing canonical archive digest');
+    execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',layoutPath,
+      '--output',layoutFacetsPath],{stdio:'inherit'});
+    const layoutSource=JSON.parse(await readFile(layoutFacetsPath,'utf8'));
+    assert.deepEqual(layoutSource.facets,source.facets,'Independent XML reserialization changed source facets');
+    const xmlLayoutEqual=(a,b)=>page.evaluate(async({a,b})=>{
+      const {sameCoreFixtureXmlLayout}=await import('/scripts/preflight-3mf-zip.mjs');
+      return sameCoreFixtureXmlLayout(new Uint8Array(a),new Uint8Array(b));
+    },{a:Array.from(a),b:Array.from(b)});
+    assert.equal(await xmlLayoutEqual(original,layout),true);
+    // Negative controls: alter only a build transform; introduce a DTD.
+    const rewriteModel=(suffix,oldText,newText)=>{
+      const target=layoutPath.replace(/\.3mf$/,suffix+'.3mf');
+      execFileSync('python3',['-c',
+        'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:\n for item in src.infolist():\n  data=src.read(item.filename)\n  if item.filename=="3D/3dmodel.model":\n   old,new=sys.argv[3].encode(),sys.argv[4].encode()\n   assert old in data\n   data=data.replace(old,new,1)\n  dst.writestr(item,data)',
+        layoutPath,target,oldText,newText],{stdio:'inherit'});
+      return readFile(target);
+    };
+    const moved=await rewriteModel('-moved','150 90 0','151 90 0');
+    assert.equal(await xmlLayoutEqual(original,moved),false,'Changed build transform must not compare equal');
+    const dtd=await rewriteModel('-dtd','<model','<!DOCTYPE model><model');
+    await assert.rejects(()=>xmlLayoutEqual(original,dtd),/Unsupported or unsafe 3MF ZIP envelope/);
+    console.log('PASS: browser Core XML layout witness ignores indentation and attribute ordering, not placement or DTD; no admission change');
     const repackedSource=JSON.parse(await readFile(repackedFacetsPath,'utf8'));
     assert.equal(repackedSource.builds,source.builds);
     assert.equal(repackedSource.comparedTriangles,source.comparedTriangles);

@@ -304,3 +304,55 @@ async function readVerifiedDeflate(bytes,member,collect) {
     }
     return output;
 }
+
+
+// Browser-only diagnostic witness for the small direct Core fixture dialect.
+// OPC routing parts must stay byte-identical. Only model element layout and
+// attribute order are ignored; child order and parsed attribute values are not.
+// This does NOT authorize import, canonical XML, general 3MF or native parity.
+export async function sameCoreFixtureXmlLayout(a,b) {
+  const left=await canonicalCompressedCoreFixtureZip(a);
+  const right=await canonicalCompressedCoreFixtureZip(b);
+  const partsA=storedCoreParts(left),partsB=storedCoreParts(right);
+  for(let i=0;i<2;i++){
+    const x=partsA[i],y=partsB[i];
+    if(x.end-x.start!==y.end-y.start)return false;
+    for(let j=0;j<x.end-x.start;j++)if(left[x.start+j]!==right[y.start+j])return false;
+  }
+  const signature=(bytes,part)=>{
+    if(typeof DOMParser!=='function')fail();
+    let xml;
+    try{xml=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(part.start,part.end));}
+    catch{fail();}
+    // No DTD, entities, comments, CDATA, processing instructions or BOM.
+    // Only the generator's fixed declaration (or none) is accepted.
+    xml=xml.replace(/^<\?xml version="1\.0" encoding="UTF-8"\?>/,'');
+    if(/[^\x09\x0a\x0d\x20-\x7e]|<!|<\?|&/.test(xml))fail();
+    const ns='http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
+    const doc=new DOMParser().parseFromString(xml,'application/xml');
+    const attrs={model:['unit','xmlns'],resources:[],object:['id','type'],mesh:[],
+      vertices:[],vertex:['x','y','z'],triangles:[],triangle:['v1','v2','v3'],
+      build:[],item:['objectid','transform']};
+    const children={model:['resources','build'],resources:['object'],object:['mesh'],
+      mesh:['vertices','triangles'],vertices:['vertex'],triangles:['triangle'],build:['item'],
+      vertex:[],triangle:[],item:[]};
+    const visit=(node,depth)=>{
+      const name=node.localName;
+      if(depth>6||node.namespaceURI!==ns||node.prefix||
+        !Object.hasOwn(attrs,name))fail();
+      const actual=Array.from(node.attributes,a=>[a.name,a.value]).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);
+      if(JSON.stringify(actual.map(a=>a[0]))!==JSON.stringify([...attrs[name]].sort()))fail();
+      if(name==='model'&&(node.getAttribute('xmlns')!==ns||node.getAttribute('unit')!=='millimeter'))fail();
+      const nested=[];
+      for(const child of node.childNodes){
+        if(child.nodeType===3&&/^[\x09\x0a\x0d ]*$/.test(child.nodeValue))continue;
+        if(child.nodeType!==1||!children[name].includes(child.localName))fail();
+        nested.push(visit(child,depth+1));
+      }
+      return [name,actual,nested];
+    };
+    if(doc.documentElement?.localName!=='model'||doc.childNodes.length!==1)fail();
+    return JSON.stringify(visit(doc.documentElement,0));
+  };
+  return signature(left,partsA[2])===signature(right,partsB[2]);
+}

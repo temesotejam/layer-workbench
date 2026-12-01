@@ -85,6 +85,7 @@ jobs:
           test "${actual}" = "d13eb0a9cd618ed080ab6b82c64c0a60c4501aac91e88d5ac2c3b526fb141a7c"
           chmod +x "${RUNNER_TEMP}/${asset}"
       - name: Install the host libraries required by the official AppImage
+        timeout-minutes: 13
         shell: bash
         run: |
           set -euo pipefail
@@ -99,9 +100,18 @@ jobs:
               echo "Switched regional EC2 archive mirror to standard Ubuntu archive in ${source}"
             fi
           done
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-            libopengl0 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libglu1-mesa
+          # Avoid a full index refresh on every hosted runner. Download first
+          # (no dpkg changes) with a wall-clock bound; refresh signed indexes
+          # only if the preinstalled lists are absent/stale or a fetch fails.
+          packages=(libopengl0 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libglu1-mesa)
+          opts=(-o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if ! sudo timeout --kill-after=10s 180s apt-get "${opts[@]}" install -y --download-only --no-install-recommends "${packages[@]}"; then
+            echo "::warning::Initial dependency download failed or timed out; refreshing signed Ubuntu indexes"
+            sudo timeout --kill-after=10s 240s apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+            sudo timeout --kill-after=10s 240s apt-get "${opts[@]}" install -y --download-only --no-install-recommends "${packages[@]}"
+          fi
+          # No network access during dpkg installation; missing archives fail.
+          sudo DEBIAN_FRONTEND=noninteractive apt-get "${opts[@]}" install -y --no-download --no-install-recommends "${packages[@]}"
       - name: Prepare pinned full native v2.5.0 machine, process and filament presets
         shell: bash
         run: |
