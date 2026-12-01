@@ -176,22 +176,60 @@ export function preflight3mfZip(bytes, deflatedMembers=null) {
 // STORED synthetic Core packages, independent of ZIP entry order/timestamps.
 // Not XML semantic equality or authorization to pass either archive to WASM.
 // No member data or names escape; existing exact archive admission is unchanged.
+const STORED_CORE_NAMES=['[Content_Types].xml','_rels/.rels','3D/3dmodel.model'];
+function storedCoreParts(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
+  const members=[];
+  const summary=scan3mfZip(bytes,null,members);
+  if (summary.entries!==STORED_CORE_NAMES.length ||
+      !STORED_CORE_NAMES.every(n=>members.some(m=>m.name===n))) fail();
+  return STORED_CORE_NAMES.map(n=>members.find(m=>m.name===n));
+}
 export function sameStoredCoreParts(a,b) {
-  const names=['[Content_Types].xml','_rels/.rels','3D/3dmodel.model'];
-  function parts(bytes) {
-    if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
-    const members=[];
-    const summary=scan3mfZip(bytes,null,members);
-    if (summary.entries!==names.length || !names.every(n=>members.some(m=>m.name===n))) fail();
-    return names.map(n=>members.find(m=>m.name===n));
-  }
-  const left=parts(a),right=parts(b);
+  const left=storedCoreParts(a),right=storedCoreParts(b);
   return left.every((m,i)=>{
     const n=right[i], length=m.end-m.start;
     if (length!==n.end-n.start) return false;
     for (let j=0;j<length;j++) if (a[m.start+j]!==b[n.start+j]) return false;
     return true;
   });
+}
+
+// Test-only deterministic STORED fixture reconstruction. Discard container
+// metadata completely, rather than trusting another parser to interpret it.
+// Match the independent Python fixture generator's fixed ZIP32 headers.
+// This is NOT authorization; a future caller must pin the canonical hash
+// and pass ONLY verified canonical bytes (never the raw repack) to WASM.
+export function canonicalStoredCoreFixtureZip(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
+  const source=bytes.slice();
+  const parts=storedCoreParts(source).map(m=>({
+    name:new TextEncoder().encode(m.name),
+    data:source.subarray(m.start,m.end),
+    crc:crc32Stored(source,m.start,m.end)
+  }));
+  const localSize=parts.reduce((n,p)=>n+30+p.name.length+p.data.length,0);
+  const centralSize=parts.reduce((n,p)=>n+46+p.name.length,0);
+  const out=new Uint8Array(localSize+centralSize+22);
+  const v=new DataView(out.buffer);
+  const u16=(p,n)=>v.setUint16(p,n,true),u32=(p,n)=>v.setUint32(p,n,true);
+  let local=0,central=localSize;
+  for(const {name,data,crc} of parts){
+    // All reserved/unused fields remain zero, ASCII names, method STORED.
+    u32(local,0x04034b50);u16(local+4,20);u16(local+12,0x5021);
+    u32(local+14,crc);u32(local+18,data.length);u32(local+22,data.length);
+    u16(local+26,name.length);
+    out.set(name,local+30);out.set(data,local+30+name.length);
+    u32(central,0x02014b50);u16(central+4,0x0314);u16(central+6,20);
+    u16(central+14,0x5021);u32(central+16,crc);
+    u32(central+20,data.length);u32(central+24,data.length);
+    u16(central+28,name.length);u32(central+38,0x01800000);
+    u32(central+42,local);out.set(name,central+46);
+    local+=30+name.length+data.length;central+=46+name.length;
+  }
+  u32(central,0x06054b50);u16(central+8,parts.length);u16(central+10,parts.length);
+  u32(central+12,centralSize);u32(central+16,localSize);
+  return out;
 }
 
 // Call this (not just the synchronous envelope check) before passing an

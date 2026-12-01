@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {sameStoredCoreParts} from './preflight-3mf-zip.mjs';
+import {sameStoredCoreParts,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
 import {chromium} from 'playwright';
 import {checkBrowserMultiObject3mf} from './test-browser-3mf-multiobject.mjs';
 import {checkNativeManifestEditRoundTrip} from './test-browser-3mf-native-edit.mjs';
@@ -284,7 +284,7 @@ try {
   console.log('PASS: alternate pentagonal prism/cube source facets and same-session deposition, translation, oblique affine and restoration; no G-code export');
   // Repack actual generated Core packages with independent Python zipfile.
   // Check different raw SHA-256, identical literal members and source facets.
-  // The alternate pentagon also exercises the complete private WASM witness;
+  // Both prisms exercise the complete private WASM witness and canonical bytes;
   // this is not authorization to open repacked archives in Prepare.
   const repackedFixtures=[];
   for(const [originalPath,source,faceCount] of [
@@ -298,6 +298,13 @@ try {
     const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
     assert.notEqual(hash(original),hash(repacked),'Container-only repack must differ by SHA-256');
     assert.equal(sameStoredCoreParts(original,repacked),true,'Stored Core payload bytes must match');
+    const canonical=canonicalStoredCoreFixtureZip(repacked);
+    assert.deepEqual(Buffer.from(canonical),original,'Reconstruction must reproduce independent Python archive exactly');
+    const expectedHash=faceCount===8
+      ?'1e329a2ad5393d56527f487a80e72ed0718ed5defbb62c3960632275f0d89981'
+      :'e7ea138342bcf7a796630a256267b6619a7dfbfd7f71805204ff217a527e6ca5';
+    assert.equal(hash(canonical),expectedHash,'Reconstruction must match existing exact admission hash');
+    assert.deepEqual(canonicalStoredCoreFixtureZip(canonical),canonical);
     execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',repackedPath,
       '--output',repackedFacetsPath],{stdio:'inherit'});
     const repackedSource=JSON.parse(await readFile(repackedFacetsPath,'utf8'));
@@ -308,6 +315,15 @@ try {
   }
   assert.equal(sameStoredCoreParts(repackedFixtures[0].bytes,repackedFixtures[1].bytes),false,
     'Different source geometries must not compare equal');
+  const triangleRepack=repackedFixtures[0];
+  const triangleRepackWitness=await runPrismSliceWitness(
+    Array.from(triangleRepack.bytes),triangleRepack.source.facets,triangleRepack.faceCount);
+  for(const key of ['baseline','edited','transformed','restored']){
+    assert.equal(triangleRepackWitness[key].changed,prismSliceWitness[key].changed);
+    assert.deepEqual(triangleRepackWitness[key].deposition,prismSliceWitness[key].deposition,
+      'Repacked triangular prism deposition differs at '+key);
+    assert.equal(triangleRepackWitness[key].printApproved,false);
+  }
   const alternateRepack=repackedFixtures[1];
   const repackWitness=await runPrismSliceWitness(
     Array.from(alternateRepack.bytes),alternateRepack.source.facets,alternateRepack.faceCount);
@@ -319,9 +335,10 @@ try {
   }
   await writeFile('parity-output/private-core-repack-witness.json',JSON.stringify({
     verifiedStoredCorePackages:2,distinctPayloadRejected:true,
+    canonicalPinnedArchiveMatches:2,triangleSameSessionDeposition:triangleRepackWitness,
     pentagonSameSessionDeposition:repackWitness,printApproved:false
   },null,2)+'\n');
-  console.log('PASS: actual triangle and pentagon Core ZIP repacks preserve member bytes and independent source facets; pentagon repack matches real WASM baseline, translation, affine and restore deposition; no admission or G-code export');
+  console.log('PASS: actual triangle and pentagon Core ZIP repacks preserve member bytes and independent source facets; both repacks match pinned canonical archives and real WASM baseline, translation, affine and restore deposition; no admission or G-code export');
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
