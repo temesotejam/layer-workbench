@@ -55,9 +55,34 @@ def make_file(destination, pentagon=False):
             archive.writestr(info, data.encode("utf-8"))
 
 
+def repack_file(source, destination):
+    """Test-only: preserve literal Core parts while changing ZIP order/date."""
+    if source.resolve() == destination.resolve():
+        raise ValueError("repack requires a separate destination")
+    expected = {"[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"}
+    with ZipFile(source, "r") as original:
+        names = original.namelist()
+        if len(names) != 3 or set(names) != expected or original.testzip() is not None:
+            raise ValueError("unexpected synthetic Core package")
+        parts = [(name, original.read(name)) for name in reversed(names)]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(destination, "w", compression=ZIP_STORED) as archive:
+        for name, data in parts:
+            info = ZipInfo(name, (2024, 2, 3, 4, 5, 6))
+            info.compress_type = ZIP_STORED
+            info.create_system = 3
+            archive.writestr(info, data)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
+    parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     args = parser.parse_args()
-    make_file(args.output, args.pentagon)
+    if args.repack_source:
+        if args.pentagon:
+            parser.error('--pentagon and --repack-source are mutually exclusive')
+        repack_file(args.repack_source, args.output)
+    else:
+        make_file(args.output, args.pentagon)
