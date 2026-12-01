@@ -346,3 +346,13 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   } finally { globalThis.DecompressionStream=saved; }
   console.log('PASS: bounded compressed Core canonical witness; exact Prepare admission unchanged');
 }
+
+ 
+// No browser or opt-in in Node: this handoff must fail before processing
+// even an otherwise valid archive or returning reconstructed bytes.
+{
+  const {canonicalVerifiedDirectCorePrismZip}=await import('./preflight-3mf-zip.mjs');
+  await assert.rejects(canonicalVerifiedDirectCorePrismZip(fixture(),[]),
+    /requires isolated localhost opt-in/);
+  console.log('PASS: canonical direct Core handoff unavailable outside isolated localhost opt-in');
+}
