@@ -271,7 +271,8 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
        !same(next[1].matrix,original[1]))fail();
     const m=next[0].matrix;
     if(allowEdited!==true&&!same(m,original[0]))fail();
-    if(!integralAnchor(m))fail();
+    // Source anchors remain integral; edited anchors may be fractional.
+    if(!anchor(m).slice(0,2).every(v=>v>=15&&v<=240))fail();
     const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
     if([sx,sy,sz].some(v=>v<0.75-eps||v>1.5+eps))fail();
     // Recover the continuous Z angle, but still require a positive Rz*S
