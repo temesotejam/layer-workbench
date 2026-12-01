@@ -1000,6 +1000,77 @@ try {
     assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
     console.log('PASS: explicitly opted-in exact prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
   }finally{await prismPrepare.close();}
+  // Real application owner with the alternate exact stored fixture. Compare
+  // against the independent same-session witness above, without passing IDs
+  // or transforms to the owner. Only the three validated poses are admitted.
+  const pentagonPrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    const ui=pentagonPrepare;
+    await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1',{waitUntil:'domcontentloaded'});
+    assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
+    await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:await readFile(pentagonPath)});
+    await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2]);
+    for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+      await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+    await ui.locator('#lab-load').click();
+    await ui.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    const diagnostic=ui.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('PASS: opened private snapshot; 28 triangles.');
+    const slice=async expected=>{
+      await ui.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.equal(evidence.printApproved,false);
+      assert.deepEqual(evidence.deposition,expected);
+      assert.equal(await ui.locator('#lab-download').isVisible(),false);
+      assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
+    };
+    const sync=async()=>{
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+      assert.deepEqual((await snapshot())[1],before[1]);
+      await ui.locator('#lab-private-sync').click();
+      await waitStatus('PASS: edited private snapshot; 28 triangles.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    const edit=async(fields)=>{
+      for(const [id,value] of fields){
+        await ui.locator('#'+id).fill(value);
+        await ui.locator('#'+id).press('Tab');
+      }
+      await sync();
+    };
+    await slice(pentagonWitness.baseline.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(0).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    await edit([['transform-x','175'],['transform-y','105']]);
+    await slice(pentagonWitness.edited.deposition);
+    await edit([['transform-x','195'],['transform-y','130'],['transform-sx','1.5'],
+      ['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']]);
+    await slice(pentagonWitness.transformed.deposition);
+    for(let i=0;i<8;i++)await ui.locator('#undo-viewer').click();
+    await sync();
+    const restored=await snapshot();
+    assert.ok(restored[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
+    await slice(pentagonWitness.restored.deposition);
+    // A valid edit is not automatically a permitted synthetic slice pose.
+    await edit([['transform-x','176']]);
+    await ui.locator('#lab-private-reslice').click();
+    await waitStatus('FAILED: private session closed; viewport was not changed.');
+    assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+    console.log('PASS: exact pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
+  }finally{await pentagonPrepare.close();}
+
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     await reslicePage.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession,requirePrismRegions} from './bridge-viewer-centered-transform.mjs';
+import {bridgeViewerCenteredTransform,auditViewerCenteredCandidates,resolveViewerCandidateInstanceIds,createPrivateViewerEditRelay,openPrivateViewerEditSession,requirePrismRegions,requirePentagonRegions} from './bridge-viewer-centered-transform.mjs';
 function runBridgeTests(bridge,assert){
   // Local box center (2,-3,4), viewport offset (-128,-128,0).
   // Deliberately nonuniform and asymmetric; expected matrices computed by hand.
@@ -259,4 +259,27 @@ function mesh(poly,z0,z1,anchor){
      assert.throws(()=>deriveSourcePrism(bad,anchor));
  }
  console.log('PASS: source-derived convex prism rings, arbitrary dimensions and anchor, consistent winding, missing/duplicate/distorted face rejection');
+}
+
+// Alternate exact fixture: no blanket promotion to triangle pose family.
+{
+ const base={matrix:prismAt(150,90)}, moved={matrix:prismAt(175,105)};
+ const fixed=prismFixed, affine=prismOblique;
+ const original=requirePentagonRegions([base,fixed],false);
+ assert.deepEqual(original[0].x,[151,165]);
+ assert.deepEqual(original[0].y,[92,102]);
+ assert.deepEqual(original[0].z,[0,12]);
+ const translated=requirePentagonRegions([moved,fixed],true);
+ assert.deepEqual(translated[0].x,[176,190]);
+ assert.deepEqual(translated[0].y,[107,117]);
+ const transformed=requirePentagonRegions([affine,fixed],true);
+ assert.ok(Math.abs(transformed[0].z[1]-9.6)<1e-8);
+ assert.deepEqual(transformed[1],original[1]);
+ for(const target of [moved,affine])assert.throws(()=>requirePentagonRegions([target,fixed],false));
+ for(const target of [{matrix:prismAt(175,90)},{matrix:prismAt(190,115)},
+   {matrix:prismScaled(175,105,1.25,1,1)},quarter])
+   assert.throws(()=>requirePentagonRegions([target,fixed],true));
+ assert.throws(()=>requirePentagonRegions([base,{matrix:prismAt(91,90)}],true));
+ assert.throws(()=>requirePentagonRegions([fixed,base],true));
+ console.log('PASS: exact pentagon pose admission, independent bounds, unchanged sibling and unverified pose rejection');
 }
