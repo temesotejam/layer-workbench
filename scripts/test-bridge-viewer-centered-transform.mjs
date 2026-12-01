@@ -186,4 +186,19 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
  }
  const raised=prismAt(190,115);raised[14]=0.2;
  assert.throws(()=>requirePrismRegions([{matrix:raised},prismFixed],true));
- console.log('PASS: exact prism pose admission, bounded integer XY translation, oblique height, fixed sibling and malformed/off-pose rejection');
+ // Independent diagonal scale bounds for the nonzero-origin triangle.
+ const prismScaled=(x,y,sx,sy,sz)=>[sx,0,0,0,0,sy,0,0,0,0,sz,0,x-128,y-128,0,1];
+ for(const [x,y,sx,sy,sz] of [[190,115,1.25,0.75,1.25],[135,30,0.75,0.75,0.75],[215,215,1.5,1.5,1.5]]){
+   const scaled={matrix:prismScaled(x,y,sx,sy,sz)};
+   const [target,fixed]=requirePrismRegions([scaled,prismFixed],true);
+   assert.deepEqual(target.x,[x+2*sx,x+12*sx]);
+   assert.deepEqual(target.y,[y+sy,y+7*sy]);
+   assert.deepEqual(target.z,[0,10*sz]);
+   assert.deepEqual(fixed.x,[90,110]);
+   assert.throws(()=>requirePrismRegions([scaled,prismFixed],false));
+ }
+ for(const [i,v] of [[0,0.5],[5,1.75],[10,0],[0,-1],[5,1.1],[4,0.1],[2,0.1],[14,0.2],[12,87.1]]){
+   const invalid=prismScaled(190,115,1.25,0.75,1.25);invalid[i]=v;
+   assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
+ }
+ console.log('PASS: exact prism pose admission, bounded XY and diagonal scales, oblique height, fixed sibling and malformed/off-pose rejection');

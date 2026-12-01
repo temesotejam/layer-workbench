@@ -907,6 +907,25 @@ try {
     for(let i=0;i<2;i++)await prismPrepare.locator('#undo-viewer').click();
     await verify(matrix(150),true);
     assert.deepEqual(await reslice(),initial);
+    // Bounded diagonal scale at a different anchor, using actual numeric
+    // controls, independently expected geometry and vertical layer bounds.
+    for(const [id,value] of [['transform-x','190'],['transform-y','115'],
+      ['transform-sx','1.25'],['transform-sy','0.75'],['transform-sz','1.25']]){
+      await prismPrepare.locator('#'+id).fill(value);
+      await prismPrepare.locator('#'+id).press('Tab');
+    }
+    const diagonal=[1.25,0,0,0,0,0.75,0,0,0,0,1.25,0,62,-13,0,1];
+    await verify(diagonal,true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
+    const scaled=await reslice();
+    assert.ok(scaled[0].layers>initial[0].layers);
+    assert.ok(scaled[0].zBoundsMm[1]>=11.9&&scaled[0].zBoundsMm[1]<=12.75);
+    assert.deepEqual(scaled[1],initial[1]);
+    for(let i=0;i<5;i++)await prismPrepare.locator('#undo-viewer').click();
+    await verify(matrix(150),true);
+    assert.deepEqual(await reslice(),initial);
+    console.log('PASS: exact prism Prepare independent XYZ scales at a different anchor, height witness, fixed sibling and Undo');
     // Exercise the independently verified non-cube affine pose through
     // actual numeric Prepare inputs. Do not slice intermediate poses.
     for(const [id,value] of [['transform-x','195'],['transform-y','130'],
