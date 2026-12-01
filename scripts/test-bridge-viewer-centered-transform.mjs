@@ -171,4 +171,19 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
  assert.throws(()=>requirePrismRegions([{matrix:missing},prismFixed],true));
  assert.throws(()=>requirePrismRegions([prismFixed,prismOblique],true));
  assert.throws(()=>requirePrismRegions([prismOblique,{matrix:prismAt(91,90)}],true));
- console.log('PASS: exact prism pose admission, oblique height, fixed sibling and malformed/off-pose rejection');
+ // Independently computed bounds of the nonzero-origin source triangle.
+ for(const [x,y] of [[190,115],[135,30],[215,215]]){
+   const translated={matrix:prismAt(x,y)};
+   const [region,fixed]=requirePrismRegions([translated,prismFixed],true);
+   assert.deepEqual(region.x,[x+2,x+12]);
+   assert.deepEqual(region.y,[y+1,y+7]);
+   assert.deepEqual(region.z,[0,10]);
+   assert.deepEqual(fixed.x,[90,110]);
+   assert.throws(()=>requirePrismRegions([translated,prismFixed],false));
+ }
+ for(const [x,y] of [[134,90],[216,90],[150,29],[150,216],[190.1,115],[190,115.1]]){
+   assert.throws(()=>requirePrismRegions([{matrix:prismAt(x,y)},prismFixed],true));
+ }
+ const raised=prismAt(190,115);raised[14]=0.2;
+ assert.throws(()=>requirePrismRegions([{matrix:raised},prismFixed],true));
+ console.log('PASS: exact prism pose admission, bounded integer XY translation, oblique height, fixed sibling and malformed/off-pose rejection');
