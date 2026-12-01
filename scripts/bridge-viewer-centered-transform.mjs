@@ -1,7 +1,7 @@
-import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism} from './synthetic-3mf-pose.mjs';
+import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism,createBoundedDirectPrismPoseWitness} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
-import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip} from './preflight-3mf-zip.mjs';
+import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip,canonicalVerifiedDirectCorePrismZip} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -261,26 +261,36 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const zip=await preflight3mfZipVerified(bytes);
   // Only the exact independently generated fixture payload may enter the
   // synthetic slicing path. This is not a general archive/profile validator.
-  let synthetic=null,prism=false,prismRegions=null;
+  let synthetic=null,prism=false,prismRegions=null,directPrism=false;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
     prism=params.get('privatePrismSlice')==='1';
+    directPrism=params.get('privateDirectPrismSlice')==='1';
+    if(directPrism&&!prism)throw new Error('Direct prism requires explicit prism opt-in');
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
-       (prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
+       (directPrism?groups.some(g=>g.length<8||g.length>60):
+         prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
     // Only in the explicit browser prism path, rebuild bounded ZIP and
     // restricted model XML before checking the unchanged pinned digests.
     // Both native methods receive exact verified fixture bytes, never input XML.
-    if(prism)bytes=await canonicalCoreFixtureXmlZip(bytes);
-    const fixture=await requireSyntheticArchive(bytes,prism);
-    if(prism){
-      if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
-      prismRegions=fixture==='pentagon'?requirePentagonRegions:requirePrismRegions;
-      prismRegions=createSourcePrismRegionWitness(groups,originalBuilds,prismRegions);
+    if(directPrism){
+      // Separate explicit experiment; the legacy digest gates are unchanged.
+      // Verify the exact canonical archive against the original viewer facets
+      // and bind the bounded pose oracle before either native call.
+      bytes=await canonicalVerifiedDirectCorePrismZip(bytes,originalFacets);
+      prismRegions=createBoundedDirectPrismPoseWitness(groups,originalBuilds);
+    }else{
+      if(prism)bytes=await canonicalCoreFixtureXmlZip(bytes);
+      const fixture=await requireSyntheticArchive(bytes,prism);
+      if(prism){
+        if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
+        prismRegions=fixture==='pentagon'?requirePentagonRegions:requirePrismRegions;
+        prismRegions=createSourcePrismRegionWitness(groups,originalBuilds,prismRegions);
+      }else requireSyntheticPose(originalBuilds,false);
     }
-    else requireSyntheticPose(originalBuilds,false);
     synthetic=await import('./diagnose-in-session-3mf-reslice.mjs');
   }
   const initial=await engine.threeMfToStl(bytes);
@@ -324,6 +334,9 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         if(!Array.isArray(expectedFacets)||expectedFacets.length!==originalFacets.length)
           throw new Error('Missing or changed geometry witness');
         const witness=structuredClone(expectedFacets);
+        // In the direct-prism experiment reject out-of-scope poses before
+        // any native edit. Own the matrices across asynchronous readback.
+        if(directPrism){next=structuredClone(next);prismRegions(next,true);}
         const result=await relay.sync(next,{requireUnchanged});
         if(result.changed) {
           const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
