@@ -1004,6 +1004,8 @@ try {
     const negativeCases=[
       [controls.moved,'Synthetic reslice requires the exact stored prism fixture'],
       [controls.changedVertex,'Synthetic reslice requires the exact stored prism fixture'],
+      [await canonicalCompressedCoreFixtureZip(controls.moved),'Synthetic reslice requires the exact stored prism fixture'],
+      [await canonicalCompressedCoreFixtureZip(controls.changedVertex),'Synthetic reslice requires the exact stored prism fixture'],
       [controls.dtd,'Unsupported or unsafe 3MF ZIP envelope.'],
       [controls.unknown,'Unsupported or unsafe 3MF ZIP envelope.']
     ];
