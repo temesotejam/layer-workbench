@@ -358,8 +358,9 @@ function coreFixtureXmlTree(bytes,part) {
     return visit(doc.documentElement,0);
 }
 
-// Test-only witness: reconstruct the exact generator layout without copying
-// any raw XML markup. The existing owner digest gate is NOT widened.
+// Restricted browser-only reconstruction of the exact generator layout.
+// Not an admission validator: the isolated prism owner must separately match
+// the pinned archive digest and verify original geometry and pose.
 export async function canonicalCoreFixtureXmlZip(bytes) {
   const canonical=await canonicalCompressedCoreFixtureZip(bytes);
   const members=storedCoreParts(canonical);
