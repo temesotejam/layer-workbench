@@ -233,3 +233,30 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
  const a=Math.PI/12;
  assert.throws(()=>requirePrismRegions([{matrix:[Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,62,-13,0,1]},prismFixed],true));
  console.log('PASS: exact prism pose admission, bounded XY/XYZ scales and Z rotation, bed/sibling margins and malformed/off-pose rejection');
+
+// Source-derived geometry: independent topology and nonzero source anchor.
+const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
+function mesh(poly,z0,z1,anchor){
+  const n=poly.length, p=(i,h)=>[poly[i][0]+anchor[0],poly[i][1]+anchor[1],h+anchor[2]];
+  let faces=[];
+  for(let i=1;i<n-1;i++){faces.push([p(0,z0),p(i+1,z0),p(i,z0)],[p(0,z1),p(i,z1),p(i+1,z1)]);}
+  for(let i=0;i<n;i++){let j=(i+1)%n;faces.push([p(i,z0),p(j,z0),p(j,z1)],[p(i,z0),p(j,z1),p(i,z1)]);}
+  return faces;
+}
+{
+ const anchor=[170,55,3];
+ for(const polygon of [[[2,1],[12,1],[2,7]],[[-3,-2],[5,-2],[5,4],[-3,4]],[[0,0],[4,0],[6,3],[3,6],[-1,3]]]){
+   const faces=mesh(polygon,2,9,anchor),before=JSON.stringify(faces);
+   const d=deriveSourcePrism(faces,anchor);
+   assert.deepEqual(d.zRange,[2,9]);
+   assert.equal(d.polygon.length,polygon.length);
+   for(const p of polygon)assert.ok(d.polygon.some(q=>JSON.stringify(q)===JSON.stringify(p)));
+   assert.deepEqual(deriveSourcePrism(faces.slice().reverse().map(f=>f.slice().reverse()),anchor),d);
+   assert.equal(JSON.stringify(faces),before);
+   for(const bad of [faces.slice(1),[...faces.slice(0,-1),faces[0]],
+      faces.map((f,i)=>i===0?f.slice().reverse():f),
+      faces.map((f,i)=>i===0?f.map((p,j)=>j===0?[p[0]+.1,p[1],p[2]]:p):f)])
+     assert.throws(()=>deriveSourcePrism(bad,anchor));
+ }
+ console.log('PASS: source-derived convex prism rings, arbitrary dimensions and anchor, consistent winding, missing/duplicate/distorted face rejection');
+}

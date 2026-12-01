@@ -176,3 +176,66 @@ export function syntheticPoseFootprint(name) {
   const {x,y}=projectSyntheticPose(name);
   return {x,y,region:isBoundedSyntheticTranslation(name)?'translated':x[0]>=179?'moved':'original'};
 }
+
+// Derive a bounded prism oracle from independently authored world facets at a
+// known translation-only source anchor. Not a general 3MF admission gate.
+export function deriveSourcePrism(facets,anchor){
+  // Strict test-only recognition: exactly two congruent convex vertex rings,
+  // no welding, no Steiner points, no holes, closed consistently wound faces.
+  const fail=()=>{throw new Error('Unsupported source upright prism topology');};
+  const finite=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=100000;
+  const point=p=>Array.isArray(p)&&p.length===3&&Array.from(p).every(finite);
+  if(!point(anchor)||!Array.isArray(facets)||facets.length<8||facets.length>60||
+     !Array.from(facets).every(f=>Array.isArray(f)&&f.length===3&&Array.from(f).every(point)))fail();
+  const local=facets.map(f=>f.map(p=>p.map((v,i)=>v-anchor[i])));
+  const z=[...new Set(local.flat().map(p=>p[2]))].sort((a,b)=>a-b);
+  if(z.length!==2||z[1]-z[0]<=1e-8)fail();
+  const key=p=>JSON.stringify(p.slice(0,2));
+  const rings=z.map(h=>new Map(local.flat().filter(p=>p[2]===h).map(p=>[key(p),p.slice(0,2)])));
+  const n=rings[0].size;
+  if(n<3||n>16||rings[1].size!==n||[...rings[0].keys()].some(k=>!rings[1].has(k))||facets.length!==4*n-4)fail();
+  const polygon=[...rings[0].values()];
+  const center=[0,1].map(i=>polygon.reduce((s,p)=>s+p[i],0)/n);
+  polygon.sort((a,b)=>Math.atan2(a[1]-center[1],a[0]-center[0])-Math.atan2(b[1]-center[1],b[0]-center[0]));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    if(j===i||j===(i+1)%n)continue;
+    if(cross(polygon[i],polygon[(i+1)%n],polygon[j])<=1e-8)fail();
+  }
+  const indices=new Map(polygon.map((p,i)=>[key(p),i]));
+  const edges=new Map(),seen=new Set(),caps=[[],[]],sides=Array.from({length:n},()=>[]);
+  for(const f of local){
+    const ids=f.map(p=>indices.get(key(p))+n*z.indexOf(p[2]));
+    if(new Set(ids).size!==3)fail();
+    const faceKey=ids.slice().sort((a,b)=>a-b).join(',');
+    if(seen.has(faceKey))fail();seen.add(faceKey);
+    for(let j=0;j<3;j++){
+      const a=ids[j],b=ids[(j+1)%3],k=[Math.min(a,b),Math.max(a,b)].join(',');
+      const e=edges.get(k)??[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(k,e);
+    }
+    const levels=ids.map(i=>Math.floor(i/n));
+    if(levels.every(l=>l===levels[0])){
+      const area=cross(...f);
+      if(Math.abs(area)<=1e-8)fail();
+      caps[levels[0]].push(area);
+    }else{
+      const xy=[...new Set(ids.map(i=>i%n))];
+      if(xy.length!==2)fail();
+      const i=(xy[0]+1)%n===xy[1]?xy[0]:(xy[1]+1)%n===xy[0]?xy[1]:-1;
+      if(i<0)fail();
+      sides[i].push(ids);
+    }
+  }
+  if([...edges.values()].some(([count,balance])=>count!==2||balance!==0))fail();
+  const area=polygon.reduce((sum,p,i)=>sum+cross(center,p,polygon[(i+1)%n]),0);
+  if(caps.some(c=>c.length!==n-2||c.some(a=>Math.sign(a)!==Math.sign(c[0]))||
+     Math.abs(Math.abs(c.reduce((s,a)=>s+a,0))-area)>1e-8*Math.max(1,area))||
+     Math.sign(caps[0][0])===Math.sign(caps[1][0]))fail();
+  for(const side of sides){
+    if(side.length!==2||new Set(side.flat()).size!==4)fail();
+    const diagonal=side[0].filter(i=>side[1].includes(i));
+    if(diagonal.length!==2||diagonal[0]%n===diagonal[1]%n||
+       Math.floor(diagonal[0]/n)===Math.floor(diagonal[1]/n))fail();
+  }
+  return {polygon,zRange:z};
+}
