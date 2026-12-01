@@ -891,6 +891,22 @@ try {
     assert.equal(await prismPrepare.locator('#lab-slice').isDisabled(),true);
     const restored=await reslice();
     assert.deepEqual(restored,initial);
+    // Additional bounded XY translation, with independent source-facet
+    // verification and the shared polygon/height/deposition oracle.
+    for(const [id,value] of [['transform-x','190'],['transform-y','115']]){
+      await prismPrepare.locator('#'+id).fill(value);
+      await prismPrepare.locator('#'+id).press('Tab');
+    }
+    const translated=matrix(190);translated[13]=115-128;
+    await verify(translated,true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
+    const movedXY=await reslice();
+    assert.equal(movedXY[0].layers,initial[0].layers);
+    assert.deepEqual(movedXY[1],initial[1]);
+    for(let i=0;i<2;i++)await prismPrepare.locator('#undo-viewer').click();
+    await verify(matrix(150),true);
+    assert.deepEqual(await reslice(),initial);
     // Exercise the independently verified non-cube affine pose through
     // actual numeric Prepare inputs. Do not slice intermediate poses.
     for(const [id,value] of [['transform-x','195'],['transform-y','130'],

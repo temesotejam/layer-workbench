@@ -160,14 +160,20 @@ async function requireSyntheticArchive(bytes,prism=false) {
   if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error(prism?'Synthetic reslice requires the exact stored prism fixture':'Synthetic reslice requires the exact stored two-cube fixture');
 }
 // Exact independent prism fixture, build order and source anchor are pinned.
-// Admit only the baseline, verified X move and independently tested oblique pose.
+// Admit bounded integer XY translations and the independently tested oblique pose.
 export function requirePrismRegions(builds,allowEdited) {
-  const matrix=x=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,90-128,0,1];
+  const matrix=(x,y=90)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
   const c=Math.sqrt(3)/2,s=0.5;
   const oblique=[1.5*c,1.5*s,0,0,-1.25*s,1.25*c,0,0,0,0,0.8,0,195-128,130-128,0,1];
   const match=(a,b)=>Array.isArray(a)&&a.length===16&&b.every((v,i)=>Number.isFinite(a[i])&&Math.abs(a[i]-v)<1e-6);
+  const actual=builds?.[0]?.matrix;
+  // Identity linear part, zero Z, integral anchor; fixed source triangle
+  // lies in local X=2..12 and Y=1..7. The entire footprint stays within
+  // the 256 mm bed and separated from the fixed cube X=90..110.
+  const x=Math.round(actual?.[12]+128),y=Math.round(actual?.[13]+128);
+  const translated=x>=135&&x<=215&&y>=30&&y<=215&&match(actual,matrix(x,y));
   if(!Array.isArray(builds)||builds.length!==2||!match(builds[1]?.matrix,matrix(90))||
-     !(match(builds[0]?.matrix,matrix(150))||(allowEdited&&(match(builds[0]?.matrix,matrix(175))||match(builds[0]?.matrix,oblique)))))
+     !(match(actual,matrix(150))||(allowEdited&&(translated||match(actual,oblique)))))
     throw new Error('Unsupported exact prism fixture pose');
   return [projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],builds[0].matrix,[128,128,0]),
     projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];
