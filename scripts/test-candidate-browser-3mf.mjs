@@ -891,12 +891,31 @@ try {
     assert.equal(await prismPrepare.locator('#lab-slice').isDisabled(),true);
     const restored=await reslice();
     assert.deepEqual(restored,initial);
+    // Exercise the independently verified non-cube affine pose through
+    // actual numeric Prepare inputs. Do not slice intermediate poses.
+    for(const [id,value] of [['transform-x','195'],['transform-y','130'],
+      ['transform-sx','1.5'],['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']]){
+      await prismPrepare.locator('#'+id).fill(value);
+      await prismPrepare.locator('#'+id).press('Tab');
+    }
+    const obliqueMatrix=[3*Math.sqrt(3)/4,0.75,0,0,-0.625,5*Math.sqrt(3)/8,0,0,0,0,0.8,0,67,2,0,1];
+    await verify(obliqueMatrix,true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
+    const oblique=await reslice();
+    assert.deepEqual(oblique,prismSliceWitness.transformed.deposition);
+    assert.ok(oblique[0].layers<initial[0].layers);
+    assert.deepEqual(oblique[1],initial[1]);
+    for(let i=0;i<6;i++)await prismPrepare.locator('#undo-viewer').click();
+    await verify(matrix(150),true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.deepEqual(await reslice(),initial);
     await prismPrepare.locator('#lab-private-close').click();
     await waitStatus('Private session closed.');
     assert.equal(await prismPrepare.locator('#lab-private-sync').isDisabled(),true);
     assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
-    console.log('PASS: explicitly opted-in exact prism Prepare reslice before move, after move and undo; verified deposition and local 2D/3D preview, no G-code export');
+    console.log('PASS: explicitly opted-in exact prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
   }finally{await prismPrepare.close();}
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
