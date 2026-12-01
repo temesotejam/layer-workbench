@@ -926,6 +926,25 @@ try {
     await verify(matrix(150),true);
     assert.deepEqual(await reslice(),initial);
     console.log('PASS: exact prism Prepare independent XYZ scales at a different anchor, height witness, fixed sibling and Undo');
+    // A new quarter-turn at a different anchor and scale, independent of
+    // the original oblique pose. The actual Prepare controls supply edits.
+    for(const [id,value] of [['transform-x','190'],['transform-y','115'],
+      ['transform-sx','1.25'],['transform-sy','0.75'],['transform-sz','1.25'],['transform-rz','90']]){
+      await prismPrepare.locator('#'+id).fill(value);
+      await prismPrepare.locator('#'+id).press('Tab');
+    }
+    const quarter=[0,1.25,0,0,-0.75,0,0,0,0,0,1.25,0,62,-13,0,1];
+    await verify(quarter,true);
+    assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
+    const turned=await reslice();
+    assert.equal(turned[0].layers,scaled[0].layers);
+    assert.ok(turned[0].zBoundsMm[1]>=11.9&&turned[0].zBoundsMm[1]<=12.75);
+    assert.deepEqual(turned[1],initial[1]);
+    for(let i=0;i<6;i++)await prismPrepare.locator('#undo-viewer').click();
+    await verify(matrix(150),true);
+    assert.deepEqual(await reslice(),initial);
+    console.log('PASS: exact prism Prepare bounded quarter-turn with independent XYZ scale, fixed sibling, both previews and Undo');
     // Exercise the independently verified non-cube affine pose through
     // actual numeric Prepare inputs. Do not slice intermediate poses.
     for(const [id,value] of [['transform-x','195'],['transform-y','130'],

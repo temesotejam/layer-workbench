@@ -160,8 +160,8 @@ async function requireSyntheticArchive(bytes,prism=false) {
   if(hex!==(prism?PRISM_ARCHIVE_SHA256:SYNTHETIC_ARCHIVE_SHA256))throw new Error(prism?'Synthetic reslice requires the exact stored prism fixture':'Synthetic reslice requires the exact stored two-cube fixture');
 }
 // Exact independent prism fixture, build order and source anchor are pinned.
-// Admit bounded integer XY anchors and positive quarter-step diagonal scales,
-// plus the independently tested oblique pose.
+// Admit bounded integer XY anchors, quarter-step positive scales and 30-degree
+// Z rotations with conservative projected bed/sibling margins; retain the exact oblique pose.
 export function requirePrismRegions(builds,allowEdited) {
   const matrix=(x,y=90,sx=1,sy=1,sz=1)=>[sx,0,0,0,0,sy,0,0,0,0,sz,0,x-128,y-128,0,1];
   const c=Math.sqrt(3)/2,s=0.5;
@@ -176,8 +176,19 @@ export function requirePrismRegions(builds,allowEdited) {
   const q=[0,5,10].map(i=>Math.round(actual?.[i]*4));
   const scaled=x>=135&&x<=215&&y>=30&&y<=215&&q.every(v=>v>=3&&v<=6)&&
     match(actual,matrix(x,y,...q.map(v=>v/4)));
+  const rx=Math.round(Math.hypot(actual?.[0],actual?.[1])*4);
+  const ry=Math.round(Math.hypot(actual?.[4],actual?.[5])*4);
+  const k=(Math.round(Math.atan2(actual?.[1],actual?.[0])*6/Math.PI)+12)%12;
+  const angle=k*Math.PI/6,rc=Math.cos(angle),rs=Math.sin(angle);
+  const rotated=[rc*rx/4,rs*rx/4,0,0,-rs*ry/4,rc*ry/4,0,0,0,0,q[2]/4,0,x-128,y-128,0,1];
+  let safeRotation=false;
+  if(x>=135&&x<=215&&y>=30&&y<=215&&k>=1&&k<=11&&
+     [rx,ry,q[2]].every(v=>v>=3&&v<=6)&&match(actual,rotated)) {
+    const region=projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],actual,[128,128,0]);
+    safeRotation=region.x[0]>=125&&region.x[1]<=240&&region.y[0]>=15&&region.y[1]<=240;
+  }
   if(!Array.isArray(builds)||builds.length!==2||!match(builds[1]?.matrix,matrix(90))||
-     !(match(actual,matrix(150))||(allowEdited&&(scaled||match(actual,oblique)))))
+     !(match(actual,matrix(150))||(allowEdited&&(scaled||safeRotation||match(actual,oblique)))))
     throw new Error('Unsupported exact prism fixture pose');
   return [projectUprightPrism([[2,1],[12,1],[2,7]],[0,10],builds[0].matrix,[128,128,0]),
     projectUprightPrism([[0,0],[20,0],[20,20],[0,20]],[0,20],builds[1].matrix,[128,128,0])];

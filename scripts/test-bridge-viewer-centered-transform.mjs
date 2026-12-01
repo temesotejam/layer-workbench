@@ -163,7 +163,7 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
  assert.deepEqual(requirePrismRegions([prismBase,prismFixed],false)[0].x,[152,162]);
  assert.deepEqual(requirePrismRegions([prismMoved,prismFixed],true)[0].x,[177,187]);
  assert.throws(()=>requirePrismRegions([prismOblique,prismFixed],false));
- for(const [index,value] of [[0,1],[3,0.1],[4,0],[10,1],[12,68],[13,3],[14,1],[15,0],[0,NaN]]){
+ for(const [index,value] of [[0,1],[3,0.1],[4,0],[10,0.9],[12,68],[13,3],[14,1],[15,0],[0,NaN]]){
    const invalid=prismOblique.matrix.slice();invalid[index]=value;
    assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
  }
@@ -201,4 +201,35 @@ console.log('PASS: owned private 3MF edit cannot start outside isolated localhos
    const invalid=prismScaled(190,115,1.25,0.75,1.25);invalid[i]=v;
    assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
  }
- console.log('PASS: exact prism pose admission, bounded XY and diagonal scales, oblique height, fixed sibling and malformed/off-pose rejection');
+ // Independent 90-degree transform: (u,v) -> (-sy*v,sx*u).
+ const quarter={matrix:[0,1.25,0,0,-0.75,0,0,0,0,0,1.25,0,62,-13,0,1]};
+ const [quarterRegion,quarterFixed]=requirePrismRegions([quarter,prismFixed],true);
+ assert.deepEqual(quarterRegion.x,[184.75,189.25]);
+ assert.deepEqual(quarterRegion.y,[117.5,130]);
+ assert.deepEqual(quarterRegion.z,[0,12.5]);
+ assert.deepEqual(quarterFixed.x,[90,110]);
+ assert.throws(()=>requirePrismRegions([quarter,prismFixed],false));
+ // All eleven nonzero steps at a central anchor. Check against independent
+ // point transformation, and reject angles/scale/shear outside the family.
+ for(let k=1;k<=11;k++){
+   const a=k*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+   const m=[c*1.5,s*1.5,0,0,-s*0.75,c*0.75,0,0,0,0,1,0,62,-13,0,1];
+   const [region]=requirePrismRegions([{matrix:m},prismFixed],true);
+   const points=[[2,1],[12,1],[2,7]].map(([u,v])=>[190+1.5*u*c-0.75*v*s,115+1.5*u*s+0.75*v*c]);
+   for(let axis=0;axis<2;axis++){
+     const expected=[Math.min(...points.map(p=>p[axis])),Math.max(...points.map(p=>p[axis]))];
+     const got=axis===0?region.x:region.y;
+     assert.ok(got.every((v,i)=>Math.abs(v-expected[i])<1e-8));
+   }
+ }
+ const nearSibling=[-1.5,0,0,0,0,-1.5,0,0,0,0,1,0,135-128,90-128,0,1];
+ const nearEdge=[0,-1.5,0,0,1.5,0,0,0,0,0,1,0,190-128,30-128,0,1];
+ for(const invalid of [nearSibling,nearEdge])
+   assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
+ for(const [i,v] of [[0,0.1],[1,1.1],[4,0.75],[10,0.8],[12,62.1],[14,0.2]]){
+   const invalid=quarter.matrix.slice();invalid[i]=v;
+   assert.throws(()=>requirePrismRegions([{matrix:invalid},prismFixed],true));
+ }
+ const a=Math.PI/12;
+ assert.throws(()=>requirePrismRegions([{matrix:[Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,62,-13,0,1]},prismFixed],true));
+ console.log('PASS: exact prism pose admission, bounded XY/XYZ scales and Z rotation, bed/sibling margins and malformed/off-pose rejection');
