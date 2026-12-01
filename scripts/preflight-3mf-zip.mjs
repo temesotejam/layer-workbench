@@ -27,7 +27,7 @@ function crc32Stored(bytes, start, end) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-export function preflight3mfZip(bytes, deflatedMembers=null) {
+function scan3mfZip(bytes, deflatedMembers=null, storedParts=null) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 22 || bytes.length > 8 * 1024 * 1024) fail();
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = offset => v.getUint16(offset, true);
@@ -141,6 +141,15 @@ export function preflight3mfZip(bytes, deflatedMembers=null) {
           u32(payloadStart + 8) !== uncompressed) fail();
       recordEnd = payloadStart + 12;
     }
+    if (storedParts !== null) {
+      // Narrow diagnostic: no alternative filename, attributes identifying
+      // a non-regular entry, descriptors, extras, comments or compression.
+      const type=(externalAttributes >>> 16) & 0o170000;
+      if (method!==0 || (flags & ~0x0800)!==0 || extraSize || localExtraSize ||
+          commentSize || (externalAttributes & 0x10)!==0 ||
+          (type!==0 && type!==0o100000)) fail();
+      storedParts.push({name,start:dataStart,end:dataEnd});
+    }
     localRanges.push([local, recordEnd]);
     expanded += uncompressed;
     if (expanded > MAX_3MF_ZIP_EXPANDED_BYTES) fail();
@@ -153,7 +162,36 @@ export function preflight3mfZip(bytes, deflatedMembers=null) {
   for (let i = 1; i < localRanges.length; i++) {
     if (localRanges[i][0] < localRanges[i - 1][1]) fail();
   }
+  if (storedParts !== null && (localRanges[0][0]!==0 ||
+      localRanges.at(-1)[1]!==directoryStart || u16(end+20)!==0 ||
+      localRanges.some((r,i)=>i>0 && r[0]!==localRanges[i-1][1]))) fail();
   return Object.freeze({entries:count, expandedBytes:expanded});
+}
+
+export function preflight3mfZip(bytes, deflatedMembers=null) {
+  return scan3mfZip(bytes,deflatedMembers);
+}
+
+// Diagnostic-only proof of byte-identical parts in two narrowly bounded,
+// STORED synthetic Core packages, independent of ZIP entry order/timestamps.
+// Not XML semantic equality or authorization to pass either archive to WASM.
+// No member data or names escape; existing exact archive admission is unchanged.
+export function sameStoredCoreParts(a,b) {
+  const names=['[Content_Types].xml','_rels/.rels','3D/3dmodel.model'];
+  function parts(bytes) {
+    if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
+    const members=[];
+    const summary=scan3mfZip(bytes,null,members);
+    if (summary.entries!==names.length || !names.every(n=>members.some(m=>m.name===n))) fail();
+    return names.map(n=>members.find(m=>m.name===n));
+  }
+  const left=parts(a),right=parts(b);
+  return left.every((m,i)=>{
+    const n=right[i], length=m.end-m.start;
+    if (length!==n.end-n.start) return false;
+    for (let j=0;j<length;j++) if (a[m.start+j]!==b[n.start+j]) return false;
+    return true;
+  });
 }
 
 // Call this (not just the synchronous envelope check) before passing an
