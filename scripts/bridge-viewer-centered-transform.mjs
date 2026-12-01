@@ -259,8 +259,9 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   const originalBuilds=structuredClone(builds);
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
   const zip=await preflight3mfZipVerified(bytes);
-  // Only the exact independently generated fixture payload may enter the
-  // synthetic slicing path. This is not a general archive/profile validator.
+  // Legacy slicing requires exact independently generated fixture payloads.
+  // The separate direct-prism opt-in verifies canonical bytes and geometry.
+  // Neither path is a general archive/profile validator.
   let synthetic=null,prism=false,prismRegions=null,directPrism=false;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
@@ -361,6 +362,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       return runExclusive(async()=>{
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
+        if(directPrism)next=structuredClone(next);
         await verify(next,expectedFacets,true);
         if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview}));
         const targetPose=requireSyntheticPose(next,true);
