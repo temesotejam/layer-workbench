@@ -1,7 +1,7 @@
 import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
-import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
+import {preflight3mfZipVerified,canonicalStoredCoreFixtureZip} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -255,7 +255,8 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
      facetGroups.reduce((n,g)=>n+g.length,0)>MAX_WORLD_FACETS||
      typeof engine?.threeMfToStl!=='function'||typeof engine?.createSession!=='function')
     throw new Error('Invalid private session input');
-  const bytes=archive.slice(), originalBuilds=structuredClone(builds);
+  let bytes=archive.slice();
+  const originalBuilds=structuredClone(builds);
   const groups=structuredClone(facetGroups), originalFacets=groups.flat();
   const zip=await preflight3mfZipVerified(bytes);
   // Only the exact independently generated fixture may enter the synthetic
@@ -269,6 +270,11 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
        bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
        (prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
+    // Only the extra, explicit prism repack opt-in may canonicalize. Both
+    // native calls below consume the same reconstructed, hash-pinned bytes.
+    // The viewer still supplies the independent geometry of its original file.
+    if(prism&&params.get('privatePrismRepack')==='1')
+      bytes=canonicalStoredCoreFixtureZip(bytes);
     const fixture=await requireSyntheticArchive(bytes,prism);
     if(prism){
       if(groups[0].length!==(fixture==='pentagon'?16:8))throw new Error('Synthetic prism fixture facet count mismatch');
