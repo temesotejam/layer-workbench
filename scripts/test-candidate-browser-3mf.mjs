@@ -156,7 +156,7 @@ try {
   console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
-  const prismSliceWitness=await page.evaluate(async ({archive,facets})=>{
+  const runPrismSliceWitness=async (archive,facets,prismFaceCount)=>page.evaluate(async ({archive,facets,prismFaceCount})=>{
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -166,12 +166,16 @@ try {
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated test-only prism slice');
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
-    const builds=[{key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[12,7,10]}},
-      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[20,20,20]}}];
-    const sourceRegions=[deriveSourcePrism(facets.slice(0,8),[150,90,0]),
-      deriveSourcePrism(facets.slice(8),[90,90,0])];
+    const anchors=[[150,90,0],[90,90,0]];
+    const groups=[facets.slice(0,prismFaceCount),facets.slice(prismFaceCount)];
+    const sourceRegions=groups.map((group,i)=>deriveSourcePrism(group,anchors[i]));
+    const builds=sourceRegions.map(({polygon,zRange},i)=>({
+      key:i+1,matrix:matrix(...anchors[i]),
+      bounds:{min:[Math.min(...polygon.map(p=>p[0])),Math.min(...polygon.map(p=>p[1])),zRange[0]],
+        max:[Math.max(...polygon.map(p=>p[0])),Math.max(...polygon.map(p=>p[1])),zRange[1]]}
+    }));
     const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
-    const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
+    const movedFacets=facets.map((face,i)=>face.map(p=>i<prismFaceCount?[p[0]+25,p[1]+15,p[2]]:p));
     // Oblique Rz * S around the authored nonzero local mesh origin, not
     // the native centered mesh. Move to a disjoint region so stale paths
     // from either previous pose cannot satisfy the deposition witness.
@@ -182,7 +186,7 @@ try {
     // Core translation, apply local scales then +30 degrees, add new anchor.
     // Do not derive this witness from the native readback or oracle matrix.
     const affineFacets=facets.map((face,i)=>face.map(([x,y,z])=>{
-      if(i>=8)return [x,y,z];
+      if(i>=prismFaceCount)return [x,y,z];
       const u=(x-150)*1.5,v=(y-90)*1.25;
       return [195+Math.sqrt(3)*u/2-v/2,130+u/2+Math.sqrt(3)*v/2,z*0.8];
     }));
@@ -215,7 +219,7 @@ try {
           projectUprightPrism(polygon,zRange,next[i].matrix,[128,128,0]));
         // Cross-check the independent facet witness against the oracle's
         // expected bounds for each prism/cube, including nonzero local origin.
-        for(const [i,faces] of [expected.slice(0,8),expected.slice(8)].entries()){
+        for(const [i,faces] of [expected.slice(0,prismFaceCount),expected.slice(prismFaceCount)].entries()){
           const points=faces.flat();
           for(const [axis,range] of [regions[i].x,regions[i].y,regions[i].z].entries()){
             const values=points.map(p=>p[axis]);
@@ -234,7 +238,9 @@ try {
       const restored=await witness(builds,facets,affineFacets);
       return {baseline,edited,transformed,restored};
     }finally{await session.dispose();}
-  },{archive:Array.from(await readFile(prismPath)),facets:prismSource.facets});
+  },{archive,facets,prismFaceCount});
+  const prismSliceWitness=await runPrismSliceWitness(Array.from(await readFile(prismPath)),prismSource.facets,8);
+
   assert.equal(prismSliceWitness.baseline.changed,false);
   assert.equal(prismSliceWitness.edited.changed,true);
   assert.equal(prismSliceWitness.transformed.changed,true);
@@ -251,6 +257,29 @@ try {
     transformed:prismSliceWitness.transformed.deposition,
     restored:prismSliceWitness.restored.deposition,printApproved:false
   }));
+  // A second independently authored convex prism, different topology and
+  // dimensions. Same private relay and oracle; no archive admission changes.
+  const pentagonPath='parity-output/private-pentagon-core.3mf';
+  const pentagonFacetsPath='parity-output/private-pentagon-source-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--pentagon','--output',pentagonPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',pentagonPath,
+    '--output',pentagonFacetsPath],{stdio:'inherit'});
+  const pentagonSource=JSON.parse(await readFile(pentagonFacetsPath,'utf8'));
+  assert.equal(pentagonSource.builds,2);
+  assert.equal(pentagonSource.comparedTriangles,28);
+  const pentagonWitness=await runPrismSliceWitness(
+    Array.from(await readFile(pentagonPath)),pentagonSource.facets,16);
+  assert.equal(pentagonWitness.baseline.changed,false);
+  for(const key of ['edited','transformed','restored']){
+    assert.equal(pentagonWitness[key].changed,true);
+    assert.equal(pentagonWitness[key].printApproved,false);
+  }
+  assert.ok(pentagonWitness.transformed.deposition[0].zBoundsMm[1]<=9.85);
+  assert.ok(pentagonWitness.transformed.deposition[0].layers<pentagonWitness.baseline.deposition[0].layers);
+  assert.deepEqual(pentagonWitness.transformed.deposition[1],pentagonWitness.baseline.deposition[1]);
+  assert.deepEqual(pentagonWitness.restored.deposition,pentagonWitness.baseline.deposition);
+  await writeFile('parity-output/private-pentagon-core-reslice.json',JSON.stringify(pentagonWitness,null,2)+'\n');
+  console.log('PASS: alternate pentagonal prism/cube source facets and same-session deposition, translation, oblique affine and restoration; no G-code export');
   // Use the exact rebuilt candidate from CI to invoke the private C ABI
   // inside real isolated Chrome, not only in Node's direct WASM harness.
   // The helper asserts atomic rejection, sibling identity and lossy-export guard.
