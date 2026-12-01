@@ -285,7 +285,7 @@ try {
   // Repack actual generated Core packages with independent Python zipfile.
   // Check different raw SHA-256, identical literal members and source facets.
   // Both prisms exercise the complete private WASM witness and canonical bytes;
-  // this is not authorization to open repacked archives in Prepare.
+  // The separate Prepare acceptance below checks canonical admission.
   const repackedFixtures=[];
   for(const [originalPath,source,faceCount] of [
     [prismPath,prismSource,8],[pentagonPath,pentagonSource,16]
@@ -911,7 +911,7 @@ try {
   }finally{await live.close();}
   // The exact stored fixture uses a separate explicit opt-in. Exercise the
   // real application controls without relaying any matrices from the harness.
-  // Explicitly opt in to the exact prism archive/pose gate in actual Prepare.
+  // Explicitly opt in to the exact canonical prism archive/pose gate in actual Prepare.
   // No harness-supplied transforms or native IDs enter the app.
   const prismPrepare=await browser.newPage({viewport:{width:1440,height:900}});
   try{
@@ -919,7 +919,7 @@ try {
     assert.equal(await prismPrepare.evaluate(()=>globalThis.crossOriginIsolated),true);
     await prismPrepare.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
     await prismPrepare.locator('#model-file').setInputFiles({name:'prism.3mf',
-      mimeType:'model/3mf',buffer:await readFile(prismPath)});
+      mimeType:'model/3mf',buffer:repackedFixtures[0].bytes});
     await prismPrepare.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>prismPrepare.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
@@ -933,6 +933,31 @@ try {
       await prismPrepare.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
     await prismPrepare.locator('#lab-load').click();
     await prismPrepare.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    // Alter only XML whitespace and recompute the ZIP CRC independently. It
+    // is structurally valid and preserves geometry but must fail the pinned
+    // canonical digest before either native engine method is consulted.
+    const mutatedPath='parity-output/private-prism-mutated-repack.3mf';
+    execFileSync('python3',['-c',
+      'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2],"w") as dst:\n for info in src.infolist():\n  data=src.read(info.filename)\n  dst.writestr(info,data+(b" " if info.filename=="3D/3dmodel.model" else b""))',
+      prismPath,mutatedPath]);
+    const mutated=await readFile(mutatedPath);
+    assert.notEqual(createHash('sha256').update(canonicalStoredCoreFixtureZip(mutated)).digest('hex'),
+      createHash('sha256').update(await readFile(prismPath)).digest('hex'));
+    const rejection=await prismPrepare.evaluate(async raw=>{
+      const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+      let calls=0;
+      try{
+        await openPrivateViewerEditSession({
+          engine:{threeMfToStl(){calls++;throw Error('unexpected native conversion');},
+            createSession(){calls++;throw Error('unexpected native session');}},
+          archive:new Uint8Array(raw),builds:[{},{}],
+          facetGroups:[Array(8).fill([]),Array(12).fill([])],syntheticSlice:true
+        });
+        return {calls,error:null};
+      }catch(error){return {calls,error:error.message};}
+    },Array.from(mutated));
+    assert.deepEqual(rejection,{calls:0,error:'Synthetic reslice requires the exact stored prism fixture'});
+    console.log('PASS: valid STORED repack with changed XML rejected before native calls');
     await prismPrepare.locator('#lab-private-open').click();
     const diagnostic=prismPrepare.locator('#lab-private-status');
     const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
@@ -1057,7 +1082,7 @@ try {
     assert.equal(await prismPrepare.locator('#lab-private-sync').isDisabled(),true);
     assert.equal(await prismPrepare.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await prismPrepare.locator('.gcode-3d-preview').isVisible(),false);
-    console.log('PASS: explicitly opted-in exact prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
+    console.log('PASS: explicitly opted-in canonical repacked prism Prepare reslice before move, after move, oblique nonuniform scale and undo; verified deposition and local 2D/3D preview, no G-code export');
   }finally{await prismPrepare.close();}
   // Real application owner with the alternate exact stored fixture. Compare
   // against the independent same-session witness above, without passing IDs
@@ -1068,7 +1093,7 @@ try {
     await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1',{waitUntil:'domcontentloaded'});
     assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
     await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
-    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:await readFile(pentagonPath)});
+    await ui.locator('#model-file').setInputFiles({name:'pentagon.3mf',mimeType:'model/3mf',buffer:repackedFixtures[1].bytes});
     await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
@@ -1127,7 +1152,7 @@ try {
     await waitStatus('FAILED: private session closed; viewport was not changed.');
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: exact pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
+    console.log('PASS: canonical repacked pentagon Prepare baseline, translation, oblique affine, Undo, both previews and unverified pose rejection; no G-code export');
   }finally{await pentagonPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
