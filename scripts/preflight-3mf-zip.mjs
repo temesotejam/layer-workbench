@@ -27,7 +27,7 @@ function crc32Stored(bytes, start, end) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function scan3mfZip(bytes, deflatedMembers=null, storedParts=null) {
+function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDeflate=false) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 22 || bytes.length > 8 * 1024 * 1024) fail();
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = offset => v.getUint16(offset, true);
@@ -145,10 +145,11 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null) {
       // Narrow diagnostic: no alternative filename, attributes identifying
       // a non-regular entry, descriptors, extras, comments or compression.
       const type=(externalAttributes >>> 16) & 0o170000;
-      if (method!==0 || (flags & ~0x0800)!==0 || extraSize || localExtraSize ||
+      if ((method!==0 && !(allowCoreDeflate && method===8)) ||
+          (flags & ~(allowCoreDeflate && method===8 ? 0x0806 : 0x0800))!==0 || extraSize || localExtraSize ||
           commentSize || (externalAttributes & 0x10)!==0 ||
           (type!==0 && type!==0o100000)) fail();
-      storedParts.push({name,start:dataStart,end:dataEnd});
+      storedParts.push({name,start:dataStart,end:dataEnd,method,expandedBytes:uncompressed,crc});
     }
     localRanges.push([local, recordEnd]);
     expanded += uncompressed;
@@ -177,10 +178,11 @@ export function preflight3mfZip(bytes, deflatedMembers=null) {
 // Not XML semantic equality or authorization to pass either archive to WASM.
 // No member data or names escape; existing exact archive admission is unchanged.
 const STORED_CORE_NAMES=['[Content_Types].xml','_rels/.rels','3D/3dmodel.model'];
-function storedCoreParts(bytes) {
+function storedCoreParts(bytes, allowDeflate=false) {
   if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
   const members=[];
-  const summary=scan3mfZip(bytes,null,members);
+  const summary=scan3mfZip(bytes,null,members,allowDeflate);
+  if (allowDeflate && summary.expandedBytes>1_000_000) fail();
   if (summary.entries!==STORED_CORE_NAMES.length ||
       !STORED_CORE_NAMES.every(n=>members.some(m=>m.name===n))) fail();
   return STORED_CORE_NAMES.map(n=>members.find(m=>m.name===n));
@@ -208,6 +210,30 @@ export function canonicalStoredCoreFixtureZip(bytes) {
     data:source.subarray(m.start,m.end),
     crc:crc32Stored(source,m.start,m.end)
   }));
+  return writeCanonicalStoredCore(parts);
+}
+
+// Diagnostic-only extension for small DEFLATE or mixed Core packages. Never
+// feed the original compressed bytes to WASM. No change to owner admission.
+export async function canonicalCompressedCoreFixtureZip(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length>1_000_000) fail();
+  // Use an owned copy even for Node Buffer (whose slice() is a view).
+  const source=new Uint8Array(bytes);
+  const members=storedCoreParts(source,true);
+  const parts=[];
+  for (const m of members) {
+    let data;
+    if (m.method===0) data=source.subarray(m.start,m.end);
+    else data=await readVerifiedDeflate(source,m,true);
+    parts.push({name:new TextEncoder().encode(m.name),data,crc:m.crc});
+  }
+  // Keep output inside the same cap as the synchronous canonical fixture path.
+  const out=writeCanonicalStoredCore(parts);
+  if (out.length>1_000_000) fail();
+  return out;
+}
+
+function writeCanonicalStoredCore(parts) {
   const localSize=parts.reduce((n,p)=>n+30+p.name.length+p.data.length,0);
   const centralSize=parts.reduce((n,p)=>n+46+p.name.length,0);
   const out=new Uint8Array(localSize+centralSize+22);
@@ -242,7 +268,13 @@ export async function preflight3mfZipVerified(bytes) {
   const summary=preflight3mfZip(bytes,deflated);
   if (!deflated.length) return summary;
   if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function') fail();
-  for (const member of deflated) {
+  for (const member of deflated) await readVerifiedDeflate(bytes,member,false);
+  return summary;
+}
+
+async function readVerifiedDeflate(bytes,member,collect) {
+    if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function') fail();
+    const output=collect ? new Uint8Array(member.expandedBytes) : null;
     let reader;
     try {
       reader=new Blob([bytes.subarray(member.start,member.end)]).stream()
@@ -254,6 +286,7 @@ export async function preflight3mfZipVerified(bytes) {
         if (done) break;
         if (!(value instanceof Uint8Array) ||
             expanded + value.byteLength > member.expandedBytes) fail();
+        if (output) output.set(value,expanded);
         expanded+=value.byteLength;
         for (const byte of value)
           crc=CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
@@ -269,6 +302,5 @@ export async function preflight3mfZipVerified(bytes) {
         reader.releaseLock();
       }
     }
-  }
-  return summary;
+    return output;
 }
