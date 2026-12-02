@@ -375,16 +375,24 @@ function mesh(poly,z0,z1,anchor){
  assert.deepEqual(fractionalResult[0].z,initial[0].z);
  assert.deepEqual(fractionalResult[1],initial[1]);
  assert.throws(()=>gate(fractional,false));
- assert.throws(()=>createBoundedDirectPrismPoseWitness(source,withMatrix(prismAt(150.5,90))));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(source,withMatrix(prismAt(150.125,90))));
  assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(90.5,90)}],true));
  assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(91,90)}],true));
  assert.throws(()=>gate(base.slice().reverse(),true));
  assert.throws(()=>createBoundedDirectPrismPoseWitness(source,[base[0],{...base[1],key:1}]));
  assert.throws(()=>createBoundedDirectPrismPoseWitness([source[0].slice(1),source[1]],base));
- // Exact quarter-mm source grid; initial anchor must still be integral.
+ // Exact quarter-mm source vertex and initial anchor grid.
  const quarter=polygon.map(([x,y],i)=>i===0?[x-0.25,y]:[x,y]);
  const quarterSource=[mesh(quarter,0,15.25,[150,90,0]),source[1]];
  const quarterGate=createBoundedDirectPrismPoseWitness(quarterSource,base);
+ const shiftedBase=[{key:1,matrix:prismAt(150.5,90.25)},{key:2,matrix:prismAt(90.25,89.5)}];
+ const shiftedSource=[mesh(quarter,0,15.25,[150.5,90.25,0]),
+   mesh([[0,0],[20,0],[20,20],[0,20]],0,20,[90.25,89.5,0])];
+ const shiftedGate=createBoundedDirectPrismPoseWitness(shiftedSource,shiftedBase);
+ assert.deepEqual(shiftedGate(shiftedBase,false)[0].x,[147.25,163.5]);
+ assert.deepEqual(shiftedGate(shiftedBase,false)[1].y,[89.5,109.5]);
+ assert.deepEqual(shiftedGate([affine[0],shiftedBase[1]],true)[1],shiftedGate(shiftedBase,false)[1]);
+ assert.throws(()=>shiftedGate([shiftedBase[0],base[1]],true));
  assert.deepEqual(quarterGate(base,false)[0].x,[146.75,163]);
  assert.deepEqual(quarterGate(base,false)[0].z,[0,15.25]);
  assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(quarter,0,15.125,[150,90,0]),source[1]],base));
