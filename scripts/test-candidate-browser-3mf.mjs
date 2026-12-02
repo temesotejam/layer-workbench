@@ -156,6 +156,43 @@ try {
   assert.equal(prismWitness.resliceRejected,true);
   await writeFile('parity-output/private-prism-core-edit.json',JSON.stringify(prismWitness,null,2)+'\n');
   console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
+  // Three-source diagnostic only: do not change the existing Prepare owner.
+  const triplePath='parity-output/private-three-prism-core.3mf';
+  const tripleFacetsPath='parity-output/private-three-prism-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--three-builds','--output',triplePath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',triplePath,'--output',tripleFacetsPath],{stdio:'inherit'});
+  const tripleSource=JSON.parse(await readFile(tripleFacetsPath,'utf8'));
+  assert.equal(tripleSource.builds,3);
+  assert.equal(tripleSource.comparedTriangles,36);
+  const tripleReport=await page.evaluate(async ({raw,facets})=>{
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const {createBoundedDirectPrismPoseWitness}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const bytes=new Uint8Array(raw),options={allowThreeBuilds:true};
+    async function rejected(operation){
+      try{await operation();}catch{return true;}
+      return false;
+    }
+    if(!await rejected(()=>canonicalVerifiedDirectCorePrismZip(bytes,facets)))
+      throw new Error('Default source gate accepted three builds');
+    const canonical=await canonicalVerifiedDirectCorePrismZip(bytes,facets,options);
+    const bad=structuredClone(facets);bad.at(-1)[0][0]+=0.25;
+    if(!await rejected(()=>canonicalVerifiedDirectCorePrismZip(bytes,bad,options)))
+      throw new Error('Three-source gate accepted mismatched facets');
+    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20)];
+    const builds=[[150,90],[90,90],[175,165]].map(([x,y],i)=>({
+      key:i+1,matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1]
+    }));
+    const regions=createBoundedDirectPrismPoseWitness(groups,builds,options)(builds,false);
+    const stl=await globalThis.__layerDiagnosticEngine.engine.threeMfToStl(canonical);
+    return {world:auditNative3mfWorldFacets(stl,facets),partition:auditNative3mfWorldFacetGroups(stl,groups),third:regions[2].x};
+  },{raw:Array.from(await readFile(triplePath)),facets:tripleSource.facets});
+  assert.equal(tripleReport.world.facets,'consistent');
+  assert.equal(tripleReport.world.comparedTriangles,36);
+  assert.equal(tripleReport.partition.partition,'separable');
+  assert.equal(tripleReport.partition.comparedBuilds,3);
+  assert.deepEqual(tripleReport.third,[176,190]);
+  console.log('PASS: explicit three-build canonical source, independent ordered facets and real WASM read-only geometry; existing Prepare admission unchanged');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
   const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{

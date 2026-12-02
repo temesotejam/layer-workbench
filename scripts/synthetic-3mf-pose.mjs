@@ -241,19 +241,20 @@ export function deriveSourcePrism(facets,anchor){
 }
 
 
-// Test-only pose witness for two independently audited direct Core prisms.
+// Test-only pose witness for independently audited direct Core prisms (two by default).
 // Derive local geometry once, optionally allow second-build translation or affine edits, and bound the
 // actual projected footprints instead of relying on fixture-specific AABBs.
 // This is not archive admission or a general mesh/print safety validator.
-export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation=false,allowSecondAffine=false}={}){
+export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation=false,allowSecondAffine=false,allowThreeBuilds=false}={}){
   const fail=()=>{throw new Error('Unsupported bounded direct prism pose');};
   const frame=[128,128,0],eps=1e-6;
   const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
   const same=(a,b)=>matrixOk(a)&&matrixOk(b)&&a.every((v,i)=>Math.abs(v-b[i])<=eps);
   const translation=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
-  if(!Array.isArray(groups)||groups.length!==2||!Array.isArray(builds)||builds.length!==2||
-     builds.some(b=>!Number.isSafeInteger(b?.key)||!matrixOk(b.matrix))||
-     builds[0].key===builds[1].key)fail();
+  if(!Array.isArray(groups)||!Array.isArray(builds)||
+     ![2,...(allowThreeBuilds===true?[3]:[])].includes(builds.length)||groups.length!==builds.length||
+     Array.from(builds).some(b=>!Number.isSafeInteger(b?.key)||!matrixOk(b.matrix))||
+     new Set(builds.map(b=>b.key)).size!==builds.length)fail();
   const keys=builds.map(b=>b.key),original=builds.map(b=>b.matrix.slice());
   const anchor=m=>[m[12]+128,m[13]+128,0];
   const gridAnchor=m=>anchor(m).slice(0,2).every(v=>Number.isSafeInteger(v*4)&&v>=15&&v<=240);
@@ -280,9 +281,9 @@ export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTr
     if(!same(m,expected))fail();
   }
   function requirePose(next,allowEdited){
-    if(!Array.isArray(next)||next.length!==2||Array.from(next).some((b,i)=>b?.key!==keys[i]||!matrixOk(b.matrix)))fail();
+    if(!Array.isArray(next)||next.length!==keys.length||Array.from(next).some((b,i)=>b?.key!==keys[i]||!matrixOk(b.matrix)))fail();
     const m=next[0].matrix,second=next[1].matrix;
-    if(allowEdited!==true&&(!same(m,original[0])||!same(second,original[1])))fail();
+    if(allowEdited!==true&&next.some((b,i)=>!same(b.matrix,original[i])))fail();
     requireAffine(m);
     // The relay still rejects more than one changed instance per synchronization.
     if(allowSecondAffine===true)requireAffine(second);
@@ -290,12 +291,15 @@ export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTr
       if(!anchor(second).slice(0,2).every(v=>v>=15&&v<=240)||
          !same(second,translation(...anchor(second))))fail();
     }else if(!same(second,original[1]))fail();
+    if(next.length===3)requireAffine(next[2].matrix);
     const regions=source.map(({polygon,zRange},i)=>projectUprightPrism(polygon,zRange,next[i].matrix,frame));
     if(regions.some(r=>r.x[0]<15||r.x[1]>240||r.y[0]<15||r.y[1]>240||
         Math.abs(r.z[0])>eps||r.z[1]>60))fail();
-    const [a,b]=regions;
-    if(!(a.x[1]+10<=b.x[0]||b.x[1]+10<=a.x[0]||
-         a.y[1]+10<=b.y[0]||b.y[1]+10<=a.y[0]))fail();
+    for(let i=0;i<regions.length;i++)for(let j=i+1;j<regions.length;j++){
+      const a=regions[i],b=regions[j];
+      if(!(a.x[1]+10<=b.x[0]||b.x[1]+10<=a.x[0]||
+           a.y[1]+10<=b.y[0]||b.y[1]+10<=a.y[0]))fail();
+    }
     return regions;
   }
   requirePose(builds,false);

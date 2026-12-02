@@ -427,6 +427,26 @@ function mesh(poly,z0,z1,anchor){
  assert.deepEqual(quarterGate(base,false)[0].z,[0,15.25]);
  assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(quarter,0,15.125,[150,90,0]),source[1]],base));
  assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(polygon.map(([x,y])=>[x+0.125,y]),0,15,[150,90,0]),source[1]],base));
+ // Three-build opt-in remains separate from the existing two-build owner.
+ const third={key:3,matrix:prismAt(175,165)};
+ const thirdMesh=mesh([[1,2],[13,2],[15,7],[9,12],[1,8]],0,12,[175,165,0]);
+ const tripleBase=[...shiftedBase,third], tripleSource=[...shiftedSource,thirdMesh];
+ const opts={allowSecondAffine:true,allowThreeBuilds:true};
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(tripleSource,tripleBase,{allowSecondAffine:true}));
+ const triple=createBoundedDirectPrismPoseWitness(tripleSource,tripleBase,opts);
+ assert.deepEqual(triple(tripleBase,false)[2].x,[176,190]);
+ const thirdMoved={key:3,matrix:prismAt(195.5,170.25)};
+ const moved3=triple([...shiftedBase,thirdMoved],true);
+ assert.deepEqual(moved3.slice(0,2),triple(tripleBase,false).slice(0,2));
+ assert.deepEqual(moved3[2].x,[196.5,210.5]);
+ assert.deepEqual(moved3[2].y,[172.25,182.25]);
+ assert.throws(()=>triple([...shiftedBase,thirdMoved],false));
+ for(const m of [prismAt(150,90),prismAt(90,90),prismAt(240,165)])
+   assert.throws(()=>triple([...shiftedBase,{key:3,matrix:m}],true));
+ assert.throws(()=>triple(tripleBase.slice().reverse(),true));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(tripleSource,[...shiftedBase,{...third,key:2}],opts));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness([...tripleSource,thirdMesh],[...tripleBase,{...third,key:4}],opts));
+ console.log('PASS: opt-in three-build pose, all pairwise clearances and default two-build rejection');
  // Snapshot: caller mutations must not alter the retained source/pose.
  const copy=clone(source),input=clone(base),snapshot=createBoundedDirectPrismPoseWitness(copy,input);
  copy[0][0][0][0]+=10;input[1].matrix[12]+=10;

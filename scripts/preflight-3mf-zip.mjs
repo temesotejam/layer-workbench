@@ -418,13 +418,13 @@ const DIRECT_CORE_ROUTES=Object.freeze([
 // Test-only handoff: normalize XML and ZIP, pin OPC routing independently of
 // the input, then audit the exact bytes that the isolated harness will use.
 // This never enables the Prepare owner or authorizes arbitrary 3MF import.
-export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets) {
+export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{allowThreeBuilds=false}={}) {
   const loc=globalThis.location;
   if(globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
      new URLSearchParams(loc.search).get('private3mfSlice')!=='1')
     throw new Error('Direct Core prism verification requires isolated localhost opt-in');
-  if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>120||
+  if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>(allowThreeBuilds===true?180:120)||
      !Array.from(expectedFacets).every(face=>Array.isArray(face)&&face.length===3&&
        Array.from(face).every(p=>Array.isArray(p)&&p.length===3&&
          Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=320&&Number.isSafeInteger(v*4)))))fail();
@@ -436,11 +436,11 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets) 
     if(part.end-part.start!==literal.length)fail();
     for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
   }
-  await auditCanonicalDirectCorePrism(canonical,parts[2],witness);
+  await auditCanonicalDirectCorePrism(canonical,parts[2],witness,{allowThreeBuilds});
   return canonical;
 }
 
-async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets) {
+async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,{allowThreeBuilds=false}={}) {
   const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
   const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
@@ -463,7 +463,8 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     return n;
   };
   const [resources,build]=children(tree,['resources','build']);
-  if(resources[2].length!==2||build[2].length!==2)fail();
+  const count=build[2].length;
+  if(![2,...(allowThreeBuilds===true?[3]:[])].includes(count)||resources[2].length!==count)fail();
   const meshes=new Map();
   for(const object of resources[2]){
     const a=fields(object),id=integer(a.id,1,2147483647);
@@ -511,9 +512,11 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     if(box[0]<15||box[1]>240||box[2]<15||box[3]>240)fail();
     bounds.push(box);counts.push(facets.length);world.push(...placed);
   }
-  const [a,b]=bounds;
-  if(!(a[1]+10<=b[0]||b[1]+10<=a[0]||a[3]+10<=b[2]||b[3]+10<=a[2]))fail();
+  for(let i=0;i<bounds.length;i++)for(let j=i+1;j<bounds.length;j++){
+    const a=bounds[i],b=bounds[j];
+    if(!(a[1]+10<=b[0]||b[1]+10<=a[0]||a[3]+10<=b[2]||b[3]+10<=a[2]))fail();
+  }
   if(!Array.isArray(expectedFacets)||expectedFacets.length!==world.length||
      JSON.stringify(world)!==JSON.stringify(expectedFacets))fail();
-  return Object.freeze({builds:2,comparedTriangles:world.length,facetCounts:Object.freeze(counts),admission:false});
+  return Object.freeze({builds:count,comparedTriangles:world.length,facetCounts:Object.freeze(counts),admission:false});
 }
