@@ -193,6 +193,41 @@ try {
   assert.equal(tripleReport.partition.comparedBuilds,3);
   assert.deepEqual(tripleReport.third,[176,190]);
   console.log('PASS: explicit three-build canonical source, independent ordered facets and real WASM read-only geometry; existing Prepare admission unchanged');
+  // Four distinct direct meshes: read-only multi-build source and real WASM witness.
+  const fourPath='parity-output/private-four-prism-core.3mf';
+  const fourFacetsPath='parity-output/private-four-prism-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--four-builds','--output',fourPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',fourPath,'--output',fourFacetsPath],{stdio:'inherit'});
+  const fourSource=JSON.parse(await readFile(fourFacetsPath,'utf8'));
+  assert.equal(fourSource.builds,4);
+  assert.equal(fourSource.comparedTriangles,44);
+  const fourReport=await page.evaluate(async ({raw,facets})=>{
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const {createBoundedDirectPrismPoseWitness}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const bytes=new Uint8Array(raw),options={allowMultiBuilds:true};
+    async function rejected(operation){try{await operation();}catch{return true;}return false;}
+    for(const old of [{},{allowThreeBuilds:true},{allowMultiBuilds:1}])
+      if(!await rejected(()=>canonicalVerifiedDirectCorePrismZip(bytes,facets,old)))
+        throw new Error('Existing source gate accepted four builds');
+    const canonical=await canonicalVerifiedDirectCorePrismZip(bytes,facets,options);
+    const bad=structuredClone(facets);bad.at(-1)[0][0]+=0.25;
+    if(!await rejected(()=>canonicalVerifiedDirectCorePrismZip(bytes,bad,options)))
+      throw new Error('Multi-source gate accepted mismatched facets');
+    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20,36),facets.slice(36)];
+    const builds=[[150,90],[90,90],[175,165],[55,175]].map(([x,y],i)=>({
+      key:i+1,matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1]
+    }));
+    const regions=createBoundedDirectPrismPoseWitness(groups,builds,options)(builds,false);
+    const stl=await globalThis.__layerDiagnosticEngine.engine.threeMfToStl(canonical);
+    return {world:auditNative3mfWorldFacets(stl,facets),partition:auditNative3mfWorldFacetGroups(stl,groups),fourth:regions[3].x};
+  },{raw:Array.from(await readFile(fourPath)),facets:fourSource.facets});
+  assert.equal(fourReport.world.facets,'consistent');
+  assert.equal(fourReport.world.comparedTriangles,44);
+  assert.equal(fourReport.partition.partition,'separable');
+  assert.equal(fourReport.partition.comparedBuilds,4);
+  assert.deepEqual(fourReport.fourth,[53,63]);
+  console.log('PASS: explicit multi-build canonical source, four independent direct meshes and real WASM read-only geometry; existing Prepare admission unchanged');
   // Independent three-object same-session slice/edit/restore, still test-only.
   const tripleSlice=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||

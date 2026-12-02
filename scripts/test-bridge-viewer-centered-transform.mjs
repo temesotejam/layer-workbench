@@ -463,6 +463,37 @@ function mesh(poly,z0,z1,anchor){
  assert.throws(()=>createBoundedDirectPrismPoseWitness(tripleSource,[...shiftedBase,{...third,key:2}],opts));
  assert.throws(()=>createBoundedDirectPrismPoseWitness([...tripleSource,thirdMesh],[...tripleBase,{...third,key:4}],opts));
  console.log('PASS: opt-in three-build pose, all pairwise clearances and default two-build rejection');
+ // Explicit multi-build witness; no new Prepare admission.
+ const fourth={key:4,matrix:prismAt(55,175)};
+ const smallTriangle=[[-2,1],[8,1],[2,9]];
+ const fourthMesh=mesh(smallTriangle,0,8,[55,175,0]);
+ const fourBase=[...tripleBase,fourth],fourSource=[...tripleSource,fourthMesh];
+ const multiOpts={allowSecondAffine:true,allowMultiBuilds:true};
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(fourSource,fourBase,opts));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(fourSource,fourBase,{allowMultiBuilds:1}));
+ const multi=createBoundedDirectPrismPoseWitness(fourSource,fourBase,multiOpts);
+ const initial4=multi(fourBase,false);
+ assert.deepEqual(initial4[3].x,[53,63]);
+ const fourthMoved={key:4,matrix:prismAt(80.25,200.5)};
+ const moved4=multi([...tripleBase,fourthMoved],true);
+ assert.deepEqual(moved4.slice(0,3),initial4.slice(0,3));
+ assert.deepEqual(moved4[3].x,[78.25,88.25]);
+ assert.deepEqual(moved4[3].y,[201.5,209.5]);
+ assert.throws(()=>multi([...tripleBase,fourthMoved],false));
+ for(const [x,y] of [[150,90],[90,90],[175,165],[239,175]])
+   assert.throws(()=>multi([...tripleBase,{key:4,matrix:prismAt(x,y)}],true));
+ const shear=fourthMoved.matrix.slice();shear[4]=0.2;
+ assert.throws(()=>multi([...tripleBase,{key:4,matrix:shear}],true));
+ const eightAnchors=[[25,25],[75,25],[125,25],[175,25],[25,75],[75,75],[125,75],[175,75]];
+ const eightBuilds=eightAnchors.map(([x,y],i)=>({key:i+1,matrix:prismAt(x,y)}));
+ const eightSource=eightAnchors.map(([x,y])=>mesh(smallTriangle,0,8,[x,y,0]));
+ const eight=createBoundedDirectPrismPoseWitness(eightSource,eightBuilds,multiOpts);
+ assert.equal(eight(eightBuilds,false).length,8);
+ assert.throws(()=>createBoundedDirectPrismPoseWitness([...eightSource,eightSource[0]],[...eightBuilds,{key:9,matrix:prismAt(25,125)}],multiOpts));
+ const duplicate=eightBuilds.slice();duplicate[7]={...duplicate[7],key:1};
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(eightSource,duplicate,multiOpts));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(eightSource.map(()=>Array(40).fill(null)),eightBuilds,multiOpts));
+ console.log('PASS: explicit bounded multi-build pose, four-build edit and all sibling conflicts, eight-build cap');
  // Snapshot: caller mutations must not alter the retained source/pose.
  const copy=clone(source),input=clone(base),snapshot=createBoundedDirectPrismPoseWitness(copy,input);
  copy[0][0][0][0]+=10;input[1].matrix[12]+=10;
