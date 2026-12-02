@@ -177,12 +177,12 @@ try {
     }));
     const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
     const verifiedArchive=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(archive),facets);
-    const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds);
+    const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation:true});
     // These controls must reject before any native session or relay allocation.
     for(const bad of [
       [{...builds[0],matrix:matrix(90,90)},builds[1]],
       [{...builds[0],matrix:matrix(240,90)},builds[1]],
-      [builds[0],{...builds[1],matrix:matrix(91,90)}]
+      [builds[0],{...builds[1],matrix:matrix(150,90)}]
     ]){
       let refused=false;
       try{boundedPose(bad,true);}catch{refused=true;}
@@ -276,7 +276,16 @@ try {
         previous=fractionalFacets;
       }
       const restored=await witness(builds,facets,previous);
-      return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw,fractionalXY}:{})};
+      let secondMoved=null,secondRestored=null;
+      if(anchors[1][0]!==90){
+        const second=[builds[0],{...builds[1],matrix:matrix(55,anchors[1][1])}];
+        const secondFacets=facets.map((f,i)=>f.map(([x,y,z])=>
+          i<prismFaceCount?[x,y,z]:[x+(55-anchors[1][0]),y,z]));
+        secondMoved=await witness(second,secondFacets,facets);
+        secondRestored=await witness(builds,facets,secondFacets);
+      }
+      return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw,fractionalXY}:{}),
+        ...(secondMoved?{secondMoved,secondRestored}:{})};
     }finally{await session.dispose();}
   },{archive,facets,prismFaceCount,anchors});
   const prismSliceWitness=await runPrismSliceWitness(Array.from(await readFile(prismPath)),prismSource.facets,8);
@@ -413,6 +422,12 @@ try {
     assert.deepEqual(quarterWitness[key].deposition[1],quarterWitness.baseline.deposition[1]);
   }
   assert.deepEqual(quarterWitness.restored.deposition,quarterWitness.baseline.deposition);
+  for(const key of ['secondMoved','secondRestored']){
+    assert.equal(quarterWitness[key].changed,true);
+    assert.equal(quarterWitness[key].printApproved,false);
+    assert.deepEqual(quarterWitness[key].deposition[0],quarterWitness.baseline.deposition[0]);
+  }
+  assert.deepEqual(quarterWitness.secondRestored.deposition,quarterWitness.baseline.deposition);
   await writeFile('parity-output/private-quarter-grid-core-reslice.json',JSON.stringify(quarterWitness,null,2)+'\n');
   const hexWitness=await runPrismSliceWitness(Array.from(hexLayoutBytes),hexSource.facets,20);
   console.log('PASS: fixed OPC route and exact source topology verified on canonical bytes before private WASM session; compressed hexagon input normalized, changed routing and reordered facets rejected');
@@ -1409,10 +1424,10 @@ try {
       assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
       assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
     };
-    const sync=async()=>{
+    const sync=async(fixedIndex=1)=>{
       assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
       assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
-      assert.deepEqual((await snapshot())[1],before[1]);
+      assert.deepEqual((await snapshot())[fixedIndex],before[fixedIndex]);
       await ui.locator('#lab-private-sync').click();
       await waitStatus('PASS: edited private snapshot; 32 triangles.');
       await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
@@ -1444,6 +1459,19 @@ try {
     await sync();
     assert.ok((await snapshot())[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
     await slice(sourceWitness.restored.deposition);
+    if(label==='quarter-grid'){
+      await ui.locator('#object-tree [data-object-id]').nth(1).click();
+      assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-90.25)<0.01);
+      await edit([['transform-x','55']]);
+      await sync(0);
+      await slice(sourceWitness.secondMoved.deposition);
+      await ui.locator('#undo-viewer').click();
+      await sync(0);
+      assert.ok((await snapshot())[1].buildWorldMatrix.every((v,i)=>Math.abs(v-before[1].buildWorldMatrix[i])<1e-5));
+      await slice(sourceWitness.secondRestored.deposition);
+      await ui.locator('#object-tree [data-object-id]').nth(0).click();
+      console.log('PASS: second direct Core build XY translation and Undo, independent deposition and fixed first build');
+    }
     // An overlapping pose must fail during sync, not only when slicing.
     await edit([['transform-x','90']]);
     await ui.locator('#lab-private-sync').click();
