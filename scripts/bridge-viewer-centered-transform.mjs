@@ -282,7 +282,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       // Verify the exact canonical archive against the original viewer facets
       // and bind the bounded pose oracle before either native call.
       bytes=await canonicalVerifiedDirectCorePrismZip(bytes,originalFacets);
-      prismRegions=createBoundedDirectPrismPoseWitness(groups,originalBuilds,{allowSecondTranslation:true});
+      prismRegions=createBoundedDirectPrismPoseWitness(groups,originalBuilds,{allowSecondAffine:true});
     }else{
       if(prism)bytes=await canonicalCoreFixtureXmlZip(bytes);
       const fixture=await requireSyntheticArchive(bytes,prism);

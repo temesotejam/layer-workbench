@@ -177,7 +177,7 @@ try {
     }));
     const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
     const verifiedArchive=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(archive),facets);
-    const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation:true});
+    const boundedPose=createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondAffine:true});
     // These controls must reject before any native session or relay allocation.
     for(const bad of [
       [{...builds[0],matrix:matrix(90,90)},builds[1]],
@@ -276,16 +276,25 @@ try {
         previous=fractionalFacets;
       }
       const restored=await witness(builds,facets,previous);
-      let secondMoved=null,secondRestored=null;
+      let secondMoved=null,secondAffine=null,secondAffineRestored=null,secondRestored=null;
       if(anchors[1][0]!==90){
         const second=[builds[0],{...builds[1],matrix:matrix(55,anchors[1][1])}];
         const secondFacets=facets.map((f,i)=>f.map(([x,y,z])=>
           i<prismFaceCount?[x,y,z]:[x+(55-anchors[1][0]),y,z]));
         secondMoved=await witness(second,secondFacets,facets);
+        const a=[builds[0],{...builds[1],matrix:[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+          0,0,0.8,0,55-128,anchors[1][1]-128,0,1]}];
+        const expected=facets.map((face,i)=>face.map(([x,y,z])=>{
+          if(i<prismFaceCount)return [x,y,z];
+          const u=(x-anchors[1][0])*0.75,v=(y-anchors[1][1])*1.25;
+          return [55+Math.sqrt(3)*u/2-v/2,anchors[1][1]+u/2+Math.sqrt(3)*v/2,z*0.8];
+        }));
+        secondAffine=await witness(a,expected,secondFacets);
+        secondAffineRestored=await witness(second,secondFacets,expected);
         secondRestored=await witness(builds,facets,secondFacets);
       }
       return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw,fractionalXY}:{}),
-        ...(secondMoved?{secondMoved,secondRestored}:{})};
+        ...(secondMoved?{secondMoved,secondAffine,secondAffineRestored,secondRestored}:{})};
     }finally{await session.dispose();}
   },{archive,facets,prismFaceCount,anchors});
   const prismSliceWitness=await runPrismSliceWitness(Array.from(await readFile(prismPath)),prismSource.facets,8);
@@ -422,11 +431,13 @@ try {
     assert.deepEqual(quarterWitness[key].deposition[1],quarterWitness.baseline.deposition[1]);
   }
   assert.deepEqual(quarterWitness.restored.deposition,quarterWitness.baseline.deposition);
-  for(const key of ['secondMoved','secondRestored']){
+  for(const key of ['secondMoved','secondAffine','secondAffineRestored','secondRestored']){
     assert.equal(quarterWitness[key].changed,true);
     assert.equal(quarterWitness[key].printApproved,false);
     assert.deepEqual(quarterWitness[key].deposition[0],quarterWitness.baseline.deposition[0]);
   }
+  assert.ok(quarterWitness.secondAffine.deposition[1].layers<quarterWitness.secondMoved.deposition[1].layers);
+  assert.deepEqual(quarterWitness.secondAffineRestored.deposition,quarterWitness.secondMoved.deposition);
   assert.deepEqual(quarterWitness.secondRestored.deposition,quarterWitness.baseline.deposition);
   await writeFile('parity-output/private-quarter-grid-core-reslice.json',JSON.stringify(quarterWitness,null,2)+'\n');
   const hexWitness=await runPrismSliceWitness(Array.from(hexLayoutBytes),hexSource.facets,20);
@@ -1465,12 +1476,18 @@ try {
       await edit([['transform-x','55']]);
       await sync(0);
       await slice(sourceWitness.secondMoved.deposition);
+      await edit([['transform-sx','0.75'],['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']]);
+      await sync(0);
+      await slice(sourceWitness.secondAffine.deposition);
+      for(let i=0;i<4;i++)await ui.locator('#undo-viewer').click();
+      await sync(0);
+      await slice(sourceWitness.secondAffineRestored.deposition);
       await ui.locator('#undo-viewer').click();
       await sync(0);
       assert.ok((await snapshot())[1].buildWorldMatrix.every((v,i)=>Math.abs(v-before[1].buildWorldMatrix[i])<1e-5));
       await slice(sourceWitness.secondRestored.deposition);
       await ui.locator('#object-tree [data-object-id]').nth(0).click();
-      console.log('PASS: second direct Core build XY translation and Undo, independent deposition and fixed first build');
+      console.log('PASS: second direct Core build XY translation, oblique nonuniform scale and Undo, independent deposition and fixed first build');
     }
     // An overlapping pose must fail during sync, not only when slicing.
     await edit([['transform-x','90']]);
