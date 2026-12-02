@@ -39,7 +39,15 @@ def convex_prism(ring, height):
     return points, faces
 
 
-def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False):
+def tapered_fixture(bottom, top, height):
+    """Two different convex rings, outward triangles, no mesh repair needed."""
+    if len(bottom) != len(top):
+        raise ValueError("mismatched rings")
+    _, faces = convex_prism(bottom, height)
+    return tuple((x,y,0) for x,y in bottom) + tuple((x,y,height) for x,y in top), faces
+
+
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False, sloped=False):
     four_builds = four_builds or eight_builds
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
@@ -49,6 +57,13 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, th
         prism = mesh(2, *convex_prism(((-3,2),(5,-1),(12,3),(13,9),(6,14),(-2,10)), 15))
     else:
         prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
+    if sloped:
+        # Independently authored triangular and square frusta. Both have
+        # nonvertical sides and the same face counts as the original pair.
+        prism = mesh(2, *tapered_fixture(((2,1),(14,1),(2,11)),
+                                        ((4,3),(10,3),(4,8)), 12))
+        cube = mesh(1, *tapered_fixture(((0,0),(16,0),(16,16),(0,16)),
+                                       ((4,4),(12,4),(12,12),(4,12)), 14))
     target_xy = '150.5 90.25' if quarter_grid else '150 90'
     fixed_xy = '90.25 89.5' if quarter_grid else '90 90'
     third = mesh(3, *pentagonal_prism()) if three_builds or four_builds else ''
@@ -115,6 +130,7 @@ if __name__ == "__main__":
     counts.add_argument('--eight-builds', action='store_true', help='Eight distinct direct meshes, diagnostic only')
     parser.add_argument('--quarter-grid', action='store_true', help='Independent fractional vertex fixture')
     parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
+    parser.add_argument('--sloped', action='store_true', help='Two tapered convex meshes, geometry diagnostics only')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
@@ -124,9 +140,11 @@ if __name__ == "__main__":
         parser.error('--deflate and --xml-layout require --repack-source')
     if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
         parser.error('shape flags are mutually exclusive')
+    if args.sloped and (args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds or args.repack_source):
+        parser.error('--sloped is a separate fixture')
     if args.repack_source:
         if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds, args.sloped)

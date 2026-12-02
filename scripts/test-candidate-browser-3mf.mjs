@@ -156,6 +156,68 @@ try {
   assert.equal(prismWitness.resliceRejected,true);
   await writeFile('parity-output/private-prism-core-edit.json',JSON.stringify(prismWitness,null,2)+'\n');
   console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
+  // First non-upright-prism geometry regression: tapered triangular and
+  // square frusta. Geometry editing only; the constant-section slice oracle
+  // is deliberately not extended to sloped walls.
+  const slopedPath='parity-output/private-sloped-core.3mf';
+  const slopedFacetsPath='parity-output/private-sloped-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--sloped','--output',slopedPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',slopedPath,'--output',slopedFacetsPath],{stdio:'inherit'});
+  const slopedSource=JSON.parse(await readFile(slopedFacetsPath,'utf8'));
+  assert.equal(slopedSource.builds,2);
+  assert.equal(slopedSource.comparedTriangles,20);
+  const slopedReport=await page.evaluate(async ({raw,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfEdit')!=='1')
+      throw new Error('Expected isolated geometry-only opt-in');
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const {deriveSourcePrism}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const bytes=new Uint8Array(raw),groups=[facets.slice(0,8),facets.slice(8)];
+    const anchors=[[150,90,0],[90,90,0]];
+    for(let i=0;i<groups.length;i++){
+      let refused=false;
+      try{deriveSourcePrism(groups[i],anchors[i]);}
+      catch(error){refused=String(error.message).includes('Unsupported source upright prism topology');}
+      if(!refused)throw new Error('Sloped model unexpectedly admitted by constant-section oracle');
+    }
+    // The full archive gate must also refuse, specifically on topology.
+    let sourceRejected=false;
+    try{await canonicalVerifiedDirectCorePrismZip(bytes,facets,{allowMultiBuilds:true});}
+    catch(error){sourceRejected=String(error.message).includes('Unsupported source upright prism topology');}
+    if(!sourceRejected)throw new Error('Sloped archive did not fail the direct-prism topology gate');
+    const stl=await engine.threeMfToStl(bytes);
+    const world=auditNative3mfWorldFacets(stl,facets);
+    const partition=auditNative3mfWorldFacetGroups(stl,groups);
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[14,11,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[16,16,14]}}
+    ];
+    const owner=await openPrivateViewerEditSession({engine,archive:bytes,builds,facetGroups:groups});
+    try{
+      if('sliceSynthetic' in owner)throw new Error('Geometry-only owner exposed slicing');
+      const baseline=await owner.sync(builds,facets);
+      const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
+      const movedFacets=facets.map((f,i)=>f.map(([x,y,z])=>i<8?[x+25,y+15,z]:[x,y,z]));
+      const edited=await owner.sync(moved,movedFacets);
+      const restored=await owner.sync(builds,facets);
+      return {world,partition,baseline,edited,restored,sourceRejected,printApproved:false};
+    }finally{await owner.close();}
+  },{raw:Array.from(await readFile(slopedPath)),facets:slopedSource.facets});
+  assert.equal(slopedReport.world.facets,'consistent');
+  assert.equal(slopedReport.world.comparedTriangles,20);
+  assert.equal(slopedReport.partition.partition,'separable');
+  assert.equal(slopedReport.partition.comparedBuilds,2);
+  assert.deepEqual(slopedReport.baseline,{changed:false,comparedTriangles:20});
+  assert.deepEqual(slopedReport.edited,{changed:true,comparedTriangles:20});
+  assert.deepEqual(slopedReport.restored,{changed:true,comparedTriangles:20});
+  assert.equal(slopedReport.sourceRejected,true);
+  assert.equal(slopedReport.printApproved,false);
+  await writeFile('parity-output/private-sloped-core-edit.json',JSON.stringify(slopedReport,null,2)+'\n');
+  console.log('PASS: two independently authored sloped frusta, native geometry translation and restore, direct-prism slice refusal');
   // Three-source diagnostic only: do not change the existing Prepare owner.
   const triplePath='parity-output/private-three-prism-core.3mf';
   const tripleFacetsPath='parity-output/private-three-prism-facets.json';
