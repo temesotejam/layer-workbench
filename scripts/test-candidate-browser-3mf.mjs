@@ -255,7 +255,7 @@ try {
       const transformed=await witness(affine,affineFacets,movedFacets);
       // Extra non-grid yaw only for the hexagonal source; retain all prior
       // 30-degree witnesses and compare independent half-angle geometry.
-      let continuousYaw=null,previous=affineFacets;
+      let continuousYaw=null,fractionalXY=null,previous=affineFacets;
       if(prismFaceCount===20){
         const c15=Math.cos(Math.PI/12),s15=Math.sin(Math.PI/12);
         const rotated=[{...builds[0],matrix:[1.5*c15,1.5*s15,0,0,-1.25*s15,1.25*c15,0,0,
@@ -267,10 +267,17 @@ try {
           return [195+C*u-S*v,130+S*u+C*v,z*0.8];
         }));
         continuousYaw=await witness(rotated,rotatedFacets,affineFacets);
-        previous=rotatedFacets;
+        const fractionalMatrix=rotated[0].matrix.slice();
+        fractionalMatrix[12]+=0.5;
+        fractionalMatrix[13]+=0.25;
+        const fractional=[{...rotated[0],matrix:fractionalMatrix},rotated[1]];
+        const fractionalFacets=rotatedFacets.map((face,i)=>face.map(([x,y,z])=>
+          i<prismFaceCount?[x+0.5,y+0.25,z]:[x,y,z]));
+        fractionalXY=await witness(fractional,fractionalFacets,rotatedFacets);
+        previous=fractionalFacets;
       }
       const restored=await witness(builds,facets,previous);
-      return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw}:{})};
+      return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw,fractionalXY}:{})};
     }finally{await session.dispose();}
   },{archive,facets,prismFaceCount});
   const prismSliceWitness=await runPrismSliceWitness(Array.from(await readFile(prismPath)),prismSource.facets,8);
@@ -395,6 +402,9 @@ try {
   assert.equal(hexWitness.continuousYaw.changed,true);
   assert.equal(hexWitness.continuousYaw.printApproved,false);
   assert.deepEqual(hexWitness.continuousYaw.deposition[1],hexWitness.baseline.deposition[1]);
+  assert.equal(hexWitness.fractionalXY.changed,true);
+  assert.equal(hexWitness.fractionalXY.printApproved,false);
+  assert.deepEqual(hexWitness.fractionalXY.deposition[1],hexWitness.baseline.deposition[1]);
   assert.deepEqual(hexWitness.restored.deposition,hexWitness.baseline.deposition);
   await writeFile('parity-output/private-hexagon-core-reslice.json',JSON.stringify(hexWitness,null,2)+'\n');
   console.log('PASS: bounded direct Core XML topology and independent source facets for three prism shapes; hexagon private reslice only, no admission or G-code export');
@@ -1399,7 +1409,10 @@ try {
     await edit([['transform-rz','15']]);
     await sync();
     await slice(hexWitness.continuousYaw.deposition);
-    for(let i=0;i<9;i++)await ui.locator('#undo-viewer').click();
+    await edit([['transform-x','195.5'],['transform-y','130.25']]);
+    await sync();
+    await slice(hexWitness.fractionalXY.deposition);
+    for(let i=0;i<11;i++)await ui.locator('#undo-viewer').click();
     await sync();
     assert.ok((await snapshot())[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
     await slice(hexWitness.restored.deposition);
@@ -1410,7 +1423,7 @@ try {
     assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: bounded direct Core hexagon Prepare owner, independent deposition in five states including 15-degree yaw, overlap rejected during sync, no G-code export');
+    console.log('PASS: bounded direct Core hexagon Prepare owner, independent deposition in six states including fractional XY and 15-degree yaw, overlap rejected during sync, no G-code export');
   }finally{await directPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});

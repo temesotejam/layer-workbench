@@ -344,7 +344,7 @@ function mesh(poly,z0,z1,anchor){
  assert.throws(()=>gate(affine,false));
  const withMatrix=m=>[{key:1,matrix:m},base[1]];
  // Bed-edge and insufficient sibling clearance, despite legal translations.
- for(const m of [prismAt(15,90),prismAt(230,90),prismAt(120,90),prismAt(150.2,90)])
+ for(const m of [prismAt(15,90),prismAt(230,90),prismAt(120,90),prismAt(120.25,90),prismAt(15.5,90)])
    assert.throws(()=>gate(withMatrix(m),true));
  // Reflection, shear, vertical translation, tilt and scale.
  for(const [i,v] of [[0,-1],[4,0.2],[14,1],[10,1.6],[2,0.1],[0,NaN]]){
@@ -367,6 +367,16 @@ function mesh(poly,z0,z1,anchor){
    const nearEdge=m.slice();nearEdge[12]=240-128;
    assert.throws(()=>gate(withMatrix(nearEdge),true));
  }
+ // Fractional edited anchors must agree with independent translated bounds.
+ const fractional=withMatrix(prismAt(175.5,105.25));
+ const fractionalResult=gate(fractional,true);
+ assert.deepEqual(fractionalResult[0].x,[172.5,188.5]);
+ assert.deepEqual(fractionalResult[0].y,[104.25,119.25]);
+ assert.deepEqual(fractionalResult[0].z,initial[0].z);
+ assert.deepEqual(fractionalResult[1],initial[1]);
+ assert.throws(()=>gate(fractional,false));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness(source,withMatrix(prismAt(150.5,90))));
+ assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(90.5,90)}],true));
  assert.throws(()=>gate([base[0],{key:2,matrix:prismAt(91,90)}],true));
  assert.throws(()=>gate(base.slice().reverse(),true));
  assert.throws(()=>createBoundedDirectPrismPoseWitness(source,[base[0],{...base[1],key:1}]));
