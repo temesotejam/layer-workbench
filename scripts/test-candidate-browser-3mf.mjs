@@ -193,6 +193,96 @@ try {
   assert.equal(tripleReport.partition.comparedBuilds,3);
   assert.deepEqual(tripleReport.third,[176,190]);
   console.log('PASS: explicit three-build canonical source, independent ordered facets and real WASM read-only geometry; existing Prepare admission unchanged');
+  // Independent three-object same-session slice/edit/restore, still test-only.
+  const tripleSlice=await page.evaluate(async ({raw,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfSlice')!=='1')
+      throw new Error('Expected isolated three-build slice test');
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {canonicalVerifiedDirectCorePrismZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const {deriveSourcePrism,createBoundedDirectPrismPoseWitness}=await import('/scripts/synthetic-3mf-pose.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const options={allowThreeBuilds:true,allowSecondAffine:true};
+    const verified=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(raw),facets,options);
+    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20)];
+    const anchors=[[150,90,0],[90,90,0],[175,165,0]];
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=groups.map((group,i)=>{
+      const {polygon,zRange}=deriveSourcePrism(group,anchors[i]);
+      return {key:i+1,matrix:matrix(...anchors[i]),bounds:{
+        min:[Math.min(...polygon.map(p=>p[0])),Math.min(...polygon.map(p=>p[1])),zRange[0]],
+        max:[Math.max(...polygon.map(p=>p[0])),Math.max(...polygon.map(p=>p[1])),zRange[1]]}};
+    });
+    const gate=createBoundedDirectPrismPoseWitness(groups,builds,options);
+    const moved=[...builds.slice(0,2),{...builds[2],matrix:matrix(210.5,205.25)}];
+    const movedGroups=[...groups.slice(0,2),groups[2].map(f=>f.map(([x,y,z])=>[x+35.5,y+40.25,z]))];
+    for(const [x,y] of [[150,90],[90,90],[240,205]]){
+      let refused=false;
+      try{gate([...builds.slice(0,2),{...builds[2],matrix:matrix(x,y)}],true);}catch{refused=true;}
+      if(!refused)throw new Error('Unsafe third-build pose accepted');
+    }
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',verified);
+      await applySynthetic3mfTestProfile(session);
+      const mod=session.binding.module,handle=session.live();
+      const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
+        writeTransform:async(instanceId,m)=>{
+          const req=new TextEncoder().encode(JSON.stringify({instanceId,matrix:m}));
+          const ptr=mod._malloc(req.length);
+          if(!ptr)throw new Error('Third-build allocation failed');
+          try{
+            mod.HEAPU8.set(req,ptr);
+            if(mod._orcawasm_project_edit_instance_transform(handle,ptr,req.length)!==0)
+              throw new Error('Third-build private edit rejected');
+          }finally{mod._free(ptr);}
+        }});
+      const witness=async(next,expectedGroups,stale=null)=>{
+        const regions=gate(next,stale!==null);
+        for(const [i,faces] of expectedGroups.entries()){
+          for(const [axis,range] of [regions[i].x,regions[i].y,regions[i].z].entries()){
+            const values=faces.flat().map(p=>p[axis]);
+            if(Math.abs(Math.min(...values)-range[0])>1e-6||
+               Math.abs(Math.max(...values)-range[1])>1e-6)
+              throw new Error('Third-build independent region mismatch');
+          }
+        }
+        const state=await relay.sync(next);
+        const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+          includeSliceArtifacts:false,preservation:'best-effort'});
+        const stl=await engine.threeMfToStl(await session.getAsset(exported.asset.id));
+        if(auditNative3mfWorldFacets(stl,expectedGroups.flat()).facets!=='consistent'||
+           auditNative3mfWorldFacetGroups(stl,expectedGroups).partition!=='separable')
+          throw new Error('Three-build same-session facet mismatch');
+        if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
+          throw new Error('Stale third-build facets did not reject');
+        const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+        const deposition=inspectPrismInteriorDeposition(gcode,regions,options);
+        if(stale){
+          const old=stale===groups?gate(builds,false):gate(moved,true);
+          let refused=false;
+          try{inspectPrismInteriorDeposition(gcode,old,options);}catch{refused=true;}
+          if(!refused)throw new Error('Stale third-build deposition accepted');
+        }
+        return {changed:state.changed,gcodeBytes,deposition,printApproved:false};
+      };
+      const baseline=await witness(builds,groups);
+      const edited=await witness(moved,movedGroups,groups);
+      const restored=await witness(builds,groups,movedGroups);
+      return {baseline,edited,restored};
+    }finally{await session.dispose();}
+  },{raw:Array.from(await readFile(triplePath)),facets:tripleSource.facets});
+  assert.equal(tripleSlice.baseline.changed,false);
+  assert.equal(tripleSlice.edited.changed,true);
+  assert.equal(tripleSlice.restored.changed,true);
+  assert.equal(tripleSlice.baseline.deposition.length,3);
+  assert.deepEqual(tripleSlice.edited.deposition,tripleSlice.baseline.deposition);
+  assert.deepEqual(tripleSlice.restored.deposition,tripleSlice.baseline.deposition);
+  assert.ok(Object.values(tripleSlice).every(s=>s.printApproved===false));
+  await writeFile('parity-output/private-three-prism-reslice.json',JSON.stringify(tripleSlice,null,2)+'\n');
+  console.log('PASS: three-build same-session baseline, third-build fractional XY translation and restore; all independent world facets and interior deposition; no download');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
   const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{
