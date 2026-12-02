@@ -229,7 +229,14 @@ try {
   assert.deepEqual(fourReport.fourth,[53,63]);
   console.log('PASS: explicit multi-build canonical source, four independent direct meshes and real WASM read-only geometry; existing Prepare admission unchanged');
   // Shared bounded same-session slice/edit/restore witness, still test-only.
-  const runMultiPrismSlice=(raw,facets,multi=false)=>page.evaluate(async ({raw,facets,multi})=>{
+  const eightPath='parity-output/private-eight-prism-core.3mf';
+  const eightFacetsPath='parity-output/private-eight-prism-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--eight-builds','--output',eightPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',eightPath,'--output',eightFacetsPath],{stdio:'inherit'});
+  const eightSource=JSON.parse(await readFile(eightFacetsPath,'utf8'));
+  assert.equal(eightSource.builds,8);
+  assert.equal(eightSource.comparedTriangles,76);
+  const runMultiPrismSlice=(raw,facets,multi=false,eight=false)=>page.evaluate(async ({raw,facets,multi,eight})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated three-build slice test');
@@ -241,8 +248,12 @@ try {
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const options=multi?{allowMultiBuilds:true,allowSecondAffine:true}:{allowThreeBuilds:true,allowSecondAffine:true};
     const verified=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(raw),facets,options);
-    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20,36),...(multi?[facets.slice(36)]:[])];
-    const anchors=[[150,90,0],[90,90,0],[175,165,0],...(multi?[[55,175,0]]:[])];
+    const counts=[8,12,16,...(multi?[8]:[]),...(eight?[8,8,8,8]:[])];
+    let offset=0;
+    const groups=counts.map(n=>{const group=facets.slice(offset,offset+n);offset+=n;return group;});
+    if(offset!==facets.length)throw new Error('Unexpected independent fixture facet count');
+    const anchors=[[150,90,0],[90,90,0],[175,165,0],...(multi?[[55,175,0]]:[]),
+      ...(eight?[[40,40,0],[110,35,0],[190,35,0],[115,175,0]]:[])];
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
     const builds=groups.map((group,i)=>{
       const {polygon,zRange}=deriveSourcePrism(group,anchors[i]);
@@ -252,7 +263,7 @@ try {
     });
     const gate=createBoundedDirectPrismPoseWitness(groups,builds,options);
     const target=builds.length-1;
-    const [mx,my]=multi?[65.5,205.25]:[210.5,205.25];
+    const [mx,my]=eight?[125.5,205.25]:multi?[65.5,205.25]:[210.5,205.25];
     const [ox,oy]=anchors[target];
     const moved=[...builds.slice(0,target),{...builds[target],matrix:matrix(mx,my)}];
     const movedGroups=[...groups.slice(0,target),groups[target].map(f=>f.map(([x,y,z])=>[x+mx-ox,y+my-oy,z]))];
@@ -325,7 +336,7 @@ try {
       const restored=await witness(builds,groups,{builds:moved,groups:movedGroups});
       return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
-  },{raw:Array.from(raw),facets,multi});
+  },{raw:Array.from(raw),facets,multi,eight});
   const tripleSlice=await runMultiPrismSlice(await readFile(triplePath),tripleSource.facets);
   assert.equal(tripleSlice.baseline.changed,false);
   assert.equal(tripleSlice.edited.changed,true);
@@ -352,6 +363,16 @@ try {
   assert.ok(Object.values(fourSlice).every(s=>s.printApproved===false));
   await writeFile('parity-output/private-four-prism-reslice.json',JSON.stringify(fourSlice,null,2)+'\n');
   console.log('PASS: four-build same-session slice, fourth fractional XY edit and restore; all independent facets and deposition; no download');
+  const eightSlice=await runMultiPrismSlice(await readFile(eightPath),eightSource.facets,true,true);
+  assert.equal(eightSlice.baseline.changed,false);
+  assert.equal(eightSlice.edited.changed,true);
+  assert.equal(eightSlice.restored.changed,true);
+  assert.equal(eightSlice.baseline.deposition.length,8);
+  assert.deepEqual(eightSlice.edited.deposition,eightSlice.baseline.deposition);
+  assert.deepEqual(eightSlice.restored.deposition,eightSlice.baseline.deposition);
+  assert.ok(Object.values(eightSlice).every(s=>s.printApproved===false));
+  await writeFile('parity-output/private-eight-prism-reslice.json',JSON.stringify(eightSlice,null,2)+'\n');
+  console.log('PASS: eight-build same-session slice, eighth fractional XY edit and restore; all independent facets and deposition; no download');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
   const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{
@@ -1781,17 +1802,21 @@ try {
     console.log('PASS: explicit three-build Prepare owner baseline, third XY and upright affine edits, Undo, both previews and overlap refusal; default denied and no G-code export');
   }finally{await triplePrepare.close();}
 
-  // Four-build Prepare integration, separate from the three-build opt-in.
-  const fourPrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  // Exercise both the accepted four-build case and the eight-build boundary.
+  for(const {count,triangles,path,result,oldX,oldY,newX,newY} of [
+    {count:4,triangles:44,path:fourPath,result:fourSlice,oldX:55,oldY:175,newX:65.5,newY:205.25},
+    {count:8,triangles:76,path:eightPath,result:eightSlice,oldX:115,oldY:175,newX:125.5,newY:205.25},
+  ]){
+  const multiPrepare=await browser.newPage({viewport:{width:1440,height:900}});
   try{
-    const ui=fourPrepare;
+    const ui=multiPrepare;
     const url=base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1&privateDirectPrismSlice=1';
-    const loadFour=async flags=>{
+    const loadMulti=async flags=>{
       await ui.goto(url+flags,{waitUntil:'domcontentloaded'});
       assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
       await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
-      await ui.locator('#model-file').setInputFiles({name:'direct-four.3mf',mimeType:'model/3mf',buffer:await readFile(fourPath)});
-      await ui.locator('#object-count').getByText('4 objects').waitFor({timeout:30000});
+      await ui.locator('#model-file').setInputFiles({name:`direct-${count}.3mf`,mimeType:'model/3mf',buffer:await readFile(path)});
+      await ui.locator('#object-count').getByText(`${count} objects`).waitFor({timeout:30000});
       for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
         await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
       await ui.locator('#lab-load').click();
@@ -1800,23 +1825,23 @@ try {
     const diagnostic=ui.locator('#lab-private-status');
     const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
     // The earlier three-build gate must not authorize the fourth build.
-    await loadFour('&privateThreePrismSlice=1');
+    await loadMulti('&privateThreePrismSlice=1');
     await ui.locator('#lab-private-open').click();
     await waitStatus('FAILED: private session not opened.');
     assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
-    await loadFour('&privateMultiPrismSlice=1');
+    await loadMulti('&privateMultiPrismSlice=1');
     const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
-    assert.deepEqual(before.map(item=>item.buildIndex),[1,2,3,4]);
+    assert.deepEqual(before.map(item=>item.buildIndex),Array.from({length:count},(_,i)=>i+1));
     await ui.locator('#lab-private-open').click();
-    await waitStatus('PASS: opened private snapshot; 44 triangles.');
+    await waitStatus(`PASS: opened private snapshot; ${triangles} triangles.`);
     const slice=async expected=>{
       await ui.locator('#lab-private-reslice').click();
       await waitStatus('PASS: synthetic reslice;');
       const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
       assert.equal(evidence.printApproved,false);
       assert.deepEqual(evidence.deposition,expected);
-      assert.equal(evidence.deposition.length,4);
+      assert.equal(evidence.deposition.length,count);
       assert.equal(await ui.locator('#lab-download').isVisible(),false);
       assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
       assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
@@ -1830,24 +1855,24 @@ try {
     const sync=async()=>{
       assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
       assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
-      assert.deepEqual((await snapshot()).slice(0,3),before.slice(0,3));
+      assert.deepEqual((await snapshot()).slice(0,count-1),before.slice(0,count-1));
       await ui.locator('#lab-private-sync').click();
-      await waitStatus('PASS: edited private snapshot; 44 triangles.');
+      await waitStatus(`PASS: edited private snapshot; ${triangles} triangles.`);
       await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
     };
-    await slice(fourSlice.baseline.deposition);
-    await ui.locator('#object-tree [data-object-id]').nth(3).click();
-    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-55)<0.01);
-    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-175)<0.01);
-    await edit('transform-x','65.5');
-    await edit('transform-y','205.25');
+    await slice(result.baseline.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(count-1).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-oldX)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-oldY)<0.01);
+    await edit('transform-x',String(newX));
+    await edit('transform-y',String(newY));
     await sync();
-    await slice(fourSlice.edited.deposition);
+    await slice(result.edited.deposition);
     await ui.locator('#undo-viewer').click();
     await ui.locator('#undo-viewer').click();
     await sync();
-    assert.ok((await snapshot())[3].buildWorldMatrix.every((v,i)=>Math.abs(v-before[3].buildWorldMatrix[i])<1e-5));
-    await slice(fourSlice.restored.deposition);
+    assert.ok((await snapshot())[count-1].buildWorldMatrix.every((v,i)=>Math.abs(v-before[count-1].buildWorldMatrix[i])<1e-5));
+    await slice(result.restored.deposition);
     // Moving onto the third build must close the diagnostic without preview.
     await edit('transform-x','175');
     await edit('transform-y','165');
@@ -1856,8 +1881,9 @@ try {
     assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: explicit four-build Prepare owner baseline, fourth XY edit, Undo, both previews and overlap refusal; three-build gate denied and no G-code export');
-  }finally{await fourPrepare.close();}
+    console.log(`PASS: explicit ${count}-build Prepare owner baseline, last-build XY edit, Undo, both previews and overlap refusal; three-build gate denied and no G-code export`);
+  }finally{await multiPrepare.close();}
+  }
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
