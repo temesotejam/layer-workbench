@@ -51,11 +51,12 @@ export async function sliceBoundedSyntheticGcode(session) {
 }
 
 // Test-only deposition witness for independently projected, disjoint
-// upright prism regions (two by default, three only for the explicit test).
+// upright prism regions (two by default; up to eight only for explicit tests).
 // This neither admits an archive nor verifies every G-code command.
 // Require both endpoints in exactly one expected polygon.
-export function inspectPrismInteriorDeposition(gcode,regions,{allowThreeBuilds=false}={}) {
-  if(!Array.isArray(regions)||![2,...(allowThreeBuilds===true?[3]:[])].includes(regions.length)||
+export function inspectPrismInteriorDeposition(gcode,regions,{allowThreeBuilds=false,allowMultiBuilds=false}={}) {
+  const limit=allowMultiBuilds===true?8:allowThreeBuilds===true?3:2;
+  if(!Array.isArray(regions)||regions.length<2||regions.length>limit||
      regions.some(r=>!Array.isArray(r?.polygon)||r.polygon.length<3||
        !Array.isArray(r?.z)||r.z.length!==2||r.z[0]!==0||
        !Number.isFinite(r.z[1])||r.z[1]<2))

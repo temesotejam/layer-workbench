@@ -228,8 +228,8 @@ try {
   assert.equal(fourReport.partition.comparedBuilds,4);
   assert.deepEqual(fourReport.fourth,[53,63]);
   console.log('PASS: explicit multi-build canonical source, four independent direct meshes and real WASM read-only geometry; existing Prepare admission unchanged');
-  // Independent three-object same-session slice/edit/restore, still test-only.
-  const tripleSlice=await page.evaluate(async ({raw,facets})=>{
+  // Shared bounded same-session slice/edit/restore witness, still test-only.
+  const runMultiPrismSlice=(raw,facets,multi=false)=>page.evaluate(async ({raw,facets,multi})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated three-build slice test');
@@ -239,10 +239,10 @@ try {
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const {deriveSourcePrism,createBoundedDirectPrismPoseWitness}=await import('/scripts/synthetic-3mf-pose.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode,inspectPrismInteriorDeposition}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
-    const options={allowThreeBuilds:true,allowSecondAffine:true};
+    const options=multi?{allowMultiBuilds:true,allowSecondAffine:true}:{allowThreeBuilds:true,allowSecondAffine:true};
     const verified=await canonicalVerifiedDirectCorePrismZip(new Uint8Array(raw),facets,options);
-    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20)];
-    const anchors=[[150,90,0],[90,90,0],[175,165,0]];
+    const groups=[facets.slice(0,8),facets.slice(8,20),facets.slice(20,36),...(multi?[facets.slice(36)]:[])];
+    const anchors=[[150,90,0],[90,90,0],[175,165,0],...(multi?[[55,175,0]]:[])];
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
     const builds=groups.map((group,i)=>{
       const {polygon,zRange}=deriveSourcePrism(group,anchors[i]);
@@ -251,8 +251,11 @@ try {
         max:[Math.max(...polygon.map(p=>p[0])),Math.max(...polygon.map(p=>p[1])),zRange[1]]}};
     });
     const gate=createBoundedDirectPrismPoseWitness(groups,builds,options);
-    const moved=[...builds.slice(0,2),{...builds[2],matrix:matrix(210.5,205.25)}];
-    const movedGroups=[...groups.slice(0,2),groups[2].map(f=>f.map(([x,y,z])=>[x+35.5,y+40.25,z]))];
+    const target=builds.length-1;
+    const [mx,my]=multi?[65.5,205.25]:[210.5,205.25];
+    const [ox,oy]=anchors[target];
+    const moved=[...builds.slice(0,target),{...builds[target],matrix:matrix(mx,my)}];
+    const movedGroups=[...groups.slice(0,target),groups[target].map(f=>f.map(([x,y,z])=>[x+mx-ox,y+my-oy,z]))];
     const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
     const affine=[...builds.slice(0,2),{...builds[2],matrix:[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
       0,0,0.8,0,210.5-128,205.25-128,0,1]}];
@@ -263,7 +266,7 @@ try {
     }))];
     for(const [x,y] of [[150,90],[90,90],[240,205]]){
       let refused=false;
-      try{gate([...builds.slice(0,2),{...builds[2],matrix:matrix(x,y)}],true);}catch{refused=true;}
+      try{gate([...builds.slice(0,target),{...builds[target],matrix:matrix(x,y)}],true);}catch{refused=true;}
       if(!refused)throw new Error('Unsafe third-build pose accepted');
     }
     const session=await engine.createSession();
@@ -313,12 +316,17 @@ try {
       };
       const baseline=await witness(builds,groups);
       const edited=await witness(moved,movedGroups,{builds,groups});
+      if(multi){
+        const restored=await witness(builds,groups,{builds:moved,groups:movedGroups});
+        return {baseline,edited,restored};
+      }
       const transformed=await witness(affine,affineGroups,{builds:moved,groups:movedGroups});
       const affineRestored=await witness(moved,movedGroups,{builds:affine,groups:affineGroups});
       const restored=await witness(builds,groups,{builds:moved,groups:movedGroups});
       return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
-  },{raw:Array.from(await readFile(triplePath)),facets:tripleSource.facets});
+  },{raw:Array.from(raw),facets,multi});
+  const tripleSlice=await runMultiPrismSlice(await readFile(triplePath),tripleSource.facets);
   assert.equal(tripleSlice.baseline.changed,false);
   assert.equal(tripleSlice.edited.changed,true);
   assert.equal(tripleSlice.restored.changed,true);
@@ -334,6 +342,16 @@ try {
   assert.ok(Object.values(tripleSlice).every(s=>s.printApproved===false));
   await writeFile('parity-output/private-three-prism-reslice.json',JSON.stringify(tripleSlice,null,2)+'\n');
   console.log('PASS: three-build same-session baseline, third-build fractional XY translation, nonuniform scale, oblique rotation and restore; all independent world facets and interior deposition; no download');
+  const fourSlice=await runMultiPrismSlice(await readFile(fourPath),fourSource.facets,true);
+  assert.equal(fourSlice.baseline.changed,false);
+  assert.equal(fourSlice.edited.changed,true);
+  assert.equal(fourSlice.restored.changed,true);
+  assert.equal(fourSlice.baseline.deposition.length,4);
+  assert.deepEqual(fourSlice.edited.deposition,fourSlice.baseline.deposition);
+  assert.deepEqual(fourSlice.restored.deposition,fourSlice.baseline.deposition);
+  assert.ok(Object.values(fourSlice).every(s=>s.printApproved===false));
+  await writeFile('parity-output/private-four-prism-reslice.json',JSON.stringify(fourSlice,null,2)+'\n');
+  console.log('PASS: four-build same-session slice, fourth fractional XY edit and restore; all independent facets and deposition; no download');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
   const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{
