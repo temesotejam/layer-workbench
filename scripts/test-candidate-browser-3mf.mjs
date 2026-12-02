@@ -233,8 +233,9 @@ try {
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine;
-    const bytes=new Uint8Array(raw);
-    if(bytes.length>1_000_000||facets.length!==20)throw new Error('Unexpected synthetic fixture');
+    const rawBytes=new Uint8Array(raw);
+    if(rawBytes.length>1_000_000||facets.length!==20)throw new Error('Unexpected synthetic fixture');
+    const {canonicalVerifiedSlopedCoreZip}=await import('/scripts/preflight-3mf-zip.mjs');
     const groups=[facets.slice(0,8),facets.slice(8)];
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
     const builds=[
@@ -253,6 +254,23 @@ try {
       return [205+Math.sqrt(3)*u/2-v/2,135+u/2+Math.sqrt(3)*v/2,z*0.8];
     })),groups[1]];
     const projectPose=createBoundedSlopedPoseWitness(groups,builds);
+    const bytes=await canonicalVerifiedSlopedCoreZip(rawBytes,groups,builds);
+    const recanonical=await canonicalVerifiedSlopedCoreZip(bytes,groups,builds);
+    if(bytes.length!==recanonical.length||bytes.some((v,i)=>v!==recanonical[i]))
+      throw new Error('Sloped archive canonicalization is not idempotent');
+    const refuse=async (candidate,g,b)=>{
+      let rejected=false;
+      try{await canonicalVerifiedSlopedCoreZip(candidate,g,b);}catch{rejected=true;}
+      if(!rejected)throw new Error('Invalid sloped archive witness accepted');
+    };
+    // Each witness remains a valid convex pose, but no longer matches the
+    // exact source bytes (order, partition or initial translation).
+    await refuse(rawBytes,[groups[1],groups[0]],[builds[1],builds[0]]);
+    const shiftedBuilds=[{...builds[0],matrix:matrix(151,90)},builds[1]];
+    const shiftedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+1,y,z])),groups[1]];
+    await refuse(rawBytes,shiftedGroups,shiftedBuilds);
+    await refuse(rawBytes.slice(0,-1),groups,builds);
+    console.log('PASS: isolated sloped canonical source and ordered pose binding, stale witness and truncated ZIP refusal');
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
