@@ -1781,6 +1781,84 @@ try {
     console.log('PASS: explicit three-build Prepare owner baseline, third XY and upright affine edits, Undo, both previews and overlap refusal; default denied and no G-code export');
   }finally{await triplePrepare.close();}
 
+  // Four-build Prepare integration, separate from the three-build opt-in.
+  const fourPrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    const ui=fourPrepare;
+    const url=base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1&privateDirectPrismSlice=1';
+    const loadFour=async flags=>{
+      await ui.goto(url+flags,{waitUntil:'domcontentloaded'});
+      assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
+      await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+      await ui.locator('#model-file').setInputFiles({name:'direct-four.3mf',mimeType:'model/3mf',buffer:await readFile(fourPath)});
+      await ui.locator('#object-count').getByText('4 objects').waitFor({timeout:30000});
+      for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+        await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+      await ui.locator('#lab-load').click();
+      await ui.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    };
+    const diagnostic=ui.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    // The earlier three-build gate must not authorize the fourth build.
+    await loadFour('&privateThreePrismSlice=1');
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('FAILED: private session not opened.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    await loadFour('&privateMultiPrismSlice=1');
+    const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2,3,4]);
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('PASS: opened private snapshot; 44 triangles.');
+    const slice=async expected=>{
+      await ui.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.equal(evidence.printApproved,false);
+      assert.deepEqual(evidence.deposition,expected);
+      assert.equal(evidence.deposition.length,4);
+      assert.equal(await ui.locator('#lab-download').isVisible(),false);
+      assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
+    };
+    const edit=async(id,value)=>{
+      await ui.locator('#'+id).fill(value);
+      await ui.locator('#'+id).press('Tab');
+    };
+    const sync=async()=>{
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+      assert.deepEqual((await snapshot()).slice(0,3),before.slice(0,3));
+      await ui.locator('#lab-private-sync').click();
+      await waitStatus('PASS: edited private snapshot; 44 triangles.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    await slice(fourSlice.baseline.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(3).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-55)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-175)<0.01);
+    await edit('transform-x','65.5');
+    await edit('transform-y','205.25');
+    await sync();
+    await slice(fourSlice.edited.deposition);
+    await ui.locator('#undo-viewer').click();
+    await ui.locator('#undo-viewer').click();
+    await sync();
+    assert.ok((await snapshot())[3].buildWorldMatrix.every((v,i)=>Math.abs(v-before[3].buildWorldMatrix[i])<1e-5));
+    await slice(fourSlice.restored.deposition);
+    // Moving onto the third build must close the diagnostic without preview.
+    await edit('transform-x','175');
+    await edit('transform-y','165');
+    await ui.locator('#lab-private-sync').click();
+    await waitStatus('FAILED: private session closed; viewport was not changed.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+    console.log('PASS: explicit four-build Prepare owner baseline, fourth XY edit, Undo, both previews and overlap refusal; three-build gate denied and no G-code export');
+  }finally{await fourPrepare.close();}
+
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     await reslicePage.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});
