@@ -604,3 +604,25 @@ for(const [label,options] of [
 assert.throws(()=>inspectPrismInteriorDeposition(prismMock(),[triRegion,triRegion]),
   /Unexpected prism\/cube interior deposition/);
 console.log('PASS: shared prism interior deposition oracle rejects stale geometry, triangle AABB false positive, cross-object paths, missing layers and stale height');
+
+ 
+// Three-build deposition is opt-in, with every region required and no
+// tolerance for extrusion into an old footprint or across object boundaries.
+const thirdRegion=projectUprightPrism([[176,167],[188,167],[190,172],[184,177],[176,173]],[0,12],uprightIdentity,[0,0,0]);
+const thirdLevels=Array.from({length:56},(_,i)=>Number((1+i*0.2).toFixed(3)));
+const thirdStrokes=levels=>levels.map(z=>[[[177,168],[185,168]],z]);
+const tripleRegions=[...prismRegions,thirdRegion],tripleOptions={allowThreeBuilds:true};
+const tripleGcode=prismMock({extra:thirdStrokes(thirdLevels)});
+assert.throws(()=>inspectPrismInteriorDeposition(tripleGcode,tripleRegions),/Invalid prism deposition regions/);
+assert.deepEqual(inspectPrismInteriorDeposition(tripleGcode,tripleRegions,tripleOptions).map(r=>[r.layers,r.zBoundsMm]),
+  [[46,[1,10]],[96,[1,20]],[56,[1,12]]]);
+for(const extra of [
+  [],thirdStrokes(thirdLevels.filter(z=>z!==5)),
+  [...thirdStrokes(thirdLevels),[[[177,168],[185,168]],13]],
+  [...thirdStrokes(thirdLevels),[[[185,168],[153,92]],5]],
+  [...thirdStrokes(thirdLevels),[[[211,208],[219,208]],5]]
+])assert.throws(()=>inspectPrismInteriorDeposition(prismMock({extra}),tripleRegions,tripleOptions),
+  /Unexpected prism\/cube interior deposition|Prism\/cube height or layer continuity mismatch/);
+assert.throws(()=>inspectPrismInteriorDeposition(tripleGcode,[...tripleRegions,thirdRegion],tripleOptions),
+  /Invalid prism deposition regions/);
+console.log('PASS: explicit three-build deposition, missing third/layer, stale height/footprint and cross-object rejection');
