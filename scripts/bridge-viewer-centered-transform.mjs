@@ -270,8 +270,9 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     threePrism=params.get('privateThreePrismSlice')==='1';
     multiPrism=params.get('privateMultiPrismSlice')==='1';
     const sloped=params.get('privateSlopedCoreSlice')==='1';
-    if(sloped&&(!loc.pathname.endsWith('/engine-probe.html')||prism||directPrism||threePrism||multiPrism))
-      throw new Error('Sloped Core owner requires separate isolated engine probe mode');
+    const prepareRoute=(loc.pathname.endsWith('/')||loc.pathname.endsWith('/index.html'))&&params.get('engineLab')==='1';
+    if(sloped&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Sloped Core owner requires separate isolated probe or Prepare mode');
     if((threePrism||multiPrism)&&!directPrism)throw new Error('Multiple prisms require explicit direct prism opt-in');
     if(directPrism&&!prism)throw new Error('Direct prism requires explicit prism opt-in');
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
