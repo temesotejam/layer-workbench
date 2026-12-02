@@ -144,7 +144,7 @@ try {
     try{
       const original=await owner.sync(builds,facets);
       const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
-      const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
+      const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+175-anchors[0][0],p[1]+105-anchors[0][1],p[2]]:p));
       const edited=await owner.sync(moved,movedFacets);
       const restored=await owner.sync(builds,facets);
       return {original,edited,restored,resliceRejected:rejected,printApproved:false};
@@ -158,7 +158,7 @@ try {
   console.log('PASS: independent triangular prism and cube Core source, private native translation and restore, cube-only reslice rejection');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
-  const runPrismSliceWitness=async (archive,facets,prismFaceCount)=>page.evaluate(async ({archive,facets,prismFaceCount})=>{
+  const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -168,7 +168,6 @@ try {
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated test-only prism slice');
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
-    const anchors=[[150,90,0],[90,90,0]];
     const groups=[facets.slice(0,prismFaceCount),facets.slice(prismFaceCount)];
     const sourceRegions=groups.map((group,i)=>deriveSourcePrism(group,anchors[i]));
     const builds=sourceRegions.map(({polygon,zRange},i)=>({
@@ -202,7 +201,7 @@ try {
     // Do not derive this witness from the native readback or oracle matrix.
     const affineFacets=facets.map((face,i)=>face.map(([x,y,z])=>{
       if(i>=prismFaceCount)return [x,y,z];
-      const u=(x-150)*1.5,v=(y-90)*1.25;
+      const u=(x-anchors[0][0])*1.5,v=(y-anchors[0][1])*1.25;
       return [195+Math.sqrt(3)*u/2-v/2,130+u/2+Math.sqrt(3)*v/2,z*0.8];
     }));
     const session=await engine.createSession();
@@ -263,7 +262,7 @@ try {
         const C=Math.sqrt(2+Math.sqrt(3))/2,S=Math.sqrt(2-Math.sqrt(3))/2;
         const rotatedFacets=facets.map((face,i)=>face.map(([x,y,z])=>{
           if(i>=prismFaceCount)return [x,y,z];
-          const u=(x-150)*1.5,v=(y-90)*1.25;
+          const u=(x-anchors[0][0])*1.5,v=(y-anchors[0][1])*1.25;
           return [195+C*u-S*v,130+S*u+C*v,z*0.8];
         }));
         continuousYaw=await witness(rotated,rotatedFacets,affineFacets);
@@ -279,7 +278,7 @@ try {
       const restored=await witness(builds,facets,previous);
       return {baseline,edited,transformed,restored,...(continuousYaw?{continuousYaw,fractionalXY}:{})};
     }finally{await session.dispose();}
-  },{archive,facets,prismFaceCount});
+  },{archive,facets,prismFaceCount,anchors});
   const prismSliceWitness=await runPrismSliceWitness(Array.from(await readFile(prismPath)),prismSource.facets,8);
 
   assert.equal(prismSliceWitness.baseline.changed,false);
@@ -404,7 +403,10 @@ try {
   const offGrid=await rewriteHex('-off-grid','3D/3dmodel.model','x="-3"','x="-3.125"');
   await assert.rejects(()=>auditSource(offGrid,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
   await assert.rejects(()=>verifyCanonical(quarterBytes,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
-  const quarterWitness=await runPrismSliceWitness(Array.from(quarterLayoutBytes),quarterSource.facets,20);
+  const offGridAnchor=await rewriteHex('-off-grid-anchor','3D/3dmodel.model','150 90 0','150.125 90 0');
+   const offGridAnchorFacets=hexSource.facets.map((f,i)=>f.map(([x,y,z])=>[x+(i<20?0.125:0),y,z]));
+   await assert.rejects(()=>auditSource(offGridAnchor,offGridAnchorFacets),/Unsupported or unsafe 3MF ZIP envelope/);
+   const quarterWitness=await runPrismSliceWitness(Array.from(quarterLayoutBytes),quarterSource.facets,20,[[150.5,90.25,0],[90.25,89.5,0]]);
   for(const key of ['edited','transformed','continuousYaw','fractionalXY','restored']){
     assert.equal(quarterWitness[key].changed,true);
     assert.equal(quarterWitness[key].printApproved,false);
@@ -1352,7 +1354,8 @@ try {
     };
     await slice(pentagonWitness.baseline.deposition);
     await ui.locator('#object-tree [data-object-id]').nth(0).click();
-    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-(label==='quarter-grid'?150.5:150))<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-(label==='quarter-grid'?90.25:90))<0.01);
     await edit([['transform-x','175'],['transform-y','105']]);
     await slice(pentagonWitness.edited.deposition);
     await edit([['transform-x','195'],['transform-y','130'],['transform-sx','1.5'],
