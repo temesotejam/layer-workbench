@@ -218,6 +218,14 @@ try {
     const gate=createBoundedDirectPrismPoseWitness(groups,builds,options);
     const moved=[...builds.slice(0,2),{...builds[2],matrix:matrix(210.5,205.25)}];
     const movedGroups=[...groups.slice(0,2),groups[2].map(f=>f.map(([x,y,z])=>[x+35.5,y+40.25,z]))];
+    const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+    const affine=[...builds.slice(0,2),{...builds[2],matrix:[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,0.8,0,210.5-128,205.25-128,0,1]}];
+    // Independent projection of the original source triangles, not the pose oracle.
+    const affineGroups=[...groups.slice(0,2),groups[2].map(f=>f.map(([x,y,z])=>{
+      const u=(x-175)*0.75,v=(y-165)*1.25;
+      return [210.5+Math.sqrt(3)*u/2-v/2,205.25+u/2+Math.sqrt(3)*v/2,z*0.8];
+    }))];
     for(const [x,y] of [[150,90],[90,90],[240,205]]){
       let refused=false;
       try{gate([...builds.slice(0,2),{...builds[2],matrix:matrix(x,y)}],true);}catch{refused=true;}
@@ -256,12 +264,12 @@ try {
         if(auditNative3mfWorldFacets(stl,expectedGroups.flat()).facets!=='consistent'||
            auditNative3mfWorldFacetGroups(stl,expectedGroups).partition!=='separable')
           throw new Error('Three-build same-session facet mismatch');
-        if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
+        if(stale&&auditNative3mfWorldFacets(stl,stale.groups.flat()).facets!=='mismatch')
           throw new Error('Stale third-build facets did not reject');
         const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
         const deposition=inspectPrismInteriorDeposition(gcode,regions,options);
         if(stale){
-          const old=stale===groups?gate(builds,false):gate(moved,true);
+          const old=gate(stale.builds,true);
           let refused=false;
           try{inspectPrismInteriorDeposition(gcode,old,options);}catch{refused=true;}
           if(!refused)throw new Error('Stale third-build deposition accepted');
@@ -269,20 +277,28 @@ try {
         return {changed:state.changed,gcodeBytes,deposition,printApproved:false};
       };
       const baseline=await witness(builds,groups);
-      const edited=await witness(moved,movedGroups,groups);
-      const restored=await witness(builds,groups,movedGroups);
-      return {baseline,edited,restored};
+      const edited=await witness(moved,movedGroups,{builds,groups});
+      const transformed=await witness(affine,affineGroups,{builds:moved,groups:movedGroups});
+      const affineRestored=await witness(moved,movedGroups,{builds:affine,groups:affineGroups});
+      const restored=await witness(builds,groups,{builds:moved,groups:movedGroups});
+      return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
   },{raw:Array.from(await readFile(triplePath)),facets:tripleSource.facets});
   assert.equal(tripleSlice.baseline.changed,false);
   assert.equal(tripleSlice.edited.changed,true);
   assert.equal(tripleSlice.restored.changed,true);
+  assert.equal(tripleSlice.transformed.changed,true);
+  assert.equal(tripleSlice.affineRestored.changed,true);
   assert.equal(tripleSlice.baseline.deposition.length,3);
+  assert.deepEqual(tripleSlice.transformed.deposition.slice(0,2),tripleSlice.baseline.deposition.slice(0,2));
+  assert.ok(tripleSlice.transformed.deposition[2].layers<tripleSlice.baseline.deposition[2].layers);
+  assert.ok(tripleSlice.transformed.deposition[2].zBoundsMm[1]<=9.85);
+  assert.deepEqual(tripleSlice.affineRestored.deposition,tripleSlice.edited.deposition);
   assert.deepEqual(tripleSlice.edited.deposition,tripleSlice.baseline.deposition);
   assert.deepEqual(tripleSlice.restored.deposition,tripleSlice.baseline.deposition);
   assert.ok(Object.values(tripleSlice).every(s=>s.printApproved===false));
   await writeFile('parity-output/private-three-prism-reslice.json',JSON.stringify(tripleSlice,null,2)+'\n');
-  console.log('PASS: three-build same-session baseline, third-build fractional XY translation and restore; all independent world facets and interior deposition; no download');
+  console.log('PASS: three-build same-session baseline, third-build fractional XY translation, nonuniform scale, oblique rotation and restore; all independent world facets and interior deposition; no download');
   // Independent non-cube same-session deposition witness. Test runner only:
   // do not broaden the existing exact-cube owner/UI reslice authorization.
   const runPrismSliceWitness=async (archive,facets,prismFaceCount,anchors=[[150,90,0],[90,90,0]])=>page.evaluate(async ({archive,facets,prismFaceCount,anchors})=>{
@@ -1689,6 +1705,13 @@ try {
     await edit('transform-y','205.25');
     await sync();
     await slice(tripleSlice.edited.deposition);
+    for(const [id,value] of [['transform-sx','0.75'],['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']])
+      await edit(id,value);
+    await sync();
+    await slice(tripleSlice.transformed.deposition);
+    for(let i=0;i<4;i++)await ui.locator('#undo-viewer').click();
+    await sync();
+    await slice(tripleSlice.affineRestored.deposition);
     await ui.locator('#undo-viewer').click();
     await ui.locator('#undo-viewer').click();
     await sync();
@@ -1702,7 +1725,7 @@ try {
     assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: explicit three-build Prepare owner baseline, third XY edit, Undo, both previews and overlap refusal; default denied and no G-code export');
+    console.log('PASS: explicit three-build Prepare owner baseline, third XY and upright affine edits, Undo, both previews and overlap refusal; default denied and no G-code export');
   }finally{await triplePrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
