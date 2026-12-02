@@ -48,11 +48,13 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False):
         prism = mesh(2, *convex_prism(((-3,2),(5,-1),(12,3),(13,9),(6,14),(-2,10)), 15))
     else:
         prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
+    target_xy = '150.5 90.25' if quarter_grid else '150 90'
+    fixed_xy = '90.25 89.5' if quarter_grid else '90 90'
     model = ('<?xml version="1.0" encoding="UTF-8"?>'
              '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
              f'<resources>{cube}{prism}</resources><build>'
-             '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 150 90 0"/>'
-             '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 90 90 0"/>'
+             f'<item objectid="2" transform="1 0 0 0 1 0 0 0 1 {target_xy} 0"/>'
+             f'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 {fixed_xy} 0"/>'
              '</build></model>')
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, "w", compression=ZIP_STORED) as archive:
