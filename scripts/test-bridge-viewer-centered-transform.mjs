@@ -441,6 +441,22 @@ function mesh(poly,z0,z1,anchor){
  assert.deepEqual(moved3[2].x,[196.5,210.5]);
  assert.deepEqual(moved3[2].y,[172.25,182.25]);
  assert.throws(()=>triple([...shiftedBase,thirdMoved],false));
+ const thirdAffine={key:3,matrix:[0.75*C,0.75*S,0,0,-1.25*S,1.25*C,0,0,
+   0,0,0.8,0,210.5-128,205.25-128,0,1]};
+ const affine3=triple([...shiftedBase,thirdAffine],true);
+ const projected3=[[1,2],[13,2],[15,7],[9,12],[1,8]].map(([x,y])=>
+   [210.5+Math.sqrt(3)*0.75*x/2-1.25*y/2,205.25+0.75*x/2+Math.sqrt(3)*1.25*y/2]);
+ assert.deepEqual(affine3.slice(0,2),triple(tripleBase,false).slice(0,2));
+ for(const [axis,range] of [affine3[2].x,affine3[2].y].entries()){
+   const coordinates=projected3.map(p=>p[axis]);
+   assert.ok(near(range[0],Math.min(...coordinates))&&near(range[1],Math.max(...coordinates)));
+ }
+ assert.ok(near(affine3[2].z[1],9.6));
+ assert.throws(()=>triple([...shiftedBase,thirdAffine],false));
+ for(const [i,v] of [[0,-1],[4,0.2],[14,0.25],[10,1.6],[2,0.1],[12,240-128]]){
+   const m=thirdAffine.matrix.slice();m[i]=v;
+   assert.throws(()=>triple([...shiftedBase,{key:3,matrix:m}],true));
+ }
  for(const m of [prismAt(150,90),prismAt(90,90),prismAt(240,165)])
    assert.throws(()=>triple([...shiftedBase,{key:3,matrix:m}],true));
  assert.throws(()=>triple(tripleBase.slice().reverse(),true));
