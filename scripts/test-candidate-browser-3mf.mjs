@@ -244,6 +244,14 @@ try {
     const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
     // Expected world geometry is computed independently of the native relay.
     const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
+    // Disjoint pose: stale-path rejection must not rely on overlapping footprints.
+    const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+    const affine=[{...builds[0],matrix:[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,0.8,0,205-128,135-128,0,1]},builds[1]];
+    const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>{
+      const u=(x-150)*0.75,v=(y-90)*1.25;
+      return [205+Math.sqrt(3)*u/2-v/2,135+u/2+Math.sqrt(3)*v/2,z*0.8];
+    })),groups[1]];
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -285,8 +293,10 @@ try {
       };
       const baseline=await witness(builds,groups);
       const edited=await witness(moved,movedGroups,groups);
+      const transformed=await witness(affine,affineGroups,movedGroups);
+      const affineRestored=await witness(moved,movedGroups,affineGroups);
       const restored=await witness(builds,groups,movedGroups);
-      return {baseline,edited,restored};
+      return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
   },{raw:Array.from(await readFile(slopedPath)),facets:slopedSource.facets});
   assert.equal(slopedDeposition.baseline.changed,false);
@@ -296,13 +306,19 @@ try {
     assert.equal(state.printApproved,false);
     assert.equal(state.nativeDesktopGcodeParity,false);
     assert.equal(state.deposition.length,2);
-    assert.ok(state.deposition.every(r=>r.layers>50&&r.segments>100));
-    assert.deepEqual(state.deposition.map(r=>[r.layers,r.zBoundsMm]),slopedDeposition.baseline.deposition.map(r=>[r.layers,r.zBoundsMm]));
+    assert.ok(state.deposition.every(r=>r.layers>40&&r.segments>100));
+    assert.deepEqual(state.deposition[1],slopedDeposition.baseline.deposition[1]);
   }
-  assert.deepEqual(slopedDeposition.edited.deposition[1],slopedDeposition.baseline.deposition[1]);
+  assert.equal(slopedDeposition.transformed.changed,true);
+  assert.equal(slopedDeposition.affineRestored.changed,true);
+  assert.deepEqual(slopedDeposition.baseline.deposition.map(r=>r.layers),[56,66]);
+  assert.deepEqual(slopedDeposition.transformed.deposition.map(r=>r.layers),[44,66]);
+  assert.ok(Math.abs(slopedDeposition.transformed.deposition[0].zBoundsMm[1]-9.6)<0.002);
+  assert.deepEqual(slopedDeposition.affineRestored.deposition,slopedDeposition.edited.deposition);
+  assert.deepEqual(slopedDeposition.edited.deposition.map(r=>[r.layers,r.zBoundsMm]),slopedDeposition.baseline.deposition.map(r=>[r.layers,r.zBoundsMm]));
   assert.deepEqual(slopedDeposition.restored.deposition,slopedDeposition.baseline.deposition);
   await writeFile('parity-output/private-sloped-core-deposition.json',JSON.stringify(slopedDeposition,null,2)+'\n');
-  console.log('PASS: independent sloped midpoint sections contain real WASM synthetic baseline interior deposition; same-session fractional XY edit and restore, stale facets and deposition refused; no UI slice admission or raw G-code export');
+  console.log('PASS: independent sloped midpoint sections contain real WASM synthetic baseline interior deposition; same-session fractional XY edit, oblique nonuniform XYZ scale and restore, stale facets and deposition refused; no UI slice admission or raw G-code export');
   // Three-source diagnostic only: do not change the existing Prepare owner.
   const triplePath='parity-output/private-three-prism-core.3mf';
   const tripleFacetsPath='parity-output/private-three-prism-facets.json';
