@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,inspectSlopedInteriorDeposition} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -49,5 +49,28 @@ export function checkSlopedCoreSections(facets) {
   reject(groups[0].map(f=>f.map(p=>p[2]===12&&p[0]===154?[p[0],p[1],11]:p)));
   reject(groups[1].map(f=>f.map(p=>p[0]===106&&p[1]===106&&p[2]===0?[94,94,0]:p)));
   reject(groups[0].concat(groups[1]));
+  // Small modal G-code controls for actual parsed planar extrusion.
+  const makeGcode=(omit=false)=>{
+    const out=['G90','M83'];
+    for(let i=5;i<=70;i++){
+      const z=i/5;
+      if(i===20&&omit)continue;
+      const strokes=[[[97,97],[99,97]]];
+      if(i<=60)strokes.push([[156,94],[157,94]]);
+      for(const [a,b] of strokes){
+        out.push('G0 X'+a[0]+' Y'+a[1]+' Z'+z);
+        out.push('G1 X'+b[0]+' Y'+b[1]+' E0.1');
+      }
+    }
+    return out.join('\n');
+  };
+  const valid=makeGcode();
+  const result=inspectSlopedInteriorDeposition(valid,groups);
+  assert.deepEqual(result.map(r=>r.layers),[56,66]);
+  assert.throws(()=>inspectSlopedInteriorDeposition(makeGcode(true),groups),/continuity mismatch/);
+  assert.throws(()=>inspectSlopedInteriorDeposition(valid+'\nG0 X153 Y92 Z9\nG1 X162 Y92 E0.1',groups),/Unexpected sloped interior/);
+  assert.throws(()=>inspectSlopedInteriorDeposition(valid+'\nG0 X156 Y94 Z13\nG1 X157 Y94 E0.1',groups),/Unexpected sloped interior/);
+  assert.throws(()=>inspectSlopedInteriorDeposition(valid,[groups[0].map(f=>f.map(([x,y,z])=>[x+25,y+15,z])),groups[1]]),/Unexpected sloped interior/);
+  console.log('PASS: sloped midpoint deposition controls reject gaps, stale base footprint, stale pose and overheight strokes');
   console.log('PASS: independent sloped Core triangle-plane sections at five heights, analytic areas/corners, translated and stale-footprint controls, invalid mesh refusal');
 }
