@@ -1,6 +1,7 @@
 // Strict isolated-Chrome acceptance for a newly rebuilt OrcaSlicer WASM
 // candidate. Never publishes engine binaries, G-code or printer profiles.
 import assert from 'node:assert/strict';
+import {checkSlopedCoreSections} from './test-sloped-core-sections.mjs';
 import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -166,6 +167,7 @@ try {
   const slopedSource=JSON.parse(await readFile(slopedFacetsPath,'utf8'));
   assert.equal(slopedSource.builds,2);
   assert.equal(slopedSource.comparedTriangles,20);
+  checkSlopedCoreSections(slopedSource.facets);
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1')
