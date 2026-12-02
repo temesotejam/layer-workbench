@@ -39,7 +39,8 @@ def convex_prism(ring, height):
     return points, faces
 
 
-def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False):
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False):
+    four_builds = four_builds or eight_builds
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
     if quarter_grid:
@@ -54,12 +55,19 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, th
     third_item = '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 175 165 0"/>' if three_builds or four_builds else ''
     fourth = mesh(4, *convex_prism(((-2,1),(8,1),(2,9)), 8)) if four_builds else ''
     fourth_item = '<item objectid="4" transform="1 0 0 0 1 0 0 0 1 55 175 0"/>' if four_builds else ''
+    # Four additional independent triangular meshes, varied heights and anchors.
+    extra_specs = ((5, 40, 40, 6), (6, 110, 35, 7),
+                   (7, 190, 35, 9), (8, 115, 175, 10)) if eight_builds else ()
+    extras = ''.join(mesh(oid, *convex_prism(((-2,1),(8,1),(2,9)), h))
+                     for oid,x,y,h in extra_specs)
+    extra_items = ''.join(f'<item objectid="{oid}" transform="1 0 0 0 1 0 0 0 1 {x} {y} 0"/>'
+                          for oid,x,y,h in extra_specs)
     model = ('<?xml version="1.0" encoding="UTF-8"?>'
              '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-             f'<resources>{cube}{prism}{third}{fourth}</resources><build>'
+             f'<resources>{cube}{prism}{third}{fourth}{extras}</resources><build>'
              f'<item objectid="2" transform="1 0 0 0 1 0 0 0 1 {target_xy} 0"/>'
              f'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 {fixed_xy} 0"/>'
-             f'{third_item}{fourth_item}</build></model>')
+             f'{third_item}{fourth_item}{extra_items}</build></model>')
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, "w", compression=ZIP_STORED) as archive:
         for name, data in (("[Content_Types].xml", CONTENT_TYPES),
@@ -104,6 +112,7 @@ if __name__ == "__main__":
     counts = parser.add_mutually_exclusive_group()
     counts.add_argument('--three-builds', action='store_true', help='Three distinct direct meshes, diagnostic only')
     counts.add_argument('--four-builds', action='store_true', help='Four distinct direct meshes, diagnostic only')
+    counts.add_argument('--eight-builds', action='store_true', help='Eight distinct direct meshes, diagnostic only')
     parser.add_argument('--quarter-grid', action='store_true', help='Independent fractional vertex fixture')
     parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
@@ -116,8 +125,8 @@ if __name__ == "__main__":
     if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
         parser.error('shape flags are mutually exclusive')
     if args.repack_source:
-        if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds:
+        if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds)
