@@ -30,6 +30,18 @@ export function checkSlopedCoreSections(facets) {
     check(moved,t,12,triangle,60*(1-t/2)**2,25,15);
     check(square,t,14,box,(16-8*t)**2);
   }
+  // Independently verify affine cross-sections: positive XY determinant
+  // scales area, while the Z scale changes the section sampling height.
+  const affinePoint=([x,y])=>{
+    const u=(x-150)*0.75,v=(y-90)*1.25;
+    return [205+Math.sqrt(3)*u/2-v/2,135+u/2+Math.sqrt(3)*v/2];
+  };
+  const affine=createConvexSectionWitness(groups[0].map(f=>f.map(([x,y,z])=>[...affinePoint([x,y]),z*0.8])));
+  close(affine.zBoundsMm[1],9.6);
+  for(const t of [0,0.25,0.5,0.75,1]){
+    const triangle=[[152+2*t,91+2*t],[164-4*t,91+2*t],[152+2*t,101-3*t]];
+    check(affine,t,affine.zBoundsMm[1],triangle.map(affinePoint),60*(1-t/2)**2*0.75*1.25);
+  }
   // A stroke fitting the bottom footprint must not be mistaken for an
   // upper-layer stroke. Translation must invalidate the old coordinates.
   const insideStroke=(a,b,section)=>[a,b].every(p=>insideSyntheticPolygon(...p,section.polygon,0));
