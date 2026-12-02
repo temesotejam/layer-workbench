@@ -94,6 +94,18 @@ export async function sliceSyntheticPrismEvidence(session,regions,{includePrevie
   return {evidence,preview};
 }
 
+// Bounded, opt-in sloped owner only; no raw G-code leaves this wrapper.
+export async function sliceSyntheticSlopedEvidence(session,groups,{includePreview=false}={}) {
+  const {inspectSlopedInteriorDeposition}=await import('./diagnose-sloped-core-sections.mjs');
+  const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+  const evidence={deposition:inspectSlopedInteriorDeposition(gcode,groups),gcodeBytes,
+    printApproved:false,nativeDesktopGcodeParity:false};
+  if(!includePreview)return evidence;
+  const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
+  if(!preview.layers.length||!preview.extrusions)throw new Error('No synthetic sloped preview paths');
+  return {evidence,preview};
+}
+
 export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }

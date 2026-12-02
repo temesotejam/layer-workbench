@@ -1,7 +1,7 @@
 import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism,createBoundedDirectPrismPoseWitness,boundedDirectPrismBuildLimit} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
-import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip,canonicalVerifiedDirectCorePrismZip} from './preflight-3mf-zip.mjs';
+import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip,canonicalVerifiedDirectCorePrismZip,canonicalVerifiedSlopedCoreZip} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -262,25 +262,32 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   // Legacy slicing requires exact independently generated fixture payloads.
   // The separate direct-prism opt-in verifies canonical bytes and geometry.
   // Neither path is a general archive/profile validator.
-  let synthetic=null,prism=false,prismRegions=null,directPrism=false,threePrism=false,multiPrism=false;
+  let synthetic=null,prism=false,prismRegions=null,directPrism=false,threePrism=false,multiPrism=false,slopedPose=null;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
     prism=params.get('privatePrismSlice')==='1';
     directPrism=params.get('privateDirectPrismSlice')==='1';
     threePrism=params.get('privateThreePrismSlice')==='1';
     multiPrism=params.get('privateMultiPrismSlice')==='1';
+    const sloped=params.get('privateSlopedCoreSlice')==='1';
+    if(sloped&&(!loc.pathname.endsWith('/engine-probe.html')||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Sloped Core owner requires separate isolated engine probe mode');
     if((threePrism||multiPrism)&&!directPrism)throw new Error('Multiple prisms require explicit direct prism opt-in');
     if(directPrism&&!prism)throw new Error('Direct prism requires explicit prism opt-in');
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length>boundedDirectPrismBuildLimit({allowThreeBuilds:threePrism,allowMultiBuilds:multiPrism})||
-       (directPrism?groups.some(g=>g.length<8||g.length>60):
+       (sloped?groups.length!==2||groups.some(g=>g.length<8||g.length>60):directPrism?groups.some(g=>g.length<8||g.length>60):
          prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
     // Only in the explicit browser prism path, rebuild bounded ZIP and
     // restricted model XML before checking the unchanged pinned digests.
     // Both native methods receive exact verified fixture bytes, never input XML.
-    if(directPrism){
+    if(sloped){
+      bytes=await canonicalVerifiedSlopedCoreZip(bytes,groups,originalBuilds);
+      const {createBoundedSlopedPoseWitness}=await import('./diagnose-sloped-core-sections.mjs');
+      slopedPose=createBoundedSlopedPoseWitness(groups,originalBuilds);
+    }else if(directPrism){
       // Separate explicit experiment; the legacy digest gates are unchanged.
       // Verify the exact canonical archive against the original viewer facets
       // and bind the bounded pose oracle before either native call.
@@ -340,6 +347,8 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         const witness=structuredClone(expectedFacets);
         // In the direct-prism experiment reject out-of-scope poses before
         // any native edit. Own the matrices across asynchronous readback.
+        let projected=null;
+        if(slopedPose){next=structuredClone(next);projected=slopedPose(next);}
         if(directPrism){next=structuredClone(next);prismRegions(next,true);}
         const result=await relay.sync(next,{requireUnchanged});
         if(result.changed) {
@@ -349,6 +358,9 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         }
         const geometry=auditNative3mfWorldFacets(lastStl,witness);
         if(geometry.facets!=='consistent')throw new Error('Private edit geometry mismatch');
+        if(projected&&(auditNative3mfWorldFacets(lastStl,projected.flat()).facets!=='consistent'||
+           auditNative3mfWorldFacetGroups(lastStl,projected).partition!=='separable'))
+          throw new Error('Private sloped pose or partition mismatch');
         return Object.freeze({changed:result.changed,comparedTriangles:geometry.comparedTriangles});
     }
     async function runExclusive(operation) {
@@ -365,8 +377,9 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       return runExclusive(async()=>{
         // No implicit edit on the slice path. A changed snapshot is rejected
         // and the session discarded, rather than slicing a stale state.
-        if(directPrism)next=structuredClone(next);
+        if(directPrism||slopedPose)next=structuredClone(next);
         await verify(next,expectedFacets,true);
+        if(slopedPose)return Object.freeze(await synthetic.sliceSyntheticSlopedEvidence(session,slopedPose(next),{includePreview}));
         if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview,allowThreeBuilds:threePrism,allowMultiBuilds:multiPrism}));
         const targetPose=requireSyntheticPose(next,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview,targetPose}));
