@@ -449,17 +449,17 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     return node[2];
   };
   // Source geometry: exact binary-representable quarter-mm grid; IDs,
-  // triangle indices and initial translation remain canonical integers.
+  // triangle indices remain canonical integers; initial XY uses the same grid.
   const integer=(value,min,max)=>{
     if(typeof value!=='string'||!/^(?:0|-?[1-9][0-9]*)$/.test(value))fail();
     const n=Number(value);
     if(!Number.isSafeInteger(n)||n<min||n>max)fail();
     return n;
   };
-  const coordinate=value=>{
+  const coordinate=(value,min=-64,max=64)=>{
     if(typeof value!=='string'||!/^-?(?:0|[1-9][0-9]*)(?:\.(?:25|5|75))?$/.test(value))fail();
     const n=Number(value);
-    if(!Number.isSafeInteger(n*4)||Math.abs(n)>64||Object.is(n,-0))fail();
+    if(!Number.isSafeInteger(n*4)||n<min||n>max||Object.is(n,-0))fail();
     return n;
   };
   const [resources,build]=children(tree,['resources','build']);
@@ -502,7 +502,7 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     used.add(id);
     const raw=a.transform.split(' ');
     if(raw.length!==12||raw.slice(0,9).join(' ')!=='1 0 0 0 1 0 0 0 1')fail();
-    const anchor=raw.slice(9).map(v=>integer(v,0,256));
+    const anchor=[coordinate(raw[9],0,256),coordinate(raw[10],0,256),integer(raw[11],0,0)];
     if(anchor[2]!==0)fail();
     const facets=meshes.get(id);
     const placed=facets.map(face=>face.map(p=>p.map((v,i)=>v+anchor[i])));
