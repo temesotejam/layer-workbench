@@ -220,6 +220,37 @@ try {
   assert.equal(slopedReport.printApproved,false);
   await writeFile('parity-output/private-sloped-core-edit.json',JSON.stringify(slopedReport,null,2)+'\n');
   console.log('PASS: two independently authored sloped frusta, native geometry translation and restore, direct-prism slice refusal');
+
+  // CI-owned session only. Keep the real Prepare archive/owner gates closed.
+  // A source-specific synthetic baseline, never an arbitrary archive path.
+  const slopedDeposition=await page.evaluate(async ({raw,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfEdit')!=='1')
+      throw new Error('Expected isolated synthetic sloped test');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {inspectSlopedInteriorDeposition}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const bytes=new Uint8Array(raw);
+    if(bytes.length>1_000_000||facets.length!==20)throw new Error('Unexpected synthetic fixture');
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',bytes);
+      const manifest=await session.getManifest();
+      if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
+        throw new Error('Expected two synthetic sloped builds on one plate');
+      await applySynthetic3mfTestProfile(session);
+      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+      const groups=[facets.slice(0,8),facets.slice(8)];
+      const deposition=inspectSlopedInteriorDeposition(gcode,groups);
+      return {deposition,gcodeBytes,printApproved:false,nativeDesktopGcodeParity:false};
+    }finally{await session.dispose();}
+  },{raw:Array.from(await readFile(slopedPath)),facets:slopedSource.facets});
+  assert.equal(slopedDeposition.printApproved,false);
+  assert.equal(slopedDeposition.nativeDesktopGcodeParity,false);
+  assert.equal(slopedDeposition.deposition.length,2);
+  assert.ok(slopedDeposition.deposition.every(r=>r.layers>50&&r.segments>100));
+  await writeFile('parity-output/private-sloped-core-deposition.json',JSON.stringify(slopedDeposition,null,2)+'\n');
+  console.log('PASS: independent sloped midpoint sections contain real WASM synthetic baseline interior deposition; no UI slice admission or raw G-code export');
   // Three-source diagnostic only: do not change the existing Prepare owner.
   const triplePath='parity-output/private-three-prism-core.3mf';
   const tripleFacetsPath='parity-output/private-three-prism-facets.json';
