@@ -2117,7 +2117,7 @@ try {
     assert.equal(quarterRestored.targetPose,'half-x');
     for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(quarterRestored[key],scaled[key]);
     await reslicePage.locator('#undo-viewer').click();
-    await diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    await edited();
     await assertPreviewCleared();
     const scaleRestored=await reslice();
     assert.equal(scaleRestored.targetPose,'baseline');
