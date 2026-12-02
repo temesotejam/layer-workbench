@@ -342,6 +342,63 @@ try {
   assert.deepEqual(slopedDeposition.restored.deposition,slopedDeposition.baseline.deposition);
   await writeFile('parity-output/private-sloped-core-deposition.json',JSON.stringify(slopedDeposition,null,2)+'\n');
   console.log('PASS: independent sloped midpoint sections contain real WASM synthetic baseline interior deposition; same-session fractional XY edit, oblique nonuniform XYZ scale and restore, stale facets and deposition refused; no UI slice admission or raw G-code export');
+  // Separate real owner proof, before enabling the Prepare route. Keep the
+  // independent session above as a second oracle for its numeric summaries.
+  const slopedOwnerReport=await page.evaluate(async ({raw,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const groups=[facets.slice(0,8),facets.slice(8)];
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[2,1,0],max:[14,11,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[16,16,14]}}
+    ];
+    const input={engine,archive:new Uint8Array(raw),builds,facetGroups:groups,syntheticSlice:true};
+    const refuse=async operation=>{
+      try{await operation();}catch{return true;}
+      return false;
+    };
+    const refusedOpen=async()=>refuse(async()=>{
+      const unexpected=await openPrivateViewerEditSession(input);
+      await unexpected.close();
+    });
+    if(!await refusedOpen())throw new Error('Default slice gate accepted sloped owner');
+    const saved=location.href,url=new URL(saved);
+    url.searchParams.set('privateSlopedCoreSlice','1');
+    history.replaceState(null,'',url);
+    try{
+      const conflicting=new URL(url);conflicting.searchParams.set('privatePrismSlice','1');
+      history.replaceState(null,'',conflicting);
+      if(!await refusedOpen())throw new Error('Conflicting sloped/prism gates accepted');
+      history.replaceState(null,'',url);
+      const owner=await openPrivateViewerEditSession(input);
+      const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
+      const movedFacets=groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])).concat(groups[1]);
+      try{
+        const baseline=await owner.sliceSynthetic(builds,facets,{includePreview:true});
+        if(!baseline.preview.layers.length||!baseline.preview.extrusions)
+          throw new Error('Missing sloped owner preview');
+        const edited=await owner.sync(moved,movedFacets);
+        const movedSlice=await owner.sliceSynthetic(moved,movedFacets);
+        const restored=await owner.sync(builds,facets);
+        const restoredSlice=await owner.sliceSynthetic(builds,facets);
+        if(!edited.changed||!restored.changed)throw new Error('Sloped owner edit not committed');
+        if(!await refuse(()=>owner.sliceSynthetic(moved,movedFacets))||
+           !await refuse(()=>owner.sync(builds,facets)))
+          throw new Error('Sloped owner allowed implicit edit or failed to close');
+        return {baseline:baseline.evidence,moved:movedSlice,restored:restoredSlice,
+          previewLayers:baseline.preview.layers.length};
+      }finally{await owner.close();}
+    }finally{history.replaceState(null,'',saved);}
+  },{raw:Array.from(await readFile(slopedPath)),facets:slopedSource.facets});
+  for(const [key,reference] of [['baseline','baseline'],['moved','edited'],['restored','restored']]){
+    assert.deepEqual(slopedOwnerReport[key].deposition,slopedDeposition[reference].deposition);
+    assert.equal(slopedOwnerReport[key].printApproved,false);
+    assert.equal(slopedOwnerReport[key].nativeDesktopGcodeParity,false);
+    assert.equal('gcode' in slopedOwnerReport[key],false);
+  }
+  assert.ok(slopedOwnerReport.previewLayers>40);
+  console.log('PASS: isolated sloped session owner canonical source, baseline/XY/restore deposition, local preview, default/conflicting gate refusal and stale-session closure');
   // Three-source diagnostic only: do not change the existing Prepare owner.
   const triplePath='parity-output/private-three-prism-core.3mf';
   const tripleFacetsPath='parity-output/private-three-prism-facets.json';
