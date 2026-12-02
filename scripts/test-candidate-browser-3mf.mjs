@@ -229,7 +229,7 @@ try {
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated synthetic sloped test');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
-    const {inspectSlopedInteriorDeposition}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const {inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine;
@@ -252,6 +252,7 @@ try {
       const u=(x-150)*0.75,v=(y-90)*1.25;
       return [205+Math.sqrt(3)*u/2-v/2,135+u/2+Math.sqrt(3)*v/2,z*0.8];
     })),groups[1]];
+    const projectPose=createBoundedSlopedPoseWitness(groups,builds);
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -272,6 +273,10 @@ try {
           }finally{mod._free(ptr);}
         }});
       const witness=async(next,expected,stale=null)=>{
+        const projected=projectPose(next);
+        const actual=projected.flat(3),reference=expected.flat(3);
+        if(actual.length!==reference.length||actual.some((v,i)=>Math.abs(v-reference[i])>1e-6))
+          throw new Error('Sloped pose precondition disagrees with independent geometry');
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
