@@ -39,10 +39,12 @@ def convex_prism(ring, height):
     return points, faces
 
 
-def make_file(destination, pentagon=False, hexagon=False):
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False):
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
-    if hexagon:
+    if quarter_grid:
+        prism = mesh(2, *convex_prism(((-3.25,2),(5,-1.25),(12.5,3),(13,9.25),(6,14),(-2,10)), 15.25))
+    elif hexagon:
         prism = mesh(2, *convex_prism(((-3,2),(5,-1),(12,3),(13,9),(6,14),(-2,10)), 15))
     else:
         prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
@@ -93,6 +95,7 @@ def repack_file(source, destination, deflate=False, xml_layout=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument('--quarter-grid', action='store_true', help='Independent fractional vertex fixture')
     parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
@@ -101,11 +104,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.deflate or args.xml_layout) and not args.repack_source:
         parser.error('--deflate and --xml-layout require --repack-source')
-    if args.pentagon and args.hexagon:
-        parser.error('--pentagon and --hexagon are mutually exclusive')
+    if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
+        parser.error('shape flags are mutually exclusive')
     if args.repack_source:
-        if args.pentagon or args.hexagon:
+        if args.pentagon or args.hexagon or args.quarter_grid:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid)
