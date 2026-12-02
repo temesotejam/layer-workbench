@@ -262,8 +262,8 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
     if(!integralAnchor(m)||!same(m,translation(...anchor(m))))fail();
     const region=deriveSourcePrism(group,anchor(m));
     if(region.zRange[0]!==0||region.zRange[1]>40||
-       region.polygon.some(p=>p.some(v=>!Number.isInteger(v)||Math.abs(v)>64))||
-       !Number.isInteger(region.zRange[1]))fail();
+       region.polygon.some(p=>p.some(v=>!Number.isSafeInteger(v*4)||Math.abs(v)>64))||
+       !Number.isSafeInteger(region.zRange[1]*4))fail();
     return region;
   });
   function requirePose(next,allowEdited){

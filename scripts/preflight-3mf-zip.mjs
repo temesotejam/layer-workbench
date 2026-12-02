@@ -427,7 +427,7 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets) 
   if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>120||
      !Array.from(expectedFacets).every(face=>Array.isArray(face)&&face.length===3&&
        Array.from(face).every(p=>Array.isArray(p)&&p.length===3&&
-         Array.from(p).every(Number.isSafeInteger))))fail();
+         Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=320&&Number.isSafeInteger(v*4)))))fail();
   const witness=structuredClone(expectedFacets);
   const canonical=await canonicalCoreFixtureXmlZip(bytes);
   const parts=storedCoreParts(canonical);
@@ -448,11 +448,18 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     if(node[2].length!==names.length||names.some((n,i)=>node[2][i][0]!==n))fail();
     return node[2];
   };
-  // First proof: canonical integer coordinates and translation only.
+  // Source geometry: exact binary-representable quarter-mm grid; IDs,
+  // triangle indices and initial translation remain canonical integers.
   const integer=(value,min,max)=>{
     if(typeof value!=='string'||!/^(?:0|-?[1-9][0-9]*)$/.test(value))fail();
     const n=Number(value);
     if(!Number.isSafeInteger(n)||n<min||n>max)fail();
+    return n;
+  };
+  const coordinate=value=>{
+    if(typeof value!=='string'||!/^-?(?:0|[1-9][0-9]*)(?:\.(?:25|5|75))?$/.test(value))fail();
+    const n=Number(value);
+    if(!Number.isSafeInteger(n*4)||Math.abs(n)>64||Object.is(n,-0))fail();
     return n;
   };
   const [resources,build]=children(tree,['resources','build']);
@@ -466,7 +473,7 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets)
     if(vs[2].length<6||vs[2].length>32||ts[2].length<8||ts[2].length>60)fail();
     const vertices=vs[2].map(node=>{
       const a=fields(node);
-      return ['x','y','z'].map(k=>integer(a[k],-64,64));
+      return ['x','y','z'].map(k=>coordinate(a[k]));
     });
     if(new Set(vertices.map(p=>JSON.stringify(p))).size!==vertices.length)fail();
     const faces=ts[2].map(node=>{

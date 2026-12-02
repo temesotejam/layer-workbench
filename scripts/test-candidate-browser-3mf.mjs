@@ -389,6 +389,29 @@ try {
   },{raw:Array.from(badRoute),expected:hexSource.facets});
   assert.equal(matchedBad.admission,false);
   assert.equal(matchedBad.comparedTriangles,32);
+  const quarterPath='parity-output/private-quarter-grid-core.3mf';
+  const quarterFacetsPath='parity-output/private-quarter-grid-source-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--quarter-grid','--output',quarterPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',quarterPath,'--output',quarterFacetsPath],{stdio:'inherit'});
+  const quarterSource=JSON.parse(await readFile(quarterFacetsPath,'utf8'));
+  assert.equal(quarterSource.comparedTriangles,32);
+  const quarterBytes=await readFile(quarterPath);
+  const quarterLayout=quarterPath.replace(/\.3mf$/,'-layout.3mf');
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',quarterPath,'--deflate','--xml-layout','--output',quarterLayout],{stdio:'inherit'});
+  const quarterLayoutBytes=await readFile(quarterLayout);
+  assert.deepEqual(await auditSource(quarterLayoutBytes,quarterSource.facets),{builds:2,comparedTriangles:32,facetCounts:[20,12],admission:false});
+  assert.deepEqual(Buffer.from(await verifyCanonical(quarterLayoutBytes,quarterSource.facets)),quarterBytes);
+  const offGrid=await rewriteHex('-off-grid','3D/3dmodel.model','x="-3"','x="-3.125"');
+  await assert.rejects(()=>auditSource(offGrid,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
+  await assert.rejects(()=>verifyCanonical(quarterBytes,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
+  const quarterWitness=await runPrismSliceWitness(Array.from(quarterLayoutBytes),quarterSource.facets,20);
+  for(const key of ['edited','transformed','continuousYaw','fractionalXY','restored']){
+    assert.equal(quarterWitness[key].changed,true);
+    assert.equal(quarterWitness[key].printApproved,false);
+    assert.deepEqual(quarterWitness[key].deposition[1],quarterWitness.baseline.deposition[1]);
+  }
+  assert.deepEqual(quarterWitness.restored.deposition,quarterWitness.baseline.deposition);
+  await writeFile('parity-output/private-quarter-grid-core-reslice.json',JSON.stringify(quarterWitness,null,2)+'\n');
   const hexWitness=await runPrismSliceWitness(Array.from(hexLayoutBytes),hexSource.facets,20);
   console.log('PASS: fixed OPC route and exact source topology verified on canonical bytes before private WASM session; compressed hexagon input normalized, changed routing and reordered facets rejected');
   assert.equal(hexWitness.baseline.changed,false);
@@ -1351,13 +1374,14 @@ try {
 
   // First real Prepare owner flow without a pinned fixture digest. Compare
   // against the independent hexagon WASM witness, not just output existence.
+  for(const [label,sourceBytes,sourceWitness] of [['integer-hexagon',hexLayoutBytes,hexWitness],['quarter-grid',quarterLayoutBytes,quarterWitness]]){
   const directPrepare=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     const ui=directPrepare;
     await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1&privateDirectPrismSlice=1',{waitUntil:'domcontentloaded'});
     assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
     await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
-    await ui.locator('#model-file').setInputFiles({name:'direct-hexagon.3mf',mimeType:'model/3mf',buffer:hexLayoutBytes});
+    await ui.locator('#model-file').setInputFiles({name:'direct-'+label+'.3mf',mimeType:'model/3mf',buffer:sourceBytes});
     await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
     const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
     const before=await snapshot();
@@ -1396,26 +1420,26 @@ try {
         await ui.locator('#'+id).press('Tab');
       }
     };
-    await slice(hexWitness.baseline.deposition);
+    await slice(sourceWitness.baseline.deposition);
     await ui.locator('#object-tree [data-object-id]').nth(0).click();
     assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
     await edit([['transform-x','175'],['transform-y','105']]);
     await sync();
-    await slice(hexWitness.edited.deposition);
+    await slice(sourceWitness.edited.deposition);
     await edit([['transform-x','195'],['transform-y','130'],['transform-sx','1.5'],
       ['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']]);
     await sync();
-    await slice(hexWitness.transformed.deposition);
+    await slice(sourceWitness.transformed.deposition);
     await edit([['transform-rz','15']]);
     await sync();
-    await slice(hexWitness.continuousYaw.deposition);
+    await slice(sourceWitness.continuousYaw.deposition);
     await edit([['transform-x','195.5'],['transform-y','130.25']]);
     await sync();
-    await slice(hexWitness.fractionalXY.deposition);
+    await slice(sourceWitness.fractionalXY.deposition);
     for(let i=0;i<11;i++)await ui.locator('#undo-viewer').click();
     await sync();
     assert.ok((await snapshot())[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
-    await slice(hexWitness.restored.deposition);
+    await slice(sourceWitness.restored.deposition);
     // An overlapping pose must fail during sync, not only when slicing.
     await edit([['transform-x','90']]);
     await ui.locator('#lab-private-sync').click();
@@ -1423,8 +1447,9 @@ try {
     assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: bounded direct Core hexagon Prepare owner, independent deposition in six states including fractional XY and 15-degree yaw, overlap rejected during sync, no G-code export');
+    console.log('PASS: bounded direct Core '+label+' Prepare owner, independent deposition in six states including fractional XY and 15-degree yaw, overlap rejected during sync, no G-code export');
   }finally{await directPrepare.close();}
+  }
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
