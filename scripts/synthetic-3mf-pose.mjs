@@ -256,10 +256,10 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
      builds[0].key===builds[1].key)fail();
   const keys=builds.map(b=>b.key),original=builds.map(b=>b.matrix.slice());
   const anchor=m=>[m[12]+128,m[13]+128,0];
-  const integralAnchor=m=>anchor(m).slice(0,2).every(v=>Math.abs(v-Math.round(v))<=eps&&v>=15&&v<=240);
+  const gridAnchor=m=>anchor(m).slice(0,2).every(v=>Number.isSafeInteger(v*4)&&v>=15&&v<=240);
   const source=groups.map((group,i)=>{
     const m=original[i];
-    if(!integralAnchor(m)||!same(m,translation(...anchor(m))))fail();
+    if(!gridAnchor(m)||!same(m,translation(...anchor(m))))fail();
     const region=deriveSourcePrism(group,anchor(m));
     if(region.zRange[0]!==0||region.zRange[1]>40||
        region.polygon.some(p=>p.some(v=>!Number.isSafeInteger(v*4)||Math.abs(v)>64))||
@@ -271,7 +271,7 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
        !same(next[1].matrix,original[1]))fail();
     const m=next[0].matrix;
     if(allowEdited!==true&&!same(m,original[0]))fail();
-    // Source anchors remain integral; edited anchors may be fractional.
+    // Source anchors use the exact quarter-mm grid; edited anchors may be continuous.
     if(!anchor(m).slice(0,2).every(v=>v>=15&&v<=240))fail();
     const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
     if([sx,sy,sz].some(v=>v<0.75-eps||v>1.5+eps))fail();
