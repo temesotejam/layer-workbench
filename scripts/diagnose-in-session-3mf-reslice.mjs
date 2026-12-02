@@ -85,9 +85,9 @@ export function inspectPrismInteriorDeposition(gcode,regions,{allowThreeBuilds=f
 
 // Called only after the isolated owner verifies the exact prism fixture and
 // previously synchronized world geometry. Never return raw G-code.
-export async function sliceSyntheticPrismEvidence(session,regions,{includePreview=false,allowThreeBuilds=false}={}) {
+export async function sliceSyntheticPrismEvidence(session,regions,{includePreview=false,allowThreeBuilds=false,allowMultiBuilds=false}={}) {
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-  const evidence={deposition:inspectPrismInteriorDeposition(gcode,regions,{allowThreeBuilds}),gcodeBytes,printApproved:false};
+  const evidence={deposition:inspectPrismInteriorDeposition(gcode,regions,{allowThreeBuilds,allowMultiBuilds}),gcodeBytes,printApproved:false};
   if(!includePreview)return evidence;
   const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
   if(!preview.layers.length||!preview.extrusions)throw new Error('No synthetic prism preview paths');
