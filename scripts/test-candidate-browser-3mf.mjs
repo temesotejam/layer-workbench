@@ -144,7 +144,7 @@ try {
     try{
       const original=await owner.sync(builds,facets);
       const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
-      const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+175-anchors[0][0],p[1]+105-anchors[0][1],p[2]]:p));
+      const movedFacets=facets.map((face,i)=>face.map(p=>i<8?[p[0]+25,p[1]+15,p[2]]:p));
       const edited=await owner.sync(moved,movedFacets);
       const restored=await owner.sync(builds,facets);
       return {original,edited,restored,resliceRejected:rejected,printApproved:false};
@@ -189,7 +189,7 @@ try {
       if(!refused)throw new Error('Unsafe source-derived prism pose accepted');
     }
     const moved=[{...builds[0],matrix:matrix(175,105)},builds[1]];
-    const movedFacets=facets.map((face,i)=>face.map(p=>i<prismFaceCount?[p[0]+25,p[1]+15,p[2]]:p));
+    const movedFacets=facets.map((face,i)=>face.map(p=>i<prismFaceCount?[p[0]+(175-anchors[0][0]),p[1]+(105-anchors[0][1]),p[2]]:p));
     // Oblique Rz * S around the authored nonzero local mesh origin, not
     // the native centered mesh. Move to a disjoint region so stale paths
     // from either previous pose cannot satisfy the deposition witness.
@@ -404,9 +404,9 @@ try {
   await assert.rejects(()=>auditSource(offGrid,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
   await assert.rejects(()=>verifyCanonical(quarterBytes,hexSource.facets),/Unsupported or unsafe 3MF ZIP envelope/);
   const offGridAnchor=await rewriteHex('-off-grid-anchor','3D/3dmodel.model','150 90 0','150.125 90 0');
-   const offGridAnchorFacets=hexSource.facets.map((f,i)=>f.map(([x,y,z])=>[x+(i<20?0.125:0),y,z]));
-   await assert.rejects(()=>auditSource(offGridAnchor,offGridAnchorFacets),/Unsupported or unsafe 3MF ZIP envelope/);
-   const quarterWitness=await runPrismSliceWitness(Array.from(quarterLayoutBytes),quarterSource.facets,20,[[150.5,90.25,0],[90.25,89.5,0]]);
+  const offGridAnchorFacets=hexSource.facets.map((f,i)=>f.map(([x,y,z])=>[x+(i<20?0.125:0),y,z]));
+  await assert.rejects(()=>auditSource(offGridAnchor,offGridAnchorFacets),/Unsupported or unsafe 3MF ZIP envelope/);
+  const quarterWitness=await runPrismSliceWitness(Array.from(quarterLayoutBytes),quarterSource.facets,20,[[150.5,90.25,0],[90.25,89.5,0]]);
   for(const key of ['edited','transformed','continuousYaw','fractionalXY','restored']){
     assert.equal(quarterWitness[key].changed,true);
     assert.equal(quarterWitness[key].printApproved,false);
@@ -1354,8 +1354,8 @@ try {
     };
     await slice(pentagonWitness.baseline.deposition);
     await ui.locator('#object-tree [data-object-id]').nth(0).click();
-    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-(label==='quarter-grid'?150.5:150))<0.01);
-    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-(label==='quarter-grid'?90.25:90))<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-90)<0.01);
     await edit([['transform-x','175'],['transform-y','105']]);
     await slice(pentagonWitness.edited.deposition);
     await edit([['transform-x','195'],['transform-y','130'],['transform-sx','1.5'],
@@ -1425,7 +1425,8 @@ try {
     };
     await slice(sourceWitness.baseline.deposition);
     await ui.locator('#object-tree [data-object-id]').nth(0).click();
-    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-(label==='quarter-grid'?150.5:150))<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-(label==='quarter-grid'?90.25:90))<0.01);
     await edit([['transform-x','175'],['transform-y','105']]);
     await sync();
     await slice(sourceWitness.edited.deposition);
