@@ -245,14 +245,21 @@ export function deriveSourcePrism(facets,anchor){
 // Derive local geometry once, optionally allow second-build translation or affine edits, and bound the
 // actual projected footprints instead of relying on fixture-specific AABBs.
 // This is not archive admission or a general mesh/print safety validator.
-export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation=false,allowSecondAffine=false,allowThreeBuilds=false}={}){
+// Explicit diagnostic-only extension, not passed by the Prepare owner.
+export function boundedDirectPrismBuildLimit({allowThreeBuilds=false,allowMultiBuilds=false}={}){
+  return allowMultiBuilds===true?8:allowThreeBuilds===true?3:2;
+}
+export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation=false,allowSecondAffine=false,allowThreeBuilds=false,allowMultiBuilds=false}={}){
+  const limit=boundedDirectPrismBuildLimit({allowThreeBuilds,allowMultiBuilds});
   const fail=()=>{throw new Error('Unsupported bounded direct prism pose');};
   const frame=[128,128,0],eps=1e-6;
   const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
   const same=(a,b)=>matrixOk(a)&&matrixOk(b)&&a.every((v,i)=>Math.abs(v-b[i])<=eps);
   const translation=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
   if(!Array.isArray(groups)||!Array.isArray(builds)||
-     ![2,...(allowThreeBuilds===true?[3]:[])].includes(builds.length)||groups.length!==builds.length||
+     builds.length<2||builds.length>limit||groups.length!==builds.length||
+     Array.from(groups).some(g=>!Array.isArray(g))||
+     (allowMultiBuilds===true&&groups.reduce((n,g)=>n+g.length,0)>256)||
      Array.from(builds).some(b=>!Number.isSafeInteger(b?.key)||!matrixOk(b.matrix))||
      new Set(builds.map(b=>b.key)).size!==builds.length)fail();
   const keys=builds.map(b=>b.key),original=builds.map(b=>b.matrix.slice());
@@ -291,7 +298,7 @@ export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTr
       if(!anchor(second).slice(0,2).every(v=>v>=15&&v<=240)||
          !same(second,translation(...anchor(second))))fail();
     }else if(!same(second,original[1]))fail();
-    if(next.length===3)requireAffine(next[2].matrix);
+    for(let i=2;i<next.length;i++)requireAffine(next[i].matrix);
     const regions=source.map(({polygon,zRange},i)=>projectUprightPrism(polygon,zRange,next[i].matrix,frame));
     if(regions.some(r=>r.x[0]<15||r.x[1]>240||r.y[0]<15||r.y[1]>240||
         Math.abs(r.z[0])>eps||r.z[1]>60))fail();

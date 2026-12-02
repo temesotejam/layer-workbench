@@ -39,7 +39,7 @@ def convex_prism(ring, height):
     return points, faces
 
 
-def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False):
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False):
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
     if quarter_grid:
@@ -50,14 +50,16 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, th
         prism = mesh(2, *pentagonal_prism()) if pentagon else mesh(2, PRISM_VERTICES, PRISM_FACES)
     target_xy = '150.5 90.25' if quarter_grid else '150 90'
     fixed_xy = '90.25 89.5' if quarter_grid else '90 90'
-    third = mesh(3, *pentagonal_prism()) if three_builds else ''
-    third_item = '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 175 165 0"/>' if three_builds else ''
+    third = mesh(3, *pentagonal_prism()) if three_builds or four_builds else ''
+    third_item = '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 175 165 0"/>' if three_builds or four_builds else ''
+    fourth = mesh(4, *convex_prism(((-2,1),(8,1),(2,9)), 8)) if four_builds else ''
+    fourth_item = '<item objectid="4" transform="1 0 0 0 1 0 0 0 1 55 175 0"/>' if four_builds else ''
     model = ('<?xml version="1.0" encoding="UTF-8"?>'
              '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-             f'<resources>{cube}{prism}{third}</resources><build>'
+             f'<resources>{cube}{prism}{third}{fourth}</resources><build>'
              f'<item objectid="2" transform="1 0 0 0 1 0 0 0 1 {target_xy} 0"/>'
              f'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 {fixed_xy} 0"/>'
-             f'{third_item}</build></model>')
+             f'{third_item}{fourth_item}</build></model>')
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, "w", compression=ZIP_STORED) as archive:
         for name, data in (("[Content_Types].xml", CONTENT_TYPES),
@@ -99,7 +101,9 @@ def repack_file(source, destination, deflate=False, xml_layout=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument('--three-builds', action='store_true', help='Three distinct direct meshes, diagnostic only')
+    counts = parser.add_mutually_exclusive_group()
+    counts.add_argument('--three-builds', action='store_true', help='Three distinct direct meshes, diagnostic only')
+    counts.add_argument('--four-builds', action='store_true', help='Four distinct direct meshes, diagnostic only')
     parser.add_argument('--quarter-grid', action='store_true', help='Independent fractional vertex fixture')
     parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
@@ -112,8 +116,8 @@ if __name__ == "__main__":
     if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
         parser.error('shape flags are mutually exclusive')
     if args.repack_source:
-        if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds:
+        if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds)

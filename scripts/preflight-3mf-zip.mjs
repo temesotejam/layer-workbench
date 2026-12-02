@@ -418,13 +418,15 @@ const DIRECT_CORE_ROUTES=Object.freeze([
 // Test-only handoff: normalize XML and ZIP, pin OPC routing independently of
 // the input, then audit the exact bytes that the isolated harness will use.
 // This never enables the Prepare owner or authorizes arbitrary 3MF import.
-export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{allowThreeBuilds=false}={}) {
+export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{allowThreeBuilds=false,allowMultiBuilds=false}={}) {
   const loc=globalThis.location;
   if(globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
      new URLSearchParams(loc.search).get('private3mfSlice')!=='1')
     throw new Error('Direct Core prism verification requires isolated localhost opt-in');
-  if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>(allowThreeBuilds===true?180:120)||
+  const {boundedDirectPrismBuildLimit}=await import('./synthetic-3mf-pose.mjs');
+  const limit=boundedDirectPrismBuildLimit({allowThreeBuilds,allowMultiBuilds});
+  if(!Array.isArray(expectedFacets)||expectedFacets.length<16||expectedFacets.length>Math.min(256,60*limit)||
      !Array.from(expectedFacets).every(face=>Array.isArray(face)&&face.length===3&&
        Array.from(face).every(p=>Array.isArray(p)&&p.length===3&&
          Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=320&&Number.isSafeInteger(v*4)))))fail();
@@ -436,11 +438,11 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{
     if(part.end-part.start!==literal.length)fail();
     for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
   }
-  await auditCanonicalDirectCorePrism(canonical,parts[2],witness,{allowThreeBuilds});
+  await auditCanonicalDirectCorePrism(canonical,parts[2],witness,limit);
   return canonical;
 }
 
-async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,{allowThreeBuilds=false}={}) {
+async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,limit) {
   const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
   const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
@@ -464,7 +466,7 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,
   };
   const [resources,build]=children(tree,['resources','build']);
   const count=build[2].length;
-  if(![2,...(allowThreeBuilds===true?[3]:[])].includes(count)||resources[2].length!==count)fail();
+  if(count<2||count>limit||resources[2].length!==count)fail();
   const meshes=new Map();
   for(const object of resources[2]){
     const a=fields(object),id=integer(a.id,1,2147483647);
