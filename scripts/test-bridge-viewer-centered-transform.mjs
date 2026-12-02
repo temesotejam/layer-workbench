@@ -393,6 +393,21 @@ function mesh(poly,z0,z1,anchor){
  assert.deepEqual(shiftedGate(shiftedBase,false)[1].y,[89.5,109.5]);
  assert.deepEqual(shiftedGate([affine[0],shiftedBase[1]],true)[1],shiftedGate(shiftedBase,false)[1]);
  assert.throws(()=>shiftedGate([shiftedBase[0],base[1]],true));
+ const twoMovable=createBoundedDirectPrismPoseWitness(shiftedSource,shiftedBase,{allowSecondTranslation:true});
+ const secondMoved={key:2,matrix:prismAt(55,89.5)};
+ const secondState=[shiftedBase[0],secondMoved];
+ const secondResult=twoMovable(secondState,true);
+ assert.deepEqual(secondResult[0],twoMovable(shiftedBase,false)[0]);
+ assert.deepEqual(secondResult[1].x,[55,75]);
+ assert.deepEqual(secondResult[1].y,[89.5,109.5]);
+ assert.deepEqual(twoMovable([affine[0],secondMoved],true)[1],secondResult[1]);
+ assert.throws(()=>twoMovable(secondState,false));
+ for(const m of [prismAt(150,90),prismAt(225,90),prismAt(14.5,90)])
+   assert.throws(()=>twoMovable([shiftedBase[0],{key:2,matrix:m}],true));
+ for(const [i,v] of [[0,1.25],[1,0.2],[14,0.25]]){
+   const m=secondMoved.matrix.slice();m[i]=v;
+   assert.throws(()=>twoMovable([shiftedBase[0],{key:2,matrix:m}],true));
+ }
  assert.deepEqual(quarterGate(base,false)[0].x,[146.75,163]);
  assert.deepEqual(quarterGate(base,false)[0].z,[0,15.25]);
  assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(quarter,0,15.125,[150,90,0]),source[1]],base));

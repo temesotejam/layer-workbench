@@ -242,10 +242,10 @@ export function deriveSourcePrism(facets,anchor){
 
 
 // Test-only pose witness for two independently audited direct Core prisms.
-// Derive local geometry once, keep the second build fixed, and bound the
+// Derive local geometry once, optionally allow second-build XY translation, and bound the
 // actual projected footprints instead of relying on fixture-specific AABBs.
 // This is not archive admission or a general mesh/print safety validator.
-export function createBoundedDirectPrismPoseWitness(groups,builds){
+export function createBoundedDirectPrismPoseWitness(groups,builds,{allowSecondTranslation=false}={}){
   const fail=()=>{throw new Error('Unsupported bounded direct prism pose');};
   const frame=[128,128,0],eps=1e-6;
   const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
@@ -267,10 +267,15 @@ export function createBoundedDirectPrismPoseWitness(groups,builds){
     return region;
   });
   function requirePose(next,allowEdited){
-    if(!Array.isArray(next)||next.length!==2||next.some((b,i)=>b?.key!==keys[i]||!matrixOk(b.matrix))||
-       !same(next[1].matrix,original[1]))fail();
-    const m=next[0].matrix;
-    if(allowEdited!==true&&!same(m,original[0]))fail();
+    if(!Array.isArray(next)||next.length!==2||Array.from(next).some((b,i)=>b?.key!==keys[i]||!matrixOk(b.matrix)))fail();
+    const m=next[0].matrix,second=next[1].matrix;
+    if(allowEdited!==true&&(!same(m,original[0])||!same(second,original[1])))fail();
+    // The second build may translate in XY only in the explicit experiment.
+    // The relay still rejects more than one changed instance per synchronization.
+    if(allowSecondTranslation===true){
+      if(!anchor(second).slice(0,2).every(v=>v>=15&&v<=240)||
+         !same(second,translation(...anchor(second))))fail();
+    }else if(!same(second,original[1]))fail();
     // Source anchors use the exact quarter-mm grid; edited anchors may be continuous.
     if(!anchor(m).slice(0,2).every(v=>v>=15&&v<=240))fail();
     const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
