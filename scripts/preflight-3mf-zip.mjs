@@ -442,8 +442,32 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{
   return canonical;
 }
 
-async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,limit) {
+// Separate CI-only sloped archive witness. Do not broaden the prism path or
+// allow the private Prepare owner to infer admission from this result.
+export async function canonicalVerifiedSlopedCoreZip(bytes,expectedGroups,expectedBuilds) {
+  const loc=globalThis.location,params=new URLSearchParams(loc?.search??'');
+  if(globalThis.crossOriginIsolated!==true||
+     !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
+     params.get('private3mfEdit')!=='1'||params.get('private3mfSlice')!=='1')
+    throw new Error('Sloped Core verification requires isolated localhost opt-ins');
+  const {createBoundedSlopedPoseWitness}=await import('./diagnose-sloped-core-sections.mjs');
+  // Snapshot witnesses before asynchronous ZIP normalization.
+  const groups=structuredClone(expectedGroups),builds=structuredClone(expectedBuilds);
+  createBoundedSlopedPoseWitness(groups,builds);
+  const canonical=await canonicalCoreFixtureXmlZip(bytes);
+  const parts=storedCoreParts(canonical);
+  for(let i=0;i<2;i++){
+    const part=parts[i],literal=new TextEncoder().encode(DIRECT_CORE_ROUTES[i]);
+    if(part.end-part.start!==literal.length)fail();
+    for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
+  }
+  await auditCanonicalDirectCorePrism(canonical,parts[2],groups.flat(),2,{groups,builds});
+  return canonical;
+}
+
+async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,limit,sloped=null) {
   const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
+  const sectionWitness=sloped?(await import('./diagnose-sloped-core-sections.mjs')).createConvexSectionWitness:null;
   const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
   const children=(node,names)=>{
@@ -487,7 +511,15 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,
     });
     if(new Set(faces.flat()).size!==vertices.length)fail();
     const facets=faces.map(f=>f.map(i=>vertices[i]));
-    const region=deriveSourcePrism(facets,[0,0,0]);
+    const section=sectionWitness?sectionWitness(facets):null;
+    const region=section?{zRange:section.zBoundsMm}:deriveSourcePrism(facets,[0,0,0]);
+    if(section){
+      const [lo,hi]=region.zRange;
+      // Both objects must genuinely vary with height. A shifted or resized
+      // cap is supported; identical upright footprints remain prism-only.
+      if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>1e-6||
+         JSON.stringify(section.sectionAt(lo).polygon)===JSON.stringify(section.sectionAt(hi).polygon))fail();
+    }
     // The geometry oracle accepts both consistent windings; this narrower
     // witness requires outward caps and positive volume.
     for(const [a,b,c] of facets){
@@ -509,6 +541,11 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,
     if(anchor[2]!==0)fail();
     const facets=meshes.get(id);
     const placed=facets.map(face=>face.map(p=>p.map((v,i)=>v+anchor[i])));
+    if(sloped){
+      const i=counts.length,m=sloped.builds[i].matrix;
+      if(anchor[0]!==m[12]+128||anchor[1]!==m[13]+128||
+         JSON.stringify(placed)!==JSON.stringify(sloped.groups[i]))fail();
+    }
     const points=placed.flat(),x=points.map(p=>p[0]),y=points.map(p=>p[1]);
     const box=[Math.min(...x),Math.max(...x),Math.min(...y),Math.max(...y)];
     if(box[0]<15||box[1]>240||box[2]<15||box[3]>240)fail();
