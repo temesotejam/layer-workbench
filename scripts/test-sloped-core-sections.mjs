@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,inspectSlopedInteriorDeposition} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -42,6 +42,38 @@ export function checkSlopedCoreSections(facets) {
     const triangle=[[152+2*t,91+2*t],[164-4*t,91+2*t],[152+2*t,101-3*t]];
     check(affine,t,affine.zBoundsMm[1],triangle.map(affinePoint),60*(1-t/2)**2*0.75*1.25);
   }
+  // Pose guard controls: both geometry and the fixed-layer diagnostic bounds.
+  const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  const builds=[{key:1,matrix:matrix(150,90)},{key:2,matrix:matrix(90,90)}];
+  const project=createBoundedSlopedPoseWitness(groups,builds);
+  assert.deepEqual(project(builds),groups);
+  const changed=m=>[{...builds[0],matrix:m},builds[1]];
+  assert.deepEqual(project(changed(matrix(175,105)))[0],groups[0].map(f=>f.map(([x,y,z])=>[x+25,y+15,z])));
+  const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+  const transformed=project(changed([0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,0,0,0.8,0,77,7,0,1]));
+  for(let i=0;i<groups[0].length;i++)for(let j=0;j<3;j++){
+    const [x,y,z]=groups[0][i][j],expected=[...affinePoint([x,y]),z*0.8];
+    transformed[0][i][j].forEach((v,k)=>close(v,expected[k]));
+  }
+  assert.deepEqual(transformed[1],groups[1]);
+  const bad=next=>assert.throws(()=>project(next),/Unsupported bounded sloped pose/);
+  const tweak=(index,value)=>{const m=matrix(150,90);m[index]=value;return changed(m);};
+  bad(changed(matrix(90,90))); // overlap
+  bad(changed(matrix(235,90))); // vertex outside the bed margin
+  bad(changed(matrix(110,90))); // only 6 mm between AABBs
+  bad(tweak(4,0.2)); // shear
+  bad(tweak(0,-1)); // reflection
+  bad(tweak(14,1)); // lifted from bed
+  bad(tweak(10,0.81)); // off the fixed 0.2 mm layer grid
+  bad(tweak(10,0.5)); // outside scale range
+  bad([builds[1],builds[0]]); // reordered keys
+  bad([builds[0],{...builds[1],key:1}]);
+  bad(tweak(0,NaN));
+  assert.throws(()=>createBoundedSlopedPoseWitness(groups,changed(matrix(150.1,90))),/Unsupported bounded sloped pose/);
+  // Returned geometry must not alias captured source geometry.
+  transformed[0][0][0][0]=0;
+  assert.deepEqual(project(builds),groups);
+  console.log('PASS: bounded sloped pose guard accepts independent affine geometry and refuses overlap, bed, shear, reflection and layer-grid violations');
   // A stroke fitting the bottom footprint must not be mistaken for an
   // upper-layer stroke. Translation must invalidate the old coordinates.
   const insideStroke=(a,b,section)=>[a,b].every(p=>insideSyntheticPolygon(...p,section.polygon,0));

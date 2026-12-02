@@ -124,3 +124,59 @@ export function inspectSlopedInteriorDeposition(gcode,facetGroups) {
       segments:[...m.values()].reduce((a,b)=>a+b,0)};
   });
 }
+
+
+// CI-only pose precondition for the fixed-layer two-frustum experiment.
+// The source facets are captured independently of the native relay. This is
+// not a ZIP admission gate or permission to slice user-provided archives.
+export function createBoundedSlopedPoseWitness(groups,builds) {
+  const refuse=()=>{throw new Error('Unsupported bounded sloped pose');};
+  const eps=1e-6;
+  const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
+  const same=(a,b)=>a.every((v,i)=>Math.abs(v-b[i])<=eps);
+  const validBuild=b=>Number.isSafeInteger(b?.key)&&matrixOk(b.matrix);
+  if(!Array.isArray(groups)||groups.length!==2||!Array.isArray(builds)||builds.length!==2||
+     !Array.from(builds).every(validBuild)||builds[0].key===builds[1].key)refuse();
+  const keys=builds.map(b=>b.key),initial=builds.map(b=>b.matrix.slice());
+  const anchor=m=>[m[12]+128,m[13]+128,0];
+  const anchorOk=m=>anchor(m).slice(0,2).every(v=>v>=15&&v<=240);
+  const locals=groups.map((group,i)=>{
+    const m=initial[i],a=anchor(m);
+    if(!anchorOk(m)||!a.every(v=>Number.isSafeInteger(v*4))||
+       !same(m,[1,0,0,0,0,1,0,0,0,0,1,0,m[12],m[13],0,1]))refuse();
+    createConvexSectionWitness(group);
+    const local=group.map(f=>f.map(p=>sub(p,a)));
+    if(local.flat().some(p=>p.some(v=>Math.abs(v)>64||!Number.isSafeInteger(v*4))))refuse();
+    return local;
+  });
+  function project(next) {
+    if(!Array.isArray(next)||next.length!==2||
+       !Array.from(next).every((b,i)=>validBuild(b)&&b.key===keys[i]))refuse();
+    const projected=locals.map((local,i)=>{
+      const m=next[i].matrix;
+      if(!anchorOk(m))refuse();
+      const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[4],m[5]),sz=m[10];
+      if([sx,sy,sz].some(v=>v<0.75-eps||v>1.5+eps))refuse();
+      const angle=Math.atan2(m[1],m[0]),c=Math.cos(angle),s=Math.sin(angle);
+      if(!same(m,[sx*c,sx*s,0,0,-sy*s,sy*c,0,0,0,0,sz,0,m[12],m[13],0,1]))refuse();
+      // Use the accepted upright matrix, never the discarded near-zero terms.
+      const a=anchor(m);
+      const world=local.map(f=>f.map(([x,y,z])=>[
+        a[0]+m[0]*x+m[4]*y,a[1]+m[1]*x+m[5]*y,sz*z
+      ]));
+      const w=createConvexSectionWitness(world),[lo,hi]=w.zBoundsMm;
+      if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>eps)refuse();
+      return world;
+    });
+    const boxes=projected.map(group=>{
+      const p=group.flat(),x=p.map(v=>v[0]),y=p.map(v=>v[1]);
+      return [Math.min(...x),Math.max(...x),Math.min(...y),Math.max(...y)];
+    });
+    if(boxes.some(b=>b[0]<15||b[1]>240||b[2]<15||b[3]>240))refuse();
+    const [a,b]=boxes;
+    if(!(a[1]+10<=b[0]||b[1]+10<=a[0]||a[3]+10<=b[2]||b[3]+10<=a[2]))refuse();
+    return projected;
+  }
+  project(builds);
+  return project;
+}
