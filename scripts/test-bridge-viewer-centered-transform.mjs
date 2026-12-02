@@ -381,6 +381,14 @@ function mesh(poly,z0,z1,anchor){
  assert.throws(()=>gate(base.slice().reverse(),true));
  assert.throws(()=>createBoundedDirectPrismPoseWitness(source,[base[0],{...base[1],key:1}]));
  assert.throws(()=>createBoundedDirectPrismPoseWitness([source[0].slice(1),source[1]],base));
+ // Exact quarter-mm source grid; initial anchor must still be integral.
+ const quarter=polygon.map(([x,y],i)=>i===0?[x-0.25,y]:[x,y]);
+ const quarterSource=[mesh(quarter,0,15.25,[150,90,0]),source[1]];
+ const quarterGate=createBoundedDirectPrismPoseWitness(quarterSource,base);
+ assert.deepEqual(quarterGate(base,false)[0].x,[146.75,163]);
+ assert.deepEqual(quarterGate(base,false)[0].z,[0,15.25]);
+ assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(quarter,0,15.125,[150,90,0]),source[1]],base));
+ assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(polygon.map(([x,y])=>[x+0.125,y]),0,15,[150,90,0]),source[1]],base));
  // Snapshot: caller mutations must not alter the retained source/pose.
  const copy=clone(source),input=clone(base),snapshot=createBoundedDirectPrismPoseWitness(copy,input);
  copy[0][0][0][0]+=10;input[1].matrix[12]+=10;
