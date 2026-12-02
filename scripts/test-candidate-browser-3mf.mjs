@@ -1627,6 +1627,84 @@ try {
   }finally{await directPrepare.close();}
   }
 
+
+  // The private Prepare owner must still reject three builds without the new
+  // explicit opt-in. Then exercise real controls against the independent oracle.
+  const triplePrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    const ui=triplePrepare;
+    const tripleUrl=base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privatePrismSlice=1&privateDirectPrismSlice=1';
+    const loadTriple=async(url)=>{
+      await ui.goto(url,{waitUntil:'domcontentloaded'});
+      assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
+      await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+      await ui.locator('#model-file').setInputFiles({name:'direct-three.3mf',mimeType:'model/3mf',buffer:await readFile(triplePath)});
+      await ui.locator('#object-count').getByText('3 objects').waitFor({timeout:30000});
+      for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+        await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+      await ui.locator('#lab-load').click();
+      await ui.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    };
+    const diagnostic=ui.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    await loadTriple(tripleUrl);
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('FAILED: private session not opened.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    await loadTriple(tripleUrl+'&privateThreePrismSlice=1');
+    const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2,3]);
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('PASS: opened private snapshot; 36 triangles.');
+    const slice=async expected=>{
+      await ui.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.equal(evidence.printApproved,false);
+      assert.deepEqual(evidence.deposition,expected);
+      assert.equal(await ui.locator('#lab-download').isVisible(),false);
+      assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
+    };
+    const edit=async(id,value)=>{
+      await ui.locator('#'+id).fill(value);
+      await ui.locator('#'+id).press('Tab');
+    };
+    const sync=async()=>{
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+      assert.deepEqual((await snapshot()).slice(0,2),before.slice(0,2));
+      await ui.locator('#lab-private-sync').click();
+      await waitStatus('PASS: edited private snapshot; 36 triangles.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    await slice(tripleSlice.baseline.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(2).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-175)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-165)<0.01);
+    await edit('transform-x','210.5');
+    await edit('transform-y','205.25');
+    await sync();
+    await slice(tripleSlice.edited.deposition);
+    await ui.locator('#undo-viewer').click();
+    await ui.locator('#undo-viewer').click();
+    await sync();
+    assert.ok((await snapshot())[2].buildWorldMatrix.every((v,i)=>Math.abs(v-before[2].buildWorldMatrix[i])<1e-5));
+    await slice(tripleSlice.restored.deposition);
+    // Move the third build onto the first; the owner must close at sync.
+    await edit('transform-x','150');
+    await edit('transform-y','90');
+    await ui.locator('#lab-private-sync').click();
+    await waitStatus('FAILED: private session closed; viewport was not changed.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+    console.log('PASS: explicit three-build Prepare owner baseline, third XY edit, Undo, both previews and overlap refusal; default denied and no G-code export');
+  }finally{await triplePrepare.close();}
+
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
     await reslicePage.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1',{waitUntil:'domcontentloaded'});

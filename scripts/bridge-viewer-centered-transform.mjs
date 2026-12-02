@@ -262,15 +262,17 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   // Legacy slicing requires exact independently generated fixture payloads.
   // The separate direct-prism opt-in verifies canonical bytes and geometry.
   // Neither path is a general archive/profile validator.
-  let synthetic=null,prism=false,prismRegions=null,directPrism=false;
+  let synthetic=null,prism=false,prismRegions=null,directPrism=false,threePrism=false;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
     prism=params.get('privatePrismSlice')==='1';
     directPrism=params.get('privateDirectPrismSlice')==='1';
+    threePrism=params.get('privateThreePrismSlice')==='1';
+    if(threePrism&&!directPrism)throw new Error('Three prism requires explicit direct prism opt-in');
     if(directPrism&&!prism)throw new Error('Direct prism requires explicit prism opt-in');
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
-       bytes.length>1_000_000||zip.entries!==3||groups.length!==2||
+       bytes.length>1_000_000||zip.entries!==3||![2,...(threePrism?[3]:[])].includes(groups.length)||
        (directPrism?groups.some(g=>g.length<8||g.length>60):
          prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
@@ -281,8 +283,8 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
       // Separate explicit experiment; the legacy digest gates are unchanged.
       // Verify the exact canonical archive against the original viewer facets
       // and bind the bounded pose oracle before either native call.
-      bytes=await canonicalVerifiedDirectCorePrismZip(bytes,originalFacets);
-      prismRegions=createBoundedDirectPrismPoseWitness(groups,originalBuilds,{allowSecondAffine:true});
+      bytes=await canonicalVerifiedDirectCorePrismZip(bytes,originalFacets,{allowThreeBuilds:threePrism});
+      prismRegions=createBoundedDirectPrismPoseWitness(groups,originalBuilds,{allowSecondAffine:true,allowThreeBuilds:threePrism});
     }else{
       if(prism)bytes=await canonicalCoreFixtureXmlZip(bytes);
       const fixture=await requireSyntheticArchive(bytes,prism);
@@ -364,7 +366,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         // and the session discarded, rather than slicing a stale state.
         if(directPrism)next=structuredClone(next);
         await verify(next,expectedFacets,true);
-        if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview}));
+        if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview,allowThreeBuilds:threePrism}));
         const targetPose=requireSyntheticPose(next,true);
         return Object.freeze(await synthetic.sliceSyntheticCubeEvidence(session,{includePreview,targetPose}));
       });
