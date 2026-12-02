@@ -2021,7 +2021,41 @@ try {
     assert.deepEqual(scaled.widths.sibling,initial.widths.sibling);
     // Apply two additional actual UI commits. Rotate the asymmetric local
     // half-X shape around the new Core anchor, not the native mesh center.
-    const edited=()=>diagnostic.getByText('PASS: edited private snapshot; 24 triangles.',{exact:false}).waitFor({timeout:90000});
+    // The same PASS text is reused for each automatic commit. Observe the
+    // actual viewer commit event and wait for the owner to become idle before
+    // issuing another edit; never accept a stale PASS or hide a closed owner.
+    await reslicePage.evaluate(()=>{
+      globalThis.__testExactFixtureCommits=0;
+      document.addEventListener('layer-private-viewer-commit',()=>{
+        globalThis.__testExactFixtureCommits++;
+      });
+    });
+    let expectedCommits=0;
+    const edited=async()=>{
+      expectedCommits++;
+      const state=await reslicePage.waitForFunction(expected=>{
+        const status=document.querySelector('#lab-private-status')?.textContent??'';
+        const commits=globalThis.__testExactFixtureCommits;
+        const idle=document.querySelector('#lab-private-sync')?.disabled===false;
+        const auto=document.querySelector('#lab-private-auto')?.checked===true;
+        if(status.startsWith('FAILED:'))return {outcome:'closed',commits,auto};
+        if(commits>expected)return {outcome:'extra-commit',commits,auto};
+        if(idle&&commits===expected&&status.startsWith('PASS: edited private snapshot; 24 triangles.'))
+          return {outcome:'edited',commits,auto};
+        if(idle&&commits===expected&&status.startsWith('PASS: unchanged private snapshot;'))
+          return {outcome:'unchanged',commits,auto};
+        return false;
+      },expectedCommits,{timeout:90000}).then(h=>h.jsonValue()).catch(async error=>{
+        const state=await reslicePage.evaluate(()=>({
+          commits:globalThis.__testExactFixtureCommits,
+          auto:document.querySelector('#lab-private-auto')?.checked===true,
+          idle:document.querySelector('#lab-private-sync')?.disabled===false,
+          status:(document.querySelector('#lab-private-status')?.textContent??'').split(';')[0].slice(0,100)
+        }));
+        throw new Error('Exact-fixture automatic edit did not settle: '+JSON.stringify({expectedCommits,...state}),{cause:error});
+      });
+      assert.deepEqual(state,{outcome:'edited',commits:expectedCommits,auto:true});
+    };
     // New approved translation of the half-scale object. Its footprint
     // comes from source corners, with an independent numeric CI oracle.
     await reslicePage.locator('#transform-x').fill('180');
@@ -2110,9 +2144,14 @@ try {
     for(const key of ['regions','regionLayers','regionZSpanMm','widths'])assert.deepEqual(halfZRestored[key],initial[key]);
     // First non-enumerated XY translation of the exact source fixture.
     for(const [id,value] of [['transform-x','165'],['transform-y','125']]){
-      await reslicePage.locator('#'+id).fill(value);
-      await reslicePage.locator('#'+id).press('Tab');
+      await reslicePage.waitForFunction(()=>document.querySelector('#lab-private-sync')?.disabled===false);
+      assert.equal(await reslicePage.locator('#lab-private-auto').isChecked(),true);
+      const field=reslicePage.locator('#'+id);
+      assert.notEqual(Number(await field.inputValue()),Number(value),'Expected an actual '+id+' change');
+      await field.fill(value);
+      await field.press('Tab');
       await edited();
+      assert.equal(Number(await field.inputValue()),Number(value));
     }
     await assertPreviewCleared();
     const translated=await reslice();
