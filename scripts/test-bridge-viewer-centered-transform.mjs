@@ -408,6 +408,21 @@ function mesh(poly,z0,z1,anchor){
    const m=secondMoved.matrix.slice();m[i]=v;
    assert.throws(()=>twoMovable([shiftedBase[0],{key:2,matrix:m}],true));
  }
+ const twoAffine=createBoundedDirectPrismPoseWitness(shiftedSource,shiftedBase,{allowSecondAffine:true});
+ const C=Math.sqrt(3)/2,S=0.5;
+ const secondAffine={key:2,matrix:[0.75*C,0.75*S,0,0,-1.25*S,1.25*C,0,0,0,0,0.8,0,55-128,89.5-128,0,1]};
+ const result2=twoAffine([shiftedBase[0],secondAffine],true);
+ assert.deepEqual(result2[0],twoAffine(shiftedBase,false)[0]);
+ const near=(a,b)=>Math.abs(a-b)<1e-8;
+ assert.ok(result2[1].x.every((v,i)=>near(v,[42.5,55+15*C][i])));
+ assert.ok(result2[1].y.every((v,i)=>near(v,[89.5,89.5+7.5+25*C][i])));
+ assert.deepEqual(result2[1].z,[0,16]);
+ assert.throws(()=>twoMovable([shiftedBase[0],secondAffine],true));
+ assert.throws(()=>twoAffine([shiftedBase[0],secondAffine],false));
+ for(const [i,v] of [[0,-1],[4,0.2],[14,0.25],[10,1.6],[2,0.1],[12,150-128],[12,15-128]]){
+   const m=secondAffine.matrix.slice();m[i]=v;
+   assert.throws(()=>twoAffine([shiftedBase[0],{key:2,matrix:m}],true));
+ }
  assert.deepEqual(quarterGate(base,false)[0].x,[146.75,163]);
  assert.deepEqual(quarterGate(base,false)[0].z,[0,15.25]);
  assert.throws(()=>createBoundedDirectPrismPoseWitness([mesh(quarter,0,15.125,[150,90,0]),source[1]],base));
