@@ -626,3 +626,30 @@ for(const extra of [
 assert.throws(()=>inspectPrismInteriorDeposition(tripleGcode,[...tripleRegions,thirdRegion],tripleOptions),
   /Invalid prism deposition regions/);
 console.log('PASS: explicit three-build deposition, missing third/layer, stale height/footprint and cross-object rejection');
+
+
+// Bounded multi-build diagnostic only; default and three-build limits remain.
+const multiOptions={allowMultiBuilds:true};
+const extraRegions=[[53,176],[25,40],[65,40],[105,40],[145,40]].map(([x,y])=>
+  projectUprightPrism([[x,y],[x+10,y],[x+10,y+8],[x,y+8]],[0,8],uprightIdentity,[0,0,0]));
+const extraLevels=Array.from({length:36},(_,i)=>Number((1+i*0.2).toFixed(3)));
+const strokesFor=(region,levels=extraLevels)=>levels.map(z=>[
+  [[region.x[0]+1,region.y[0]+1],[region.x[0]+7,region.y[0]+1]],z]);
+const fourRegions=[...tripleRegions,extraRegions[0]];
+const fourExtra=[...thirdStrokes(thirdLevels),...strokesFor(extraRegions[0])];
+const fourGcode=prismMock({extra:fourExtra});
+for(const options of [{},{allowThreeBuilds:true},{allowMultiBuilds:1}])
+  assert.throws(()=>inspectPrismInteriorDeposition(fourGcode,fourRegions,options),/Invalid prism deposition regions/);
+assert.deepEqual(inspectPrismInteriorDeposition(fourGcode,fourRegions,multiOptions).map(r=>r.layers),[46,96,56,36]);
+const eightRegions=[...tripleRegions,...extraRegions];
+const eightGcode=prismMock({extra:[...thirdStrokes(thirdLevels),...extraRegions.flatMap(r=>strokesFor(r))]});
+assert.deepEqual(inspectPrismInteriorDeposition(eightGcode,eightRegions,multiOptions).map(r=>r.layers),[46,96,56,36,36,36,36,36]);
+assert.throws(()=>inspectPrismInteriorDeposition(eightGcode,[...eightRegions,extraRegions[0]],multiOptions),/Invalid prism deposition regions/);
+for(const extra of [thirdStrokes(thirdLevels),
+  [...thirdStrokes(thirdLevels),...strokesFor(extraRegions[0],extraLevels.filter(z=>z!==5))],
+  [...fourExtra,[[[54,177],[177,168]],5]],
+  [...fourExtra,[[[54,177],[60,177]],9]],
+  [...fourExtra,[[[75,205],[81,205]],5]]])
+  assert.throws(()=>inspectPrismInteriorDeposition(prismMock({extra}),fourRegions,multiOptions),
+    /Unexpected prism\/cube interior deposition|Prism\/cube height or layer continuity mismatch/);
+console.log('PASS: explicit four/eight-build deposition, default and nine-build refusal, missing region/layer and stale or cross-region strokes');
