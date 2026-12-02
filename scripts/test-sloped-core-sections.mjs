@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {createConvexSectionWitness} from './diagnose-sloped-core-sections.mjs';
+import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
+
+// Analytic expectations from the separately authored fixture dimensions,
+// not from native output or the intersection/hull implementation.
+export function checkSlopedCoreSections(facets) {
+  assert.equal(facets.length,20);
+  const groups=[facets.slice(0,8),facets.slice(8)];
+  const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6, a+' != '+b);
+  const check=(w,t,h,expected,area,dx=0,dy=0)=>{
+    const section=w.sectionAt(t*h);
+    assert.equal(section.polygon.length,expected.length);
+    close(section.areaMm2,area);
+    for(const [x,y] of expected)
+      assert.ok(section.polygon.some(p=>Math.hypot(p[0]-x-dx,p[1]-y-dy)<1e-6),'Missing analytic corner');
+    // The returned ring must be CCW for endpoint containment.
+    assert.ok(insideSyntheticPolygon(expected.reduce((s,p)=>s+p[0],0)/expected.length+dx,
+      expected.reduce((s,p)=>s+p[1],0)/expected.length+dy,section.polygon,0));
+  };
+  const tri=createConvexSectionWitness(groups[0]);
+  const square=createConvexSectionWitness(groups[1]);
+  const moved=createConvexSectionWitness(groups[0].map(f=>f.map(([x,y,z])=>[x+25,y+15,z])));
+  assert.deepEqual(tri.zBoundsMm,[0,12]);
+  assert.deepEqual(square.zBoundsMm,[0,14]);
+  for(const t of [0,0.25,0.5,0.75,1]){
+    const triangle=[[152+2*t,91+2*t],[164-4*t,91+2*t],[152+2*t,101-3*t]];
+    const box=[[90+4*t,90+4*t],[106-4*t,90+4*t],[106-4*t,106-4*t],[90+4*t,106-4*t]];
+    check(tri,t,12,triangle,60*(1-t/2)**2);
+    check(moved,t,12,triangle,60*(1-t/2)**2,25,15);
+    check(square,t,14,box,(16-8*t)**2);
+  }
+  // A stroke fitting the bottom footprint must not be mistaken for an
+  // upper-layer stroke. Translation must invalidate the old coordinates.
+  const insideStroke=(a,b,section)=>[a,b].every(p=>insideSyntheticPolygon(...p,section.polygon,0));
+  assert.ok(insideStroke([153,92],[162,92],tri.sectionAt(0)));
+  assert.equal(insideStroke([153,92],[162,92],tri.sectionAt(9)),false);
+  assert.ok(insideStroke([155,94],[157,94],tri.sectionAt(9)));
+  assert.equal(insideStroke([155,94],[157,94],moved.sectionAt(9)),false);
+  assert.ok(insideStroke([180,109],[182,109],moved.sectionAt(9)));
+  assert.equal(tri.sectionAt(-0.01),null);
+  assert.equal(tri.sectionAt(12.01),null);
+  assert.throws(()=>tri.sectionAt(NaN),/Invalid section height/);
+  const reject=fs=>assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
+  reject(groups[0].slice(1));
+  reject([...groups[0],groups[0][0]]);
+  reject(groups[0].map(([a,b,c])=>[a,c,b]));
+  reject(groups[0].map((f,i)=>i===0?[f[0],f[0],f[2]]:f));
+  reject(groups[0].map(f=>f.map(p=>p[2]===12&&p[0]===154?[p[0],p[1],11]:p)));
+  reject(groups[1].map(f=>f.map(p=>p[0]===106&&p[1]===106&&p[2]===0?[94,94,0]:p)));
+  reject(groups[0].concat(groups[1]));
+  console.log('PASS: independent sloped Core triangle-plane sections at five heights, analytic areas/corners, translated and stale-footprint controls, invalid mesh refusal');
+}
