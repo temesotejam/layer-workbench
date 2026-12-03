@@ -308,12 +308,12 @@ export function checkConcaveLSections() {
   const builds=[{key:1,matrix:matrix(150,90)},{key:2,matrix:matrix(90,90)}];
   const project=createBoundedConcaveLPoseWitness(source,builds);
   assert.deepEqual(project(builds),source);
-  const c=Math.sqrt(3)/2,s=0.5;
-  const affine=[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,0,0,1.1,0,77,7,0,1];
+  const c=Math.sqrt(3)/2,sn=0.5;
+  const affine=[1.25*c,1.25*sn,0,0,-0.75*sn,0.75*c,0,0,0,0,1.1,0,77,7,0,1];
   const changed=m=>[{...builds[0],matrix:m},builds[1]];
   const actual=project(changed(affine));
   const expected=source[0].map(f=>f.map(([x,y,z])=>
-    [205+1.25*c*(x-150)-0.75*s*(y-90),135+1.25*s*(x-150)+0.75*c*(y-90),1.1*z]));
+    [205+1.25*c*(x-150)-0.75*sn*(y-90),135+1.25*sn*(x-150)+0.75*c*(y-90),1.1*z]));
   assert.ok(actual[0].flat(2).every((v,i)=>Math.abs(v-expected.flat(2)[i])<1e-6));
   assert.deepEqual(actual[1],source[1]);
   assert.ok(Math.abs(createRotatedConcaveLSectionWitness(actual[0]).sectionAt(6).areaMm2-105)<1e-6);
