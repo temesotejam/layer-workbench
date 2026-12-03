@@ -124,8 +124,7 @@ export function checkSlopedCoreSections(facets) {
 // middle ring (16 mm), square upper cap (8 mm). The analytic half-width
 // is 4+2*z/3 below z=6 and 12-2*z/3 above it.
 export function checkMultiLevelConvexSections() {
-  checkConcaveLSections(createConcaveLSectionWitness,assert,createConvexSectionWitness);
-  console.log('PASS: independent bounded concave L sections, reflected orientations, notch-crossing chord refusal and unchanged convex gate');
+
   const build=(radii)=>{
     const rings=radii.map((r,k)=>[[-r,-r],[r,-r],[r,r],[-r,r]]
       .map(([x,y])=>[100+x,100+y,6*k]));
@@ -234,7 +233,7 @@ export function checkMultiLevelConvexSections() {
 }
 
 
-function checkConcaveLSections(createConcaveLSectionWitness, assert, createConvexSectionWitness) {
+export function checkConcaveLSections() {
   // Independently triangulate the known L outline, with the reentrant corner
   // as the fan root. 14*5 + 6*7 = 112 mm², not the convex hull's 140 mm².
   const ring=[[0,0],[14,0],[14,5],[6,5],[6,12],[0,12]];
@@ -276,4 +275,5 @@ function checkConcaveLSections(createConcaveLSectionWitness, assert, createConve
   if(createConvexSectionWitness)assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
   const s=w.sectionAt(6);s.polygon[0][0]=999;fs[0][0][0]=999;
   assert.equal(w.sectionAt(6).areaMm2,112);assert.ok(w.containsStroke(6,[1,1],[2,2]));
+  console.log('PASS: independent bounded concave L sections, reflected orientations, notch-crossing chord refusal and unchanged convex gate');
 }
