@@ -1,4 +1,4 @@
-import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness,createRectangularHoleSectionWitness} from './diagnose-concave-core-sections.mjs';
+import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness,createRectangularHoleSectionWitness,createRotatedRectangularHoleSectionWitness,inspectRotatedRectangularHoleWallDeposition} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
 import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
@@ -391,4 +391,66 @@ function checkRectangularHoleSections() {
   assert.throws(()=>createConcaveLSectionWitness(fs),/Unsupported bounded concave L prism/);
   assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
   console.log('PASS: independent rectangular through-hole section, two cap diagonals, analytic area, hole-crossing chord and invalid topology refusal');
+  // Independently transform the fixture and analytic test points; the witness
+  // must recover its frame from the mesh, not the test's known angle.
+  for(const angle of [0,0.001,17,30,90,137,225,359.999]){
+    const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+    const xy=([x,y])=>[120+c*1.25*x-s*0.75*y,80+s*1.25*x+c*0.75*y];
+    const rotated=build().map(f=>f.map(([x,y,z])=>[...xy([x,y]),z]));
+    const w=createRotatedRectangularHoleSectionWitness(rotated);
+    const section=w.sectionAt(6);
+    assert.ok(Math.abs(section.areaMm2-255)<1e-7);
+    for(const [actual,expected] of [[section.polygon,[[0,0],[20,0],[20,16],[0,16]]],
+      [section.holes[0],[[4,3],[12,3],[12,9],[4,9]]]]){
+      for(const p of expected.map(xy))assert.ok(actual.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<1e-7));
+    }
+    for(const [a,b,ok] of [[[1,1],[19,1],true],[[4,3],[12,3],true],
+      [[1,6],[19,6],false],[[8,1],[8,15],false],[[6,5],[6,5],false],
+      [[-1,1],[2,1],false]])assert.equal(w.containsStroke(6,xy(a),xy(b)),ok);
+    const edgeStrokes=[[[4,2.7],[12,2.7]],[[12.3,3],[12.3,9]],
+      [[12,9.3],[4,9.3]],[[3.7,9],[3.7,3]]].map(([a,b])=>{
+      const [x1,y1]=xy(a),[x2,y2]=xy(b);return {x1,y1,x2,y2};
+    });
+    assert.ok(w.localInnerEdgeCoverage(6,edgeStrokes).every(v=>Math.abs(v-1)<1e-8));
+    assert.ok(w.localInnerEdgeCoverage(6,edgeStrokes.slice(1)).some(v=>v===0));
+    const copy=w.sectionAt(6);copy.holes[0][0][0]=999;
+    assert.ok(w.sectionAt(6).holes[0][0][0]!==999);
+  }
+  const rejectRotated=f=>assert.throws(()=>createRotatedRectangularHoleSectionWitness(f),/Unsupported bounded rotated rectangular hole prism/);
+  rejectRotated(fs.map(f=>f.map(([x,y,z])=>[x+0.1*y,y,z])));
+  rejectRotated(fs.map(f=>f.map(([x,y,z])=>[x+0.1*z,y,z])));
+  rejectRotated(fs.slice(1));rejectRotated(fs.map(([a,b,c])=>[a,c,b]));
+  const oblique=fs.map(f=>f.map(([x,y,z])=>[(x-y)/Math.SQRT2,(x+y)/Math.SQRT2,z]));
+  assert.throws(()=>createRectangularHoleSectionWitness(oblique),/Unsupported bounded rectangular hole prism/);
+  // Full parser/coverage integration at 30 degrees, two separated objects.
+  const angle=Math.PI/6,c=Math.cos(angle),s=Math.sin(angle);
+  const xy=([x,y],i)=>[80+80*i+c*x-s*y,80+s*x+c*y];
+  const groups=[0,1].map(i=>build().map(f=>f.map(([x,y,z])=>[...xy([x,y],i),z])));
+  const synthetic=(mode='complete')=>{
+    const lines=['G90','M83'];
+    for(let k=5;k<=60;k++){
+      lines.push('G0 Z'+k/5);
+      for(let i=0;i<2;i++){
+        const stroke=(a,b)=>{
+          const p=xy(a,i),q=xy(b,i);
+          lines.push('G0 X'+p[0].toFixed(9)+' Y'+p[1].toFixed(9),'G1 X'+q[0].toFixed(9)+' Y'+q[1].toFixed(9)+' E1');
+        };
+        const ring=[[0,0],[20,0],[20,16],[0,16]];
+        for(let j=0;j<4;j++)stroke(ring[j],ring[(j+1)%4]);
+        const edges=[[[4,2.7],[12,2.7]],[[12.3,3],[12.3,9]],[[12,9.3],[4,9.3]],[[3.7,9],[3.7,3]]];
+        for(const [j,[a,b]] of edges.entries()){
+          if(k===30&&i===0&&j===0&&mode==='missing')continue;
+          if(k===30&&i===0&&j===0&&mode==='duplicates'){
+            for(let n=0;n<4;n++)stroke(a,a.map((v,m)=>(v+b[m])/2));
+          }else stroke(a,b);
+        }
+        if(k===30&&i===0&&mode==='crossing')stroke([1,6],[19,6]);
+      }
+    }
+    return lines.join('\n')+'\n';
+  };
+  assert.deepEqual(inspectRotatedRectangularHoleWallDeposition(synthetic(),groups).map(r=>r.layers),[56,56]);
+  for(const mode of ['missing','duplicates'])assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic(mode),groups),/inner edge coverage mismatch/);
+  assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic('crossing'),groups),/Unexpected rotated rectangular hole interior deposition/);
+  console.log('PASS: independent rotated rectangular hole frame, eight angles, inner-edge coverage and parsed oblique deposition controls');
 }
