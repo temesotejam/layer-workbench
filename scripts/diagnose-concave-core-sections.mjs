@@ -95,20 +95,25 @@ export function inspectRotatedConcaveLInteriorDeposition(gcode,facetGroups) {
   return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRotatedConcaveLSectionWitness);
 }
 
-function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness) {
+// CI-only rectangular hole deposition centerlines; not bead-width or print safety.
+export function inspectRectangularHoleInteriorDeposition(gcode,facetGroups) {
+  return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRectangularHoleSectionWitness,'rectangular hole');
+}
+
+function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind='concave') {
   if(!Array.isArray(facetGroups)||facetGroups.length!==2)
-    throw new Error('Expected two concave L fixture groups');
+    throw new Error('Expected two '+(kind==='concave'?'concave L':kind)+' fixture groups');
   const regions=facetGroups.map(createWitness);
   if(regions.some(r=>r.zBoundsMm[0]!==0||r.zBoundsMm[1]<10||r.zBoundsMm[1]>20||
       Math.abs(r.zBoundsMm[1]/0.2-Math.round(r.zBoundsMm[1]/0.2))>1e-7))
-    throw new Error('Unsupported concave fixed-layer height');
+    throw new Error('Unsupported '+kind+' fixed-layer height');
   const boxes=regions.map(r=>{
     const p=r.sectionAt(0).polygon,x=p.map(v=>v[0]),y=p.map(v=>v[1]);
     return [Math.min(...x),Math.max(...x),Math.min(...y),Math.max(...y)];
   });
   const [a,b]=boxes;
   if(Math.max(b[0]-a[1],a[0]-b[1],b[2]-a[3],a[2]-b[3])<10)
-    throw new Error('Expected separated concave fixture footprints');
+    throw new Error('Expected separated '+kind+' fixture footprints');
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const levels=regions.map(()=>new Map()),samples=regions.map(()=>[]);
   const sampleZ=[2,6,10];
@@ -117,14 +122,14 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness) {
     const segments=layer.segments.filter(p=>p.extrusion&&isPlanarLayerSegment(p,layer.z));
     if(!segments.length)continue;
     if(Math.abs(layer.z/0.2-Math.round(layer.z/0.2))>0.005)
-      throw new Error('Unexpected concave fixed-layer height');
+      throw new Error('Unexpected '+kind+' fixed-layer height');
     const sample=sampleZ.some(z=>Math.abs(z-layer.z)<0.002);
     const extents=regions.map(()=>[Infinity,-Infinity,Infinity,-Infinity]);
     for(const p of segments){
       const matches=regions.map((r,i)=>r.containsStroke(layer.z-0.1,[p.x1,p.y1],[p.x2,p.y2])?i:-1)
         .filter(i=>i>=0);
       if(matches.length!==1)
-        throw new Error('Unexpected concave interior deposition at print Z '+layer.z);
+        throw new Error('Unexpected '+kind+' interior deposition at print Z '+layer.z);
       const i=matches[0],m=levels[i];
       m.set(layer.z,(m.get(layer.z)??0)+1);
       if(sample){
@@ -135,7 +140,7 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness) {
     }
     if(sample)for(const [i,e] of extents.entries()){
       if(e.some((v,j)=>!Number.isFinite(v)||Math.abs(v-boxes[i][j])>1))
-        throw new Error('Concave deposition extent mismatch at print Z '+layer.z);
+        throw new Error((kind==='concave'?'Concave':kind)+' deposition extent mismatch at print Z '+layer.z);
       samples[i].push({zMm:layer.z,xySpanMm:[e[1]-e[0],e[3]-e[2]]});
     }
   }
@@ -144,9 +149,9 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness) {
     const gap=z.reduce((g,v,j)=>j?Math.max(g,v-z[j-1]):g,0);
     if(z.length!==Math.round(height/0.2)-4||Math.abs(z[0]-1)>0.002||
        Math.abs(z.at(-1)-height)>0.002||gap>0.202)
-      throw new Error('Concave height or layer continuity mismatch: '+i);
+      throw new Error((kind==='concave'?'Concave':kind)+' height or layer continuity mismatch: '+i);
     if(samples[i].length!==sampleZ.length)
-      throw new Error('Missing concave deposition extent sample');
+      throw new Error('Missing '+kind+' deposition extent sample');
     return {layers:z.length,zBoundsMm:[z[0],z.at(-1)],maxGapMm:gap,
       segments:[...m.values()].reduce((a,b)=>a+b,0),extentSamples:samples[i]};
   });
