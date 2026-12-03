@@ -179,18 +179,18 @@ try {
   assert.equal(concaveSource.builds,2);
   assert.equal(concaveSource.comparedTriangles,40);
   const concaveGroups=[concaveSource.facets.slice(0,20),concaveSource.facets.slice(20)];
-  const {inspectConcaveLInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  const {inspectConcaveLInteriorDeposition,inspectRotatedConcaveLInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
   // Independent positive and negative controls exercise the complete
   // G-code oracle, rather than only the underlying polygon predicate.
   const insetRings=[
     [[150.25,90.25],[163.75,90.25],[163.75,94.75],[155.75,94.75],[155.75,101.75],[150.25,101.75]],
     [[89.75,89.75],[74.25,89.75],[74.25,84.25],[83.25,84.25],[83.25,76.25],[89.75,76.25]]
   ];
-  const syntheticConcave=(omit=false,centerOnly=false)=>{
+  const syntheticConcave=(omit=false,centerOnly=false,firstTransform=p=>p)=>{
     const lines=['G21','G90','M83'];
     for(let k=5;k<=70;k++)for(const [i,ring] of insetRings.entries()){
       if(i===0&&(k>60||(omit&&k===31)))continue;
-      const points=centerOnly&&i===0?[[151,91],[152,91]]:ring;
+      const points=(centerOnly&&i===0?[[151,91],[152,91]]:ring).map(p=>i===0?firstTransform(p):p);
       lines.push('G0 Z'+(k/5).toFixed(1),'G0 X'+points[0][0]+' Y'+points[0][1]);
       for(const p of [...points.slice(1),points[0]])lines.push('G1 X'+p[0]+' Y'+p[1]+' E1');
     }
@@ -203,12 +203,24 @@ try {
   assert.throws(()=>inspectConcaveLInteriorDeposition(syntheticConcave(true),concaveGroups),/Concave height or layer continuity mismatch/);
   assert.throws(()=>inspectConcaveLInteriorDeposition(syntheticConcave(false,true),concaveGroups),/Concave deposition extent mismatch/);
   console.log('PASS: concave fixed-layer G-code oracle rejects notch chord, overheight, missing layer and center-only deposition');
+  // Independent rotated G-code controls: preserve the original Z grid and
+  // rotate the first L by 30 degrees at a disjoint position.
+  const rt=Math.PI/6,rc=Math.cos(rt),rs=Math.sin(rt);
+  const rotateControl=([x,y])=>[205+rc*(x-150)-rs*(y-90),135+rs*(x-150)+rc*(y-90)];
+  const rotatedControlGroups=[concaveGroups[0].map(f=>f.map(p=>[...rotateControl(p),p[2]])),concaveGroups[1]];
+  const rotatedGood=syntheticConcave(false,false,rotateControl);
+  assert.deepEqual(inspectRotatedConcaveLInteriorDeposition(rotatedGood,rotatedControlGroups).map(r=>r.layers),[56,66]);
+  assert.throws(()=>inspectConcaveLInteriorDeposition(rotatedGood,rotatedControlGroups),/Unsupported bounded concave L prism/);
+  const notchA=rotateControl([152,100]),notchB=rotateControl([162,92]);
+  assert.throws(()=>inspectRotatedConcaveLInteriorDeposition(rotatedGood+'G0 Z6\nG0 X'+notchA[0]+' Y'+notchA[1]+'\nG1 X'+notchB[0]+' Y'+notchB[1]+' E1\n',rotatedControlGroups),/Unexpected concave interior deposition/);
+  assert.throws(()=>inspectRotatedConcaveLInteriorDeposition(syntheticConcave(true,false,rotateControl),rotatedControlGroups),/Concave height or layer continuity mismatch/);
+  console.log('PASS: rotated L fixed-grid deposition control and notch chord refusal; orthogonal gate unchanged');
   const concaveReport=await page.evaluate(async ({archive,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated concave baseline test');
-    const {createConcaveLSectionWitness,inspectConcaveLInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {createConcaveLSectionWitness,inspectConcaveLInteriorDeposition,inspectRotatedConcaveLInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
     const {createConvexSectionWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
@@ -246,6 +258,13 @@ try {
       0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
     const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>
       [205-(y-90)*0.75,135+(x-150)*1.25,z*1.1])),groups[1]];
+    // An independently composed oblique pose, after the existing quarter-turn
+    // regression. Keep a disjoint stale pose for both geometry and deposition.
+    const theta=Math.PI/6,c=Math.cos(theta),s=Math.sin(theta);
+    const oblique=[{...builds[0],matrix:[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,
+      0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+    const obliqueGroups=[groups[0].map(f=>f.map(([x,y,z])=>
+      [205+(x-150)*1.25*c-(y-90)*0.75*s,135+(x-150)*1.25*s+(y-90)*0.75*c,z*1.1])),groups[1]];
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -265,7 +284,7 @@ try {
               throw new Error('Concave private edit rejected');
           }finally{mod._free(ptr);}
         }});
-      const witness=async(next,expected,stale=null)=>{
+      const witness=async(next,expected,stale=null,rotated=false,staleRotated=false)=>{
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -274,10 +293,10 @@ try {
         if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
           throw new Error('Stale concave facets did not reject');
         const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-        const deposition=inspectConcaveLInteriorDeposition(gcode,expected);
+        const deposition=(rotated?inspectRotatedConcaveLInteriorDeposition:inspectConcaveLInteriorDeposition)(gcode,expected);
         if(stale){
           let refused=false;
-          try{inspectConcaveLInteriorDeposition(gcode,stale);}
+          try{(staleRotated?inspectRotatedConcaveLInteriorDeposition:inspectConcaveLInteriorDeposition)(gcode,stale);}
           catch(error){refused=String(error.message).includes('Unexpected concave interior deposition');}
           if(!refused)throw new Error('Stale concave deposition accepted');
         }
@@ -288,8 +307,10 @@ try {
       const edited=await witness(moved,movedGroups,groups);
       const transformed=await witness(affine,affineGroups,movedGroups);
       const affineRestored=await witness(moved,movedGroups,affineGroups);
+      const obliqueTransformed=await witness(oblique,obliqueGroups,movedGroups,true);
+      const obliqueRestored=await witness(moved,movedGroups,obliqueGroups,false,true);
       const restored=await witness(builds,groups,movedGroups);
-      return {sectionAreas,...baseline,edited,transformed,affineRestored,restored};
+      return {sectionAreas,...baseline,edited,transformed,affineRestored,obliqueTransformed,obliqueRestored,restored};
     }finally{await session.dispose();}
   },{archive:Array.from(await readFile(concavePath)),facets:concaveSource.facets});
   assert.deepEqual(concaveReport.sectionAreas,[112,152]);
@@ -298,8 +319,10 @@ try {
   assert.deepEqual(concaveReport.edited.deposition.map(r=>r.layers),[56,66]);
   assert.deepEqual(concaveReport.transformed.deposition.map(r=>r.layers),[62,66]);
   assert.ok(Math.abs(concaveReport.transformed.deposition[0].zBoundsMm[1]-13.2)<0.002);
+  assert.deepEqual(concaveReport.obliqueTransformed.deposition.map(r=>r.layers),[62,66]);
+  assert.ok(Math.abs(concaveReport.obliqueTransformed.deposition[0].zBoundsMm[1]-13.2)<0.002);
   for(const state of [concaveReport,concaveReport.edited,concaveReport.transformed,
-    concaveReport.affineRestored,concaveReport.restored]){
+    concaveReport.affineRestored,concaveReport.obliqueTransformed,concaveReport.obliqueRestored,concaveReport.restored]){
     if(state!==concaveReport)assert.equal(state.changed,true);
     assert.equal(state.comparedTriangles,40);
     assert.equal(state.printApproved,false);
@@ -311,9 +334,11 @@ try {
     }
   }
   assert.deepEqual(concaveReport.affineRestored.deposition,concaveReport.edited.deposition);
+  assert.deepEqual(concaveReport.obliqueRestored.deposition,concaveReport.edited.deposition);
   assert.deepEqual(concaveReport.restored.deposition,concaveReport.deposition);
   await writeFile('parity-output/private-concave-core-deposition.json',JSON.stringify(concaveReport,null,2)+'\n');
   console.log('PASS: real isolated WASM opposite-notch concave L baseline, fractional XY, quarter-turn nonuniform XYZ scale and two-stage restore; forty world facets, full planar chord containment, stale pose refusal; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM concave L +30 degree oblique nonuniform XYZ, full chord and extent witnesses, fixed sibling and pose restoration');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
