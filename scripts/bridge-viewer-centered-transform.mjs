@@ -272,11 +272,10 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     const sloped=params.get('privateSlopedCoreSlice')==='1';
     multilevel=params.get('privateMultiLevelCoreSlice')==='1';
     concaveL=params.get('privateConcaveLCoreSlice')==='1';
-    // New bounded L diagnostic is probe-only; no Prepare admission.
-    if(concaveL&&(!loc.pathname.endsWith('/engine-probe.html')||sloped||multilevel||prism||directPrism||threePrism||multiPrism))
-      throw new Error('Concave L Core owner requires separate isolated probe mode');
     // Separate isolated Prepare opt-in; preserve all archive and pose checks.
     const prepareRoute=(loc.pathname.endsWith('/')||loc.pathname.endsWith('/index.html'))&&params.get('engineLab')==='1';
+    if(concaveL&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||multilevel||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Concave L Core owner requires separate isolated probe or Prepare mode');
     if(multilevel&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||prism||directPrism||threePrism||multiPrism))
       throw new Error('Multilevel Core owner requires separate isolated probe or Prepare mode');
     if(sloped&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||prism||directPrism||threePrism||multiPrism))

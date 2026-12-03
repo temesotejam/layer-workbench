@@ -393,9 +393,12 @@ try {
         history.replaceState(null,'',conflict);
         if(!await refusedOpen())throw new Error('Conflicting concave L owner accepted: '+flag);
       }
-      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.set('engineLab','1');
+      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.delete('engineLab');
       history.replaceState(null,'',prepare);
-      if(!await refusedOpen())throw new Error('Concave L owner admitted Prepare');
+      if(!await refusedOpen())throw new Error('Concave L owner admitted Prepare without engineLab');
+      prepare.pathname='/unsupported.html';prepare.searchParams.set('engineLab','1');
+      history.replaceState(null,'',prepare);
+      if(!await refusedOpen())throw new Error('Concave L owner admitted unrelated route');
       history.replaceState(null,'',url);
       const owner=await openPrivateViewerEditSession(input);
       const theta=Math.PI/6,c=Math.cos(theta),s=Math.sin(theta);
@@ -430,7 +433,7 @@ try {
     assert.equal('gcode' in concaveOwnerReport[key],false);
   }
   assert.ok(concaveOwnerReport.previewLayers>40);
-  console.log('PASS: isolated concave L owner, repacked canonical source, oblique XYZ and restore evidence, preview, default/convex/conflicting/Prepare refusal and stale-session closure');
+  console.log('PASS: isolated concave L owner, repacked canonical source, oblique XYZ and restore evidence, preview, default/convex/conflicting/Prepare-without-engineLab/unrelated route refusal and stale-session closure');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
@@ -2828,6 +2831,113 @@ try {
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
     console.log('PASS: explicit multilevel Core Prepare baseline, fractional XY, oblique nonuniform affine and two-stage Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
   }finally{await multilevelPrepare.close();}
+
+  // Separate explicit isolated Prepare regression for the bounded L owner.
+  const concavePrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    const ui=concavePrepare;
+    await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privateConcaveLCoreSlice=1',{waitUntil:'domcontentloaded'});
+    assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
+    await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await ui.locator('#model-file').setInputFiles({name:'concave-l-core.3mf',mimeType:'model/3mf',buffer:await readFile(concaveRepackPath)});
+    await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+      await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+    await ui.locator('#lab-load').click();
+    await ui.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    const diagnostic=ui.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2]);
+    // The owner must recheck flags, not trust the already-rendered controls.
+    const saved=ui.url();
+    for(const flag of ['missing','conflicting','missingEngineLab']){
+      await ui.evaluate(flag=>{
+        const url=new URL(location.href);
+        if(flag==='missing')url.searchParams.delete('privateConcaveLCoreSlice');
+        else if(flag==='missingEngineLab')url.searchParams.delete('engineLab');
+        else url.searchParams.set('privatePrismSlice','1');
+        history.replaceState(null,'',url);
+      },flag);
+      await ui.locator('#lab-private-open').click();
+      await waitStatus('FAILED: private session not opened.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-open')?.disabled);
+      assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+      await ui.evaluate(url=>history.replaceState(null,'',url),saved);
+    }
+    assert.match(await ui.locator('#lab-private-reslice').innerText(),/concave L Core/);
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('PASS: opened private snapshot; 40 triangles.');
+    const slice=async expected=>{
+      await ui.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.deepEqual(evidence.deposition,expected);
+      assert.equal(evidence.printApproved,false);
+      assert.equal(evidence.nativeDesktopGcodeParity,false);
+      assert.equal('gcode' in evidence,false);
+      assert.equal(await ui.locator('#lab-download').isVisible(),false);
+      assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
+    };
+    const edit=async(id,value)=>{
+      await ui.locator('#'+id).fill(value);
+      await ui.locator('#'+id).press('Tab');
+    };
+    const sync=async()=>{
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+      assert.deepEqual((await snapshot())[1],before[1]);
+      await ui.locator('#lab-private-sync').click();
+      await waitStatus('PASS: edited private snapshot; 40 triangles.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    await slice(concaveReport.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(0).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-90)<0.01);
+    await edit('transform-x','175.5');
+    await edit('transform-y','105.25');
+    await sync();
+    await slice(concaveReport.edited.deposition);
+    const movedPose=(await snapshot())[0].buildWorldMatrix;
+    // Match the independent concave L affine witness, not the viewer's own
+    // transform. Each committed field is one Undo step.
+    for(const [id,value] of [['transform-x','205'],['transform-y','135'],
+      ['transform-sx','1.25'],['transform-sy','0.75'],['transform-sz','1.1'],['transform-rz','30']])
+      await edit(id,value);
+    await sync();
+    const c=Math.sqrt(3)/2,s=0.5;
+    const expectedMatrix=[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,
+      0,0,1.1,0,205-128,135-128,0,1];
+    const assertPose=(actual,expected)=>{
+      assert.equal(actual.length,16);
+      assert.ok(actual.every((v,i)=>Math.abs(v-expected[i])<1e-5),
+        'Unexpected concave L Prepare world matrix');
+    };
+    assertPose((await snapshot())[0].buildWorldMatrix,expectedMatrix);
+    await slice(concaveReport.obliqueTransformed.deposition);
+    for(let i=0;i<6;i++)await ui.locator('#undo-viewer').click();
+    await sync();
+    assertPose((await snapshot())[0].buildWorldMatrix,movedPose);
+    await slice(concaveReport.obliqueRestored.deposition);
+    await ui.locator('#undo-viewer').click();
+    await ui.locator('#undo-viewer').click();
+    await sync();
+    assert.ok((await snapshot())[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
+    await slice(concaveReport.restored.deposition);
+    await edit('transform-x','90');
+    await ui.locator('#lab-private-sync').click();
+    await waitStatus('FAILED: private session closed; viewport was not changed.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+    assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+    console.log('PASS: explicit concave L Core Prepare baseline, fractional XY, oblique nonuniform affine and two-stage Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
+  }finally{await concavePrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
