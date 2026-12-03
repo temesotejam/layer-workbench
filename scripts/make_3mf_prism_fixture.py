@@ -47,7 +47,21 @@ def tapered_fixture(bottom, top, height):
     return tuple((x,y,0) for x,y in bottom) + tuple((x,y,height) for x,y in top), faces
 
 
-def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False, sloped=False):
+def multilevel_square(half_widths, heights, center=(0,0)):
+    """Independent three-ring closed convex fixture; outward triangles."""
+    cx, cy = center
+    points = tuple((cx+x, cy+y, z) for r,z in zip(half_widths, heights)
+                   for x,y in ((-r,-r),(r,-r),(r,r),(-r,r)))
+    faces = [(0,2,1),(0,3,2)]
+    for k in (0,4):
+        for i in range(4):
+            j = (i+1) % 4
+            faces.extend(((k+i,k+j,k+4+j),(k+i,k+4+j,k+4+i)))
+    faces.extend(((8,9,10),(8,10,11)))
+    return points, faces
+
+
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False, sloped=False, multilevel=False):
     four_builds = four_builds or eight_builds
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
@@ -64,6 +78,9 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, th
                                         ((4,3),(10,3),(4,8)), 12))
         cube = mesh(1, *tapered_fixture(((0,0),(16,0),(16,16),(0,16)),
                                        ((4,4),(12,4),(12,12),(4,12)), 14))
+    if multilevel:
+        prism = mesh(2, *multilevel_square((4,8,4), (0,6,12)))
+        cube = mesh(1, *multilevel_square((5,9,6), (0,7,14), (8,8)))
     target_xy = '150.5 90.25' if quarter_grid else '150 90'
     fixed_xy = '90.25 89.5' if quarter_grid else '90 90'
     third = mesh(3, *pentagonal_prism()) if three_builds or four_builds else ''
@@ -131,6 +148,7 @@ if __name__ == "__main__":
     parser.add_argument('--quarter-grid', action='store_true', help='Independent fractional vertex fixture')
     parser.add_argument('--hexagon', action='store_true', help='Third independent test-only fixture')
     parser.add_argument('--sloped', action='store_true', help='Two tapered convex meshes, geometry diagnostics only')
+    parser.add_argument('--multilevel', action='store_true', help='Two three-ring convex meshes, CI-only diagnostic')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
@@ -140,11 +158,11 @@ if __name__ == "__main__":
         parser.error('--deflate and --xml-layout require --repack-source')
     if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
         parser.error('shape flags are mutually exclusive')
-    if args.sloped and (args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds or args.repack_source):
-        parser.error('--sloped is a separate fixture')
+    if (args.sloped or args.multilevel) and (args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds or args.repack_source or (args.sloped and args.multilevel)):
+        parser.error('--sloped and --multilevel are separate fixtures')
     if args.repack_source:
         if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds, args.sloped)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds, args.sloped, args.multilevel)
