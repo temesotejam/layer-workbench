@@ -224,14 +224,28 @@ try {
       if(!refused)throw new Error('Convex runtime witness accepted concave fixture');
       return w.sectionAt(6).areaMm2;
     });
-    const checkWorld=stl=>{
-      const world=auditNative3mfWorldFacets(stl,facets);
-      const partition=auditNative3mfWorldFacetGroups(stl,groups);
+    const checkWorld=(stl,expected=groups)=>{
+      const world=auditNative3mfWorldFacets(stl,expected.flat());
+      const partition=auditNative3mfWorldFacetGroups(stl,expected);
       if(world.facets!=='consistent'||world.comparedTriangles!==40||
          partition.partition!=='separable'||partition.comparedBuilds!==2)
         throw new Error('Concave native world facets differ from independently extracted source');
     };
     checkWorld(await engine.threeMfToStl(bytes));
+    const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[14,12,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[-16,-14,0],max:[0,0,14]}}
+    ];
+    const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
+    const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
+    // Exact quarter-turn retains the independent orthogonal L oracle.
+    // The general oblique concave witness remains a separate open problem.
+    const affine=[{...builds[0],matrix:[0,1.25,0,0,-0.75,0,0,0,
+      0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+    const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>
+      [205-(y-90)*0.75,135+(x-150)*1.25,z*1.1])),groups[1]];
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -239,26 +253,67 @@ try {
       if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
         throw new Error('Expected two concave objects on one native plate');
       await applySynthetic3mfTestProfile(session);
-      const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
-        includeSliceArtifacts:false,preservation:'best-effort'});
-      checkWorld(await engine.threeMfToStl(await session.getAsset(exported.asset.id)));
-      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-      const deposition=inspectConcaveLInteriorDeposition(gcode,groups);
-      return {sectionAreas,deposition,gcodeBytes,comparedTriangles:40,
-        printApproved:false,nativeDesktopGcodeParity:false};
+      const mod=session.binding.module,handle=session.live();
+      const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
+        writeTransform:async(instanceId,m)=>{
+          const req=new TextEncoder().encode(JSON.stringify({instanceId,matrix:m}));
+          const ptr=mod._malloc(req.length);
+          if(!ptr)throw new Error('Concave edit allocation failed');
+          try{
+            mod.HEAPU8.set(req,ptr);
+            if(mod._orcawasm_project_edit_instance_transform(handle,ptr,req.length)!==0)
+              throw new Error('Concave private edit rejected');
+          }finally{mod._free(ptr);}
+        }});
+      const witness=async(next,expected,stale=null)=>{
+        const state=await relay.sync(next);
+        const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+          includeSliceArtifacts:false,preservation:'best-effort'});
+        const stl=await engine.threeMfToStl(await session.getAsset(exported.asset.id));
+        checkWorld(stl,expected);
+        if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
+          throw new Error('Stale concave facets did not reject');
+        const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+        const deposition=inspectConcaveLInteriorDeposition(gcode,expected);
+        if(stale){
+          let refused=false;
+          try{inspectConcaveLInteriorDeposition(gcode,stale);}
+          catch(error){refused=String(error.message).includes('Unexpected concave interior deposition');}
+          if(!refused)throw new Error('Stale concave deposition accepted');
+        }
+        return {changed:state.changed,deposition,gcodeBytes,comparedTriangles:40,
+          printApproved:false,nativeDesktopGcodeParity:false};
+      };
+      const baseline=await witness(builds,groups);
+      const edited=await witness(moved,movedGroups,groups);
+      const transformed=await witness(affine,affineGroups,movedGroups);
+      const affineRestored=await witness(moved,movedGroups,affineGroups);
+      const restored=await witness(builds,groups,movedGroups);
+      return {sectionAreas,...baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
   },{archive:Array.from(await readFile(concavePath)),facets:concaveSource.facets});
   assert.deepEqual(concaveReport.sectionAreas,[112,152]);
   assert.deepEqual(concaveReport.deposition.map(r=>r.layers),[56,66]);
-  assert.equal(concaveReport.comparedTriangles,40);
-  assert.equal(concaveReport.printApproved,false);
-  assert.equal(concaveReport.nativeDesktopGcodeParity,false);
-  for(const r of concaveReport.deposition){
-    assert.ok(r.segments>100);
-    assert.equal(r.extentSamples.length,3);
+  assert.equal(concaveReport.changed,false);
+  assert.deepEqual(concaveReport.edited.deposition.map(r=>r.layers),[56,66]);
+  assert.deepEqual(concaveReport.transformed.deposition.map(r=>r.layers),[62,66]);
+  assert.ok(Math.abs(concaveReport.transformed.deposition[0].zBoundsMm[1]-13.2)<0.002);
+  for(const state of [concaveReport,concaveReport.edited,concaveReport.transformed,
+    concaveReport.affineRestored,concaveReport.restored]){
+    if(state!==concaveReport)assert.equal(state.changed,true);
+    assert.equal(state.comparedTriangles,40);
+    assert.equal(state.printApproved,false);
+    assert.equal(state.nativeDesktopGcodeParity,false);
+    assert.deepEqual(state.deposition[1],concaveReport.deposition[1]);
+    for(const r of state.deposition){
+      assert.ok(r.segments>100);
+      assert.equal(r.extentSamples.length,3);
+    }
   }
+  assert.deepEqual(concaveReport.affineRestored.deposition,concaveReport.edited.deposition);
+  assert.deepEqual(concaveReport.restored.deposition,concaveReport.deposition);
   await writeFile('parity-output/private-concave-core-deposition.json',JSON.stringify(concaveReport,null,2)+'\n');
-  console.log('PASS: real isolated WASM opposite-notch concave L baseline, forty world facets, continuous layer extents and full parsed planar chord containment; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM opposite-notch concave L baseline, fractional XY, quarter-turn nonuniform XYZ scale and two-stage restore; forty world facets, full planar chord containment, stale pose refusal; no runtime admission or raw G-code export');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
