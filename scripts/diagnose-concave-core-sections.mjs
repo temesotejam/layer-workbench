@@ -142,3 +142,50 @@ export function inspectConcaveLInteriorDeposition(gcode,facetGroups) {
       segments:[...m.values()].reduce((a,b)=>a+b,0),extentSamples:samples[i]};
   });
 }
+
+// Separate CI-only witness for upright L prisms with an arbitrary common
+// in-plane rotation. Resolve a rigid local frame from an actual side edge,
+// never from a hull or the native toolpaths. The strict orthogonal witness
+// still validates topology and containment after numerical canonicalization.
+export function createRotatedConcaveLSectionWitness(facets) {
+  const fail=()=>{throw new Error('Unsupported bounded rotated concave L prism');};
+  if(!Array.isArray(facets)||facets.length!==20||!Array.from(facets).every(f=>
+    Array.isArray(f)&&f.length===3&&Array.from(f).every(p=>
+      Array.isArray(p)&&p.length===3&&Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=1000))))fail();
+  const side=facets.find(f=>f.some(p=>p[2]!==f[0][2]));
+  if(!side)fail();
+  const pair=side.filter((p,i)=>side.some((q,j)=>i!==j&&p[2]===q[2]));
+  if(pair.length!==2)fail();
+  const [a,b]=pair,dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+  if(len<0.01)fail();
+  const ox=a[0],oy=a[1],c=dx/len,s=dy/len;
+  const local=([x,y])=>[c*(x-ox)+s*(y-oy),-s*(x-ox)+c*(y-oy)];
+  const world=([u,v])=>[ox+c*u-s*v,oy+s*u+c*v];
+  const projected=facets.map(f=>f.map(p=>[...local(p),p[2]]));
+  // Only collapse round-off within 1e-8 mm. A skewed/twisted mesh must
+  // not be projected onto a different, valid L merely to pass the oracle.
+  const axes=[0,1].map(i=>{
+    const values=projected.flat().map(p=>p[i]).sort((a,b)=>a-b),unique=[];
+    for(const v of values)if(!unique.length||v-unique.at(-1)>1e-8)unique.push(v);
+    if(unique.length!==3)fail();
+    return unique;
+  });
+  const snap=(v,i)=>{
+    const found=axes[i].find(x=>Math.abs(x-v)<=1e-8);
+    if(found===undefined)fail();
+    return found;
+  };
+  let witness;
+  try{
+    witness=createConcaveLSectionWitness(projected.map(f=>f.map(([u,v,z])=>[snap(u,0),snap(v,1),z])));
+  }catch{fail();}
+  const point=p=>Array.isArray(p)&&p.length===2&&Array.from(p).every(Number.isFinite);
+  return Object.freeze({
+    zBoundsMm:witness.zBoundsMm,
+    sectionAt(z){
+      const section=witness.sectionAt(z);
+      return section&&{polygon:section.polygon.map(world),areaMm2:section.areaMm2};
+    },
+    containsStroke(z,a,b){return point(a)&&point(b)&&witness.containsStroke(z,local(a),local(b));}
+  });
+}
