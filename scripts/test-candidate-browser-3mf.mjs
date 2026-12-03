@@ -180,19 +180,35 @@ try {
   assert.equal(holeSource.builds,2);
   assert.equal(holeSource.comparedTriangles,64);
   const holeGroups=[holeSource.facets.slice(0,32),holeSource.facets.slice(32)];
-  const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition,inspectRectangularHoleWallDeposition}=await import('./diagnose-concave-core-sections.mjs');
   assert.deepEqual(holeGroups.map(g=>createRectangularHoleSectionWitness(g).sectionAt(6).areaMm2),[272,296]);
-  const syntheticHole=(omit=false)=>{
+  const syntheticHole=(omit=false,innerMode='none')=>{
     const lines=['G90','M83'];
     for(let k=5;k<=70;k++){
       lines.push('G0 Z'+(k/5));
       for(const [i,g] of holeGroups.entries()){
         const w=createRectangularHoleSectionWitness(g);
         if(k/5>w.zBoundsMm[1]||(omit&&k===25&&i===0))continue;
-        const ring=w.sectionAt(k/5).polygon;
+        const section=w.sectionAt(k/5),ring=section.polygon;
         for(let j=0;j<4;j++){
           const [x,y]=ring[j], [u,v]=ring[(j+1)%4];
           lines.push('G0 X'+x+' Y'+y,'G1 X'+u+' Y'+v+' E1');
+        }
+        if(innerMode!=='none'){
+          const h=section.holes[0];
+          for(let j=0;j<4;j++){
+            const a=h[j],b=h[(j+1)%4];
+            const dx=Math.sign(b[0]-a[0]),dy=Math.sign(b[1]-a[1]);
+            const p=[a[0]-.3*dy,a[1]+.3*dx],q=[b[0]-.3*dy,b[1]+.3*dx];
+            const bad=k===30&&i===0&&j===0;
+            if(bad&&innerMode==='missing')continue;
+            if(bad&&innerMode==='duplicates')for(let n=0;n<4;n++)
+              lines.push('G0 X'+p[0]+' Y'+p[1],'G1 X'+((p[0]+q[0])/2)+' Y'+((p[1]+q[1])/2)+' E1');
+            else {
+              const mid=p.map((v,j)=>(v+q[j])/2);
+              lines.push('G0 X'+p[0]+' Y'+p[1],'G1 X'+mid[0]+' Y'+mid[1]+' E1','G1 X'+q[0]+' Y'+q[1]+' E1');
+            }
+          }
         }
       }
     }
@@ -202,12 +218,19 @@ try {
   assert.deepEqual(inspectRectangularHoleInteriorDeposition(holeGood,holeGroups).map(r=>r.layers),[56,66]);
   assert.throws(()=>inspectRectangularHoleInteriorDeposition(holeGood+'G0 Z6\nG0 X151 Y96\nG1 X169 Y96 E1\n',holeGroups),/Unexpected rectangular hole interior deposition/);
   assert.throws(()=>inspectRectangularHoleInteriorDeposition(syntheticHole(true),holeGroups),/rectangular hole height or layer continuity mismatch/);
+  // Outer-only paths previously passed. Require actual sampled near-inner-edge
+  // centerline coverage, with split strokes and duplicate/missing-edge controls.
+  assert.throws(()=>inspectRectangularHoleWallDeposition(holeGood,holeGroups),/inner edge coverage mismatch/);
+  for(const mode of ['missing','duplicates'])
+    assert.throws(()=>inspectRectangularHoleWallDeposition(syntheticHole(false,mode),holeGroups),/inner edge coverage mismatch/);
+  const wallSynthetic=inspectRectangularHoleWallDeposition(syntheticHole(false,'complete'),holeGroups);
+  assert.deepEqual(wallSynthetic.map(r=>r.extentSamples.map(s=>s.innerEdgeCoverage)),Array.from({length:2},()=>Array.from({length:3},()=>[1,1,1,1])));
   const holeReport=await page.evaluate(async ({archive,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated rectangular hole baseline test');
-    const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition,inspectRectangularHoleWallDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
@@ -230,18 +253,25 @@ try {
         throw new Error('Expected two rectangular hole objects on one native plate');
       await applySynthetic3mfTestProfile(session);
       const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-      const deposition=inspectRectangularHoleInteriorDeposition(gcode,groups);
+      const deposition=inspectRectangularHoleWallDeposition(gcode,groups);
       return {sectionAreas,deposition,gcodeBytes,comparedTriangles:64,
         printApproved:false,nativeDesktopGcodeParity:false};
     }finally{await session.dispose();}
   },{archive:Array.from(await readFile(holePath)),facets:holeSource.facets});
   assert.deepEqual(holeReport.sectionAreas,[272,296]);
   assert.deepEqual(holeReport.deposition.map(r=>r.layers),[56,66]);
+  for(const r of holeReport.deposition){
+    assert.equal(r.extentSamples.length,3);
+    for(const s of r.extentSamples){
+      assert.equal(s.innerEdgeCoverage.length,4);
+      assert.ok(s.innerEdgeCoverage.every(v=>Number.isFinite(v)&&v>=0.9-1e-8&&v<=1+1e-8));
+    }
+  }
   assert.equal(holeReport.printApproved,false);
   assert.equal(holeReport.nativeDesktopGcodeParity,false);
   assert.equal('gcode' in holeReport,false);
   await writeFile('parity-output/private-rectangular-hole-deposition.json',JSON.stringify(holeReport,null,2)+'\n');
-  console.log('PASS: real isolated WASM rectangular through-hole baseline, 64 independent world facets, fixed-layer continuity and full chord hole exclusion; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM rectangular through-hole baseline, 64 independent world facets, fixed-layer continuity, full chord hole exclusion and sampled inner-edge coverage; no runtime admission or raw G-code export');
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';
