@@ -170,6 +170,95 @@ try {
   checkSlopedCoreSections(slopedSource.facets);
   checkMultiLevelConvexSections();
   checkConcaveLSections();
+  // Independent Python-authored opposite-notch L prisms; no runtime admission.
+  const concavePath='parity-output/private-concave-core.3mf';
+  const concaveFacetsPath='parity-output/private-concave-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--concave','--output',concavePath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',concavePath,'--output',concaveFacetsPath],{stdio:'inherit'});
+  const concaveSource=JSON.parse(await readFile(concaveFacetsPath,'utf8'));
+  assert.equal(concaveSource.builds,2);
+  assert.equal(concaveSource.comparedTriangles,40);
+  const concaveGroups=[concaveSource.facets.slice(0,20),concaveSource.facets.slice(20)];
+  const {inspectConcaveLInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  // Independent positive and negative controls exercise the complete
+  // G-code oracle, rather than only the underlying polygon predicate.
+  const insetRings=[
+    [[150.25,90.25],[163.75,90.25],[163.75,94.75],[155.75,94.75],[155.75,101.75],[150.25,101.75]],
+    [[89.75,89.75],[74.25,89.75],[74.25,84.25],[83.25,84.25],[83.25,76.25],[89.75,76.25]]
+  ];
+  const syntheticConcave=(omit=false,centerOnly=false)=>{
+    const lines=['G21','G90','M83'];
+    for(let k=5;k<=70;k++)for(const [i,ring] of insetRings.entries()){
+      if(i===0&&(k>60||(omit&&k===31)))continue;
+      const points=centerOnly&&i===0?[[151,91],[152,91]]:ring;
+      lines.push('G0 Z'+(k/5).toFixed(1),'G0 X'+points[0][0]+' Y'+points[0][1]);
+      for(const p of [...points.slice(1),points[0]])lines.push('G1 X'+p[0]+' Y'+p[1]+' E1');
+    }
+    return lines.join('\n')+'\n';
+  };
+  const knownGood=syntheticConcave();
+  assert.deepEqual(inspectConcaveLInteriorDeposition(knownGood,concaveGroups).map(r=>r.layers),[56,66]);
+  assert.throws(()=>inspectConcaveLInteriorDeposition(knownGood+'G0 Z6\nG0 X152 Y100\nG1 X162 Y92 E1\n',concaveGroups),/Unexpected concave interior deposition/);
+  assert.throws(()=>inspectConcaveLInteriorDeposition(knownGood+'G0 Z12.2\nG0 X151 Y91\nG1 X152 Y91 E1\n',concaveGroups),/Unexpected concave interior deposition/);
+  assert.throws(()=>inspectConcaveLInteriorDeposition(syntheticConcave(true),concaveGroups),/Concave height or layer continuity mismatch/);
+  assert.throws(()=>inspectConcaveLInteriorDeposition(syntheticConcave(false,true),concaveGroups),/Concave deposition extent mismatch/);
+  console.log('PASS: concave fixed-layer G-code oracle rejects notch chord, overheight, missing layer and center-only deposition');
+  const concaveReport=await page.evaluate(async ({archive,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
+       new URLSearchParams(location.search).get('private3mfSlice')!=='1')
+      throw new Error('Expected isolated concave baseline test');
+    const {createConcaveLSectionWitness,inspectConcaveLInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {createConvexSectionWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
+    if(bytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected concave fixture');
+    const groups=[facets.slice(0,20),facets.slice(20)];
+    const sectionAreas=groups.map((g,i)=>{
+      const w=createConcaveLSectionWitness(g);
+      if(w.zBoundsMm[0]!==0||w.zBoundsMm[1]!==[12,14][i]||
+         w.sectionAt(6).areaMm2!==[112,152][i])throw new Error('Unexpected concave source section');
+      let refused=false;
+      try{createConvexSectionWitness(g);}catch(error){refused=String(error.message).includes('Unsupported bounded convex section mesh');}
+      if(!refused)throw new Error('Convex runtime witness accepted concave fixture');
+      return w.sectionAt(6).areaMm2;
+    });
+    const checkWorld=stl=>{
+      const world=auditNative3mfWorldFacets(stl,facets);
+      const partition=auditNative3mfWorldFacetGroups(stl,groups);
+      if(world.facets!=='consistent'||world.comparedTriangles!==40||
+         partition.partition!=='separable'||partition.comparedBuilds!==2)
+        throw new Error('Concave native world facets differ from independently extracted source');
+    };
+    checkWorld(await engine.threeMfToStl(bytes));
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',bytes);
+      const manifest=await session.getManifest();
+      if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
+        throw new Error('Expected two concave objects on one native plate');
+      await applySynthetic3mfTestProfile(session);
+      const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+        includeSliceArtifacts:false,preservation:'best-effort'});
+      checkWorld(await engine.threeMfToStl(await session.getAsset(exported.asset.id)));
+      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+      const deposition=inspectConcaveLInteriorDeposition(gcode,groups);
+      return {sectionAreas,deposition,gcodeBytes,comparedTriangles:40,
+        printApproved:false,nativeDesktopGcodeParity:false};
+    }finally{await session.dispose();}
+  },{archive:Array.from(await readFile(concavePath)),facets:concaveSource.facets});
+  assert.deepEqual(concaveReport.sectionAreas,[112,152]);
+  assert.deepEqual(concaveReport.deposition.map(r=>r.layers),[56,66]);
+  assert.equal(concaveReport.comparedTriangles,40);
+  assert.equal(concaveReport.printApproved,false);
+  assert.equal(concaveReport.nativeDesktopGcodeParity,false);
+  for(const r of concaveReport.deposition){
+    assert.ok(r.segments>100);
+    assert.equal(r.extentSamples.length,3);
+  }
+  await writeFile('parity-output/private-concave-core-deposition.json',JSON.stringify(concaveReport,null,2)+'\n');
+  console.log('PASS: real isolated WASM opposite-notch concave L baseline, forty world facets, continuous layer extents and full parsed planar chord containment; no runtime admission or raw G-code export');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
