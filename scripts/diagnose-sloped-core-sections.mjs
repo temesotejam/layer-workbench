@@ -1,3 +1,4 @@
+import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 import {parseGcodeToolpaths,isPlanarLayerSegment} from './gcode-preview-parser.mjs';
 // CI-only independent section witness for small convex two-level synthetic
@@ -182,16 +183,26 @@ function inspectFixedLayerConvexDeposition(gcode,facetGroups,createWitness,check
 // The source facets are captured independently of the native relay. This is
 // not a ZIP admission gate or permission to slice user-provided archives.
 export function createBoundedSlopedPoseWitness(groups,builds) {
-  return createBoundedConvexPoseWitness(groups,builds,createConvexSectionWitness);
+  return createBoundedUprightPoseWitness(groups,builds,createConvexSectionWitness);
 }
 
 // Separate CI-only multilevel pose experiment; not runtime admission.
 export function createBoundedMultiLevelPoseWitness(groups,builds) {
-  return createBoundedConvexPoseWitness(groups,builds,createMultiLevelConvexSectionWitness);
+  return createBoundedUprightPoseWitness(groups,builds,createMultiLevelConvexSectionWitness);
 }
 
-function createBoundedConvexPoseWitness(groups,builds,createWitness) {
-  const refuse=()=>{throw new Error('Unsupported bounded sloped pose');};
+// Separate CI-only L prism pose experiment. The initial mesh is orthogonal;
+// the rotated witness checks the projected geometry, including the notch.
+export function createBoundedConcaveLPoseWitness(groups,builds) {
+  if(!Array.isArray(groups)||groups.length!==2||!Array.from(groups).every(Array.isArray))
+    throw new Error('Unsupported bounded concave pose');
+  groups.forEach(createConcaveLSectionWitness);
+  return createBoundedUprightPoseWitness(groups,builds,createRotatedConcaveLSectionWitness,
+    10,'Unsupported bounded concave pose');
+}
+
+function createBoundedUprightPoseWitness(groups,builds,createWitness,minHeight=2,errorMessage='Unsupported bounded sloped pose') {
+  const refuse=()=>{throw new Error(errorMessage);};
   const eps=1e-6;
   const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
   const same=(a,b)=>a.every((v,i)=>Math.abs(v-b[i])<=eps);
@@ -226,7 +237,7 @@ function createBoundedConvexPoseWitness(groups,builds,createWitness) {
         a[0]+m[0]*x+m[4]*y,a[1]+m[1]*x+m[5]*y,sz*z
       ]));
       const w=createWitness(world),[lo,hi]=w.zBoundsMm;
-      if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>eps)refuse();
+      if(lo!==0||hi<minHeight||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>eps)refuse();
       return world;
     });
     const boxes=projected.map(group=>{

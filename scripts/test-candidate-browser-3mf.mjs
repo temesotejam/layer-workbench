@@ -221,7 +221,7 @@ try {
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated concave baseline test');
     const {createConcaveLSectionWitness,inspectConcaveLInteriorDeposition,inspectRotatedConcaveLInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
-    const {createConvexSectionWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const {createConvexSectionWitness,createBoundedConcaveLPoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
@@ -252,8 +252,8 @@ try {
     ];
     const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
     const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
+    const projectPose=createBoundedConcaveLPoseWitness(groups,builds);
     // Exact quarter-turn retains the independent orthogonal L oracle.
-    // The general oblique concave witness remains a separate open problem.
     const affine=[{...builds[0],matrix:[0,1.25,0,0,-0.75,0,0,0,
       0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
     const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>
@@ -285,6 +285,9 @@ try {
           }finally{mod._free(ptr);}
         }});
       const witness=async(next,expected,stale=null,rotated=false,staleRotated=false)=>{
+        const projected=projectPose(next).flat(3),reference=expected.flat(3);
+        if(projected.length!==reference.length||projected.some((v,i)=>Math.abs(v-reference[i])>1e-6))
+          throw new Error('Concave pose precondition differs from independent affine expectation');
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -338,7 +341,7 @@ try {
   assert.deepEqual(concaveReport.restored.deposition,concaveReport.deposition);
   await writeFile('parity-output/private-concave-core-deposition.json',JSON.stringify(concaveReport,null,2)+'\n');
   console.log('PASS: real isolated WASM opposite-notch concave L baseline, fractional XY, quarter-turn nonuniform XYZ scale and two-stage restore; forty world facets, full planar chord containment, stale pose refusal; no runtime admission or raw G-code export');
-  console.log('PASS: real isolated WASM concave L +30 degree oblique nonuniform XYZ, full chord and extent witnesses, fixed sibling and pose restoration');
+  console.log('PASS: real isolated WASM concave L +30 degree oblique nonuniform XYZ, independent pose guard, full chord and extent witnesses, fixed sibling and pose restoration');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
