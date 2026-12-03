@@ -1,4 +1,4 @@
-import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
+import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness,createRectangularHoleSectionWitness} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
 import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
@@ -234,6 +234,7 @@ export function checkMultiLevelConvexSections() {
 
 
 export function checkConcaveLSections() {
+  checkRectangularHoleSections();
   // Independently triangulate the known L outline, with the reentrant corner
   // as the fan root. 14*5 + 6*7 = 112 mm², not the convex hull's 140 mm².
   const ring=[[0,0],[14,0],[14,5],[6,5],[6,12],[0,12]];
@@ -339,4 +340,55 @@ export function checkConcaveLSections() {
   const s=w.sectionAt(6);s.polygon[0][0]=999;fs[0][0][0]=999;
   assert.equal(w.sectionAt(6).areaMm2,112);assert.ok(w.containsStroke(6,[1,1],[2,2]));
   console.log('PASS: independent bounded concave L sections, reflected orientations, notch-crossing chord refusal and unchanged convex gate');
+}
+
+
+// Analytic off-center rectangular through-hole: 20*16 - 8*6 = 272 mm².
+function checkRectangularHoleSections() {
+  const build=(alternate=false)=>{
+    const o=[[0,0],[20,0],[20,16],[0,16]],h=[[4,3],[12,3],[12,9],[4,9]];
+    const rings=[o,h].flatMap(r=>[0,12].map(z=>r.map(p=>[...p,z])));
+    const [ob,ot,hb,ht]=rings,fs=[];
+    const quad=(a,b,c,d)=>fs.push(...(alternate?[[a,b,d],[b,c,d]]:[[a,b,c],[a,c,d]]));
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      quad(ot[i],ot[j],ht[j],ht[i]);quad(ob[i],hb[i],hb[j],ob[j]);
+      quad(ob[i],ob[j],ot[j],ot[i]);quad(hb[i],ht[i],ht[j],hb[j]);
+    }
+    return fs;
+  };
+  for(const alternate of [false,true]){
+    const fs=build(alternate),w=createRectangularHoleSectionWitness(fs.slice().reverse());
+    assert.deepEqual(w.zBoundsMm,[0,12]);
+    for(const z of [0,1,6,12]){
+      const section=w.sectionAt(z);
+      assert.equal(section.areaMm2,272);
+      assert.deepEqual(section.polygon,[[0,0],[20,0],[20,16],[0,16]]);
+      assert.deepEqual(section.holes,[[[4,9],[12,9],[12,3],[4,3]]]);
+      assert.ok(w.containsStroke(z,[1,1],[19,1]));
+      assert.ok(w.containsStroke(z,[4,3],[12,3])); // boundary
+      assert.ok(w.containsStroke(z,[1,6],[6,1])); // touches only corner
+      assert.equal(w.containsStroke(z,[1,6],[19,6]),false);
+      assert.equal(w.containsStroke(z,[8,1],[8,15]),false);
+      assert.equal(w.containsStroke(z,[1,1],[19,15]),false);
+      assert.equal(w.containsStroke(z,[6,5],[6,5]),false);
+      assert.equal(w.containsStroke(z,[-1,1],[2,1]),false);
+      assert.equal(w.containsStroke(z,[NaN,1],[2,1]),false);
+    }
+    assert.equal(w.sectionAt(-0.1),null);assert.equal(w.sectionAt(12.1),null);
+    assert.equal(w.containsStroke(13,[1,1],[2,1]),false);
+    assert.throws(()=>w.sectionAt(NaN),/Invalid section height/);
+    const copy=w.sectionAt(6);copy.holes[0][0][0]=999;
+    fs[0][0][0]=999;assert.equal(w.sectionAt(6).holes[0][0][0],4);
+  }
+  const fs=build(),reject=f=>assert.throws(()=>createRectangularHoleSectionWitness(f),/Unsupported bounded rectangular hole prism/);
+  reject(fs.slice(1));
+  reject([...fs.slice(1),fs[1]]);
+  reject(fs.map(([a,b,c])=>[a,c,b]));
+  reject(fs.map((f,i)=>i===0?[[4,3,12],[12,3,12],[12,9,12]]:f)); // filled hole
+  reject(fs.map(f=>f.map(([x,y,z])=>[x===4?0:x,y,z]))); // touching outer boundary
+  reject(fs.map(f=>f.map(([x,y,z])=>[x,y,z===12&&x===4?11:z]))); // non-upright
+  assert.throws(()=>createConcaveLSectionWitness(fs),/Unsupported bounded concave L prism/);
+  assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
+  console.log('PASS: independent rectangular through-hole section, two cap diagonals, analytic area, hole-crossing chord and invalid topology refusal');
 }
