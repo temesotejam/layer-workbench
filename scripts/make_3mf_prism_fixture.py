@@ -75,7 +75,24 @@ def concave_l_prism(width, depth, arm_x, arm_y, height, opposite=False):
     return points, faces
 
 
-def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False, sloped=False, multilevel=False, concave=False):
+def rectangular_hole_prism(width, depth, x0, x1, y0, y1, height):
+    """Closed, outward-oriented rectangular annulus; CI-only."""
+    outer = ((0,0),(width,0),(width,depth),(0,depth))
+    inner = ((x0,y0),(x1,y0),(x1,y1),(x0,y1))
+    points = tuple((x,y,z) for ring in (outer,inner) for z in (0,height) for x,y in ring)
+    faces = []
+    def quad(a,b,c,d):
+        faces.extend(((a,b,c),(a,c,d)))
+    for i in range(4):
+        j = (i+1)%4
+        quad(4+i,4+j,12+j,12+i)
+        quad(i,8+i,8+j,j)
+        quad(i,j,4+j,4+i)
+        quad(8+i,12+i,12+j,8+j)
+    return points, faces
+
+
+def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, three_builds=False, four_builds=False, eight_builds=False, sloped=False, multilevel=False, concave=False, rectangular_hole=False):
     four_builds = four_builds or eight_builds
     # Both meshes have positive volume; do not depend on native repair.
     cube = mesh(1, VERTICES, [(a,c,b) for a,b,c in TRIANGLES])
@@ -98,6 +115,9 @@ def make_file(destination, pentagon=False, hexagon=False, quarter_grid=False, th
     if concave:
         prism = mesh(2, *concave_l_prism(14,12,6,5,12))
         cube = mesh(1, *concave_l_prism(16,14,7,6,14, opposite=True))
+    if rectangular_hole:
+        prism = mesh(2, *rectangular_hole_prism(20,16,4,12,3,9,12))
+        cube = mesh(1, *rectangular_hole_prism(18,20,5,13,6,14,14))
     target_xy = '150.5 90.25' if quarter_grid else '150 90'
     fixed_xy = '90.25 89.5' if quarter_grid else '90 90'
     third = mesh(3, *pentagonal_prism()) if three_builds or four_builds else ''
@@ -167,6 +187,7 @@ if __name__ == "__main__":
     parser.add_argument('--sloped', action='store_true', help='Two tapered convex meshes, geometry diagnostics only')
     parser.add_argument('--multilevel', action='store_true', help='Two three-ring convex meshes, CI-only diagnostic')
     parser.add_argument('--concave', action='store_true', help='Two independent orthogonal L meshes, CI-only diagnostic')
+    parser.add_argument('--rectangular-hole', action='store_true', help='Two rectangular through-hole meshes, CI-only')
     parser.add_argument('--pentagon', action='store_true', help='Independent alternate test fixture')
     parser.add_argument('--repack-source', type=Path, help='Repack an independently generated test fixture')
     parser.add_argument('--deflate', action='store_true', help='Compress all parts of the repack')
@@ -176,11 +197,11 @@ if __name__ == "__main__":
         parser.error('--deflate and --xml-layout require --repack-source')
     if sum((args.pentagon, args.hexagon, args.quarter_grid)) > 1:
         parser.error('shape flags are mutually exclusive')
-    if (args.sloped or args.multilevel or args.concave) and (args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds or args.repack_source or sum((args.sloped, args.multilevel, args.concave)) > 1):
-        parser.error('--sloped, --multilevel and --concave are separate fixtures')
+    if (args.sloped or args.multilevel or args.concave or args.rectangular_hole) and (args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds or args.repack_source or sum((args.sloped, args.multilevel, args.concave, args.rectangular_hole)) > 1):
+        parser.error('--sloped, --multilevel, --concave and --rectangular-hole are separate fixtures')
     if args.repack_source:
         if args.pentagon or args.hexagon or args.quarter_grid or args.three_builds or args.four_builds or args.eight_builds:
             parser.error('shape flags and --repack-source are mutually exclusive')
         repack_file(args.repack_source, args.output, args.deflate, args.xml_layout)
     else:
-        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds, args.sloped, args.multilevel, args.concave)
+        make_file(args.output, args.pentagon, args.hexagon, args.quarter_grid, args.three_builds, args.four_builds, args.eight_builds, args.sloped, args.multilevel, args.concave, args.rectangular_hole)

@@ -170,6 +170,78 @@ try {
   checkSlopedCoreSections(slopedSource.facets);
   checkMultiLevelConvexSections();
   checkConcaveLSections();
+  // First rectangular annulus baseline: generated independently of WASM.
+  // Only CI-owned synthetic bytes reach the raw diagnostic session.
+  const holePath='parity-output/private-hole-core.3mf';
+  const holeFacetsPath='parity-output/private-hole-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--rectangular-hole','--output',holePath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',holePath,'--output',holeFacetsPath],{stdio:'inherit'});
+  const holeSource=JSON.parse(await readFile(holeFacetsPath,'utf8'));
+  assert.equal(holeSource.builds,2);
+  assert.equal(holeSource.comparedTriangles,64);
+  const holeGroups=[holeSource.facets.slice(0,32),holeSource.facets.slice(32)];
+  const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  assert.deepEqual(holeGroups.map(g=>createRectangularHoleSectionWitness(g).sectionAt(6).areaMm2),[272,296]);
+  const syntheticHole=(omit=false)=>{
+    const lines=['G90','M83'];
+    for(let k=5;k<=70;k++){
+      lines.push('G0 Z'+(k/5));
+      for(const [i,g] of holeGroups.entries()){
+        const w=createRectangularHoleSectionWitness(g);
+        if(k/5>w.zBoundsMm[1]||(omit&&k===25&&i===0))continue;
+        const ring=w.sectionAt(k/5).polygon;
+        for(let j=0;j<4;j++){
+          const [x,y]=ring[j], [u,v]=ring[(j+1)%4];
+          lines.push('G0 X'+x+' Y'+y,'G1 X'+u+' Y'+v+' E1');
+        }
+      }
+    }
+    return lines.join('\n')+'\n';
+  };
+  const holeGood=syntheticHole();
+  assert.deepEqual(inspectRectangularHoleInteriorDeposition(holeGood,holeGroups).map(r=>r.layers),[56,66]);
+  assert.throws(()=>inspectRectangularHoleInteriorDeposition(holeGood+'G0 Z6\nG0 X151 Y96\nG1 X169 Y96 E1\n',holeGroups),/Unexpected rectangular hole interior deposition/);
+  assert.throws(()=>inspectRectangularHoleInteriorDeposition(syntheticHole(true),holeGroups),/rectangular hole height or layer continuity mismatch/);
+  const holeReport=await page.evaluate(async ({archive,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
+       new URLSearchParams(location.search).get('private3mfSlice')!=='1')
+      throw new Error('Expected isolated rectangular hole baseline test');
+    const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
+    if(bytes.length>1_000_000||facets.length!==64)throw new Error('Unexpected rectangular hole fixture');
+    const groups=[facets.slice(0,32),facets.slice(32)];
+    const sectionAreas=groups.map(g=>createRectangularHoleSectionWitness(g).sectionAt(6).areaMm2);
+    const checkWorld=stl=>{
+      const world=auditNative3mfWorldFacets(stl,facets);
+      const partition=auditNative3mfWorldFacetGroups(stl,groups);
+      if(world.facets!=='consistent'||world.comparedTriangles!==64||
+         partition.partition!=='separable'||partition.comparedBuilds!==2)
+        throw new Error('Rectangular hole native world facets differ from independent source');
+    };
+    checkWorld(await engine.threeMfToStl(bytes));
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',bytes);
+      const manifest=await session.getManifest();
+      if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
+        throw new Error('Expected two rectangular hole objects on one native plate');
+      await applySynthetic3mfTestProfile(session);
+      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+      const deposition=inspectRectangularHoleInteriorDeposition(gcode,groups);
+      return {sectionAreas,deposition,gcodeBytes,comparedTriangles:64,
+        printApproved:false,nativeDesktopGcodeParity:false};
+    }finally{await session.dispose();}
+  },{archive:Array.from(await readFile(holePath)),facets:holeSource.facets});
+  assert.deepEqual(holeReport.sectionAreas,[272,296]);
+  assert.deepEqual(holeReport.deposition.map(r=>r.layers),[56,66]);
+  assert.equal(holeReport.printApproved,false);
+  assert.equal(holeReport.nativeDesktopGcodeParity,false);
+  assert.equal('gcode' in holeReport,false);
+  await writeFile('parity-output/private-rectangular-hole-deposition.json',JSON.stringify(holeReport,null,2)+'\n');
+  console.log('PASS: real isolated WASM rectangular through-hole baseline, 64 independent world facets, fixed-layer continuity and full chord hole exclusion; no runtime admission or raw G-code export');
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';
