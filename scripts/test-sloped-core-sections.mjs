@@ -1,6 +1,6 @@
 import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -301,6 +301,39 @@ export function checkConcaveLSections() {
   rejectRotated(build().map(([a,b,c])=>[a,c,b])); // inward
   rejectRotated(build().slice(1)); // open mesh
   console.log('PASS: independent rotated L sections, analytic area/corners and complete notch chords at eight angles; shear, tilt, inward and open mesh refusal; old gate unchanged');
+  // The source, projected pose and independent analytic geometry must agree.
+  // Reject invalid poses before the CI-owned native relay can receive them.
+  const source=[build(1,1,150,90),build(-1,-1,90,90)];
+  const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  const builds=[{key:1,matrix:matrix(150,90)},{key:2,matrix:matrix(90,90)}];
+  const project=createBoundedConcaveLPoseWitness(source,builds);
+  assert.deepEqual(project(builds),source);
+  const c=Math.sqrt(3)/2,sn=0.5;
+  const affine=[1.25*c,1.25*sn,0,0,-0.75*sn,0.75*c,0,0,0,0,1.1,0,77,7,0,1];
+  const changed=m=>[{...builds[0],matrix:m},builds[1]];
+  const actual=project(changed(affine));
+  const expected=source[0].map(f=>f.map(([x,y,z])=>
+    [205+1.25*c*(x-150)-0.75*sn*(y-90),135+1.25*sn*(x-150)+0.75*c*(y-90),1.1*z]));
+  assert.ok(actual[0].flat(2).every((v,i)=>Math.abs(v-expected.flat(2)[i])<1e-6));
+  assert.deepEqual(actual[1],source[1]);
+  assert.ok(Math.abs(createRotatedConcaveLSectionWitness(actual[0]).sectionAt(6).areaMm2-105)<1e-6);
+  const bad=next=>assert.throws(()=>project(next),/Unsupported bounded concave pose/);
+  const withValue=(i,v)=>{const m=matrix(150,90);m[i]=v;return changed(m);};
+  for(const [i,v] of [[0,-1],[0,1.6],[4,0.2],[2,0.01],[10,0.75],[10,0.93],[14,1],[0,NaN]])bad(withValue(i,v));
+  bad(changed(matrix(80,90))); // overlap
+  bad(changed(matrix(99.75,90))); // less than 10 mm clearance
+  bad(changed(matrix(230,90))); // outside bounded bed
+  assert.deepEqual(project(changed(matrix(100,90)))[1],source[1]); // exact clearance
+  bad([builds[1],builds[0]]);
+  bad([builds[0],{...builds[1],key:1}]);
+  assert.throws(()=>createBoundedConcaveLPoseWitness(source,[builds[0],{...builds[1],key:1}]),/Unsupported bounded concave pose/);
+  assert.throws(()=>createBoundedConcaveLPoseWitness([source[0].slice(1),source[1]],builds),/Unsupported bounded concave L prism/);
+  assert.throws(()=>createBoundedSlopedPoseWitness(source,builds),/Unsupported bounded convex section mesh/);
+  assert.throws(()=>createBoundedMultiLevelPoseWitness(source,builds),/Unsupported bounded convex section mesh/);
+  const baseline=project(builds);
+  actual[0][0][0][0]=999;source[0][0][0][0]=999;
+  assert.deepEqual(project(builds),baseline);
+  console.log('PASS: independent bounded concave pose accepts affine, fixed sibling and restore; refuses clearance, overlap, bed, shear, reflection, lift, layer grid and key violations');
   // Witness must own its geometry and leave the previous convex gate closed.
   if(createConvexSectionWitness)assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
   const s=w.sectionAt(6);s.polygon[0][0]=999;fs[0][0][0]=999;
