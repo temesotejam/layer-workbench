@@ -198,3 +198,74 @@ export function createRotatedConcaveLSectionWitness(facets) {
     containsStroke(z,a,b){return point(a)&&point(b)&&witness.containsStroke(z,local(a),local(b));}
   });
 }
+
+
+// CI-only independent witness for an upright rectangular prism with one
+// strictly interior rectangular through-hole. Only the four corresponding
+// cap strips and eight wall quads (either diagonal) are admitted. This is
+// deliberately not a general polygon/mesh repair or runtime admission path.
+export function createRectangularHoleSectionWitness(facets) {
+  const fail=()=>{throw new Error('Unsupported bounded rectangular hole prism');};
+  if(!Array.isArray(facets)||facets.length!==32||!Array.from(facets).every(f=>
+    Array.isArray(f)&&f.length===3&&Array.from(f).every(p=>
+      Array.isArray(p)&&p.length===3&&Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=1000))))fail();
+  const axes=[0,1,2].map(i=>[...new Set(facets.flat().map(p=>p[i]))].sort((a,b)=>a-b));
+  const [xs,ys,zs]=axes;
+  if(xs.length!==4||ys.length!==4||zs.length!==2||
+      axes.some(a=>a.some((v,i)=>i&&v-a[i-1]<0.01)))fail();
+  const rectangle=(x0,x1,y0,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+  const outer=rectangle(xs[0],xs[3],ys[0],ys[3]),inner=rectangle(xs[1],xs[2],ys[1],ys[2]);
+  const [lo,hi]=zs;
+  const at=(ring,i,z)=>[...ring[i],z];
+  const quads=[];
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    const cap=z=>[at(outer,i,z),at(outer,j,z),at(inner,j,z),at(inner,i,z)];
+    quads.push(cap(hi),cap(lo).reverse(),
+      [at(outer,i,lo),at(outer,j,lo),at(outer,j,hi),at(outer,i,hi)],
+      [at(inner,j,lo),at(inner,i,lo),at(inner,i,hi),at(inner,j,hi)]);
+  }
+  // Cyclic permutations retain winding; reversal does not. Require exactly
+  // one complete triangulation of each strip, not just total area or counts.
+  const faceKey=f=>[0,1,2].map(i=>JSON.stringify([f[i],f[(i+1)%3],f[(i+2)%3]])).sort()[0];
+  const faces=new Set(facets.map(faceKey));
+  if(faces.size!==32)fail();
+  for(const [a,b,c,d] of quads){
+    const choices=[[[a,b,c],[a,c,d]],[[a,b,d],[b,c,d]]].map(pair=>pair.map(faceKey));
+    const matches=choices.filter(pair=>pair.every(k=>faces.has(k)));
+    if(matches.length!==1)fail();
+    for(const k of matches[0])faces.delete(k);
+  }
+  if(faces.size)fail();
+  const inside=p=>p[0]>=xs[0]&&p[0]<=xs[3]&&p[1]>=ys[0]&&p[1]<=ys[3]&&
+    !(p[0]>xs[1]&&p[0]<xs[2]&&p[1]>ys[1]&&p[1]<ys[2]);
+  const point=p=>Array.isArray(p)&&p.length===2&&Array.from(p).every(Number.isFinite);
+  const inHeight=z=>Number.isFinite(z)&&z>=lo&&z<=hi;
+  const area=(xs[3]-xs[0])*(ys[3]-ys[0])-(xs[2]-xs[1])*(ys[2]-ys[1]);
+  return Object.freeze({
+    zBoundsMm:Object.freeze([lo,hi]),
+    sectionAt(z){
+      if(!Number.isFinite(z))throw new Error('Invalid section height');
+      if(!inHeight(z))return null;
+      return {polygon:outer.map(p=>p.slice()),holes:[inner.slice().reverse().map(p=>p.slice())],areaMm2:area};
+    },
+    containsStroke(z,a,b){
+      if(!inHeight(z)||!point(a)||!point(b)||!inside(a)||!inside(b))return false;
+      // Intersect the parameter interval with the open hole on both axes.
+      // A nonempty intersection rejects the entire chord even if its endpoints
+      // lie in material. Touching the hole boundary alone is permitted.
+      let start=0,end=1;
+      for(let i=0;i<2;i++){
+        const axis=axes[i],delta=b[i]-a[i];
+        if(delta===0){
+          if(a[i]<=axis[1]||a[i]>=axis[2])return true;
+          continue;
+        }
+        const t1=(axis[1]-a[i])/delta,t2=(axis[2]-a[i])/delta;
+        start=Math.max(start,Math.min(t1,t2));end=Math.min(end,Math.max(t1,t2));
+        if(start>=end)return true;
+      }
+      return false;
+    }
+  });
+}
