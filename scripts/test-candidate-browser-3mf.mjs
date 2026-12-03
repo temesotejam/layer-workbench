@@ -169,6 +169,68 @@ try {
   assert.equal(slopedSource.comparedTriangles,20);
   checkSlopedCoreSections(slopedSource.facets);
   checkMultiLevelConvexSections();
+  // Separate CI-owned archive, generated locally; no user archive admission.
+  const multilevelPath='parity-output/private-multilevel-core.3mf';
+  const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--multilevel','--output',multilevelPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',multilevelPath,'--output',multilevelFacetsPath],{stdio:'inherit'});
+  const multilevelSource=JSON.parse(await readFile(multilevelFacetsPath,'utf8'));
+  assert.equal(multilevelSource.builds,2);
+  assert.equal(multilevelSource.comparedTriangles,40);
+  const multilevelReport=await page.evaluate(async ({raw,facets})=>{
+    if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
+       new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
+       new URLSearchParams(location.search).get('private3mfSlice')!=='1')
+      throw new Error('Expected isolated multilevel baseline test');
+    const {createMultiLevelConvexSectionWitness,createConvexSectionWitness,inspectMultiLevelInteriorDeposition}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
+    const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
+    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(raw);
+    if(bytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected multilevel fixture');
+    const groups=[facets.slice(0,20),facets.slice(20)];
+    for(const [i,g] of groups.entries()){
+      const w=createMultiLevelConvexSectionWitness(g);
+      if(w.zBoundsMm[0]!==0||w.zBoundsMm[1]!==[12,14][i])
+        throw new Error('Unexpected multilevel source bounds');
+      let refused=false;
+      try{createConvexSectionWitness(g);}catch(error){refused=String(error.message).includes('Unsupported bounded convex section mesh');}
+      if(!refused)throw new Error('Two-level runtime witness accepted multilevel source');
+    }
+    const checkWorld=stl=>{
+      const world=auditNative3mfWorldFacets(stl,facets);
+      const partition=auditNative3mfWorldFacetGroups(stl,groups);
+      if(world.facets!=='consistent'||world.comparedTriangles!==40||
+         partition.partition!=='separable'||partition.comparedBuilds!==2)
+        throw new Error('Multilevel native world facets differ from independently extracted source');
+    };
+    checkWorld(await engine.threeMfToStl(bytes));
+    const session=await engine.createSession();
+    try{
+      await session.initProfile('project.3mf',bytes);
+      const manifest=await session.getManifest();
+      if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
+        throw new Error('Expected two multilevel objects on one native plate');
+      await applySynthetic3mfTestProfile(session);
+      const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+        includeSliceArtifacts:false,preservation:'best-effort'});
+      checkWorld(await engine.threeMfToStl(await session.getAsset(exported.asset.id)));
+      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+      const deposition=inspectMultiLevelInteriorDeposition(gcode,groups);
+      return {deposition,gcodeBytes,comparedTriangles:40,printApproved:false,nativeDesktopGcodeParity:false};
+    }finally{await session.dispose();}
+  },{raw:Array.from(await readFile(multilevelPath)),facets:multilevelSource.facets});
+  assert.deepEqual(multilevelReport.deposition.map(r=>r.layers),[56,66]);
+  for(const r of multilevelReport.deposition){
+    assert.ok(r.segments>100);
+    assert.equal(r.extentSamples.length,3);
+    assert.ok(r.extentSamples[1].xySpanMm[0]>r.extentSamples[0].xySpanMm[0]+2);
+    assert.ok(r.extentSamples[1].xySpanMm[0]>r.extentSamples[2].xySpanMm[0]+1);
+  }
+  assert.equal(multilevelReport.printApproved,false);
+  assert.equal(multilevelReport.nativeDesktopGcodeParity,false);
+  await writeFile('parity-output/private-multilevel-core-deposition.json',JSON.stringify(multilevelReport,null,2)+'\n');
+  console.log('PASS: real isolated WASM multilevel baseline, independent forty world facets, fixed layer continuity and three sampled deposition extents; no runtime admission or raw G-code export');
+
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1')

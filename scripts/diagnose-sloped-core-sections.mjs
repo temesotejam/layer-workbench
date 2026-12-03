@@ -109,12 +109,24 @@ function createSectionWitness(facets,minLevels,maxLevels) {
 // when ZAA is inactive; new_layers uses hi + object_print_z_min for print Z.
 // This deliberately tests the midpoint hypothesis, not full profile parity.
 export function inspectSlopedInteriorDeposition(gcode,facetGroups) {
+  return inspectFixedLayerConvexDeposition(gcode,facetGroups,createConvexSectionWitness,false);
+}
+
+// CI-only baseline for two independent multilevel convex meshes. The
+// existing runtime-facing two-level entry point never selects this mode.
+export function inspectMultiLevelInteriorDeposition(gcode,facetGroups) {
+  return inspectFixedLayerConvexDeposition(gcode,facetGroups,createMultiLevelConvexSectionWitness,true);
+}
+
+function inspectFixedLayerConvexDeposition(gcode,facetGroups,createWitness,checkExtents) {
   if(!Array.isArray(facetGroups)||facetGroups.length!==2)throw new Error('Expected two synthetic sloped groups');
-  const regions=facetGroups.map(createConvexSectionWitness);
+  const regions=facetGroups.map(createWitness);
   if(regions.some(r=>r.zBoundsMm[0]!==0||r.zBoundsMm[1]<2||r.zBoundsMm[1]>20))
     throw new Error('Unsupported synthetic sloped Z bounds');
   const parsed=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:300_000});
   const levels=regions.map(()=>new Map());
+  const extentSamples=regions.map(()=>[]);
+  const sampleZ=[2,6,10];
   // Exclude first-layer adhesion/priming; no arbitrary upper cut-off.
   for(const layer of parsed.layers){
     if(layer.z<1)continue;
@@ -123,6 +135,8 @@ export function inspectSlopedInteriorDeposition(gcode,facetGroups) {
     if(Math.abs(layer.z/0.2-Math.round(layer.z/0.2))>0.005)
       throw new Error('Unexpected fixed synthetic layer height');
     const sections=regions.map(r=>r.sectionAt(layer.z-0.1));
+    const sample=checkExtents&&sampleZ.some(z=>Math.abs(z-layer.z)<0.002);
+    const extents=regions.map(()=>[Infinity,-Infinity,Infinity,-Infinity]);
     for(const p of segments){
       const matches=sections.map((s,i)=>s&&
         insideSyntheticPolygon(p.x1,p.y1,s.polygon,0.3)&&
@@ -130,6 +144,23 @@ export function inspectSlopedInteriorDeposition(gcode,facetGroups) {
       if(matches.length!==1)throw new Error('Unexpected sloped interior deposition at print Z '+layer.z);
       const m=levels[matches[0]];
       m.set(layer.z,(m.get(layer.z)??0)+1);
+      if(sample){
+        const e=extents[matches[0]];
+        e[0]=Math.min(e[0],p.x1,p.x2);e[1]=Math.max(e[1],p.x1,p.x2);
+        e[2]=Math.min(e[2],p.y1,p.y2);e[3]=Math.max(e[3],p.y1,p.y2);
+      }
+    }
+    if(sample)for(const [i,e] of extents.entries()){
+      const polygon=sections[i]?.polygon;
+      if(!polygon)throw new Error('Missing multilevel sample section');
+      const x=polygon.map(p=>p[0]),y=polygon.map(p=>p[1]);
+      const expected=[Math.min(...x),Math.max(...x),Math.min(...y),Math.max(...y)];
+      // Outer perimeter centres are inset from the section boundary.
+      // A 1 mm bound allows that inset but rejects centre-only paths and
+      // a missing wider intermediate ring. Not exact contour equivalence.
+      if(e.some((v,j)=>!Number.isFinite(v)||Math.abs(v-expected[j])>1))
+        throw new Error('Multilevel deposition extent mismatch at print Z '+layer.z);
+      extentSamples[i].push({zMm:layer.z,xySpanMm:[e[1]-e[0],e[3]-e[2]]});
     }
   }
   return levels.map((m,i)=>{
@@ -137,8 +168,12 @@ export function inspectSlopedInteriorDeposition(gcode,facetGroups) {
     const gap=z.reduce((g,v,j)=>j?Math.max(g,v-z[j-1]):g,0);
     if(z.length<3||z[0]>1.002||z.at(-1)<regions[i].zBoundsMm[1]-0.202||gap>0.202)
       throw new Error('Sloped height or layer continuity mismatch: '+i);
+    if(checkExtents&&(extentSamples[i].length!==sampleZ.length||
+       sampleZ.some(z=>!extentSamples[i].some(e=>Math.abs(e.zMm-z)<0.002))))
+      throw new Error('Missing multilevel deposition extent sample');
     return {layers:z.length,zBoundsMm:[z[0],z.at(-1)],maxGapMm:gap,
-      segments:[...m.values()].reduce((a,b)=>a+b,0)};
+      segments:[...m.values()].reduce((a,b)=>a+b,0),
+      ...(checkExtents?{extentSamples:extentSamples[i]}:{})};
   });
 }
 
