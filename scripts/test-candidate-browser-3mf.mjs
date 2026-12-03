@@ -2531,6 +2531,27 @@ try {
     await edit('transform-y','105.25');
     await sync();
     await slice(multilevelReport.edited.deposition);
+    const movedPose=(await snapshot())[0].buildWorldMatrix;
+    // Match the independent multilevel affine witness, not the viewer's own
+    // transform. Each committed field is one Undo step.
+    for(const [id,value] of [['transform-x','205'],['transform-y','135'],
+      ['transform-sx','0.75'],['transform-sy','1.25'],['transform-sz','1.1'],['transform-rz','30']])
+      await edit(id,value);
+    await sync();
+    const c=Math.sqrt(3)/2,s=0.5;
+    const expectedMatrix=[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,1.1,0,205-128,135-128,0,1];
+    const assertPose=(actual,expected)=>{
+      assert.equal(actual.length,16);
+      assert.ok(actual.every((v,i)=>Math.abs(v-expected[i])<1e-5),
+        'Unexpected multilevel Prepare world matrix');
+    };
+    assertPose((await snapshot())[0].buildWorldMatrix,expectedMatrix);
+    await slice(multilevelReport.transformed.deposition);
+    for(let i=0;i<6;i++)await ui.locator('#undo-viewer').click();
+    await sync();
+    assertPose((await snapshot())[0].buildWorldMatrix,movedPose);
+    await slice(multilevelReport.affineRestored.deposition);
     await ui.locator('#undo-viewer').click();
     await ui.locator('#undo-viewer').click();
     await sync();
@@ -2543,7 +2564,7 @@ try {
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: explicit multilevel Core Prepare baseline, fractional XY and Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
+    console.log('PASS: explicit multilevel Core Prepare baseline, fractional XY, oblique nonuniform affine and two-stage Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
   }finally{await multilevelPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
