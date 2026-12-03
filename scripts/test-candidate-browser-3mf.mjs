@@ -366,6 +366,71 @@ try {
   await writeFile('parity-output/private-concave-core-deposition.json',JSON.stringify(concaveReport,null,2)+'\n');
   console.log('PASS: real isolated WASM opposite-notch concave L baseline, fractional XY, quarter-turn nonuniform XYZ scale and two-stage restore; forty world facets, full planar chord containment, stale pose refusal; no runtime admission or raw G-code export');
   console.log('PASS: real isolated WASM concave L +30 degree oblique nonuniform XYZ, independent pose guard, full chord and extent witnesses, fixed sibling and pose restoration');
+  // Independent raw-session baseline above remains the oracle for the owner.
+  const concaveOwnerReport=await page.evaluate(async ({raw,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const groups=[facets.slice(0,20),facets.slice(20)];
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[14,12,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[-16,-14,0],max:[0,0,14]}}
+    ];
+    const input={engine,archive:new Uint8Array(raw),builds,facetGroups:groups,syntheticSlice:true};
+    const refuse=async operation=>{try{await operation();}catch{return true;}return false;};
+    const refusedOpen=()=>refuse(async()=>{const unexpected=await openPrivateViewerEditSession(input);await unexpected.close();});
+    const saved=location.href,url=new URL(saved);
+    if(!await refusedOpen())throw new Error('Default slice gate accepted concave L owner');
+    try{
+      for(const flag of ['privateSlopedCoreSlice','privateMultiLevelCoreSlice']){
+        const old=new URL(url);old.searchParams.set(flag,'1');
+        history.replaceState(null,'',old);
+        if(!await refusedOpen())throw new Error('Convex owner accepted concave L source');
+      }
+      url.searchParams.set('privateConcaveLCoreSlice','1');
+      for(const flag of ['privateSlopedCoreSlice','privateMultiLevelCoreSlice','privatePrismSlice','privateDirectPrismSlice','privateThreePrismSlice','privateMultiPrismSlice']){
+        const conflict=new URL(url);conflict.searchParams.set(flag,'1');
+        history.replaceState(null,'',conflict);
+        if(!await refusedOpen())throw new Error('Conflicting concave L owner accepted: '+flag);
+      }
+      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.set('engineLab','1');
+      history.replaceState(null,'',prepare);
+      if(!await refusedOpen())throw new Error('Concave L owner admitted Prepare');
+      history.replaceState(null,'',url);
+      const owner=await openPrivateViewerEditSession(input);
+      const theta=Math.PI/6,c=Math.cos(theta),s=Math.sin(theta);
+      const oblique=[{...builds[0],matrix:[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,
+        0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+      const obliqueFacets=groups[0].map(f=>f.map(([x,y,z])=>
+        [205+(x-150)*1.25*c-(y-90)*0.75*s,135+(x-150)*1.25*s+(y-90)*0.75*c,z*1.1])).concat(groups[1]);
+      try{
+        const baseline=await owner.sliceSynthetic(builds,facets,{includePreview:true});
+        if(!baseline.preview.layers.length||!baseline.preview.extrusions||
+           'gcode' in baseline||'gcode' in baseline.preview)
+          throw new Error('Missing or unsafe concave L owner preview');
+        const edited=await owner.sync(oblique,obliqueFacets);
+        const transformed=await owner.sliceSynthetic(oblique,obliqueFacets);
+        const restored=await owner.sync(builds,facets);
+        const restoredSlice=await owner.sliceSynthetic(builds,facets);
+        if(!edited.changed||!restored.changed||edited.comparedTriangles!==40||restored.comparedTriangles!==40)
+          throw new Error('Concave L owner edit not committed');
+        if(!await refuse(()=>owner.sliceSynthetic(oblique,obliqueFacets))||
+           !await refuse(()=>owner.sync(builds,facets)))
+          throw new Error('Concave L owner allowed implicit edit or failed to close');
+        return {baseline:baseline.evidence,transformed,restored:restoredSlice,
+          previewLayers:baseline.preview.layers.length};
+      }finally{await owner.close();}
+    }finally{history.replaceState(null,'',saved);}
+  },{raw:Array.from(await readFile(concaveRepackPath)),facets:concaveSource.facets});
+  for(const [key,reference] of [['baseline',null],['transformed','obliqueTransformed'],['restored','restored']]){
+    const expected=reference?concaveReport[reference]:concaveReport;
+    assert.deepEqual(concaveOwnerReport[key].deposition,expected.deposition);
+    assert.equal(concaveOwnerReport[key].printApproved,false);
+    assert.equal(concaveOwnerReport[key].nativeDesktopGcodeParity,false);
+    assert.equal('gcode' in concaveOwnerReport[key],false);
+  }
+  assert.ok(concaveOwnerReport.previewLayers>40);
+  console.log('PASS: isolated concave L owner, repacked canonical source, oblique XYZ and restore evidence, preview, default/convex/conflicting/Prepare refusal and stale-session closure');
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
