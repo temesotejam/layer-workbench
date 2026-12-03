@@ -116,6 +116,18 @@ async function sliceSyntheticConvexEvidence(session,groups,includePreview,multil
   return {evidence,preview};
 }
 
+// Isolated bounded L owner only. No raw G-code leaves the wrapper.
+export async function sliceSyntheticConcaveLEvidence(session,groups,{includePreview=false}={}) {
+  const {inspectRotatedConcaveLInteriorDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+  const evidence={deposition:inspectRotatedConcaveLInteriorDeposition(gcode,groups),gcodeBytes,
+    printApproved:false,nativeDesktopGcodeParity:false};
+  if(!includePreview)return evidence;
+  const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
+  if(!preview.layers.length||!preview.extrusions)throw new Error('No synthetic concave L preview paths');
+  return {evidence,preview};
+}
+
 export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }
