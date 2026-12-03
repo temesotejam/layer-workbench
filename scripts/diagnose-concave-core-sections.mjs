@@ -100,7 +100,36 @@ export function inspectRectangularHoleInteriorDeposition(gcode,facetGroups) {
   return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRectangularHoleSectionWitness,'rectangular hole');
 }
 
-function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind='concave') {
+// CI-only sampled inner-edge coverage, not a bead-width or perimeter topology proof.
+export function inspectRectangularHoleWallDeposition(gcode,facetGroups) {
+  return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRectangularHoleSectionWitness,'rectangular hole',true);
+}
+
+// Measure union of projected intervals from parallel deposition strokes on
+// the material side, at most 1 mm from each inner edge. Repeated passes
+// cannot inflate coverage. Require 90% on every edge at every sample.
+function innerEdgeCoverage(hole,segments) {
+  return hole.map((a,i)=>{
+    const b=hole[(i+1)%hole.length],axis=a[0]===b[0]?1:0,normal=1-axis;
+    const lo=Math.min(a[axis],b[axis]),hi=Math.max(a[axis],b[axis]);
+    // Hole ring is clockwise: material is on the left of its directed edge.
+    const sign=(axis===0?1:-1)*Math.sign(b[axis]-a[axis]);
+    const intervals=[];
+    for(const p of segments){
+      const u=[p.x1,p.y1],v=[p.x2,p.y2];
+      const d1=sign*(u[normal]-a[normal]),d2=sign*(v[normal]-a[normal]);
+      if(d1<0||d2<0||d1>1||d2>1||Math.abs(d1-d2)>1e-5)continue;
+      const start=Math.max(lo,Math.min(u[axis],v[axis])),end=Math.min(hi,Math.max(u[axis],v[axis]));
+      if(end>start)intervals.push([start,end]);
+    }
+    intervals.sort((a,b)=>a[0]-b[0]);
+    let covered=0,end=lo;
+    for(const [a,b] of intervals){covered+=Math.max(0,b-Math.max(a,end));end=Math.max(end,b);}
+    return covered/(hi-lo);
+  });
+}
+
+function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind='concave',checkInnerEdges=false) {
   if(!Array.isArray(facetGroups)||facetGroups.length!==2)
     throw new Error('Expected two '+(kind==='concave'?'concave L':kind)+' fixture groups');
   const regions=facetGroups.map(createWitness);
@@ -125,6 +154,7 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
       throw new Error('Unexpected '+kind+' fixed-layer height');
     const sample=sampleZ.some(z=>Math.abs(z-layer.z)<0.002);
     const extents=regions.map(()=>[Infinity,-Infinity,Infinity,-Infinity]);
+    const sampledSegments=checkInnerEdges&&sample?regions.map(()=>[]):null;
     for(const p of segments){
       const matches=regions.map((r,i)=>r.containsStroke(layer.z-0.1,[p.x1,p.y1],[p.x2,p.y2])?i:-1)
         .filter(i=>i>=0);
@@ -133,6 +163,7 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
       const i=matches[0],m=levels[i];
       m.set(layer.z,(m.get(layer.z)??0)+1);
       if(sample){
+        if(sampledSegments)sampledSegments[i].push(p);
         const e=extents[i];
         e[0]=Math.min(e[0],p.x1,p.x2);e[1]=Math.max(e[1],p.x1,p.x2);
         e[2]=Math.min(e[2],p.y1,p.y2);e[3]=Math.max(e[3],p.y1,p.y2);
@@ -141,7 +172,15 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
     if(sample)for(const [i,e] of extents.entries()){
       if(e.some((v,j)=>!Number.isFinite(v)||Math.abs(v-boxes[i][j])>1))
         throw new Error((kind==='concave'?'Concave':kind)+' deposition extent mismatch at print Z '+layer.z);
-      samples[i].push({zMm:layer.z,xySpanMm:[e[1]-e[0],e[3]-e[2]]});
+      const record={zMm:layer.z,xySpanMm:[e[1]-e[0],e[3]-e[2]]};
+      if(sampledSegments){
+        const hole=regions[i].sectionAt(layer.z-0.1).holes[0];
+        const coverage=innerEdgeCoverage(hole,sampledSegments[i]);
+        if(coverage.some(v=>v<0.9-1e-8))
+          throw new Error('Rectangular hole inner edge coverage mismatch at print Z '+layer.z);
+        record.innerEdgeCoverage=coverage;
+      }
+      samples[i].push(record);
     }
   }
   return levels.map((m,i)=>{
