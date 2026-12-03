@@ -271,10 +271,10 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     multiPrism=params.get('privateMultiPrismSlice')==='1';
     const sloped=params.get('privateSlopedCoreSlice')==='1';
     multilevel=params.get('privateMultiLevelCoreSlice')==='1';
-    // New owner experiment is probe-only. Never grant Prepare access here.
-    if(multilevel&&(!loc.pathname.endsWith('/engine-probe.html')||sloped||prism||directPrism||threePrism||multiPrism))
-      throw new Error('Multilevel Core owner requires separate isolated probe mode');
+    // Separate isolated Prepare opt-in; preserve all archive and pose checks.
     const prepareRoute=(loc.pathname.endsWith('/')||loc.pathname.endsWith('/index.html'))&&params.get('engineLab')==='1';
+    if(multilevel&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Multilevel Core owner requires separate isolated probe or Prepare mode');
     if(sloped&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||prism||directPrism||threePrism||multiPrism))
       throw new Error('Sloped Core owner requires separate isolated probe or Prepare mode');
     if((threePrism||multiPrism)&&!directPrism)throw new Error('Multiple prisms require explicit direct prism opt-in');
