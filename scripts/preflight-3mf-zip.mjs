@@ -459,9 +459,10 @@ async function canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuild
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
      params.get('private3mfEdit')!=='1'||params.get('private3mfSlice')!=='1')
     throw new Error('Sloped Core verification requires isolated localhost opt-ins');
-  // Snapshot before the first await, including the input archive.
+  if(!(bytes instanceof Uint8Array)||bytes.length<22||bytes.length>8*1024*1024)fail();
+  // Snapshot before the first await, including the bounded input archive.
   const groups=structuredClone(expectedGroups),builds=structuredClone(expectedBuilds);
-  const source=structuredClone(bytes);
+  const source=new Uint8Array(bytes);
   const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness}=
     await import('./diagnose-sloped-core-sections.mjs');
   const poseWitness=multilevel?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
