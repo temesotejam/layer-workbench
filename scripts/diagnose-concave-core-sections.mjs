@@ -105,6 +105,11 @@ export function inspectRectangularHoleWallDeposition(gcode,facetGroups) {
   return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRectangularHoleSectionWitness,'rectangular hole',true);
 }
 
+// Separate CI-only oblique hole gate; old orthogonal entry points remain strict.
+export function inspectRotatedRectangularHoleWallDeposition(gcode,facetGroups) {
+  return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRotatedRectangularHoleSectionWitness,'rotated rectangular hole',true);
+}
+
 // Measure union of projected intervals from parallel deposition strokes on
 // the material side, at most 1 mm from each inner edge. Repeated passes
 // cannot inflate coverage. Require 90% on every edge at every sample.
@@ -175,7 +180,7 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
       const record={zMm:layer.z,xySpanMm:[e[1]-e[0],e[3]-e[2]]};
       if(sampledSegments){
         const hole=regions[i].sectionAt(layer.z-0.1).holes[0];
-        const coverage=innerEdgeCoverage(hole,sampledSegments[i]);
+        const coverage=regions[i].localInnerEdgeCoverage?.(layer.z-0.1,sampledSegments[i])??innerEdgeCoverage(hole,sampledSegments[i]);
         if(coverage.some(v=>v<0.9-1e-8))
           throw new Error('Rectangular hole inner edge coverage mismatch at print Z '+layer.z);
         record.innerEdgeCoverage=coverage;
@@ -201,8 +206,16 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
 // never from a hull or the native toolpaths. The strict orthogonal witness
 // still validates topology and containment after numerical canonicalization.
 export function createRotatedConcaveLSectionWitness(facets) {
-  const fail=()=>{throw new Error('Unsupported bounded rotated concave L prism');};
-  if(!Array.isArray(facets)||facets.length!==20||!Array.from(facets).every(f=>
+  return createRotatedUprightWitness(facets,20,3,createConcaveLSectionWitness,'concave L');
+}
+
+export function createRotatedRectangularHoleSectionWitness(facets) {
+  return createRotatedUprightWitness(facets,32,4,createRectangularHoleSectionWitness,'rectangular hole');
+}
+
+function createRotatedUprightWitness(facets,facetCount,axisCount,createWitness,kind) {
+  const fail=()=>{throw new Error('Unsupported bounded rotated '+kind+' prism');};
+  if(!Array.isArray(facets)||facets.length!==facetCount||!Array.from(facets).every(f=>
     Array.isArray(f)&&f.length===3&&Array.from(f).every(p=>
       Array.isArray(p)&&p.length===3&&Array.from(p).every(v=>Number.isFinite(v)&&Math.abs(v)<=1000))))fail();
   const side=facets.find(f=>f.some(p=>p[2]!==f[0][2]));
@@ -220,7 +233,7 @@ export function createRotatedConcaveLSectionWitness(facets) {
   const axes=[0,1].map(i=>{
     const values=projected.flat().map(p=>p[i]).sort((a,b)=>a-b),unique=[];
     for(const v of values)if(!unique.length||v-unique.at(-1)>1e-8)unique.push(v);
-    if(unique.length!==3)fail();
+    if(unique.length!==axisCount)fail();
     return unique;
   });
   const snap=(v,i)=>{
@@ -230,16 +243,28 @@ export function createRotatedConcaveLSectionWitness(facets) {
   };
   let witness;
   try{
-    witness=createConcaveLSectionWitness(projected.map(f=>f.map(([u,v,z])=>[snap(u,0),snap(v,1),z])));
+    witness=createWitness(projected.map(f=>f.map(([u,v,z])=>[snap(u,0),snap(v,1),z])));
   }catch{fail();}
   const point=p=>Array.isArray(p)&&p.length===2&&Array.from(p).every(Number.isFinite);
+  // Only the hole gate needs endpoint round-off correction for its exact
+  // axis-aligned containment test. Do not broaden the existing L gate.
+  const localStroke=p=>local(p).map((v,i)=>kind==='rectangular hole'?
+    (axes[i].find(x=>Math.abs(x-v)<=1e-8)??v):v);
   return Object.freeze({
     zBoundsMm:witness.zBoundsMm,
     sectionAt(z){
       const section=witness.sectionAt(z);
-      return section&&{polygon:section.polygon.map(world),areaMm2:section.areaMm2};
+      return section&&{polygon:section.polygon.map(world),areaMm2:section.areaMm2,
+        ...(section.holes?{holes:section.holes.map(r=>r.map(world))}:{})};
     },
-    containsStroke(z,a,b){return point(a)&&point(b)&&witness.containsStroke(z,local(a),local(b));}
+    containsStroke(z,a,b){return point(a)&&point(b)&&witness.containsStroke(z,localStroke(a),localStroke(b));},
+    ...(kind==='rectangular hole'?{localInnerEdgeCoverage(z,segments){
+      const hole=witness.sectionAt(z).holes[0];
+      return innerEdgeCoverage(hole,segments.map(p=>{
+        const [x1,y1]=localStroke([p.x1,p.y1]),[x2,y2]=localStroke([p.x2,p.y2]);
+        return {x1,y1,x2,y2};
+      }));
+    }}:{})
   });
 }
 
