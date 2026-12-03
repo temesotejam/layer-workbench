@@ -196,14 +196,31 @@ try {
       try{createConvexSectionWitness(g);}catch(error){refused=String(error.message).includes('Unsupported bounded convex section mesh');}
       if(!refused)throw new Error('Two-level runtime witness accepted multilevel source');
     }
-    const checkWorld=stl=>{
-      const world=auditNative3mfWorldFacets(stl,facets);
-      const partition=auditNative3mfWorldFacetGroups(stl,groups);
+    const checkWorld=(stl,expected)=>{
+      const world=auditNative3mfWorldFacets(stl,expected.flat());
+      const partition=auditNative3mfWorldFacetGroups(stl,expected);
       if(world.facets!=='consistent'||world.comparedTriangles!==40||
          partition.partition!=='separable'||partition.comparedBuilds!==2)
         throw new Error('Multilevel native world facets differ from independently extracted source');
     };
-    checkWorld(await engine.threeMfToStl(bytes));
+    checkWorld(await engine.threeMfToStl(bytes),groups);
+    // Only the independently generated CI fixture is used here. Keep the
+    // two-level runtime admission unchanged; no arbitrary pose input.
+    const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[-8,-8,0],max:[8,8,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[-1,-1,0],max:[17,17,14]}}
+    ];
+    const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
+    const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
+    const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
+    const affine=[{...builds[0],matrix:[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+    const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>{
+      const u=(x-150)*0.75,v=(y-90)*1.25;
+      return [205+Math.sqrt(3)*u/2-v/2,135+u/2+Math.sqrt(3)*v/2,z*1.1];
+    })),groups[1]];
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -211,25 +228,72 @@ try {
       if(manifest.instances?.length!==2||manifest.objects?.length!==2||manifest.plates?.length!==1)
         throw new Error('Expected two multilevel objects on one native plate');
       await applySynthetic3mfTestProfile(session);
-      const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
-        includeSliceArtifacts:false,preservation:'best-effort'});
-      checkWorld(await engine.threeMfToStl(await session.getAsset(exported.asset.id)));
-      const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-      const deposition=inspectMultiLevelInteriorDeposition(gcode,groups);
-      return {deposition,gcodeBytes,comparedTriangles:40,printApproved:false,nativeDesktopGcodeParity:false};
+      const mod=session.binding.module,handle=session.live();
+      const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
+        writeTransform:async(instanceId,m)=>{
+          const req=new TextEncoder().encode(JSON.stringify({instanceId,matrix:m}));
+          const ptr=mod._malloc(req.length);
+          if(!ptr)throw new Error('Multilevel edit allocation failed');
+          try{
+            mod.HEAPU8.set(req,ptr);
+            if(mod._orcawasm_project_edit_instance_transform(handle,ptr,req.length)!==0)
+              throw new Error('Multilevel private edit rejected');
+          }finally{mod._free(ptr);}
+        }});
+      const witness=async(next,expected,stale=null)=>{
+        for(const group of expected)createMultiLevelConvexSectionWitness(group);
+        const state=await relay.sync(next);
+        const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
+          includeSliceArtifacts:false,preservation:'best-effort'});
+        const stl=await engine.threeMfToStl(await session.getAsset(exported.asset.id));
+        checkWorld(stl,expected);
+        if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
+          throw new Error('Stale multilevel facets did not reject');
+        const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+        const deposition=inspectMultiLevelInteriorDeposition(gcode,expected);
+        if(stale){
+          let refused=false;
+          try{inspectMultiLevelInteriorDeposition(gcode,stale);}
+          catch(error){refused=String(error.message).includes('Unexpected sloped interior deposition');}
+          if(!refused)throw new Error('Stale multilevel deposition accepted');
+        }
+        return {changed:state.changed,deposition,gcodeBytes,comparedTriangles:40,
+          printApproved:false,nativeDesktopGcodeParity:false};
+      };
+      const baseline=await witness(builds,groups);
+      const edited=await witness(moved,movedGroups,groups);
+      const transformed=await witness(affine,affineGroups,movedGroups);
+      const affineRestored=await witness(moved,movedGroups,affineGroups);
+      const restored=await witness(builds,groups,movedGroups);
+      return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
   },{raw:Array.from(await readFile(multilevelPath)),facets:multilevelSource.facets});
-  assert.deepEqual(multilevelReport.deposition.map(r=>r.layers),[56,66]);
-  for(const r of multilevelReport.deposition){
-    assert.ok(r.segments>100);
-    assert.equal(r.extentSamples.length,3);
+  const {baseline:multiBase,edited:multiEdit,transformed:multiAffine,
+    affineRestored:multiAffineRestored,restored:multiRestored}=multilevelReport;
+  assert.equal(multiBase.changed,false);
+  assert.deepEqual(multiBase.deposition.map(r=>r.layers),[56,66]);
+  assert.deepEqual(multiEdit.deposition.map(r=>r.layers),[56,66]);
+  assert.deepEqual(multiAffine.deposition.map(r=>r.layers),[62,66]);
+  assert.ok(Math.abs(multiAffine.deposition[0].zBoundsMm[1]-13.2)<0.002);
+  for(const [name,state] of Object.entries(multilevelReport)){
+    assert.equal(state.changed,name!=='baseline');
+    assert.equal(state.comparedTriangles,40);
+    assert.equal(state.printApproved,false);
+    assert.equal(state.nativeDesktopGcodeParity,false);
+    assert.deepEqual(state.deposition[1],multiBase.deposition[1]);
+    for(const r of state.deposition){
+      assert.ok(r.segments>100);
+      assert.equal(r.extentSamples.length,3);
+    }
+  }
+  for(const r of multiBase.deposition){
     assert.ok(r.extentSamples[1].xySpanMm[0]>r.extentSamples[0].xySpanMm[0]+2);
     assert.ok(r.extentSamples[1].xySpanMm[0]>r.extentSamples[2].xySpanMm[0]+1);
   }
-  assert.equal(multilevelReport.printApproved,false);
-  assert.equal(multilevelReport.nativeDesktopGcodeParity,false);
+  assert.deepEqual(multiAffineRestored.deposition,multiEdit.deposition);
+  assert.deepEqual(multiRestored.deposition,multiBase.deposition);
   await writeFile('parity-output/private-multilevel-core-deposition.json',JSON.stringify(multilevelReport,null,2)+'\n');
-  console.log('PASS: real isolated WASM multilevel baseline, independent forty world facets, fixed layer continuity and three sampled deposition extents; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM multilevel baseline, same-session fractional XY and oblique XYZ scale, two-stage restore, independent forty world facets and deposition extents, stale pose refused; no runtime admission or raw G-code export');
 
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
