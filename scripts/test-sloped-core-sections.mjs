@@ -1,3 +1,4 @@
+import {createConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
 import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
@@ -123,6 +124,8 @@ export function checkSlopedCoreSections(facets) {
 // middle ring (16 mm), square upper cap (8 mm). The analytic half-width
 // is 4+2*z/3 below z=6 and 12-2*z/3 above it.
 export function checkMultiLevelConvexSections() {
+  checkConcaveLSections(createConcaveLSectionWitness,assert,createConvexSectionWitness);
+  console.log('PASS: independent bounded concave L sections, reflected orientations, notch-crossing chord refusal and unchanged convex gate');
   const build=(radii)=>{
     const rings=radii.map((r,k)=>[[-r,-r],[r,-r],[r,r],[-r,r]]
       .map(([x,y])=>[100+x,100+y,6*k]));
@@ -228,4 +231,49 @@ export function checkMultiLevelConvexSections() {
   assert.throws(()=>inspectSlopedInteriorDeposition(gcode(),groups),/Unsupported bounded convex section mesh/);
   console.log('PASS: multilevel deposition rejects center-only, missing wider ring, missing layer and overheight controls');
   console.log('PASS: independent multilevel convex sections at caps, middle ring and both slopes, affine analytic areas/corners, concave/open/duplicate/inward refusal and unchanged two-level gate');
+}
+
+
+function checkConcaveLSections(createConcaveLSectionWitness, assert, createConvexSectionWitness) {
+  // Independently triangulate the known L outline, with the reentrant corner
+  // as the fan root. 14*5 + 6*7 = 112 mm², not the convex hull's 140 mm².
+  const ring=[[0,0],[14,0],[14,5],[6,5],[6,12],[0,12]];
+  const build=(fx=1,fy=1,dx=0,dy=0)=>{
+    const a=ring.map(([x,y])=>[dx+fx*x,dy+fy*y,0]),b=a.map(([x,y])=>[x,y,12]);
+    const fs=[];
+    for(let i=0;i<6;i++){const j=(i+1)%6;fs.push([a[i],a[j],b[j]],[a[i],b[j],b[i]]);}
+    for(const [i,j,k] of [[3,4,5],[3,5,0],[3,0,1],[3,1,2]])fs.push([a[i],a[k],a[j]],[b[i],b[j],b[k]]);
+    return fx*fy<0?fs.map(([a,b,c])=>[a,c,b]):fs;
+  };
+  const fs=build(),w=createConcaveLSectionWitness(fs);
+  assert.deepEqual(w.zBoundsMm,[0,12]);
+  for(const z of [0,0.1,6,11.9,12]){
+    const s=w.sectionAt(z);assert.equal(s.areaMm2,112);assert.equal(s.polygon.length,6);
+    assert.ok(w.containsStroke(z,[1,10],[5,10]));
+    assert.ok(w.containsStroke(z,[8,1],[13,4]));
+    assert.ok(w.containsStroke(z,[6,5],[6,12])); // boundary
+    assert.equal(w.containsStroke(z,[2,10],[12,2]),false); // endpoints valid, chord crosses notch
+    assert.equal(w.containsStroke(z,[8,8],[9,9]),false);
+  }
+  for(const [fx,fy] of [[-1,1],[1,-1],[-1,-1],[1,1]]){
+    const v=createConcaveLSectionWitness(build(fx,fy,100,120)),p=([x,y])=>[100+fx*x,120+fy*y];
+    assert.equal(v.sectionAt(6).areaMm2,112);
+    assert.ok(v.containsStroke(6,p([8,1]),p([13,4])));
+    assert.equal(v.containsStroke(6,p([2,10]),p([12,2])),false);
+  }
+  assert.equal(w.sectionAt(-0.1),null);
+  assert.equal(w.sectionAt(12.1),null);
+  assert.equal(w.containsStroke(13,[1,1],[2,2]),false);
+  assert.equal(w.containsStroke(6,[NaN,1],[2,2]),false);
+  assert.throws(()=>w.sectionAt(NaN),/Invalid section height/);
+  const reject=f=>assert.throws(()=>createConcaveLSectionWitness(f),/Unsupported bounded concave L prism/);
+  reject(fs.slice(1));reject([...fs.slice(1),fs[1]]);
+  reject(fs.map(([a,b,c])=>[a,c,b]));
+  reject(fs.map((f,i)=>i===0?[f[0],f[2],f[1]]:f));
+  reject(fs.map(f=>f.map(([x,y,z])=>[x===6&&y===5?7:x,y,z])));
+  reject(fs.map(f=>f.map(([x,y,z])=>[x,y,z===12&&x===14?11:z])));
+  // Witness must own its geometry and leave the previous convex gate closed.
+  if(createConvexSectionWitness)assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
+  const s=w.sectionAt(6);s.polygon[0][0]=999;fs[0][0][0]=999;
+  assert.equal(w.sectionAt(6).areaMm2,112);assert.ok(w.containsStroke(6,[1,1],[2,2]));
 }
