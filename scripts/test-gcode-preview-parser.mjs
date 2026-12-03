@@ -572,3 +572,21 @@ assert.deepEqual(negativeDwell.layers.flatMap(l=>l.segments).map(s=>[s.x1,s.x2])
   [[0,10],[10,30]]);
 assert.equal(negativeDwell.skippedMalformedMotion,1);
 console.log("PASS: validated G4 dwell preserves linear modal commands; malformed dwell fails closed");
+
+// Relative E is a commanded delta, not a subtraction of absolute registers.
+// A large/unknown register must not erase a representable relative E word;
+// switching back to absolute mode after an unknown tool origin still needs
+// a fresh anchor. No physical deposition or volumetric-flow claim is made.
+const precisionE=parseGcodeToolpaths([
+  "G90","M82","T0","G92 E1E+16","G1 X10 Y0 Z0.2",
+  "T1","M83","G1 X20 E0.125","G1 X30 E-0.125",
+  "G1 X40 E0.25","M82","G1 X50 E5","G1 X60 E5.5"
+].join("\n"));
+assert.equal(precisionE.skippedUnlocatedMotions,1);
+assert.deepEqual(precisionE.layers[0].segments.map(s=>[s.x2,s.extrusion,s.commandedPositiveEMm]),
+  [[10,false,0],[20,true,0.125],[30,false,0],[40,true,0.25],[60,true,0.5]]);
+const preciseInches=parseGcodeToolpaths("G92 E1E+16\nG20\nM83\nG1 X1 E0.01");
+assert.ok(Math.abs(preciseInches.layers[0].segments[0].commandedPositiveEMm-0.254)<1e-12);
+assert.throws(()=>parseGcodeToolpaths("M82\nG92 E-1E+308\nG1 X10 E1E+308"),/Extrusion delta exceeds preview limits/);
+assert.throws(()=>parseGcodeToolpaths("M82\nG92 E1E+308\nG1 X10 E-1E+308"),/Extrusion delta exceeds preview limits/);
+console.log("PASS: relative E witness avoids register cancellation; nonfinite absolute deltas refused");

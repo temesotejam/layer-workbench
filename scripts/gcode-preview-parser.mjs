@@ -263,8 +263,15 @@ export function parseGcodeToolpaths(source, options={}) {
       throw new Error("Toolpath coordinate exceeds preview limits");
     // A relative-E word has its own signed commanded delta even if an
     // earlier tool change made the absolute E origin unknowable.
-    const extrusion=("E" in words) && (state.absoluteE
-      ? wasEKnown && state.e>start.e+1e-7 : words.E>1e-7);
+    // Use the commanded relative E word itself: subtracting two large
+    // absolute registers can round a valid relative increment to zero.
+    // Absolute deltas can overflow even when both endpoint registers are
+    // finite; refuse that diagnostic rather than publishing infinite E.
+    const deltaE=!("E" in words)?0:state.absoluteE
+      ? (wasEKnown?state.e-start.e:0) : words.E;
+    if(!Number.isFinite(deltaE))
+      throw new Error("Extrusion delta exceeds preview limits");
+    const extrusion=deltaE>1e-7;
     // After homing, even a numerically finite prior coordinate is stale.
     // The first absolute re-anchor has an unknown starting point: do not
     // invent travel/deposition geometry across that discontinuity.
@@ -294,7 +301,7 @@ export function parseGcodeToolpaths(source, options={}) {
     if(!isArc){
       if(Math.abs(state.x-start.x)>EPS||Math.abs(state.y-start.y)>EPS||Math.abs(state.z-start.z)>EPS)
         append(start.x,start.y,state.x,state.y,start.z,state.z,extrusion,
-          state.z,extrusion?state.e-start.e:0,cmd);
+          state.z,extrusion?deltaE:0,cmd);
       continue;
     }
     // R is signed: positive selects the minor arc, negative the major arc.
