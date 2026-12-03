@@ -28,7 +28,17 @@ function hull(points) {
   return polygon;
 }
 
+// Keep the existing runtime-facing two-level witness strict. The broader
+// variant is exported only for the CI-owned multilevel geometry experiment.
 export function createConvexSectionWitness(facets) {
+  return createSectionWitness(facets,2,2);
+}
+
+export function createMultiLevelConvexSectionWitness(facets) {
+  return createSectionWitness(facets,3,8);
+}
+
+function createSectionWitness(facets,minLevels,maxLevels) {
   if(!Array.isArray(facets)||facets.length<8||facets.length>60||
     !Array.from(facets).every(f=>Array.isArray(f)&&f.length===3&&Array.from(f).every(point)))fail();
   const vertices=[],index=new Map(),edges=new Map(),faces=new Set();
@@ -38,8 +48,15 @@ export function createConvexSectionWitness(facets) {
     return index.get(key);
   }));
   const levels=[...new Set(vertices.map(p=>p[2]))].sort((a,b)=>a-b);
-  if(levels.length!==2||levels[1]-levels[0]<=EPS||
-    vertices.length>32||levels.some(z=>vertices.filter(p=>p[2]===z).length<3))fail();
+  const loZ=levels[0],hiZ=levels.at(-1);
+  if(levels.length<minLevels||levels.length>maxLevels||hiZ-loZ<=EPS||
+    vertices.length>32||[loZ,hiZ].some(z=>vertices.filter(p=>p[2]===z).length<3))fail();
+  // In the multilevel experiment require real nondegenerate end caps,
+  // and reject near-coincident height levels rather than guessing a plane.
+  if(minLevels>2){
+    if(levels.some((z,i)=>i>0&&z-levels[i-1]<=EPS))fail();
+    for(const z of [loZ,hiZ])hull(vertices.filter(p=>p[2]===z).map(p=>p.slice(0,2)));
+  }
   for(const f of ids){
     if(new Set(f).size!==3)fail();
     const key=f.slice().sort((a,b)=>a-b).join(',');
@@ -66,10 +83,10 @@ export function createConvexSectionWitness(facets) {
   }
   if(reached.size!==vertices.length)fail();
   return Object.freeze({
-    zBoundsMm:Object.freeze(levels.slice()),
+    zBoundsMm:Object.freeze([loZ,hiZ]),
     sectionAt(z){
       if(typeof z!=='number'||!Number.isFinite(z))throw new Error('Invalid section height');
-      if(z<levels[0]||z>levels[1])return null;
+      if(z<loZ||z>hiZ)return null;
       const points=vertices.filter(p=>p[2]===z).map(p=>p.slice(0,2));
       for(const {lo,hi} of edges.values()){
         const a=vertices[lo],b=vertices[hi];
