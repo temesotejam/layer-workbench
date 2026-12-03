@@ -2198,6 +2198,27 @@ try {
     await edit('transform-y','105.25');
     await sync();
     await slice(slopedDeposition.edited.deposition);
+    const movedPose=(await snapshot())[0].buildWorldMatrix;
+    // Match the independent disjoint affine witness, not a transform derived
+    // from the viewer or its relay. Each field is one committed Undo step.
+    for(const [id,value] of [['transform-x','205'],['transform-y','135'],
+      ['transform-sx','0.75'],['transform-sy','1.25'],['transform-sz','0.8'],['transform-rz','30']])
+      await edit(id,value);
+    await sync();
+    const c=Math.sqrt(3)/2,s=0.5;
+    const expectedMatrix=[0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,
+      0,0,0.8,0,205-128,135-128,0,1];
+    const assertPose=(actual,expected)=>{
+      assert.equal(actual.length,16);
+      assert.ok(actual.every((v,i)=>Math.abs(v-expected[i])<1e-5),
+        'Unexpected sloped Prepare world matrix');
+    };
+    assertPose((await snapshot())[0].buildWorldMatrix,expectedMatrix);
+    await slice(slopedDeposition.transformed.deposition);
+    for(let i=0;i<6;i++)await ui.locator('#undo-viewer').click();
+    await sync();
+    assertPose((await snapshot())[0].buildWorldMatrix,movedPose);
+    await slice(slopedDeposition.affineRestored.deposition);
     await ui.locator('#undo-viewer').click();
     await ui.locator('#undo-viewer').click();
     await sync();
@@ -2210,7 +2231,7 @@ try {
     assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
     assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
-    console.log('PASS: explicit sloped Core Prepare baseline, fractional XY, Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
+    console.log('PASS: explicit sloped Core Prepare baseline, fractional XY, oblique nonuniform affine and two-stage Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
   }finally{await slopedPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
