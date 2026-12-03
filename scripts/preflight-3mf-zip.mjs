@@ -445,29 +445,44 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{
 // Separate CI-only sloped archive witness. Do not broaden the prism path or
 // allow the private Prepare owner to infer admission from this result.
 export async function canonicalVerifiedSlopedCoreZip(bytes,expectedGroups,expectedBuilds) {
+  return canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,false);
+}
+
+// CI-only multilevel witness; no Prepare/owner admission or export permission.
+export async function canonicalVerifiedMultiLevelCoreZip(bytes,expectedGroups,expectedBuilds) {
+  return canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,true);
+}
+
+async function canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,multilevel) {
   const loc=globalThis.location,params=new URLSearchParams(loc?.search??'');
   if(globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
      params.get('private3mfEdit')!=='1'||params.get('private3mfSlice')!=='1')
     throw new Error('Sloped Core verification requires isolated localhost opt-ins');
-  const {createBoundedSlopedPoseWitness}=await import('./diagnose-sloped-core-sections.mjs');
-  // Snapshot witnesses before asynchronous ZIP normalization.
+  if(!(bytes instanceof Uint8Array)||bytes.length<22||bytes.length>8*1024*1024)fail();
+  // Snapshot before the first await, including the bounded input archive.
   const groups=structuredClone(expectedGroups),builds=structuredClone(expectedBuilds);
-  createBoundedSlopedPoseWitness(groups,builds);
-  const canonical=await canonicalCoreFixtureXmlZip(bytes);
+  const source=new Uint8Array(bytes);
+  const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness}=
+    await import('./diagnose-sloped-core-sections.mjs');
+  const poseWitness=multilevel?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
+  poseWitness(groups,builds);
+  const canonical=await canonicalCoreFixtureXmlZip(source);
   const parts=storedCoreParts(canonical);
   for(let i=0;i<2;i++){
     const part=parts[i],literal=new TextEncoder().encode(DIRECT_CORE_ROUTES[i]);
     if(part.end-part.start!==literal.length)fail();
     for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
   }
-  await auditCanonicalDirectCorePrism(canonical,parts[2],groups.flat(),2,{groups,builds});
+  await auditCanonicalDirectCorePrism(canonical,parts[2],groups.flat(),2,{groups,builds,multilevel});
   return canonical;
 }
 
 async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,limit,sloped=null) {
   const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
-  const sectionWitness=sloped?(await import('./diagnose-sloped-core-sections.mjs')).createConvexSectionWitness:null;
+  const sections=sloped?await import('./diagnose-sloped-core-sections.mjs'):null;
+  const sectionWitness=sections?(sloped.multilevel?sections.createMultiLevelConvexSectionWitness:
+    sections.createConvexSectionWitness):null;
   const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
   const children=(node,names)=>{
@@ -515,10 +530,13 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,
     const region=section?{zRange:section.zBoundsMm}:deriveSourcePrism(facets,[0,0,0]);
     if(section){
       const [lo,hi]=region.zRange;
-      // Both objects must genuinely vary with height. A shifted or resized
-      // cap is supported; identical upright footprints remain prism-only.
+      // Equal end caps are legitimate for a multilevel mesh with a wider
+      // middle ring. Require variation at a vertex plane; preserve the old
+      // two-level rule and reject constant-section subdivided prisms.
+      const base=JSON.stringify(section.sectionAt(lo).polygon);
+      const levels=sloped.multilevel?[...new Set(vertices.map(p=>p[2]))]:[hi];
       if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>1e-6||
-         JSON.stringify(section.sectionAt(lo).polygon)===JSON.stringify(section.sectionAt(hi).polygon))fail();
+         !levels.some(z=>JSON.stringify(section.sectionAt(z).polygon)!==base))fail();
     }
     // The geometry oracle accepts both consistent windings; this narrower
     // witness requires outward caps and positive volume.
