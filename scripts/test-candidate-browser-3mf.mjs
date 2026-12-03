@@ -336,6 +336,65 @@ try {
   await writeFile('parity-output/private-multilevel-core-deposition.json',JSON.stringify(multilevelReport,null,2)+'\n');
   console.log('PASS: real isolated WASM multilevel baseline, same-session fractional XY and oblique XYZ scale, two-stage restore, independent pose guard, forty world facets and deposition extents, stale pose refused; no runtime admission or raw G-code export');
 
+  // Probe-only owner regression, independent baseline above remains the oracle.
+  const multilevelOwnerReport=await page.evaluate(async ({raw,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const groups=[facets.slice(0,20),facets.slice(20)];
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[-8,-8,0],max:[8,8,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[-1,-1,0],max:[17,17,14]}}
+    ];
+    const input={engine,archive:new Uint8Array(raw),builds,facetGroups:groups,syntheticSlice:true};
+    const refuse=async operation=>{try{await operation();}catch{return true;}return false;};
+    const refusedOpen=()=>refuse(async()=>{const unexpected=await openPrivateViewerEditSession(input);await unexpected.close();});
+    const saved=location.href,url=new URL(saved);
+    if(!await refusedOpen())throw new Error('Default slice gate accepted multilevel owner');
+    try{
+      const old=new URL(url);old.searchParams.set('privateSlopedCoreSlice','1');
+      history.replaceState(null,'',old);
+      if(!await refusedOpen())throw new Error('Two-level owner accepted multilevel source');
+      url.searchParams.set('privateMultiLevelCoreSlice','1');
+      for(const flag of ['privateSlopedCoreSlice','privatePrismSlice','privateDirectPrismSlice','privateThreePrismSlice','privateMultiPrismSlice']){
+        const conflict=new URL(url);conflict.searchParams.set(flag,'1');
+        history.replaceState(null,'',conflict);
+        if(!await refusedOpen())throw new Error('Conflicting multilevel owner accepted: '+flag);
+      }
+      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.set('engineLab','1');
+      history.replaceState(null,'',prepare);
+      if(!await refusedOpen())throw new Error('Multilevel owner admitted Prepare before UI acceptance');
+      history.replaceState(null,'',url);
+      const owner=await openPrivateViewerEditSession(input);
+      const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
+      const movedFacets=groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])).concat(groups[1]);
+      try{
+        const baseline=await owner.sliceSynthetic(builds,facets,{includePreview:true});
+        if(!baseline.preview.layers.length||!baseline.preview.extrusions)
+          throw new Error('Missing multilevel owner preview');
+        const edited=await owner.sync(moved,movedFacets);
+        const movedSlice=await owner.sliceSynthetic(moved,movedFacets);
+        const restored=await owner.sync(builds,facets);
+        const restoredSlice=await owner.sliceSynthetic(builds,facets);
+        if(!edited.changed||!restored.changed||edited.comparedTriangles!==40||restored.comparedTriangles!==40)
+          throw new Error('Multilevel owner edit not committed');
+        if(!await refuse(()=>owner.sliceSynthetic(moved,movedFacets))||
+           !await refuse(()=>owner.sync(builds,facets)))
+          throw new Error('Multilevel owner allowed implicit edit or failed to close');
+        return {baseline:baseline.evidence,moved:movedSlice,restored:restoredSlice,
+          previewLayers:baseline.preview.layers.length};
+      }finally{await owner.close();}
+    }finally{history.replaceState(null,'',saved);}
+  },{raw:Array.from(await readFile(multilevelRepackPath)),facets:multilevelSource.facets});
+  for(const [key,reference] of [['baseline','baseline'],['moved','edited'],['restored','restored']]){
+    assert.deepEqual(multilevelOwnerReport[key].deposition,multilevelReport[reference].deposition);
+    assert.equal(multilevelOwnerReport[key].printApproved,false);
+    assert.equal(multilevelOwnerReport[key].nativeDesktopGcodeParity,false);
+    assert.equal('gcode' in multilevelOwnerReport[key],false);
+  }
+  assert.ok(multilevelOwnerReport.previewLayers>40);
+  console.log('PASS: isolated multilevel session owner, repacked canonical source, baseline/XY/restore extent evidence, local preview, old/default/conflicting/Prepare route refusal and stale-session closure');
+
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1')
