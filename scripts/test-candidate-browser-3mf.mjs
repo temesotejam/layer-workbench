@@ -1,7 +1,7 @@
 // Strict isolated-Chrome acceptance for a newly rebuilt OrcaSlicer WASM
 // candidate. Never publishes engine binaries, G-code or printer profiles.
 import assert from 'node:assert/strict';
-import {checkSlopedCoreSections,checkMultiLevelConvexSections} from './test-sloped-core-sections.mjs';
+import {checkSlopedCoreSections,checkMultiLevelConvexSections,checkConcaveLSections} from './test-sloped-core-sections.mjs';
 import {readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -169,6 +169,7 @@ try {
   assert.equal(slopedSource.comparedTriangles,20);
   checkSlopedCoreSections(slopedSource.facets);
   checkMultiLevelConvexSections();
+  checkConcaveLSections();
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
