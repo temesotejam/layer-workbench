@@ -87,9 +87,18 @@ export function createConcaveLSectionWitness(facets) {
 // Test parsed planar deposition centerlines from Z=1 mm onward; first-layer
 // adhesion and full native G-code/firmware/print equivalence are not asserted.
 export function inspectConcaveLInteriorDeposition(gcode,facetGroups) {
+  return inspectBoundedLInteriorDeposition(gcode,facetGroups,createConcaveLSectionWitness);
+}
+
+// Separate CI-only entry point; the orthogonal gate above remains strict.
+export function inspectRotatedConcaveLInteriorDeposition(gcode,facetGroups) {
+  return inspectBoundedLInteriorDeposition(gcode,facetGroups,createRotatedConcaveLSectionWitness);
+}
+
+function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness) {
   if(!Array.isArray(facetGroups)||facetGroups.length!==2)
     throw new Error('Expected two concave L fixture groups');
-  const regions=facetGroups.map(createConcaveLSectionWitness);
+  const regions=facetGroups.map(createWitness);
   if(regions.some(r=>r.zBoundsMm[0]!==0||r.zBoundsMm[1]<10||r.zBoundsMm[1]>20||
       Math.abs(r.zBoundsMm[1]/0.2-Math.round(r.zBoundsMm[1]/0.2))>1e-7))
     throw new Error('Unsupported concave fixed-layer height');
