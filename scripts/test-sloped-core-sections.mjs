@@ -1,4 +1,4 @@
-import {createConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
+import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
 import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
@@ -271,6 +271,36 @@ export function checkConcaveLSections() {
   reject(fs.map((f,i)=>i===0?[f[0],f[2],f[1]]:f));
   reject(fs.map(f=>f.map(([x,y,z])=>[x===6&&y===5?7:x,y,z])));
   reject(fs.map(f=>f.map(([x,y,z])=>[x,y,z===12&&x===14?11:z])));
+  // Independently transform the analytic L: positive anisotropic scale
+  // followed by a proper Z rotation, including near-axis and reversed axes.
+  for(const angle of [0,0.001,17,30,90,137,225,359.999]){
+    const t=angle*Math.PI/180,c=Math.cos(t),s=Math.sin(t);
+    const p=([x,y])=>[180.25+1.25*c*x-0.75*s*y,115.5+1.25*s*x+0.75*c*y];
+    const rotated=build().map(f=>f.map(([x,y,z])=>[...p([x,y]),z*1.1]));
+    const v=createRotatedConcaveLSectionWitness(rotated);
+    for(const z of [0,6,13.2]){
+      const section=v.sectionAt(z);
+      assert.ok(Math.abs(section.areaMm2-105)<1e-6);
+      for(const q of ring.map(p))assert.ok(section.polygon.some(r=>Math.hypot(r[0]-q[0],r[1]-q[1])<1e-6));
+      assert.ok(v.containsStroke(z,p([1,10]),p([5,10])));
+      assert.ok(v.containsStroke(z,p([6,5]),p([6,12])));
+      assert.equal(v.containsStroke(z,p([2,10]),p([12,2])),false);
+      assert.equal(v.containsStroke(z,p([8,8]),p([9,9])),false);
+    }
+    assert.equal(v.containsStroke(14,p([1,1]),p([2,2])),false);
+    assert.equal(v.containsStroke(6,[NaN,0],p([1,1])),false);
+    if(angle===30)assert.throws(()=>createConcaveLSectionWitness(rotated),/Unsupported bounded concave L prism/);
+    // Changing returned or caller-owned geometry cannot change the witness.
+    v.sectionAt(6).polygon[0][0]=999;
+    rotated[0][0][0]=999;
+    assert.ok(v.containsStroke(6,p([1,10]),p([5,10])));
+  }
+  const rejectRotated=f=>assert.throws(()=>createRotatedConcaveLSectionWitness(f),/Unsupported bounded rotated concave L prism/);
+  rejectRotated(build().map(f=>f.map(([x,y,z])=>[x+0.2*y,y,z]))); // shear
+  rejectRotated(build().map(f=>f.map(([x,y,z])=>[x+z/12,y,z]))); // tilted side
+  rejectRotated(build().map(([a,b,c])=>[a,c,b])); // inward
+  rejectRotated(build().slice(1)); // open mesh
+  console.log('PASS: independent rotated L sections, analytic area/corners and complete notch chords at eight angles; shear, tilt, inward and open mesh refusal; old gate unchanged');
   // Witness must own its geometry and leave the previous convex gate closed.
   if(createConvexSectionWitness)assert.throws(()=>createConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
   const s=w.sectionAt(6);s.polygon[0][0]=999;fs[0][0][0]=999;
