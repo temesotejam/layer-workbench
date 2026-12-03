@@ -172,12 +172,14 @@ try {
   // Separate CI-owned archive, generated locally; no user archive admission.
   const multilevelPath='parity-output/private-multilevel-core.3mf';
   const multilevelFacetsPath='parity-output/private-multilevel-facets.json';
+  const multilevelRepackPath='parity-output/private-multilevel-repacked.3mf';
   execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--multilevel','--output',multilevelPath],{stdio:'inherit'});
   execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',multilevelPath,'--output',multilevelFacetsPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',multilevelPath,'--deflate','--xml-layout','--output',multilevelRepackPath],{stdio:'inherit'});
   const multilevelSource=JSON.parse(await readFile(multilevelFacetsPath,'utf8'));
   assert.equal(multilevelSource.builds,2);
   assert.equal(multilevelSource.comparedTriangles,40);
-  const multilevelReport=await page.evaluate(async ({raw,facets})=>{
+  const multilevelReport=await page.evaluate(async ({raw,repacked,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
@@ -185,8 +187,8 @@ try {
     const {createMultiLevelConvexSectionWitness,createConvexSectionWitness,inspectMultiLevelInteriorDeposition,createBoundedMultiLevelPoseWitness,createBoundedSlopedPoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
-    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(raw);
-    if(bytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected multilevel fixture');
+    const engine=globalThis.__layerDiagnosticEngine.engine,rawBytes=new Uint8Array(raw);
+    if(rawBytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected multilevel fixture');
     const groups=[facets.slice(0,20),facets.slice(20)];
     for(const [i,g] of groups.entries()){
       const w=createMultiLevelConvexSectionWitness(g);
@@ -203,7 +205,6 @@ try {
          partition.partition!=='separable'||partition.comparedBuilds!==2)
         throw new Error('Multilevel native world facets differ from independently extracted source');
     };
-    checkWorld(await engine.threeMfToStl(bytes),groups);
     // Only the independently generated CI fixture is used here. Keep the
     // two-level runtime admission unchanged; no arbitrary pose input.
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
@@ -213,6 +214,32 @@ try {
       {key:2,matrix:matrix(90,90),bounds:{min:[-1,-1,0],max:[17,17,14]}}
     ];
     const projectPose=createBoundedMultiLevelPoseWitness(groups,builds);
+    const {canonicalVerifiedMultiLevelCoreZip,canonicalVerifiedSlopedCoreZip}=
+      await import('/scripts/preflight-3mf-zip.mjs');
+    const bytes=await canonicalVerifiedMultiLevelCoreZip(rawBytes,groups,builds);
+    const sameBytes=candidate=>bytes.length===candidate.length&&bytes.every((v,i)=>v===candidate[i]);
+    if(!sameBytes(await canonicalVerifiedMultiLevelCoreZip(bytes,groups,builds))||
+       !sameBytes(await canonicalVerifiedMultiLevelCoreZip(new Uint8Array(repacked),groups,builds)))
+      throw new Error('Multilevel canonical bytes differ after repack or repeated normalization');
+    const refuseArchive=async (candidate,g,b,verify=canonicalVerifiedMultiLevelCoreZip)=>{
+      let rejected=false;
+      try{await verify(candidate,g,b);}catch{rejected=true;}
+      if(!rejected)throw new Error('Invalid multilevel archive witness accepted');
+    };
+    await refuseArchive(rawBytes,groups,builds,canonicalVerifiedSlopedCoreZip);
+    await refuseArchive(rawBytes,[groups[1],groups[0]],[builds[1],builds[0]]);
+    const shiftedBuilds=[{...builds[0],matrix:matrix(151,90)},builds[1]];
+    const shiftedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+1,y,z])),groups[1]];
+    await refuseArchive(rawBytes,shiftedGroups,shiftedBuilds);
+    await refuseArchive(rawBytes.slice(0,-1),groups,builds);
+    // Verify that caller mutation after invoking the async helper cannot change
+    // the bytes or independent witnesses that are actually checked.
+    const mutable=rawBytes.slice(),mutableGroups=structuredClone(groups),mutableBuilds=structuredClone(builds);
+    const pending=canonicalVerifiedMultiLevelCoreZip(mutable,mutableGroups,mutableBuilds);
+    mutable.fill(0);mutableGroups[0][0][0][0]+=1;mutableBuilds[0].matrix[12]+=1;
+    if(!sameBytes(await pending))throw new Error('Multilevel archive snapshot changed while awaiting verification');
+    checkWorld(await engine.threeMfToStl(bytes),groups);
+    console.log('PASS: isolated multilevel archive canonicalization, repack equivalence, immutable ordered witness and old gate, stale witness and truncated ZIP refusal');
     let oldGuardRefused=false;
     try{createBoundedSlopedPoseWitness(groups,builds);}
     catch(error){oldGuardRefused=String(error.message).includes('Unsupported bounded convex section mesh');}
@@ -281,7 +308,7 @@ try {
       const restored=await witness(builds,groups,movedGroups);
       return {baseline,edited,transformed,affineRestored,restored};
     }finally{await session.dispose();}
-  },{raw:Array.from(await readFile(multilevelPath)),facets:multilevelSource.facets});
+  },{raw:Array.from(await readFile(multilevelPath)),repacked:Array.from(await readFile(multilevelRepackPath)),facets:multilevelSource.facets});
   const {baseline:multiBase,edited:multiEdit,transformed:multiAffine,
     affineRestored:multiAffineRestored,restored:multiRestored}=multilevelReport;
   assert.equal(multiBase.changed,false);
