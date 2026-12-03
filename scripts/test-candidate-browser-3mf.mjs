@@ -336,7 +336,7 @@ try {
   await writeFile('parity-output/private-multilevel-core-deposition.json',JSON.stringify(multilevelReport,null,2)+'\n');
   console.log('PASS: real isolated WASM multilevel baseline, same-session fractional XY and oblique XYZ scale, two-stage restore, independent pose guard, forty world facets and deposition extents, stale pose refused; no runtime admission or raw G-code export');
 
-  // Probe-only owner regression, independent baseline above remains the oracle.
+  // Owner regression, independent baseline above remains the oracle.
   const multilevelOwnerReport=await page.evaluate(async ({raw,facets})=>{
     const engine=globalThis.__layerDiagnosticEngine.engine;
     const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
@@ -361,9 +361,9 @@ try {
         history.replaceState(null,'',conflict);
         if(!await refusedOpen())throw new Error('Conflicting multilevel owner accepted: '+flag);
       }
-      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.set('engineLab','1');
+      const prepare=new URL(url);prepare.pathname='/index.html';prepare.searchParams.delete('engineLab');
       history.replaceState(null,'',prepare);
-      if(!await refusedOpen())throw new Error('Multilevel owner admitted Prepare before UI acceptance');
+      if(!await refusedOpen())throw new Error('Multilevel owner admitted Prepare without engineLab');
       history.replaceState(null,'',url);
       const owner=await openPrivateViewerEditSession(input);
       const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
@@ -393,7 +393,7 @@ try {
     assert.equal('gcode' in multilevelOwnerReport[key],false);
   }
   assert.ok(multilevelOwnerReport.previewLayers>40);
-  console.log('PASS: isolated multilevel session owner, repacked canonical source, baseline/XY/restore extent evidence, local preview, old/default/conflicting/Prepare route refusal and stale-session closure');
+  console.log('PASS: isolated multilevel session owner, repacked canonical source, baseline/XY/restore extent evidence, local preview, old/default/conflicting/Prepare-without-engineLab refusal and stale-session closure');
 
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
@@ -2460,6 +2460,91 @@ try {
     assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
     console.log('PASS: explicit sloped Core Prepare baseline, fractional XY, oblique nonuniform affine and two-stage Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
   }finally{await slopedPrepare.close();}
+
+  // Actual Prepare UI admission remains a separate localhost opt-in. Compare
+  // all three states against the independently authored multilevel session above.
+  const multilevelPrepare=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    const ui=multilevelPrepare;
+    await ui.goto(base+'?engineLab=1&private3mfEdit=1&private3mfSlice=1&privateMultiLevelCoreSlice=1',{waitUntil:'domcontentloaded'});
+    assert.equal(await ui.evaluate(()=>globalThis.crossOriginIsolated),true);
+    await ui.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    await ui.locator('#model-file').setInputFiles({name:'multilevel-core.3mf',mimeType:'model/3mf',buffer:await readFile(multilevelRepackPath)});
+    await ui.locator('#object-count').getByText('2 objects').waitFor({timeout:30000});
+    for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+      await ui.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile(artifactDir+'/'+name)});
+    await ui.locator('#lab-load').click();
+    await ui.locator('#lab-status').getByText('Ready: OrcaSlicer 2.5.0').waitFor({timeout:90000});
+    const diagnostic=ui.locator('#lab-private-status');
+    const waitStatus=message=>diagnostic.getByText(message,{exact:false}).waitFor({timeout:90000});
+    const snapshot=()=>ui.evaluate(()=>globalThis.__layer3mfViewportAudit?.());
+    const before=await snapshot();
+    assert.deepEqual(before.map(item=>item.buildIndex),[1,2]);
+    // The owner must recheck flags, not trust the already-rendered controls.
+    const saved=ui.url();
+    for(const flag of ['missing','conflicting']){
+      await ui.evaluate(flag=>{
+        const url=new URL(location.href);
+        if(flag==='missing')url.searchParams.delete('privateMultiLevelCoreSlice');
+        else url.searchParams.set('privatePrismSlice','1');
+        history.replaceState(null,'',url);
+      },flag);
+      await ui.locator('#lab-private-open').click();
+      await waitStatus('FAILED: private session not opened.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-open')?.disabled);
+      assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+      await ui.evaluate(url=>history.replaceState(null,'',url),saved);
+    }
+    await ui.locator('#lab-private-open').click();
+    await waitStatus('PASS: opened private snapshot; 40 triangles.');
+    const slice=async expected=>{
+      await ui.locator('#lab-private-reslice').click();
+      await waitStatus('PASS: synthetic reslice;');
+      const evidence=JSON.parse((await diagnostic.innerText()).split('PASS: synthetic reslice; ')[1]);
+      assert.deepEqual(evidence.deposition,expected);
+      assert.equal(evidence.printApproved,false);
+      assert.equal(evidence.nativeDesktopGcodeParity,false);
+      assert.equal('gcode' in evidence,false);
+      assert.equal(await ui.locator('#lab-download').isVisible(),false);
+      assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+      assert.equal(await ui.locator('#lab-slice').isDisabled(),true);
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),true);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),true);
+    };
+    const edit=async(id,value)=>{
+      await ui.locator('#'+id).fill(value);
+      await ui.locator('#'+id).press('Tab');
+    };
+    const sync=async()=>{
+      assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+      assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+      assert.deepEqual((await snapshot())[1],before[1]);
+      await ui.locator('#lab-private-sync').click();
+      await waitStatus('PASS: edited private snapshot; 40 triangles.');
+      await ui.waitForFunction(()=>!document.querySelector('#lab-private-sync')?.disabled);
+    };
+    await slice(multilevelReport.baseline.deposition);
+    await ui.locator('#object-tree [data-object-id]').nth(0).click();
+    assert.ok(Math.abs(Number(await ui.locator('#transform-x').inputValue())-150)<0.01);
+    assert.ok(Math.abs(Number(await ui.locator('#transform-y').inputValue())-90)<0.01);
+    await edit('transform-x','175.5');
+    await edit('transform-y','105.25');
+    await sync();
+    await slice(multilevelReport.edited.deposition);
+    await ui.locator('#undo-viewer').click();
+    await ui.locator('#undo-viewer').click();
+    await sync();
+    assert.ok((await snapshot())[0].buildWorldMatrix.every((v,i)=>Math.abs(v-before[0].buildWorldMatrix[i])<1e-5));
+    await slice(multilevelReport.restored.deposition);
+    await edit('transform-x','90');
+    await ui.locator('#lab-private-sync').click();
+    await waitStatus('FAILED: private session closed; viewport was not changed.');
+    assert.equal(await ui.locator('#lab-private-reslice').isDisabled(),true);
+    assert.equal(await ui.locator('.gcode-layer-preview').isVisible(),false);
+    assert.equal(await ui.locator('.gcode-3d-preview').isVisible(),false);
+    assert.equal(await ui.locator('#lab-download').getAttribute('href'),null);
+    console.log('PASS: explicit multilevel Core Prepare baseline, fractional XY and Undo, independent deposition, both previews, missing/conflicting flag and overlap refusal; no G-code export');
+  }finally{await multilevelPrepare.close();}
 
   const reslicePage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
