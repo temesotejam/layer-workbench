@@ -96,9 +96,19 @@ export async function sliceSyntheticPrismEvidence(session,regions,{includePrevie
 
 // Bounded, opt-in sloped owner only; no raw G-code leaves this wrapper.
 export async function sliceSyntheticSlopedEvidence(session,groups,{includePreview=false}={}) {
-  const {inspectSlopedInteriorDeposition}=await import('./diagnose-sloped-core-sections.mjs');
+  return sliceSyntheticConvexEvidence(session,groups,includePreview,false);
+}
+
+// Probe-only bounded multilevel owner; retain the separate extent oracle.
+export async function sliceSyntheticMultiLevelEvidence(session,groups,{includePreview=false}={}) {
+  return sliceSyntheticConvexEvidence(session,groups,includePreview,true);
+}
+
+async function sliceSyntheticConvexEvidence(session,groups,includePreview,multilevel) {
+  const {inspectSlopedInteriorDeposition,inspectMultiLevelInteriorDeposition}=await import('./diagnose-sloped-core-sections.mjs');
+  const inspect=multilevel?inspectMultiLevelInteriorDeposition:inspectSlopedInteriorDeposition;
   const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-  const evidence={deposition:inspectSlopedInteriorDeposition(gcode,groups),gcodeBytes,
+  const evidence={deposition:inspect(gcode,groups),gcodeBytes,
     printApproved:false,nativeDesktopGcodeParity:false};
   if(!includePreview)return evidence;
   const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
