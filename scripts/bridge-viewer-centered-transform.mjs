@@ -1,7 +1,7 @@
 import {requireSyntheticPose,projectUprightPrism,deriveSourcePrism,createBoundedDirectPrismPoseWitness,boundedDirectPrismBuildLimit} from './synthetic-3mf-pose.mjs';
 import {auditNative3mfRelations} from './audit-native-3mf-relations.mjs';
 import {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups,MAX_WORLD_FACETS} from './audit-native-3mf-world-facets.mjs';
-import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip,canonicalVerifiedDirectCorePrismZip,canonicalVerifiedSlopedCoreZip,canonicalVerifiedMultiLevelCoreZip} from './preflight-3mf-zip.mjs';
+import {preflight3mfZipVerified,canonicalCoreFixtureXmlZip,canonicalVerifiedDirectCorePrismZip,canonicalVerifiedSlopedCoreZip,canonicalVerifiedMultiLevelCoreZip,canonicalVerifiedConcaveLCoreZip} from './preflight-3mf-zip.mjs';
 // Development-only pure coordinate bridge for one already identified, direct
 // Core mesh. Caller must independently verify identity, original geometry and
 // fixed viewer/native frame offset. No engine mutation, runtime wiring or
@@ -262,7 +262,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
   // Legacy slicing requires exact independently generated fixture payloads.
   // The separate direct-prism opt-in verifies canonical bytes and geometry.
   // Neither path is a general archive/profile validator.
-  let synthetic=null,prism=false,prismRegions=null,directPrism=false,threePrism=false,multiPrism=false,slopedPose=null,multilevel=false;
+  let synthetic=null,prism=false,prismRegions=null,directPrism=false,threePrism=false,multiPrism=false,slopedPose=null,multilevel=false,concaveL=false;
   if(syntheticSlice){
     const params=new URLSearchParams(loc.search);
     prism=params.get('privatePrismSlice')==='1';
@@ -271,6 +271,10 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     multiPrism=params.get('privateMultiPrismSlice')==='1';
     const sloped=params.get('privateSlopedCoreSlice')==='1';
     multilevel=params.get('privateMultiLevelCoreSlice')==='1';
+    concaveL=params.get('privateConcaveLCoreSlice')==='1';
+    // New bounded L diagnostic is probe-only; no Prepare admission.
+    if(concaveL&&(!loc.pathname.endsWith('/engine-probe.html')||sloped||multilevel||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Concave L Core owner requires separate isolated probe mode');
     // Separate isolated Prepare opt-in; preserve all archive and pose checks.
     const prepareRoute=(loc.pathname.endsWith('/')||loc.pathname.endsWith('/index.html'))&&params.get('engineLab')==='1';
     if(multilevel&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||prism||directPrism||threePrism||multiPrism))
@@ -282,17 +286,17 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     if(!(loc.pathname.endsWith('/engine-probe.html')||params.get('engineLab')==='1')||
        params.get('private3mfSlice')!=='1'||
        bytes.length>1_000_000||zip.entries!==3||groups.length>boundedDirectPrismBuildLimit({allowThreeBuilds:threePrism,allowMultiBuilds:multiPrism})||
-       ((sloped||multilevel)?groups.length!==2||groups.some(g=>g.length<8||g.length>60):directPrism?groups.some(g=>g.length<8||g.length>60):
+       (concaveL?groups.length!==2||groups.some(g=>g.length!==20):(sloped||multilevel)?groups.length!==2||groups.some(g=>g.length<8||g.length>60):directPrism?groups.some(g=>g.length<8||g.length>60):
          prism?(![8,16].includes(groups[0].length)||groups[1].length!==12):groups.some(g=>g.length!==12)))
       throw new Error('Synthetic reslice requires the isolated two-cube probe or explicit prism probe');
     // Only in the explicit browser prism path, rebuild bounded ZIP and
     // restricted model XML before checking the unchanged pinned digests.
     // Both native methods receive exact verified fixture bytes, never input XML.
-    if(sloped||multilevel){
-      const canonical=multilevel?canonicalVerifiedMultiLevelCoreZip:canonicalVerifiedSlopedCoreZip;
+    if(sloped||multilevel||concaveL){
+      const canonical=concaveL?canonicalVerifiedConcaveLCoreZip:multilevel?canonicalVerifiedMultiLevelCoreZip:canonicalVerifiedSlopedCoreZip;
       bytes=await canonical(bytes,groups,originalBuilds);
-      const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness}=await import('./diagnose-sloped-core-sections.mjs');
-      const poseWitness=multilevel?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
+      const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness}=await import('./diagnose-sloped-core-sections.mjs');
+      const poseWitness=concaveL?createBoundedConcaveLPoseWitness:multilevel?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
       slopedPose=poseWitness(groups,originalBuilds);
     }else if(directPrism){
       // Separate explicit experiment; the legacy digest gates are unchanged.
@@ -387,7 +391,7 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
         if(directPrism||slopedPose)next=structuredClone(next);
         await verify(next,expectedFacets,true);
         if(slopedPose){
-          const slice=multilevel?synthetic.sliceSyntheticMultiLevelEvidence:synthetic.sliceSyntheticSlopedEvidence;
+          const slice=concaveL?synthetic.sliceSyntheticConcaveLEvidence:multilevel?synthetic.sliceSyntheticMultiLevelEvidence:synthetic.sliceSyntheticSlopedEvidence;
           return Object.freeze(await slice(session,slopedPose(next),{includePreview}));
         }
         if(prism)return Object.freeze(await synthetic.sliceSyntheticPrismEvidence(session,prismRegions(next,true),{includePreview,allowThreeBuilds:threePrism,allowMultiBuilds:multiPrism}));
