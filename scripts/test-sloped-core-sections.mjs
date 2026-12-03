@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -117,4 +117,52 @@ export function checkSlopedCoreSections(facets) {
   assert.throws(()=>inspectSlopedInteriorDeposition(valid,[groups[0].map(f=>f.map(([x,y,z])=>[x+25,y+15,z])),groups[1]]),/Unexpected sloped interior/);
   console.log('PASS: sloped midpoint deposition controls reject gaps, stale base footprint, stale pose and overheight strokes');
   console.log('PASS: independent sloped Core triangle-plane sections at five heights, analytic areas/corners, translated and stale-footprint controls, invalid mesh refusal');
+}
+
+// Independent three-ring convex fixture: square lower cap (8 mm), wider
+// middle ring (16 mm), square upper cap (8 mm). The analytic half-width
+// is 4+2*z/3 below z=6 and 12-2*z/3 above it.
+export function checkMultiLevelConvexSections() {
+  const build=(radii)=>{
+    const rings=radii.map((r,k)=>[[-r,-r],[r,-r],[r,r],[-r,r]]
+      .map(([x,y])=>[100+x,100+y,6*k]));
+    const facets=[];
+    for(let k=0;k<rings.length-1;k++)for(let i=0;i<4;i++){
+      const j=(i+1)%4,a=rings[k],b=rings[k+1];
+      facets.push([a[i],a[j],b[j]],[a[i],b[j],b[i]]);
+    }
+    const a=rings[0],b=rings.at(-1);
+    facets.push([a[0],a[2],a[1]],[a[0],a[3],a[2]],
+      [b[0],b[1],b[2]],[b[0],b[2],b[3]]);
+    return facets;
+  };
+  const facets=build([4,8,4]);
+  assert.equal(facets.length,20);
+  const w=createMultiLevelConvexSectionWitness(facets);
+  assert.deepEqual(w.zBoundsMm,[0,12]);
+  const check=(w,z,r,cx=100,cy=100,sx=1,sy=1)=>{
+    const section=w.sectionAt(z);
+    assert.equal(section.polygon.length,4);
+    assert.ok(Math.abs(section.areaMm2-4*r*r*sx*sy)<1e-6);
+    for(const x of [-r,r])for(const y of [-r,r])
+      assert.ok(section.polygon.some(p=>Math.hypot(p[0]-cx-sx*x,p[1]-cy-sy*y)<1e-6));
+  };
+  for(const z of [0,1.5,3,5.9,6,6.1,9,10.5,12]){
+    const r=8-2*Math.abs(z-6)/3;
+    check(w,z,r);
+    const affine=createMultiLevelConvexSectionWitness(facets.map(f=>f.map(([x,y,h])=>
+      [180+0.75*(x-100),130+1.25*(y-100),0.8*h])));
+    check(affine,z*0.8,r,180,130,0.75,1.25);
+  }
+  assert.equal(w.sectionAt(-0.01),null);
+  assert.equal(w.sectionAt(12.01),null);
+  // The previously admitted two-level runtime path must remain closed.
+  const reject=fs=>assert.throws(()=>createMultiLevelConvexSectionWitness(fs),/Unsupported bounded convex section mesh/);
+  assert.throws(()=>createConvexSectionWitness(facets),/Unsupported bounded convex section mesh/);
+  reject(build([8,4,8])); // nonconvex waist
+  reject(facets.slice(1)); // open edge
+  reject([...facets,facets[0]]); // duplicate face
+  reject(facets.map(([a,b,c])=>[a,c,b])); // inward orientation
+  reject(build([4,8])); // old two-level geometry is not this experiment
+  console.log('PASS: independent multilevel convex sections at caps, middle ring and both slopes, affine analytic areas/corners, concave/open/duplicate/inward refusal and unchanged two-level gate');
 }
