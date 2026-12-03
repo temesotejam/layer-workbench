@@ -182,6 +182,15 @@ function inspectFixedLayerConvexDeposition(gcode,facetGroups,createWitness,check
 // The source facets are captured independently of the native relay. This is
 // not a ZIP admission gate or permission to slice user-provided archives.
 export function createBoundedSlopedPoseWitness(groups,builds) {
+  return createBoundedConvexPoseWitness(groups,builds,createConvexSectionWitness);
+}
+
+// Separate CI-only multilevel pose experiment; not runtime admission.
+export function createBoundedMultiLevelPoseWitness(groups,builds) {
+  return createBoundedConvexPoseWitness(groups,builds,createMultiLevelConvexSectionWitness);
+}
+
+function createBoundedConvexPoseWitness(groups,builds,createWitness) {
   const refuse=()=>{throw new Error('Unsupported bounded sloped pose');};
   const eps=1e-6;
   const matrixOk=m=>Array.isArray(m)&&m.length===16&&Array.from(m).every(Number.isFinite);
@@ -196,7 +205,7 @@ export function createBoundedSlopedPoseWitness(groups,builds) {
     const m=initial[i],a=anchor(m);
     if(!anchorOk(m)||!a.every(v=>Number.isSafeInteger(v*4))||
        !same(m,[1,0,0,0,0,1,0,0,0,0,1,0,m[12],m[13],0,1]))refuse();
-    createConvexSectionWitness(group);
+    createWitness(group);
     const local=group.map(f=>f.map(p=>sub(p,a)));
     if(local.flat().some(p=>p.some(v=>Math.abs(v)>64||!Number.isSafeInteger(v*4))))refuse();
     return local;
@@ -216,7 +225,7 @@ export function createBoundedSlopedPoseWitness(groups,builds) {
       const world=local.map(f=>f.map(([x,y,z])=>[
         a[0]+m[0]*x+m[4]*y,a[1]+m[1]*x+m[5]*y,sz*z
       ]));
-      const w=createConvexSectionWitness(world),[lo,hi]=w.zBoundsMm;
+      const w=createWitness(world),[lo,hi]=w.zBoundsMm;
       if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>eps)refuse();
       return world;
     });

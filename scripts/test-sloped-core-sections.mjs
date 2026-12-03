@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -167,6 +167,40 @@ export function checkMultiLevelConvexSections() {
   // A center-only toolpath could pass mere containment. Require the
   // independent perimeter extents on both slopes and the wider ring.
   const groups=[facets,facets.map(f=>f.map(([x,y,z])=>[x+50,y,z]))];
+  // Independent multilevel pose guard. The old gate stays strict.
+  const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  const builds=[{key:1,matrix:matrix(100,100)},{key:2,matrix:matrix(150,100)}];
+  const project=createBoundedMultiLevelPoseWitness(groups,builds);
+  assert.deepEqual(project(builds),groups);
+  assert.throws(()=>createBoundedSlopedPoseWitness(groups,builds),/Unsupported bounded convex section mesh/);
+  const changed=m=>[{...builds[0],matrix:m},builds[1]];
+  assert.deepEqual(project(changed(matrix(100.25,125.5)))[0],
+    groups[0].map(f=>f.map(([x,y,z])=>[x+0.25,y+25.5,z])));
+  const c=Math.sqrt(3)/2,s=0.5;
+  const affine=project(changed([0.75*c,0.75*s,0,0,-1.25*s,1.25*c,0,0,0,0,1.1,0,80-128,140-128,0,1]));
+  for(let i=0;i<facets.length;i++)for(let j=0;j<3;j++){
+    const [x,y,z]=facets[i][j],u=(x-100)*0.75,v=(y-100)*1.25;
+    const expected=[80+c*u-s*v,140+s*u+c*v,z*1.1];
+    affine[0][i][j].forEach((n,k)=>assert.ok(Math.abs(n-expected[k])<1e-6));
+  }
+  assert.deepEqual(affine[1],groups[1]);
+  const bad=next=>assert.throws(()=>project(next),/Unsupported bounded sloped pose/);
+  const tweak=(i,v)=>{const m=matrix(100,100);m[i]=v;return changed(m);};
+  bad(changed(matrix(150,100))); // overlap
+  bad(changed(matrix(125,100))); // AABB gap 9 mm
+  bad(changed(matrix(20,100))); // full footprint outside bed margin
+  bad(tweak(4,0.2)); // shear
+  bad(tweak(0,-1)); // reflection
+  bad(tweak(14,1)); // lifted
+  bad(tweak(10,0.81)); // off layer grid
+  bad(tweak(10,0.5)); // outside scale limits
+  bad(tweak(0,NaN));
+  bad([builds[1],builds[0]]);
+  bad([builds[0],{...builds[1],key:1}]);
+  assert.throws(()=>createBoundedMultiLevelPoseWitness(groups,changed(matrix(100.1,100))),/Unsupported bounded sloped pose/);
+  affine[0][0][0][0]=0;
+  assert.deepEqual(project(builds),groups);
+  console.log('PASS: independent multilevel pose guard accepts affine and restore; rejects overlap, clearance, bed, shear, reflection, lift, layer grid and key violations');
   const gcode=(mode='valid')=>{
     const out=['G90','M83'];
     for(let k=5;k<=60;k++){
