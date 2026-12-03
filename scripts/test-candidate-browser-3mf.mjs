@@ -173,8 +173,10 @@ try {
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';
+  const concaveRepackPath='parity-output/private-concave-repacked.3mf';
   execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--concave','--output',concavePath],{stdio:'inherit'});
   execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',concavePath,'--output',concaveFacetsPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',concavePath,'--deflate','--xml-layout','--output',concaveRepackPath],{stdio:'inherit'});
   const concaveSource=JSON.parse(await readFile(concaveFacetsPath,'utf8'));
   assert.equal(concaveSource.builds,2);
   assert.equal(concaveSource.comparedTriangles,40);
@@ -215,7 +217,7 @@ try {
   assert.throws(()=>inspectRotatedConcaveLInteriorDeposition(rotatedGood+'G0 Z6\nG0 X'+notchA[0]+' Y'+notchA[1]+'\nG1 X'+notchB[0]+' Y'+notchB[1]+' E1\n',rotatedControlGroups),/Unexpected concave interior deposition/);
   assert.throws(()=>inspectRotatedConcaveLInteriorDeposition(syntheticConcave(true,false,rotateControl),rotatedControlGroups),/Concave height or layer continuity mismatch/);
   console.log('PASS: rotated L fixed-grid deposition control and notch chord refusal; orthogonal gate unchanged');
-  const concaveReport=await page.evaluate(async ({archive,facets})=>{
+  const concaveReport=await page.evaluate(async ({archive,repacked,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
@@ -224,8 +226,8 @@ try {
     const {createConvexSectionWitness,createBoundedConcaveLPoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
-    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
-    if(bytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected concave fixture');
+    const engine=globalThis.__layerDiagnosticEngine.engine,rawBytes=new Uint8Array(archive);
+    if(rawBytes.length>1_000_000||facets.length!==40)throw new Error('Unexpected concave fixture');
     const groups=[facets.slice(0,20),facets.slice(20)];
     const sectionAreas=groups.map((g,i)=>{
       const w=createConcaveLSectionWitness(g);
@@ -243,7 +245,6 @@ try {
          partition.partition!=='separable'||partition.comparedBuilds!==2)
         throw new Error('Concave native world facets differ from independently extracted source');
     };
-    checkWorld(await engine.threeMfToStl(bytes));
     const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
     const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
     const builds=[
@@ -253,6 +254,29 @@ try {
     const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
     const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
     const projectPose=createBoundedConcaveLPoseWitness(groups,builds);
+    const {canonicalVerifiedConcaveLCoreZip,canonicalVerifiedSlopedCoreZip,canonicalVerifiedMultiLevelCoreZip}=
+      await import('/scripts/preflight-3mf-zip.mjs');
+    const bytes=await canonicalVerifiedConcaveLCoreZip(rawBytes,groups,builds);
+    const sameBytes=candidate=>bytes.length===candidate.length&&bytes.every((v,i)=>v===candidate[i]);
+    if(!sameBytes(await canonicalVerifiedConcaveLCoreZip(bytes,groups,builds))||
+       !sameBytes(await canonicalVerifiedConcaveLCoreZip(new Uint8Array(repacked),groups,builds)))
+      throw new Error('Concave canonical bytes differ after repack or repeated normalization');
+    const refuseArchive=async (candidate,g,b,verify=canonicalVerifiedConcaveLCoreZip)=>{
+      let rejected=false;
+      try{await verify(candidate,g,b);}catch{rejected=true;}
+      if(!rejected)throw new Error('Invalid concave archive witness accepted');
+    };
+    await refuseArchive(rawBytes,groups,builds,canonicalVerifiedSlopedCoreZip);
+    await refuseArchive(rawBytes,groups,builds,canonicalVerifiedMultiLevelCoreZip);
+    await refuseArchive(rawBytes,[groups[1],groups[0]],[builds[1],builds[0]]);
+    await refuseArchive(rawBytes,movedGroups,moved);
+    await refuseArchive(rawBytes.slice(0,-1),groups,builds);
+    const mutable=rawBytes.slice(),mutableGroups=structuredClone(groups),mutableBuilds=structuredClone(builds);
+    const pending=canonicalVerifiedConcaveLCoreZip(mutable,mutableGroups,mutableBuilds);
+    mutable.fill(0);mutableGroups[0][0][0][0]+=1;mutableBuilds[0].matrix[12]+=1;
+    if(!sameBytes(await pending))throw new Error('Concave archive snapshot changed during verification');
+    checkWorld(await engine.threeMfToStl(bytes));
+    console.log('PASS: isolated concave L archive canonicalization, repack equivalence, immutable ordered witness, convex gate, stale pose and truncated ZIP refusal');
     // Exact quarter-turn retains the independent orthogonal L oracle.
     const affine=[{...builds[0],matrix:[0,1.25,0,0,-0.75,0,0,0,
       0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
@@ -315,7 +339,7 @@ try {
       const restored=await witness(builds,groups,movedGroups);
       return {sectionAreas,...baseline,edited,transformed,affineRestored,obliqueTransformed,obliqueRestored,restored};
     }finally{await session.dispose();}
-  },{archive:Array.from(await readFile(concavePath)),facets:concaveSource.facets});
+  },{archive:Array.from(await readFile(concavePath)),repacked:Array.from(await readFile(concaveRepackPath)),facets:concaveSource.facets});
   assert.deepEqual(concaveReport.sectionAreas,[112,152]);
   assert.deepEqual(concaveReport.deposition.map(r=>r.layers),[56,66]);
   assert.equal(concaveReport.changed,false);

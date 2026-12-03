@@ -445,15 +445,20 @@ export async function canonicalVerifiedDirectCorePrismZip(bytes,expectedFacets,{
 // Separate CI-only sloped archive witness. Do not broaden the prism path or
 // allow the private Prepare owner to infer admission from this result.
 export async function canonicalVerifiedSlopedCoreZip(bytes,expectedGroups,expectedBuilds) {
-  return canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,false);
+  return canonicalVerifiedBoundedCoreZip(bytes,expectedGroups,expectedBuilds,'sloped');
 }
 
 // CI-only multilevel witness; no Prepare/owner admission or export permission.
 export async function canonicalVerifiedMultiLevelCoreZip(bytes,expectedGroups,expectedBuilds) {
-  return canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,true);
+  return canonicalVerifiedBoundedCoreZip(bytes,expectedGroups,expectedBuilds,'multilevel');
 }
 
-async function canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuilds,multilevel) {
+// CI-only constant-section L archive; never grants runtime or Prepare admission.
+export async function canonicalVerifiedConcaveLCoreZip(bytes,expectedGroups,expectedBuilds) {
+  return canonicalVerifiedBoundedCoreZip(bytes,expectedGroups,expectedBuilds,'concaveL');
+}
+
+async function canonicalVerifiedBoundedCoreZip(bytes,expectedGroups,expectedBuilds,mode) {
   const loc=globalThis.location,params=new URLSearchParams(loc?.search??'');
   if(globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1','[::1]'].includes(loc?.hostname)||
@@ -463,9 +468,10 @@ async function canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuild
   // Snapshot before the first await, including the bounded input archive.
   const groups=structuredClone(expectedGroups),builds=structuredClone(expectedBuilds);
   const source=new Uint8Array(bytes);
-  const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness}=
+  const {createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness}=
     await import('./diagnose-sloped-core-sections.mjs');
-  const poseWitness=multilevel?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
+  const poseWitness=mode==='concaveL'?createBoundedConcaveLPoseWitness:
+    mode==='multilevel'?createBoundedMultiLevelPoseWitness:createBoundedSlopedPoseWitness;
   poseWitness(groups,builds);
   const canonical=await canonicalCoreFixtureXmlZip(source);
   const parts=storedCoreParts(canonical);
@@ -474,15 +480,17 @@ async function canonicalVerifiedConvexCoreZip(bytes,expectedGroups,expectedBuild
     if(part.end-part.start!==literal.length)fail();
     for(let j=0;j<literal.length;j++)if(canonical[part.start+j]!==literal[j])fail();
   }
-  await auditCanonicalDirectCorePrism(canonical,parts[2],groups.flat(),2,{groups,builds,multilevel});
+  await auditCanonicalDirectCorePrism(canonical,parts[2],groups.flat(),2,{groups,builds,multilevel:mode==='multilevel',concaveL:mode==='concaveL'});
   return canonical;
 }
 
 async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,limit,sloped=null) {
   const {deriveSourcePrism}=await import('./synthetic-3mf-pose.mjs');
   const sections=sloped?await import('./diagnose-sloped-core-sections.mjs'):null;
-  const sectionWitness=sections?(sloped.multilevel?sections.createMultiLevelConvexSectionWitness:
-    sections.createConvexSectionWitness):null;
+  const sectionWitness=sloped?.concaveL?
+    (await import('./diagnose-concave-core-sections.mjs')).createConcaveLSectionWitness:
+    sections?(sloped.multilevel?sections.createMultiLevelConvexSectionWitness:
+      sections.createConvexSectionWitness):null;
   const tree=coreFixtureXmlTree(canonical,modelPart);
   const fields=node=>Object.fromEntries(node[1]);
   const children=(node,names)=>{
@@ -535,8 +543,10 @@ async function auditCanonicalDirectCorePrism(canonical,modelPart,expectedFacets,
       // two-level rule and reject constant-section subdivided prisms.
       const base=JSON.stringify(section.sectionAt(lo).polygon);
       const levels=sloped.multilevel?[...new Set(vertices.map(p=>p[2]))]:[hi];
-      if(lo!==0||hi<2||hi>20||Math.abs(hi/0.2-Math.round(hi/0.2))>1e-6||
-         !levels.some(z=>JSON.stringify(section.sectionAt(z).polygon)!==base))fail();
+      const varies=levels.some(z=>JSON.stringify(section.sectionAt(z).polygon)!==base);
+      if(lo!==0||hi<(sloped.concaveL?10:2)||hi>20||
+         Math.abs(hi/0.2-Math.round(hi/0.2))>1e-6||
+         (sloped.concaveL?varies:!varies))fail();
     }
     // The geometry oracle accepts both consistent windings; this narrower
     // witness requires outward caps and positive volume.
