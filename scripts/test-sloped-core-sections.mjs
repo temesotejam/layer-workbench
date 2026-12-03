@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -164,5 +164,34 @@ export function checkMultiLevelConvexSections() {
   reject([...facets,facets[0]]); // duplicate face
   reject(facets.map(([a,b,c])=>[a,c,b])); // inward orientation
   reject(build([4,8])); // old two-level geometry is not this experiment
+  // A center-only toolpath could pass mere containment. Require the
+  // independent perimeter extents on both slopes and the wider ring.
+  const groups=[facets,facets.map(f=>f.map(([x,y,z])=>[x+50,y,z]))];
+  const gcode=(mode='valid')=>{
+    const out=['G90','M83'];
+    for(let k=5;k<=60;k++){
+      if(mode==='gap'&&k===30)continue;
+      const z=k/5, r=8-2*Math.abs(z-0.1-6)/3-0.25;
+      for(const cx of [100,150]){
+        const h=mode==='center'?1:mode==='narrow'?Math.min(r,3.75):r;
+        const corners=[[-h,-h],[h,-h],[h,h],[-h,h],[-h,-h]];
+        out.push('G0 X'+(cx-h)+' Y'+(100-h)+' Z'+z);
+        for(const [x,y] of corners.slice(1))out.push('G1 X'+(cx+x)+' Y'+(100+y)+' E0.1');
+      }
+    }
+    return out.join('\n');
+  };
+  const evidence=inspectMultiLevelInteriorDeposition(gcode(),groups);
+  assert.deepEqual(evidence.map(r=>r.layers),[56,56]);
+  for(const region of evidence){
+    assert.equal(region.extentSamples.length,3);
+    assert.ok(region.extentSamples[1].xySpanMm[0]>region.extentSamples[0].xySpanMm[0]+4);
+    assert.ok(region.extentSamples[1].xySpanMm[0]>region.extentSamples[2].xySpanMm[0]+4);
+  }
+  for(const mode of ['center','narrow'])assert.throws(()=>inspectMultiLevelInteriorDeposition(gcode(mode),groups),/extent mismatch/);
+  assert.throws(()=>inspectMultiLevelInteriorDeposition(gcode('gap'),groups),/continuity mismatch|Missing multilevel/);
+  assert.throws(()=>inspectMultiLevelInteriorDeposition(gcode()+'\nG0 X95 Y100 Z13\nG1 X105 Y100 E0.1',groups),/Unexpected sloped interior/);
+  assert.throws(()=>inspectSlopedInteriorDeposition(gcode(),groups),/Unsupported bounded convex section mesh/);
+  console.log('PASS: multilevel deposition rejects center-only, missing wider ring, missing layer and overheight controls');
   console.log('PASS: independent multilevel convex sections at caps, middle ring and both slopes, affine analytic areas/corners, concave/open/duplicate/inward refusal and unchanged two-level gate');
 }
