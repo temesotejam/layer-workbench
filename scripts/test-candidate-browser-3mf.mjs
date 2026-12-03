@@ -182,7 +182,7 @@ try {
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated multilevel baseline test');
-    const {createMultiLevelConvexSectionWitness,createConvexSectionWitness,inspectMultiLevelInteriorDeposition}=await import('/scripts/diagnose-sloped-core-sections.mjs');
+    const {createMultiLevelConvexSectionWitness,createConvexSectionWitness,inspectMultiLevelInteriorDeposition,createBoundedMultiLevelPoseWitness,createBoundedSlopedPoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(raw);
@@ -212,6 +212,17 @@ try {
       {key:1,matrix:matrix(150,90),bounds:{min:[-8,-8,0],max:[8,8,12]}},
       {key:2,matrix:matrix(90,90),bounds:{min:[-1,-1,0],max:[17,17,14]}}
     ];
+    const projectPose=createBoundedMultiLevelPoseWitness(groups,builds);
+    let oldGuardRefused=false;
+    try{createBoundedSlopedPoseWitness(groups,builds);}
+    catch(error){oldGuardRefused=String(error.message).includes('Unsupported bounded convex section mesh');}
+    if(!oldGuardRefused)throw new Error('Two-level pose gate accepted multilevel fixture');
+    for(const m of [matrix(90,90),matrix(235,90),matrix(120,90)]){
+      let refused=false;
+      try{projectPose([{...builds[0],matrix:m},builds[1]]);}
+      catch(error){refused=String(error.message).includes('Unsupported bounded sloped pose');}
+      if(!refused)throw new Error('Invalid multilevel pose accepted');
+    }
     const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
     const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
     const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
@@ -241,7 +252,10 @@ try {
           }finally{mod._free(ptr);}
         }});
       const witness=async(next,expected,stale=null)=>{
-        for(const group of expected)createMultiLevelConvexSectionWitness(group);
+        const projected=projectPose(next);
+        if(projected.some((group,i)=>group.some((f,j)=>f.some((p,k)=>
+          p.some((v,l)=>Math.abs(v-expected[i][j][k][l])>1e-6)))))
+          throw new Error('Multilevel pose projection differs from independent affine expectation');
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -293,7 +307,7 @@ try {
   assert.deepEqual(multiAffineRestored.deposition,multiEdit.deposition);
   assert.deepEqual(multiRestored.deposition,multiBase.deposition);
   await writeFile('parity-output/private-multilevel-core-deposition.json',JSON.stringify(multilevelReport,null,2)+'\n');
-  console.log('PASS: real isolated WASM multilevel baseline, same-session fractional XY and oblique XYZ scale, two-stage restore, independent forty world facets and deposition extents, stale pose refused; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM multilevel baseline, same-session fractional XY and oblique XYZ scale, two-stage restore, independent pose guard, forty world facets and deposition extents, stale pose refused; no runtime admission or raw G-code export');
 
   const slopedReport=await page.evaluate(async ({raw,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
