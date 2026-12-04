@@ -36,6 +36,12 @@ assert.ok(machine.unsupported.includes("machine_start_gcode"),
 console.log("PASS: pinned native CR-10 Z=0.28 prime lines explained; browser startup G-code excluded");
 assert.equal(machine.settings.nozzle_diameter,"0.4");
 assert.equal(machine.settings.printable_height,"400");
+const extrudingCapKey="machine_max_acceleration_extruding";
+const capSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle")[extrudingCapKey];
+assert.equal(capSource.length,2);
+assert.deepEqual(machine.settings[extrudingCapKey],capSource);
+assert.ok(!machine.unsupported.includes(extrudingCapKey));
+console.log("PASS: pinned CR-10 extruding acceleration cap retained verbatim");
 assert.equal(process.settings.layer_height,"0.2");
 // Official v2.5.0 CR-10 0.20mm child chooses the most extensive vertical
 // shell infill mode. Without this setting solid/bridge area parity is not
