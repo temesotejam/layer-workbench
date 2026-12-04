@@ -421,3 +421,11 @@ for(const [key,expected] of Object.entries({detect_narrow_internal_solid_infill:
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 explicit narrow solid infill and external/internal thick bridge bools");
+
+ for(const [key,value] of Object.entries({bridge_angle:"0",bridge_density:"100%"})){
+   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,value]);
+   assert.equal(process.settings[key],value);
+   assert.equal(combined.process.settings[key],value);
+   assert.ok(!process.unsupported.includes(key));
+ }
+ console.log("PASS: pinned external bridge angle and density forwarded with native units");

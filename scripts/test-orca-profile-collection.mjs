@@ -1432,3 +1432,20 @@ console.log("PASS: reduce-infill-retraction inherits, overrides and preserves ab
   }
 }
 console.log("PASS: independent narrow solid infill and thick bridge inheritance");
+
+ {
+   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,bridge_angle:"45",bridge_density:"100%"}:p);
+   const child=overrides=>parent.map(p=>p.name===selection.process?{...p,...overrides}:p);
+   for(const [key,value] of Object.entries({bridge_angle:"45",bridge_density:"100%"})){
+     assert.equal(result.process.settings[key],undefined);
+     assert.equal(resolve(parent,selection).process.settings[key],value);
+   }
+   const resolved=resolve(child({bridge_angle:"0",bridge_density:"125%"}),selection).process;
+   assert.equal(resolved.settings.bridge_angle,"0");
+   assert.equal(resolved.settings.bridge_density,"125%");
+   for(const key of ["bridge_angle","bridge_density"])assert.ok(!resolved.unsupported.includes(key));
+   for(const overrides of [{bridge_angle:["45"]},{bridge_angle:"181"},{bridge_angle:"45%"},
+     {bridge_density:"100"},{bridge_density:"126%"},{bridge_density:["100%"]}])
+     assert.throws(()=>resolve(child(overrides),selection),/Invalid|outside the safe test range/);
+ }
+ console.log("PASS: independent external bridge angle and density inheritance");

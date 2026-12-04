@@ -818,3 +818,21 @@ console.log("PASS: reduce-infill-retraction native-json forwarding (mocked sessi
   }
 }
 console.log("PASS: independent narrow solid infill and thick bridge native-json forwarding (mocked session only)");
+
+ {
+   const preset={...selected,process:{settings:{...selected.process.settings,bridge_angle:"45",bridge_density:"100%"}}};
+   for(const override of [null,{bridge_angle:"0"},{bridge_density:"125%"}]){
+     const {engine,calls}=mockedEngine();
+     await sliceMultiStlWithEngine(engine,items,null,override,preset);
+     const applied=calls.find(c=>c.name==="applyProfile");
+     assert.equal(applied.format,"orca.native-json");
+     assert.equal(applied.value.bridge_angle,override?.bridge_angle??"45");
+     assert.equal(applied.value.bridge_density,override?.bridge_density??"100%");
+   }
+   for(const override of [{bridge_angle:"181"},{bridge_density:"126%"},{bridge_density:100}]){
+     const invalid=mockedEngine();
+     await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,override,preset),/Invalid|outside the safe test range/);
+     assert.equal(invalid.calls.length,0);
+   }
+ }
+ console.log("PASS: external bridge angle and density native-json forwarding (mocked session only)");
