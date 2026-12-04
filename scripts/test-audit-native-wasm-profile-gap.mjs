@@ -350,3 +350,48 @@ for(const key of ["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surfac
 }
 assert.equal(accelerationAudit("unknown_jerk","8",["8"]).families.process.unexplained_raw_value_difference_count,1);
 console.log("PASS: exact process jerk syntax hints without parity promotion");
+
+
+// Source shape only: never flatten repeated pair rows, choose a variant,
+// expose the input tokens, or upgrade the full-profile parity flags.
+{
+  const limits={
+    machine_max_speed_x:["123.456,123.456","123.456,123.456"],
+    machine_max_speed_e:["50,60","50,60"],
+    machine_max_jerk_x:["10,8","9,7"],
+    machine_max_acceleration_x:["500","500"],
+    machine_max_acceleration_y:["500,500","500"],
+    machine_max_acceleration_z:["1,2,3"],
+    machine_max_acceleration_e:["PRIVATE_LIMIT_SENTINEL"],
+    machine_max_junction_deviation:["0.01,0.02"],
+    machine_max_acceleration_travel:["500,500",,"500,500"],
+    machine_max_jerk_e:["1\n,2"],
+    machine_max_unknown:["1,2"]
+  };
+  const a=auditProfileCoverage({...full,machine:{...full.machine,...limits}},restricted);
+  const shapes=Object.fromEntries(a.families.machine.not_forwarded_machine_limit_variants.map(v=>[v.key,v.shape]));
+  assert.deepEqual(shapes,{
+    machine_max_acceleration_e:"unrecognized-shape",
+    machine_max_acceleration_travel:"unrecognized-shape",
+    machine_max_acceleration_x:"flat-numeric-vector",
+    machine_max_acceleration_y:"unrecognized-shape",
+    machine_max_acceleration_z:"unrecognized-shape",
+    machine_max_jerk_e:"unrecognized-shape",
+    machine_max_jerk_x:"nonidentical-pair-rows",
+    machine_max_junction_deviation:"repeated-pairs-distinct-slots",
+    machine_max_speed_e:"repeated-pairs-distinct-slots",
+    machine_max_speed_x:"repeated-pairs-equal-slots"
+  });
+  assert.equal(a.total_not_forwarded_count,report.total_not_forwarded_count+Object.keys(limits).length);
+  assert.equal(a.full_profile_parity_established,false);
+  assert.equal(a.print_ready,false);
+  assert.ok(!JSON.stringify(a).includes("PRIVATE_LIMIT_SENTINEL"));
+  assert.ok(!JSON.stringify(a).includes("123.456"));
+  assert.deepEqual(a.families.process.not_forwarded_machine_limit_variants,[]);
+  assert.deepEqual(a.families.filament.not_forwarded_machine_limit_variants,[]);
+  const forwarded=auditProfileCoverage({...full,machine:{...full.machine,...limits}},
+    {...restricted,machine:{settings:{...restricted.machine.settings,machine_max_speed_e:["50"]}}});
+  assert.ok(!forwarded.families.machine.not_forwarded_machine_limit_variants.some(v=>v.key==="machine_max_speed_e"));
+  assert.equal(forwarded.families.machine.unexplained_raw_value_difference_count,1);
+}
+console.log("PASS: missing machine-limit variant shapes without flattening or parity promotion");
