@@ -1415,3 +1415,20 @@ console.log("PASS: independent nullable filament lift gates, explicit zero and n
     assert.throws(()=>resolve(child(bad),selection),/Invalid native process enum/);
 }
 console.log("PASS: reduce-infill-retraction inherits, overrides and preserves absence");
+
+{
+  const keys=["detect_narrow_internal_solid_infill","thick_bridges","thick_internal_bridges"];
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...Object.fromEntries(keys.map(k=>[k,"1"]))}:p);
+  for(const key of keys){
+    const child=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+    assert.equal(result.process.settings[key],undefined);
+    assert.equal(resolve(parent,selection).process.settings[key],"1");
+    const resolved=resolve(child("0"),selection).process;
+    assert.equal(resolved.settings[key],"0");
+    assert.ok(!resolved.unsupported.includes(key));
+    for(const sibling of keys.filter(k=>k!==key))assert.equal(resolved.settings[sibling],"1");
+    for(const bad of [0,1,true,false,"true","2"," 1 ",["1"],null])
+      assert.throws(()=>resolve(child(bad),selection),/Invalid native process enum/);
+  }
+}
+console.log("PASS: independent narrow solid infill and thick bridge inheritance");
