@@ -1449,3 +1449,22 @@ console.log("PASS: independent narrow solid infill and thick bridge inheritance"
      assert.throws(()=>resolve(child(overrides),selection),/Invalid|outside the safe test range/);
  }
  console.log("PASS: independent external bridge angle and density inheritance");
+
+{
+  const values={default_acceleration:"10000",travel_acceleration:"700",initial_layer_acceleration:"500",
+    outer_wall_acceleration:"500",inner_wall_acceleration:"500",top_surface_acceleration:"500",
+    bridge_acceleration:"50%",sparse_infill_acceleration:"100%",internal_solid_infill_acceleration:"100%"};
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...values}:p);
+  const child=overrides=>parent.map(p=>p.name===selection.process?{...p,...overrides}:p);
+  const resolved=resolve(child({default_acceleration:"500",bridge_acceleration:["75%"]}),selection).process;
+  for(const [key,value] of Object.entries(values)){
+    assert.equal(result.process.settings[key],undefined);
+    assert.deepEqual(resolve(parent,selection).process.settings[key],[value]);
+    assert.deepEqual(resolved.settings[key],[key==="default_acceleration"?"500":key==="bridge_acceleration"?"75%":value]);
+    assert.ok(!resolved.unsupported.includes(key));
+  }
+  for(const invalid of [{default_acceleration:"100%"},{bridge_acceleration:["50%","75%"]},
+    {travel_acceleration:null},{sparse_infill_acceleration:"nil"}])
+    assert.throws(()=>resolve(child(invalid),selection),/Invalid|outside the safe test range/);
+}
+console.log("PASS: independent inherited acceleration units and overrides");

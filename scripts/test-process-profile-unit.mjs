@@ -466,3 +466,19 @@ console.log("PASS: independent narrow solid infill and thick bridge bools");
  assert.deepEqual(parseTestProcessOverrides({bridge_angle:"0",bridge_density:"110%"}),
    {bridge_angle:"0",bridge_density:"110%"});
  console.log("PASS: external bridge angle sentinel and explicit density units");
+
+// Preserve independent single-nozzle acceleration slots, including relative units.
+for(const key of ["default_acceleration","travel_acceleration","initial_layer_acceleration","outer_wall_acceleration","inner_wall_acceleration","top_surface_acceleration","bridge_acceleration","sparse_infill_acceleration","internal_solid_infill_acceleration"]){
+  for(const [raw,expected] of [["500",["500"]],[["1000"],["1000"]],[0,["0"]],["20000",["20000"]]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:raw})[key],expected);
+  for(const raw of [null,"nil",[],Array(1),["1","2"],[null],["nil"],[["500"]],-1,"20001","1e3",Infinity,{},true])
+    assert.throws(()=>parseTestProcessOverrides({[key]:raw}),/Invalid|outside the safe test range/);
+}
+for(const key of ["default_acceleration","travel_acceleration","initial_layer_acceleration","outer_wall_acceleration","inner_wall_acceleration","top_surface_acceleration"])
+  assert.throws(()=>parseTestProcessOverrides({[key]:"50%"}),/Invalid/);
+for(const key of ["bridge_acceleration","sparse_infill_acceleration","internal_solid_infill_acceleration"]){
+  for(const value of ["0%","50%","100%","200%"])
+    assert.deepEqual(parseTestProcessOverrides({[key]:value})[key],[value]);
+  assert.throws(()=>parseTestProcessOverrides({[key]:"200.01%"}),/outside the safe test range/);
+}
+console.log("PASS: native single-nozzle acceleration vectors and relative units");

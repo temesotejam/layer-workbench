@@ -836,3 +836,23 @@ console.log("PASS: independent narrow solid infill and thick bridge native-json 
    }
  }
  console.log("PASS: external bridge angle and density native-json forwarding (mocked session only)");
+
+{
+  const values={default_acceleration:["500"],travel_acceleration:["700"],initial_layer_acceleration:["500"],
+    outer_wall_acceleration:["500"],inner_wall_acceleration:["500"],top_surface_acceleration:["500"],
+    bridge_acceleration:["50%"],sparse_infill_acceleration:["100%"],internal_solid_infill_acceleration:["100%"]};
+  const preset={...selected,process:{settings:{...selected.process.settings,...values}}};
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{bridge_acceleration:"75%",travel_acceleration:"0"},preset);
+  const applied=calls.find(c=>c.name==="applyProfile");
+  assert.equal(applied.format,"orca.native-json");
+  for(const [key,value] of Object.entries(values))
+    assert.deepEqual(applied.value[key],key==="bridge_acceleration"?["75%"]:key==="travel_acceleration"?["0"]:value);
+  for(const override of [{default_acceleration:"100%"},{bridge_acceleration:["50%","100%"]},
+    {travel_acceleration:"20001"},{internal_solid_infill_acceleration:"nil"}]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,override,preset),/Invalid|outside the safe test range/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: native-json acceleration slots (mocked session only)");
