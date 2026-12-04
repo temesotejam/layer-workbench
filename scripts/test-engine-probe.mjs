@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
-import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration,auditOuterWallModalJerk} from './audit-wasm-acceleration-commands.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration,auditOuterWallModalJerk,auditMarlinTravelModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -140,14 +140,35 @@ try {
   // joins coFloats array elements with commas and can silently skip errors.
   // Test both actual CR-10-style pair rows and an explicitly flat vector,
   // with distinct normal/silent slots. Do not expand the public adapter yet.
-  const machineLimitReport={};
-  for(const [name,wire,expected] of [
+  const machineLimitReport={},travelLimitReport={};
+  // Positive and negative controls for the travel-specific modal witness.
+  const travelControl=(extra='')=>{
+    const lines=['G90','M83','G92 X0 Y0 Z0 E0'];
+    for(let i=0;i<3;i++){
+      lines.push('G1 Z'+((i+1)*.2).toFixed(1),'M204 T'+(i?137:100),';TYPE:Outer wall','G1 X2 E0.2');
+      for(let j=0;j<8;j++){
+        lines.push('M204 P500');
+        if(i===1&&j===0&&extra)lines.push(extra);
+        lines.push('G1 X3','G1 X2 E0.2');
+      }
+    }
+    return lines.join('\n');
+  };
+  assert.ok(auditMarlinTravelModalAcceleration(travelControl(),parseGcodeToolpaths,137,100).matches);
+  for(const extra of ['M204 T263','M204 S500','N12M204 T263','(x) M204 T263','M501','G20','SET_VELOCITY_LIMIT ACCEL=500'])
+    assert.equal(auditMarlinTravelModalAcceleration(travelControl(extra),parseGcodeToolpaths,137,100).matches,false,extra);
+  console.log('PASS: Marlin travel modal witness synthetic controls');
+  for(const [name,wire,expected,travel=false] of [
     ['pair-rows',['137,263','137,263'],137],
     ['flat-vector',['137','263','137','263'],137],
     ['silent-only-change',['137,389','137,389'],137],
     ['normal-change',['263,137','263,137'],263],
+    ['pair-rows',['137,263','137,263'],137,true],
+    ['flat-vector',['137','263','137','263'],137,true],
+    ['silent-only-change',['137,389','137,389'],137,true],
+    ['normal-change',['263,137','263,137'],263,true],
   ]){
-    const code=await page.evaluate(async ({bytes,wire})=>{
+    const code=await page.evaluate(async ({bytes,wire,travel})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine limit probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -155,22 +176,23 @@ try {
       const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_extruding:['500']},
-        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:wire}
+        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:travel?['389,389','389,389']:wire}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
-      if(JSON.stringify(config.machine_max_acceleration_extruding)!==JSON.stringify(wire))
+      if(JSON.stringify(config.machine_max_acceleration_extruding)!==JSON.stringify(travel?['389,389','389,389']:wire))
         throw new Error('Restricted cap wire changed before native init');
       const stl=new Uint8Array(bytes);
       const encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:'marlin2'}));
+        await session.init(encode({...config,gcode_flavor:'marlin2',...(travel?{machine_max_acceleration_travel:wire}:{})}));
         // Strict API 0.7 process application; keep requested acceleration
         // higher than all diagnostic machine limits except the unchanged first-layer control.
         await session.applyProfile('orca.native-json',encode({
           default_acceleration:['500'],initial_layer_acceleration:['100'],
           outer_wall_acceleration:['500'],inner_wall_acceleration:['500'],
           travel_acceleration:['500'],top_surface_acceleration:['500'],
+          ...(travel?{initial_layer_travel_acceleration:['100'],bridge_acceleration:['100%']}:{}),
         }));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -179,15 +201,21 @@ try {
         if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing diagnostic G-code asset');
         return new TextDecoder().decode(await session.getAsset(asset.id));
       } finally { await session.dispose(); }
-    },{bytes:Array.from(cube),wire});
-    const witness=auditOuterWallModalAcceleration(code,parseGcodeToolpaths,expected,100);
-    machineLimitReport[name]=witness;
+    },{bytes:Array.from(cube),wire,travel});
+    const witness=auditOuterWallModalAcceleration(code,parseGcodeToolpaths,travel?389:expected,100);
+    if(travel)travelLimitReport[name]={travel:auditMarlinTravelModalAcceleration(code,parseGcodeToolpaths,expected,100),print:witness};
+    else machineLimitReport[name]=witness;
   }
   await writeFile(parityDir+'/machine-limit-wire-witness.json',JSON.stringify(machineLimitReport,null,2)+'\n');
   console.log('WASM_MACHINE_LIMIT_WIRE_WITNESS '+JSON.stringify(machineLimitReport));
   assert.ok(Object.values(machineLimitReport).every(w=>w.matches),
     'Machine acceleration cap or normal/silent slot wire witness failed');
   console.log('PASS: raw pair-row/flat-vector machine cap and normal-mode slot response on synthetic WASM deposition');
+  await writeFile(parityDir+'/machine-travel-limit-wire-witness.json',JSON.stringify(travelLimitReport,null,2)+'\n');
+  console.log('WASM_MACHINE_TRAVEL_LIMIT_WIRE_WITNESS '+JSON.stringify(travelLimitReport));
+  assert.ok(Object.values(travelLimitReport).every(w=>w.travel.matches&&w.print.matches),
+    'Separate Marlin travel cap or independent print-control witness failed');
+  console.log('PASS: raw travel cap pair/flat wire and independent print acceleration on real WASM');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
