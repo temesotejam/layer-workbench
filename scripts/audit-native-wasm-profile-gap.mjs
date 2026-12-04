@@ -173,6 +173,7 @@ function machineLimitShape(value) {
   const pairs=value.map(v=>v.split(","));
   if(!pairs.every(p=>p.length===2&&p.every(numberToken)))return "unrecognized-shape";
   // Equality here is lexical; it is not an effective native configuration.
+  if(pairs.length===1)return "single-pair-row";
   const repeated=pairs.every(p=>p[0]===pairs[0][0]&&p[1]===pairs[0][1]);
   const distinct=pairs.some(p=>p[0]!==p[1]);
   return repeated ? (distinct?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots") :
@@ -276,6 +277,14 @@ async function main() {
        report.families[kind].not_forwarded_count<1)
       throw new Error("Pinned "+kind+" fixture lacks expected nontrivial coverage gap");
   }
+  // This CLI is deliberately pinned to the real CR-10 fixture. Verify the
+  // observed child shape without printing its values or selecting a slot.
+  const limitShapes=report.families.machine.not_forwarded_machine_limit_variants;
+  const expectedDistinct=new Set(["machine_max_acceleration_retracting","machine_max_jerk_x",
+    "machine_max_jerk_y","machine_max_speed_e"]);
+  if(limitShapes.length!==15||limitShapes.some(({key,shape})=>
+      shape!==(expectedDistinct.has(key)?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots")))
+    throw new Error("Pinned CR-10 machine-limit shape changed; review native variant handling");
   writeFileSync(reportPath,JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
   for(const kind of FAMILIES) {
     const row=report.families[kind];
