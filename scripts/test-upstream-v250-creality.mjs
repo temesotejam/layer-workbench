@@ -429,3 +429,17 @@ console.log("PASS: pinned CR-10 explicit narrow solid infill and external/intern
    assert.ok(!process.unsupported.includes(key));
  }
  console.log("PASS: pinned external bridge angle and density forwarded with native units");
+
+for(const [key,chain] of Object.entries({
+  default_acceleration:["10000","500","500"],travel_acceleration:[undefined,"700","500"],
+  initial_layer_acceleration:[undefined,"500","500"],outer_wall_acceleration:[undefined,undefined,"500"],
+  inner_wall_acceleration:[undefined,"500","500"],top_surface_acceleration:[undefined,"500","500"],
+  bridge_acceleration:[undefined,undefined,"50%"],sparse_infill_acceleration:[undefined,undefined,"100%"],
+  internal_solid_infill_acceleration:[undefined,undefined,"100%"]
+})){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chain);
+  assert.deepEqual(process.settings[key],[chain.at(-1)]);
+  assert.deepEqual(combined.process.settings[key],[chain.at(-1)]);
+  assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: nine pinned CR-10 acceleration settings preserve native nozzle slots and units");
