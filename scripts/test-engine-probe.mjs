@@ -501,6 +501,8 @@ try {
       assert.equal(check(good.replace('M204 S137','M204 P137 P500')).unknown_strokes,6);
       assert.equal(check(good.replace('M204 P500','M204 P137')).first_layer_mismatches,1);
       assert.equal(check(good.replace('M204 P137','SET_VELOCITY_LIMIT ACCEL=137')).matches,true);
+      assert.equal(check(good.replace('M204 S137','N12 M204 P500')).matches,false);
+      assert.equal(check(good.replace('M204 S137','G20\nM204 S137')).matches,false);
       assert.equal(check(first).matches,false);
       assert.equal('sourceLine' in parseGcodeToolpaths(good).layers.flatMap(l=>l.segments)[0],false);
     }
