@@ -84,14 +84,21 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
   for(const raw of code.split(/\r?\n/)){
     lineNo++;
     const line=raw.split(';',1)[0].trim().replace(/^N\d+\s+/i,'');
-    if(/^G20(?:\s|$)/i.test(line)){mm=false;modal=null;}
-    if(/^G21(?:\s|$)/i.test(line)){mm=true;modal=null;}
+    // The preview accepts leading-zero G words, compact line numbers and
+    // parenthesized comments. Detect those spellings even when the narrow
+    // command witness cannot certify them. Do not retain a stale setpoint.
+    const detected=raw.split(';',1)[0].replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+    const unit=/^G0*(20|21)(?=[A-Z\s]|$)/i.exec(detected);
+    if(unit){
+      mm=unit[1]==='21'&&/^G21\s*$/i.test(line);
+      modal=null;
+    }
     const print=/^M204\s+[PS](\d+)\s*$/i.exec(line)||
       /^SET_VELOCITY_LIMIT\s+ACCEL=(\d+)(?:\s+(?:ACCEL_TO_DECEL|MINIMUM_CRUISE_RATIO|SQUARE_CORNER_VELOCITY)=\d+(?:\.\d+)?)*\s*$/i.exec(line);
     if(print){
       const n=Number(print[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;
-    }else if((/^M204(?=\s|[A-Z]|$)/i.test(line)&&!/^M204\s+T\d+\s*$/i.test(line))||
-      (/^SET_VELOCITY_LIMIT(?=\s|$)/i.test(line)&&/(?:^|\s)ACCEL(?=\s|=|$)/i.test(line))){
+    }else if((/^M0*204(?=\s|[A-Z]|$)/i.test(detected)&&!/^M204\s+T\d+\s*$/i.test(line))||
+      (/^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)&&/(?:^|\s)ACCEL(?=\s|=|$)/i.test(detected))){
       modal=null;
     }
     while(index<strokes.length&&strokes[index].sourceLine===lineNo){
