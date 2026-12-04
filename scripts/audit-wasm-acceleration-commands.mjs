@@ -55,7 +55,15 @@ export function auditInfillModalAcceleration(code,parseToolpaths,feature,target,
   return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,feature);
 }
 
-function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarget, feature) {
+// A real arch may have conventional bridge deposition on only one Z plane.
+// Require both exact bridge roles independently in the caller.
+export function auditBridgeModalAcceleration(code,parseToolpaths,feature,target,firstLayerTarget) {
+  if(!['bridge','internal bridge'].includes(feature))
+    throw new Error('Unsupported bridge witness role');
+  return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,feature,1);
+}
+
+function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarget, feature, minLaterLayers=2) {
   if (![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
     throw new Error('Invalid role diagnostic targets');
   const parsed=parseToolpaths(code,{includeSourceLine:true});
@@ -104,9 +112,12 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
     report.unsupported_motion=(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0);
     report.before_anchor_strokes=strokes.filter(s=>firstZ!==null&&s.z2<firstZ-1e-7).length;
   }
+  if(minLaterLayers===1)
+    report.unsupported_role_strokes=all.filter(s=>s.feature===feature&&s.extrusion&&!deposition(s)).length;
   report.matches=index===strokes.length&&firstZ!==null&&
     (infill?(!report.unsupported_motion&&!report.before_anchor_strokes):report.first_layer_strokes>0)&&
-    report.later_strokes>=12&&report.later_layers>=2&&
+    report.later_strokes>=12&&report.later_layers>=minLaterLayers&&
+    !report.unsupported_role_strokes&&
     !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;
   return report;
 }

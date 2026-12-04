@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
-import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -4297,6 +4297,59 @@ try {
       'Expected new F120 on genuine tagged bridge extrusion: '+
       JSON.stringify(bridgeReport));
     console.log('PASS: tagged WASM bridge extrusion changes to F120 on actual arch geometry');
+
+
+    // Both external and internal bridge roles use the outer-wall acceleration
+    // as their percentage reference, not default acceleration (pinned GCode.cpp).
+    // Change the percentage and reference separately on the same real arch.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM204 P500\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const role=(tag,axis)=>'\n; FEATURE: '+tag+'\n'+
+        Array.from({length:12},(_,i)=>'G1 '+axis+(i%2?1:2)+' E0.1').join('\n');
+      const good=first+'\nG1 Z0.5\nM204 P200'+role('Bridge','X')+role('Internal bridge','Y');
+      const witness=(code,feature,target=200)=>auditBridgeModalAcceleration(code,parseGcodeToolpaths,feature,target,500);
+      assert.equal(witness(good,'bridge').matches,true);
+      assert.equal(witness(good,'internal bridge').matches,true);
+      assert.equal(witness(good,'bridge').later_layers,1);
+      assert.equal(witness(good,'bridge',300).matches,false);
+      assert.equal(witness(good.replace('M204 P200','M204 P200\nM204 P500'),'bridge').matches,false);
+      assert.equal(witness(good.replace('FEATURE: Internal bridge','FEATURE: Not internal bridge'),'internal bridge').matches,false);
+      assert.equal(witness(good.replace('FEATURE: Outer wall','FEATURE: Skirt'),'bridge').matches,false);
+      assert.equal(witness(good.replace('G1 Z0.5','G1 Z0.1'),'bridge').matches,false);
+      assert.equal(witness(good.replace('M204 P200','M204 P200 P300'),'bridge').matches,false);
+      assert.equal(witness(good.replace('G1 X2 E0.1','G1 X2 Z0.6 E0.1'),'bridge').matches,false);
+      assert.throws(()=>witness(good,'outer wall'));
+      const settings={...bridgeSettings,default_acceleration:'500',
+        initial_layer_acceleration:'500',inner_wall_acceleration:'500',
+        travel_acceleration:'500',top_surface_acceleration:'500',
+        outer_wall_acceleration:'400',bridge_acceleration:'50%'};
+      const cases=[
+        ['baseline',settings,200,400],
+        ['percent_changed',{...settings,bridge_acceleration:'75%'},300,400],
+        ['reference_changed',{...settings,outer_wall_acceleration:'300'},150,300],
+      ];
+      const report={};
+      const signatures={};
+      for(const [name,profile,target,outerTarget] of cases){
+        const code=await sliceRing('bridge-arch-modal-'+name+'.json',profile);
+        report[name]={expected_bridge_mm_s2:target,expected_outer_wall_mm_s2:outerTarget,
+          external:witness(code,'bridge',target),internal:witness(code,'internal bridge',target),
+          outer:auditOuterWallModalAcceleration(code,parseGcodeToolpaths,outerTarget,500)};
+        signatures[name]=parseGcodeToolpaths(code).layers.flatMap(l=>l.segments)
+          .filter(s=>['bridge','internal bridge'].includes(s.feature)&&s.extrusion&&
+            s.sourceMotion==='G1'&&s.commandedPositiveEMm>0)
+          .map(s=>[s.feature,s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm]);
+      }
+      report.bridge_deposition_sequence_preserved=
+        ['percent_changed','reference_changed'].every(name=>
+          JSON.stringify(signatures[name])===JSON.stringify(signatures.baseline));
+      await writeFile(parityDir+'/relative-bridge-acceleration-modal.json',JSON.stringify(report,null,2)+'\n');
+      assert.ok(cases.every(([name])=>report[name].external.matches&&report[name].internal.matches&&report[name].outer.matches),
+        'Relative bridge modal acceleration mismatch: '+JSON.stringify(report));
+      assert.ok(report.bridge_deposition_sequence_preserved,
+        'Acceleration-only bridge probe must retain tagged deposition sequence');
+      console.log('PASS: actual WASM relative bridge role modal command witness: '+JSON.stringify(report));
+    }
 
     // Native bridge_flow independently scales extrusion, NOT bridge F.
     // Use the exact same unsupported-roof arch, speeds and process options.
