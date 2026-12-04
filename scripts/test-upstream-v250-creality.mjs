@@ -413,3 +413,11 @@ assert.equal(process.settings[reduceInfillRetractionKey],"1");
 assert.equal(combined.process.settings[reduceInfillRetractionKey],"1");
 assert.ok(!process.unsupported.includes(reduceInfillRetractionKey));
 console.log("PASS: pinned CR-10 reduce-infill-retraction inheritance and forwarding");
+
+for(const [key,expected] of Object.entries({detect_narrow_internal_solid_infill:"1",thick_bridges:"0",thick_internal_bridges:"1"})){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,expected]);
+  assert.equal(process.settings[key],expected);
+  assert.equal(combined.process.settings[key],expected);
+  assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 explicit narrow solid infill and external/internal thick bridge bools");
