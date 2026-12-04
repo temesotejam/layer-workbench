@@ -453,3 +453,16 @@ for(const key of ["detect_narrow_internal_solid_infill","thick_bridges","thick_i
 assert.deepEqual(parseTestProcessOverrides({detect_narrow_internal_solid_infill:"1",thick_bridges:"0",thick_internal_bridges:"1"}),
   {detect_narrow_internal_solid_infill:"1",thick_bridges:"0",thick_internal_bridges:"1"});
 console.log("PASS: independent narrow solid infill and thick bridge bools");
+
+ // External bridge angle and density have independent native scalar units.
+ for(const value of ["0","45.5","180"])
+   assert.equal(parseTestProcessOverrides({bridge_angle:value}).bridge_angle,value);
+ for(const value of ["10%","100%","125%","99.5%"])
+   assert.equal(parseTestProcessOverrides({bridge_density:value}).bridge_density,value);
+ for(const bad of [-1,180.01,"45%","auto",["45"],null,NaN,Infinity])
+   assert.throws(()=>parseTestProcessOverrides({bridge_angle:bad}),/Invalid|outside the safe test range/);
+ for(const bad of ["9.99%","125.01%","100",100,["100%"],null,"100% G28"])
+   assert.throws(()=>parseTestProcessOverrides({bridge_density:bad}),/Invalid|outside the safe test range/);
+ assert.deepEqual(parseTestProcessOverrides({bridge_angle:"0",bridge_density:"110%"}),
+   {bridge_angle:"0",bridge_density:"110%"});
+ console.log("PASS: external bridge angle sentinel and explicit density units");

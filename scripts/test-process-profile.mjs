@@ -45,6 +45,10 @@ const LIMITS = {
   // Pinned native coPercent, relative to inner_wall_line_width (not mm).
   // The localhost adapter accepts only explicit percentages from 0 to 100.
   infill_wall_overlap: [0,100],
+  // Pinned v2.5.0 external bridge: 0 = automatic, 180 = zero absolute angle.
+  bridge_angle: [0,180],
+  // Native coPercent: preserve explicit %, including values above 100.
+  bridge_density: [10,125],
   // Native coFloat area in mm², not density or a percentage. Local cap only.
   minimum_sparse_infill_area: [0,10000],
   // Native coFloatOrPercent, relative to sparse_infill_line_width.
@@ -178,7 +182,7 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
-    if (key === "infill_wall_overlap") {
+    if (key === "infill_wall_overlap" || key === "bridge_density") {
       const percent = typeof raw === "string" && /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
       if (!percent) throw new Error("Invalid percentage for " + key);
       const ratio = Number(percent[1]);
