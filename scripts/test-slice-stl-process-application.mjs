@@ -796,3 +796,25 @@ console.log("PASS: independent nullable filament lift gates reach native init");
   }
 }
 console.log("PASS: reduce-infill-retraction native-json forwarding (mocked session only)");
+
+{
+  const keys=["detect_narrow_internal_solid_infill","thick_bridges","thick_internal_bridges"];
+  const preset={...selected,process:{settings:{...selected.process.settings,...Object.fromEntries(keys.map(k=>[k,"1"]))}}};
+  for(const key of keys){
+    assert.equal(resolveRestrictedProcessSettings(null,selected)[key],undefined);
+    for(const override of [null,{[key]:"0"}]){
+      const {engine,calls}=mockedEngine();
+      await sliceMultiStlWithEngine(engine,items,null,override,preset);
+      const applied=calls.find(c=>c.name==="applyProfile");
+      assert.equal(applied.format,"orca.native-json");
+      assert.equal(applied.value[key],override?.[key]??"1");
+      for(const sibling of keys.filter(k=>k!==key))assert.equal(applied.value[sibling],"1");
+    }
+    for(const bad of [true,1,["1"],"2",null]){
+      const invalid=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[key]:bad},preset),/native enum/);
+      assert.equal(invalid.calls.length,0);
+    }
+  }
+}
+console.log("PASS: independent narrow solid infill and thick bridge native-json forwarding (mocked session only)");
