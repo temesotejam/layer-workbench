@@ -332,3 +332,21 @@ assert.equal(hookReport.full_profile_parity_established,false);
 assert.equal(hookReport.print_ready,false);
 assert.deepEqual(all.families.machine.not_forwarded_custom_gcode_hooks,[]);
 console.log("PASS: native/restricted key coverage and conservative value-shape classification, never parity");
+
+for(const key of ["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk","initial_layer_travel_jerk"]){
+  const valid=[["8.00",["8"]],[0,["0"]],["100",["100"]]];
+  if(key==="initial_layer_travel_jerk")valid.push(["50.0%",["50%"]],["200%",["200%"]]);
+  for(const [native,forwarded] of valid){
+    const a=accelerationAudit(key,native,forwarded);
+    assert.equal(a.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,
+      "single-process-jerk-scalar-to-nozzle-vector");
+    assert.equal(a.families.process.unexplained_raw_value_difference_count,0);
+    assert.equal(a.full_profile_parity_established,false);
+  }
+  const invalid=[["8",["9"]],["8",[8]],["8",["8","8"]],["8",["8.0"]],["101",["101"]],["nil",["0"]],["8\n",["8"]],["50%",["50"]],["201%",["201%"]]];
+  if(key!=="initial_layer_travel_jerk")invalid.push(["50%",["50%"]]);
+  for(const [native,forwarded] of invalid)
+    assert.equal(accelerationAudit(key,native,forwarded).families.process.unexplained_raw_value_difference_count,1);
+}
+assert.equal(accelerationAudit("unknown_jerk","8",["8"]).families.process.unexplained_raw_value_difference_count,1);
+console.log("PASS: exact process jerk syntax hints without parity promotion");

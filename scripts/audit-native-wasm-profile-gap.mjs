@@ -130,6 +130,20 @@ function rawRepresentationHint(kind,key,native,restricted) {
       }
     }
   }
+  // Independent exact process jerk syntax only; not firmware equivalence.
+  if(kind==="process" && Array.isArray(restricted) && restricted.length===1 &&
+      Object.hasOwn(restricted,0) && typeof restricted[0]==="string"){
+    const absolute=["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk"].includes(key);
+    const relative=key==="initial_layer_travel_jerk";
+    if((absolute||relative) && (typeof native==="string"||typeof native==="number")){
+      const match=/^(\d+(?:\.\d+)?)(%?)$/.exec(String(native));
+      if(match && match[0]===String(native) && (!match[2]||relative)){
+        const n=Number(match[1]);
+        if(Number.isFinite(n) && n<=(match[2]?200:100) && restricted[0]===String(n)+match[2])
+          return "single-process-jerk-scalar-to-nozzle-vector";
+      }
+    }
+  }
   // Pinned top surface flow is a nullable coFloats option, serialized as
   // one scalar token in the CR-10 preset. The restricted parser emits a
   // one-slot string array; only the explicit positive local range is covered.

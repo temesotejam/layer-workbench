@@ -482,3 +482,14 @@ for(const key of ["bridge_acceleration","sparse_infill_acceleration","internal_s
   assert.throws(()=>parseTestProcessOverrides({[key]:"200.01%"}),/outside the safe test range/);
 }
 console.log("PASS: native single-nozzle acceleration vectors and relative units");
+
+for(const key of ["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk","initial_layer_travel_jerk"]){
+  for(const [raw,expected] of [["8.00",["8"]],[["12.5"],["12.5"]],[0,["0"]],["100",["100"]]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:raw})[key],expected);
+  for(const raw of [null,"nil",[],Array(1),["8","9"],[null],["nil"],[["8"]],-1,"100.01","1e1","8\n",Infinity,{},true])
+    assert.throws(()=>parseTestProcessOverrides({[key]:raw}),/Invalid|outside the safe test range/);
+  if(key!=="initial_layer_travel_jerk")assert.throws(()=>parseTestProcessOverrides({[key]:"50%"}),/Invalid/);
+}
+for(const v of ["0%","50%","200%"])assert.deepEqual(parseTestProcessOverrides({initial_layer_travel_jerk:v})["initial_layer_travel_jerk"],[v]);
+assert.throws(()=>parseTestProcessOverrides({initial_layer_travel_jerk:"200.01%"}),/outside the safe test range/);
+console.log("PASS: eight bounded process jerk vectors and relative first-layer travel units");

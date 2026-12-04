@@ -132,6 +132,26 @@ function parseAcceleration(key, input) {
     throw new Error("Setting " + key + " is outside the safe test range.");
   return [String(n) + (percent ? "%" : "")];
 }
+// Pinned nullable process jerk vectors (mm/s, not acceleration).
+const ABS_JERK = new Set(["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk"]);
+const REL_JERK = "initial_layer_travel_jerk";
+export function isTestJerkKey(key) { return ABS_JERK.has(key) || key === REL_JERK; }
+function parseJerk(key,input) {
+  if (Array.isArray(input) && (input.length !== 1 || !Object.hasOwn(input,0)))
+    throw new Error("Invalid single-slot jerk vector for " + key);
+  const raw=Array.isArray(input)?input[0]:input;
+  if (typeof raw !== "string" && typeof raw !== "number")
+    throw new Error("Invalid jerk for " + key);
+  const token=String(raw);
+  const match=/^(\d+(?:\.\d+)?)(%?)$/.exec(token);
+  if (!match || match[0]!==token || (match[2] && key!==REL_JERK))
+    throw new Error("Invalid jerk unit or value for " + key);
+  const n=Number(match[1]);
+  // Local diagnostic ceilings only, not printer capability.
+  if (!Number.isFinite(n) || n>(match[2]?200:100))
+    throw new Error("Setting " + key + " is outside the safe test range.");
+  return [String(n)+match[2]];
+}
 const INTEGERS = new Set(["wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
@@ -183,12 +203,16 @@ export function parseTestProcessOverrides(input) {
     throw new Error("Expected a flat process override JSON object.");
   const entries = Object.entries(input);
   if (!entries.length) throw new Error("No process overrides provided.");
-  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size)
+  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1)
     throw new Error("Too many override settings.");
   const clean = {};
   for(const [key,inputValue] of entries) {
     if (isTestAccelerationKey(key)) {
       clean[key] = parseAcceleration(key,inputValue);
+      continue;
+    }
+    if (isTestJerkKey(key)) {
+      clean[key] = parseJerk(key,inputValue);
       continue;
     }
     let raw=inputValue;
