@@ -378,7 +378,7 @@ console.log("PASS: exact process jerk syntax hints without parity promotion");
     machine_max_acceleration_z:"unrecognized-shape",
     machine_max_jerk_e:"unrecognized-shape",
     machine_max_jerk_x:"nonidentical-pair-rows",
-    machine_max_junction_deviation:"repeated-pairs-distinct-slots",
+    machine_max_junction_deviation:"single-pair-row",
     machine_max_speed_e:"repeated-pairs-distinct-slots",
     machine_max_speed_x:"repeated-pairs-equal-slots"
   });
