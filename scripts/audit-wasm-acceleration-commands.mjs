@@ -156,3 +156,59 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
     !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;
   return report;
 }
+
+
+// Marlin 2 separate travel acceleration witness. Only certify linear planar
+// XY travel bracketed by real deposition and on deposited planes. Startup,
+// shutdown, Z-hop, and E-only motions are not travel evidence.
+export function auditMarlinTravelModalAcceleration(code,parseToolpaths,target,firstLayerTarget) {
+  if(![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
+    throw new Error('Invalid travel diagnostic targets');
+  const parsed=parseToolpaths(code,{includeSourceLine:true});
+  const all=parsed.layers.flatMap(l=>l.segments);
+  const planar=s=>Math.abs(s.z2-s.z1)<1e-7&&Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4;
+  const deposition=all.filter(s=>s.extrusion&&s.sourceMotion==='G1'&&s.commandedPositiveEMm>0&&planar(s))
+    .sort((a,b)=>a.sourceLine-b.sourceLine);
+  const firstZ=deposition.length?deposition.reduce((z,s)=>Math.min(z,s.z2),Infinity):null;
+  const planes=new Set(deposition.map(s=>s.z2.toFixed(6)));
+  const candidates=deposition.length?all.filter(s=>!s.extrusion&&planar(s)&&
+    s.sourceLine>deposition[0].sourceLine&&s.sourceLine<deposition.at(-1).sourceLine&&planes.has(s.z2.toFixed(6))):[];
+  const strokes=candidates.filter(s=>['G0','G1'].includes(s.sourceMotion)).sort((a,b)=>a.sourceLine-b.sourceLine);
+  if([...deposition,...candidates].some(s=>!Number.isSafeInteger(s.sourceLine)||s.sourceLine<1))
+    throw new Error('Missing travel source-line provenance');
+  const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,first_layer_mismatches:0,
+    later_mismatches:0,unknown_strokes:0,later_layers:0,unsupported_motion:(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0),
+    unsupported_travel_strokes:candidates.length-strokes.length,matches:false,
+    physical_acceleration_verified:false,native_parity_verified:false};
+  const layers=new Set();
+  let modal=null,mm=true,index=0,lineNo=0;
+  for(const raw of code.split(/\r?\n/)){
+    lineNo++;
+    const line=raw.split(';',1)[0].trim().replace(/^N\d+\s+/i,'');
+    const detected=raw.split(';',1)[0].replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+    const unit=/^G0*(20|21)(?=[A-Z\s]|$)/i.exec(detected);
+    if(unit){mm=unit[1]==='21'&&/^G21\s*$/i.test(line);modal=null;}
+    const travel=/^M204\s+T(\d+)\s*$/i.exec(line);
+    if(travel){
+      const n=Number(travel[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;
+    }else if((/^M0*204(?=[A-Z\s]|$)/i.test(detected)&&!/^M204\s+P\d+\s*$/i.test(line))||
+      /^M0*(501|502)(?=[A-Z\s]|$)/i.test(detected)||
+      /^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)){
+      modal=null;
+    }
+    while(index<strokes.length&&strokes[index].sourceLine===lineNo){
+      const s=strokes[index++],first=Math.abs(s.z2-firstZ)<1e-7;
+      if(first)report.first_layer_strokes++;
+      else{report.later_strokes++;layers.add(s.z2.toFixed(6));}
+      if(modal===null)report.unknown_strokes++;
+      if(modal!==(first?firstLayerTarget:target)){
+        if(first)report.first_layer_mismatches++;else report.later_mismatches++;
+      }
+    }
+  }
+  report.later_layers=layers.size;
+  report.matches=index===strokes.length&&firstZ!==null&&report.first_layer_strokes>0&&
+    report.later_strokes>=12&&report.later_layers>=2&&!report.unsupported_motion&&
+    !report.unsupported_travel_strokes&&!report.unknown_strokes&&!report.first_layer_mismatches&&!report.later_mismatches;
+  return report;
+}
