@@ -525,6 +525,23 @@ try {
       }
       console.log('PASS: modal acceleration witnesses reject partially omitted role deposition');
     }
+    // Unit/control words must not hide behind spellings accepted by the
+    // preview parser, or leave the prior acceleration silently certified.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM204 P500\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const later=(z,cmd)=>'\nG1 Z'+z+'\nM204 P137\n'+cmd+'\n; FEATURE: Outer wall\n'+
+        Array.from({length:6},(_,i)=>'G1 X'+(i%2?1:2)+' E0.1').join('\n');
+      const check=code=>auditOuterWallModalAcceleration(code,parseGcodeToolpaths,137,500);
+      for(const cmd of ['G020','N12G20','(units) G20','G20X0',
+        'N12M204 P500','(change) M204 P500','M0204 P500',
+        '(change) SET_VELOCITY_LIMIT ACCEL=500']){
+        assert.equal(check(first+later(0.5,'')+later(0.8,cmd)).matches,false,cmd);
+      }
+      for(const cmd of ['','; G20','(G20)','M204 T999','G20\nG21\nM204 P137']){
+        assert.equal(check(first+later(0.5,'')+later(0.8,cmd)).matches,true,cmd);
+      }
+      console.log('PASS: modal acceleration refuses ambiguous control spellings');
+    }
     // Independently witness executable acceleration commands, not profile text/hash.
     // These two slices differ ONLY in outer_wall_acceleration. Low distinct
     // targets avoid common machine ceilings; a real clamp or unsupported wire
