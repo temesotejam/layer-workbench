@@ -442,3 +442,14 @@ for(const token of ["0","1"])
 for(const bad of [0,1,true,false,"true","false","2","1%"," 1 ",["1"],null,"1 G28"])
   assert.throws(()=>parseTestProcessOverrides({reduce_infill_retraction:bad}),/native enum/);
 console.log("PASS: exact native reduce-infill-retraction bool only");
+
+// Three independent pinned native coBool settings, not aliases or vectors.
+for(const key of ["detect_narrow_internal_solid_infill","thick_bridges","thick_internal_bridges"]){
+  for(const token of ["0","1"])
+    assert.deepEqual(parseTestProcessOverrides({[key]:token}),{[key]:token});
+  for(const bad of [0,1,true,false,"true","false","2","1%"," 1 ",["1"],null,"1 G28"])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/native enum/);
+}
+assert.deepEqual(parseTestProcessOverrides({detect_narrow_internal_solid_infill:"1",thick_bridges:"0",thick_internal_bridges:"1"}),
+  {detect_narrow_internal_solid_infill:"1",thick_bridges:"0",thick_internal_bridges:"1"});
+console.log("PASS: independent narrow solid infill and thick bridge bools");
