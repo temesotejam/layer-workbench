@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
-import {auditAccelerationCommandPair,countPrintAccelerationCommands} from './audit-wasm-acceleration-commands.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -487,6 +487,23 @@ try {
         assert.equal(auditAccelerationCommandPair(a,bad,137,263).matches,false);
       assert.deepEqual(countPrintAccelerationCommands('M204 P137junk\nM204 P137 P263\nM201 X137 Y137\nM204 S0\nSET_VELOCITY_LIMIT ACCEL_TO_DECEL=137'),{});
     }
+    // Source-line modal controls: the same command counts are insufficient
+    // when the commands are overwritten before the tagged deposition.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM204 P500\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const later=(z,cmd)=>'\nG1 Z'+z+'\n'+cmd+'\nM204 T999\n; FEATURE: Outer wall\n'+
+        Array.from({length:6},(_,i)=>'G1 X'+(i%2?1:2)+' E0.1').join('\n');
+      const good=first+later(0.5,'M204 P137')+later(0.8,'M204 S137');
+      const check=code=>auditOuterWallModalAcceleration(code,parseGcodeToolpaths,137,500);
+      assert.equal(check(good).matches,true);
+      assert.equal(check(good.replace('M204 P137','M204 P137\nM204 P500')).matches,false);
+      assert.equal(check(good.replace('M204 S137','; M204 S137\nM204 P500')).matches,false);
+      assert.equal(check(good.replace('M204 S137','M204 P137 P500')).unknown_strokes,6);
+      assert.equal(check(good.replace('M204 P500','M204 P137')).first_layer_mismatches,1);
+      assert.equal(check(good.replace('M204 P137','SET_VELOCITY_LIMIT ACCEL=137')).matches,true);
+      assert.equal(check(first).matches,false);
+      assert.equal('sourceLine' in parseGcodeToolpaths(good).layers.flatMap(l=>l.segments)[0],false);
+    }
     // Independently witness executable acceleration commands, not profile text/hash.
     // These two slices differ ONLY in outer_wall_acceleration. Low distinct
     // targets avoid common machine ceilings; a real clamp or unsupported wire
@@ -509,6 +526,12 @@ try {
       assert.ok(report.baseline_outer_strokes>=12&&report.changed_outer_strokes>=12,
         'Need genuine tagged outer-wall XY deposition in both acceleration probes');
       assert.ok(report.matches,'Outer-wall setting must alter repeated executable acceleration words: '+JSON.stringify(report));
+      const modal={baseline:auditOuterWallModalAcceleration(before,parseGcodeToolpaths,137,500),
+        changed:auditOuterWallModalAcceleration(after,parseGcodeToolpaths,263,500)};
+      await writeFile(parityDir+'/outer-wall-acceleration-modal.json',JSON.stringify(modal,null,2)+'\n');
+      assert.ok(modal.baseline.matches&&modal.changed.matches,
+        'Outer-wall deposition modal acceleration mismatch: '+JSON.stringify(modal));
+      console.log('PASS: actual WASM tagged outer-wall modal command witness: '+JSON.stringify(modal));
       console.log('PASS: actual WASM acceleration-command response (not role-modal, native or physical parity): '+JSON.stringify(report));
     }
     const sparseBaselineGcode=await sliceSparseInfill(
