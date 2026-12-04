@@ -134,6 +134,8 @@ const ENUMS = Object.freeze({
   // Never infer "1" from a manufacturer profile or deploy this test path on Pages.
   enable_support: new Set(["0","1"]),
   role_based_wipe_speed: new Set(["0","1"]),
+  // Pinned coBool: skip retraction for eligible internal infill travel only.
+  reduce_infill_retraction: new Set(["0","1"]),
   // Native coBool: combine sparse infill layers, not a layer count.
   infill_combination: new Set(["0","1"]),
   // Native coBool; the classic perimeter generator can add thin-wall paths.

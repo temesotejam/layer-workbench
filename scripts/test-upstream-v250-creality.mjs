@@ -406,3 +406,10 @@ for(const [key,expected] of Object.entries({wipe_speed:"80%",role_based_wipe_spe
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 scalar wipe speed and role-based switch");
+
+const reduceInfillRetractionKey="reduce_infill_retraction";
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[reduceInfillRetractionKey]),["0","1","1"]);
+assert.equal(process.settings[reduceInfillRetractionKey],"1");
+assert.equal(combined.process.settings[reduceInfillRetractionKey],"1");
+assert.ok(!process.unsupported.includes(reduceInfillRetractionKey));
+console.log("PASS: pinned CR-10 reduce-infill-retraction inheritance and forwarding");

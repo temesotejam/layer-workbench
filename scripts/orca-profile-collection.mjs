@@ -126,6 +126,8 @@ const PROCESS_ENUMS=Object.freeze({
   seam_position:new Set(["nearest","aligned","aligned_back","back","random"]),
   enable_arc_fitting:new Set(["disabled","enabled","sparse_infill"]),
   role_based_wipe_speed:new Set(["0","1"]),
+  // Source-pinned CR-10 inherits 0 -> 1 -> 1; exact scalar bool only.
+  reduce_infill_retraction:new Set(["0","1"]),
   // Pinned native wall-order enum; preserve exact serialized tokens.
   wall_sequence:new Set(["inner wall/outer wall","outer wall/inner wall","inner-outer-inner wall"]),
   gap_fill_target:new Set(["everywhere","topbottom","nowhere"]),

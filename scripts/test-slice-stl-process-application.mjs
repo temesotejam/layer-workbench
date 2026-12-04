@@ -778,3 +778,21 @@ console.log("PASS: machine and nullable filament restart compensation reach nati
   }
 }
 console.log("PASS: independent nullable filament lift gates reach native init");
+
+{
+  const key="reduce_infill_retraction";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"1"}}};
+  for(const override of [null,{[key]:"0"}]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],override?.[key]??"1");
+  }
+  for(const bad of [true,1,["1"],"2",null]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[key]:bad},preset),/native enum/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: reduce-infill-retraction native-json forwarding (mocked session only)");
