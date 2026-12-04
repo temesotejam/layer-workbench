@@ -279,7 +279,8 @@ async function main() {
   }
   // This CLI is deliberately pinned to the real CR-10 fixture. Verify the
   // observed child shape without printing its values or selecting a slot.
-  const limitShapes=report.families.machine.not_forwarded_machine_limit_variants;
+  const limitShapes=Object.keys(native.output.machine).filter(k=>MACHINE_LIMIT_VARIANTS.has(k))
+    .map(key=>({key,shape:machineLimitShape(native.output.machine[key])}));
   const expectedDistinct=new Set(["machine_max_acceleration_retracting","machine_max_jerk_x",
     "machine_max_jerk_y","machine_max_speed_e"]);
   if(limitShapes.length!==15||limitShapes.some(({key,shape})=>
