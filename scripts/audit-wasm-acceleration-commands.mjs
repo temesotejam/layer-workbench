@@ -53,7 +53,7 @@ export function auditOuterWallModalAcceleration(code, parseToolpaths, target, fi
     Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4).sort((a,b)=>a.sourceLine-b.sourceLine);
   if(strokes.some(s=>!Number.isSafeInteger(s.sourceLine)||s.sourceLine<1))
     throw new Error('Missing source-line provenance');
-  const firstZ=strokes.length?Math.min(...strokes.map(s=>s.z2)):null;
+  const firstZ=strokes.length?strokes.reduce((min,s)=>Math.min(min,s.z2),Infinity):null;
   let modal=null,mm=true,index=0,lineNo=0;
   const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,
     first_layer_mismatches:0,later_mismatches:0,unknown_strokes:0,later_layers:0,
@@ -61,7 +61,7 @@ export function auditOuterWallModalAcceleration(code, parseToolpaths, target, fi
   const laterLayers=new Set();
   for(const raw of code.split(/\r?\n/)){
     lineNo++;
-    const line=raw.split(';',1)[0].trim();
+    const line=raw.split(';',1)[0].trim().replace(/^N\d+\s+/i,'');
     if(/^G20(?:\s|$)/i.test(line)){mm=false;modal=null;}
     if(/^G21(?:\s|$)/i.test(line)){mm=true;modal=null;}
     const print=/^M204\s+[PS](\d+)\s*$/i.exec(line)||
