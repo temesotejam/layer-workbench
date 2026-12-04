@@ -174,8 +174,10 @@ try {
   // Only CI-owned synthetic bytes reach the raw diagnostic session.
   const holePath='parity-output/private-hole-core.3mf';
   const holeFacetsPath='parity-output/private-hole-facets.json';
+  const holeRepackPath='parity-output/private-hole-repacked.3mf';
   execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--rectangular-hole','--output',holePath],{stdio:'inherit'});
   execFileSync('python3',['scripts/export_core_fixture_facets.py','--input',holePath,'--output',holeFacetsPath],{stdio:'inherit'});
+  execFileSync('python3',['scripts/make_3mf_prism_fixture.py','--repack-source',holePath,'--deflate','--xml-layout','--output',holeRepackPath],{stdio:'inherit'});
   const holeSource=JSON.parse(await readFile(holeFacetsPath,'utf8'));
   assert.equal(holeSource.builds,2);
   assert.equal(holeSource.comparedTriangles,64);
@@ -225,7 +227,7 @@ try {
     assert.throws(()=>inspectRectangularHoleWallDeposition(syntheticHole(false,mode),holeGroups),/inner edge coverage mismatch/);
   const wallSynthetic=inspectRectangularHoleWallDeposition(syntheticHole(false,'complete'),holeGroups);
   assert.deepEqual(wallSynthetic.map(r=>r.extentSamples.map(s=>s.innerEdgeCoverage)),Array.from({length:2},()=>Array.from({length:3},()=>[1,1,1,1])));
-  const holeReport=await page.evaluate(async ({archive,facets})=>{
+  const holeReport=await page.evaluate(async ({archive,repacked,facets})=>{
     if(!crossOriginIsolated||!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
@@ -234,8 +236,8 @@ try {
     const {createBoundedRectangularHolePoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
-    const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
-    if(bytes.length>1_000_000||facets.length!==64)throw new Error('Unexpected rectangular hole fixture');
+    const engine=globalThis.__layerDiagnosticEngine.engine,rawBytes=new Uint8Array(archive);
+    if(rawBytes.length>1_000_000||facets.length!==64)throw new Error('Unexpected rectangular hole fixture');
     const groups=[facets.slice(0,32),facets.slice(32)];
     const sectionAreas=groups.map(g=>createRectangularHoleSectionWitness(g).sectionAt(6).areaMm2);
     const checkWorld=(stl,expected=groups)=>{
@@ -245,7 +247,37 @@ try {
          partition.partition!=='separable'||partition.comparedBuilds!==2)
         throw new Error('Rectangular hole native world facets differ from independent source');
     };
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[20,16,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[18,20,14]}}
+    ];
+    const {canonicalVerifiedRectangularHoleCoreZip,canonicalVerifiedConcaveLCoreZip,
+      canonicalVerifiedSlopedCoreZip,canonicalVerifiedMultiLevelCoreZip}=await import('/scripts/preflight-3mf-zip.mjs');
+    const verify=canonicalVerifiedRectangularHoleCoreZip;
+    const bytes=await verify(rawBytes,groups,builds);
+    const sameBytes=candidate=>bytes.length===candidate.length&&bytes.every((v,i)=>v===candidate[i]);
+    if(!sameBytes(await verify(bytes,groups,builds))||
+       !sameBytes(await verify(new Uint8Array(repacked),groups,builds)))
+      throw new Error('Rectangular hole canonical bytes differ after repack or repeated normalization');
+    const refuseArchive=async(candidate,g,b,check=verify)=>{
+      let rejected=false;
+      try{await check(candidate,g,b);}catch{rejected=true;}
+      if(!rejected)throw new Error('Invalid rectangular hole archive witness accepted');
+    };
+    for(const old of [canonicalVerifiedConcaveLCoreZip,canonicalVerifiedSlopedCoreZip,canonicalVerifiedMultiLevelCoreZip])
+      await refuseArchive(rawBytes,groups,builds,old);
+    await refuseArchive(rawBytes,[groups[1],groups[0]],[builds[1],builds[0]]);
+    const shifted=groups.map((g,i)=>i?g:g.map(f=>f.map(([x,y,z])=>[x+1,y,z])));
+    await refuseArchive(rawBytes,shifted,[{...builds[0],matrix:matrix(151,90)},builds[1]]);
+    await refuseArchive(rawBytes,[groups[0].slice(1),groups[1]],builds);
+    await refuseArchive(rawBytes.slice(0,-1),groups,builds);
+    const mutable=rawBytes.slice(),mutableGroups=structuredClone(groups),mutableBuilds=structuredClone(builds);
+    const pending=verify(mutable,mutableGroups,mutableBuilds);
+    mutable.fill(0);mutableGroups[0][0][0][0]+=1;mutableBuilds[0].matrix[12]+=1;
+    if(!sameBytes(await pending))throw new Error('Rectangular hole archive snapshot changed during verification');
     checkWorld(await engine.threeMfToStl(bytes));
+    console.log('PASS: isolated rectangular hole archive canonicalization, repack equivalence, ordered immutable witness, old gates, stale pose and truncated ZIP refusal');
     const session=await engine.createSession();
     try{
       await session.initProfile('project.3mf',bytes);
@@ -255,11 +287,7 @@ try {
       await applySynthetic3mfTestProfile(session);
       // CI-only raw relay: no runtime admission or new Prepare flag.
       const {createPrivateViewerEditRelay}=await import('/scripts/bridge-viewer-centered-transform.mjs');
-      const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
-      const builds=[
-        {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[20,16,12]}},
-        {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[18,20,14]}}
-      ];
+
       const projectPose=createBoundedRectangularHolePoseWitness(groups,builds);
       const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
       const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
@@ -317,7 +345,7 @@ try {
       const restored=await witness(builds,groups,movedGroups);
       return {...baseline,sectionAreas,edited,transformed,affineRestored,obliqueTransformed,obliqueRestored,restored};
     }finally{await session.dispose();}
-  },{archive:Array.from(await readFile(holePath)),facets:holeSource.facets});
+  },{archive:Array.from(await readFile(holePath)),repacked:Array.from(await readFile(holeRepackPath)),facets:holeSource.facets});
   assert.deepEqual(holeReport.sectionAreas,[272,296]);
   assert.deepEqual(holeReport.deposition.map(r=>r.layers),[56,66]);
   assert.equal(holeReport.changed,false);
