@@ -273,11 +273,10 @@ export async function openPrivateViewerEditSession({engine,archive,builds,facetG
     multilevel=params.get('privateMultiLevelCoreSlice')==='1';
     concaveL=params.get('privateConcaveLCoreSlice')==='1';
     rectangularHole=params.get('privateRectangularHoleCoreSlice')==='1';
-    // The new annulus owner is probe-only, even with Prepare's engineLab flag.
-    if(rectangularHole&&(!loc.pathname.endsWith('/engine-probe.html')||sloped||multilevel||concaveL||prism||directPrism||threePrism||multiPrism))
-      throw new Error('Rectangular hole Core owner requires separate isolated probe mode');
     // Separate isolated Prepare opt-in; preserve all archive and pose checks.
     const prepareRoute=(loc.pathname.endsWith('/')||loc.pathname.endsWith('/index.html'))&&params.get('engineLab')==='1';
+    if(rectangularHole&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||multilevel||concaveL||prism||directPrism||threePrism||multiPrism))
+      throw new Error('Rectangular hole Core owner requires separate isolated probe or Prepare mode');
     if(concaveL&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||multilevel||prism||directPrism||threePrism||multiPrism))
       throw new Error('Concave L Core owner requires separate isolated probe or Prepare mode');
     if(multilevel&&(!(loc.pathname.endsWith('/engine-probe.html')||prepareRoute)||sloped||prism||directPrism||threePrism||multiPrism))
