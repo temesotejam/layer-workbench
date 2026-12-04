@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -476,6 +477,40 @@ try {
       return prepare.locator('#lab-download').evaluate(async link=>
         (await fetch(link.href)).text());
     };
+    // Negative controls for the command witness are executed by the same CI.
+    {
+      const a='M204 P137\nM204 S137 ; adjust acceleration\nM204 T263\n; M204 P263';
+      const b='SET_VELOCITY_LIMIT ACCEL=263\nSET_VELOCITY_LIMIT ACCEL=263 SQUARE_CORNER_VELOCITY=5\nM204 T137';
+      assert.equal(auditAccelerationCommandPair(a,b,137,263).matches,true);
+      for(const bad of [a,'; M204 P263\n; M204 P263','M204 T263\nM204 T263',
+        'M204 P263',b+'\nM204 P137'])
+        assert.equal(auditAccelerationCommandPair(a,bad,137,263).matches,false);
+      assert.deepEqual(countPrintAccelerationCommands('M204 P137junk\nM204 P137 P263\nM201 X137 Y137\nM204 S0\nSET_VELOCITY_LIMIT ACCEL_TO_DECEL=137'),{});
+    }
+    // Independently witness executable acceleration commands, not profile text/hash.
+    // These two slices differ ONLY in outer_wall_acceleration. Low distinct
+    // targets avoid common machine ceilings; a real clamp or unsupported wire
+    // form is a test failure, not an excuse to relax this diagnostic.
+    {
+      const settings={...sparseInfillSettings,default_acceleration:'500',
+        initial_layer_acceleration:'500',inner_wall_acceleration:'500',
+        travel_acceleration:'500',top_surface_acceleration:'500'};
+      const before=await sliceSparseInfill('test-outer-wall-acceleration-a.json',
+        {...settings,outer_wall_acceleration:'137'});
+      const after=await sliceSparseInfill('test-outer-wall-acceleration-b.json',
+        {...settings,outer_wall_acceleration:'263'});
+      const outerStrokes=code=>parseGcodeToolpaths(code).layers.flatMap(l=>l.segments)
+        .filter(s=>s.feature==='outer wall'&&s.extrusion&&s.sourceMotion==='G1'&&
+          s.commandedPositiveEMm>0&&Math.abs(s.z2-s.z1)<1e-7&&
+          Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4).length;
+      const report={...auditAccelerationCommandPair(before,after,137,263),
+        baseline_outer_strokes:outerStrokes(before),changed_outer_strokes:outerStrokes(after)};
+      await writeFile(parityDir+'/outer-wall-acceleration-commands.json',JSON.stringify(report,null,2)+'\n');
+      assert.ok(report.baseline_outer_strokes>=12&&report.changed_outer_strokes>=12,
+        'Need genuine tagged outer-wall XY deposition in both acceleration probes');
+      assert.ok(report.matches,'Outer-wall setting must alter repeated executable acceleration words: '+JSON.stringify(report));
+      console.log('PASS: actual WASM acceleration-command response (not role-modal, native or physical parity): '+JSON.stringify(report));
+    }
     const sparseBaselineGcode=await sliceSparseInfill(
       'test-sparse-infill-baseline.json',sparseInfillSettings);
     // Source-pinned v2.5.0 Creality stores crosshatch in its common preset
