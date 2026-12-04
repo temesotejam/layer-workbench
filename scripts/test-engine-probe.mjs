@@ -154,7 +154,7 @@ try {
       const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
       const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
       const machine=resolveOrcaProfileFamily([
-        {type:'machine',name:'base',machine_max_acceleration_extruding:['500']},
+        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_extruding:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:wire}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
