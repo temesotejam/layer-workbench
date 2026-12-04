@@ -873,3 +873,20 @@ console.log("PASS: native-json acceleration slots (mocked session only)");
   }
 }
 console.log("PASS: native-json jerk slots (mocked session only)");
+
+{
+  const key="machine_max_acceleration_extruding";
+  const preset=wire=>({...selected,machine:{settings:{...selected.machine.settings,[key]:wire}}});
+  for(const wire of [["137,263","137,263"],["263","137","263","137"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset(wire));
+    assert.deepEqual(calls.find(c=>c.name==="init").value[key],wire);
+    assert.equal(calls.find(c=>c.name==="applyProfile").value[key],undefined);
+  }
+  for(const wire of [null,"137,263",["137"],["137,263","263,137"],["137","263","137","389"],["0,1","0,1"],["1e3,2","1e3,2"],["20001,2","20001,2"]]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(wire)),/Invalid witnessed machine acceleration limit vector/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: restricted native init preserves witnessed machine cap tokens and rejects bypasses");
+}

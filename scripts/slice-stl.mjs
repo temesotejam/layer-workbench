@@ -1,4 +1,5 @@
 import {parseTestProcessOverrides} from "./test-process-profile.mjs";
+import {witnessedExtrudingAccelerationLimit} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -153,6 +154,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_BOUNDS[key]);
     else if (Object.hasOwn(MACHINE_INIT_VECTORS,key))
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_VECTORS[key],true);
+    else if (key==="machine_max_acceleration_extruding") {
+      const wire=witnessedExtrudingAccelerationLimit(value);
+      if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
+      machine[key]=wire;
+    }
     else if (key==="wipe"||key==="retract_when_changing_layer") {
       if(!Array.isArray(value)||value.length!==1||(value[0]!=="0"&&value[0]!=="1"))
         throw new Error("Invalid single-tool native "+(key==="wipe"?"wipe toggle":key)+" vector");

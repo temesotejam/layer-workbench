@@ -1484,3 +1484,19 @@ console.log("PASS: independent inherited acceleration units and overrides");
     assert.throws(()=>resolve(child(invalid),selection),/Invalid|outside the safe test range/);
 }
 console.log("PASS: independent inherited jerk slots and first-layer travel overrides");
+
+// Only the empirically witnessed repeated pair / flat wire representations.
+{
+  const key="machine_max_acceleration_extruding";
+  const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
+  const rows=["137,263","137,263"],flat=["263","137","263","137"];
+  assert.deepEqual(family(rows).settings[key],rows);
+  assert.deepEqual(family(["500"],rows).settings[key],rows);
+  assert.deepEqual(family(rows,flat).settings[key],flat);
+  for(const invalid of [null,[],["500"],["500","500"],["1,2","3,4"],["1","2","3","4"],["0,2","0,2"],["20001,2","20001,2"],["1%,2","1%,2"],["1,2",,"1,2"],["1,2\n","1,2\n"]]){
+    const result=family(rows,invalid);
+    assert.equal(result.settings[key],undefined);
+    assert.ok(result.unsupported.includes(key));
+  }
+  console.log("PASS: witnessed machine cap shapes, nearest-definition precedence and unsupported fallback");
+}
