@@ -159,9 +159,9 @@ try {
         await session.init(encode({...GENERIC_PLA_TEST_CONFIG,gcode_flavor:'marlin2',
           machine_max_acceleration_extruding:wire}));
         // Strict API 0.7 process application; keep requested acceleration
-        // higher than all diagnostic machine limits in every case.
+        // higher than all diagnostic machine limits except the unchanged first-layer control.
         await session.applyProfile('orca.native-json',encode({
-          default_acceleration:['500'],initial_layer_acceleration:['500'],
+          default_acceleration:['500'],initial_layer_acceleration:['100'],
           outer_wall_acceleration:['500'],inner_wall_acceleration:['500'],
           travel_acceleration:['500'],top_surface_acceleration:['500'],
         }));
@@ -173,7 +173,7 @@ try {
         return new TextDecoder().decode(await session.getAsset(asset.id));
       } finally { await session.dispose(); }
     },{bytes:Array.from(cube),wire});
-    const witness=auditOuterWallModalAcceleration(code,parseGcodeToolpaths,expected,expected);
+    const witness=auditOuterWallModalAcceleration(code,parseGcodeToolpaths,expected,100);
     machineLimitReport[name]=witness;
   }
   await writeFile(parityDir+'/machine-limit-wire-witness.json',JSON.stringify(machineLimitReport,null,2)+'\n');
