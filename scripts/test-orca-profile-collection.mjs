@@ -1468,3 +1468,19 @@ console.log("PASS: independent narrow solid infill and thick bridge inheritance"
     assert.throws(()=>resolve(child(invalid),selection),/Invalid|outside the safe test range/);
 }
 console.log("PASS: independent inherited acceleration units and overrides");
+
+{
+  const values=Object.fromEntries(["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk","initial_layer_travel_jerk"].map(k=>[k,k==="initial_layer_travel_jerk"?"100%":"8"]));
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...values}:p);
+  const child=overrides=>parent.map(p=>p.name===selection.process?{...p,...overrides}:p);
+  const resolved=resolve(child({outer_wall_jerk:["6.5"],initial_layer_travel_jerk:"50%"}),selection).process;
+  for(const [key,value] of Object.entries(values)){
+    assert.equal(result.process.settings[key],undefined);
+    assert.deepEqual(resolve(parent,selection).process.settings[key],[value]);
+    assert.deepEqual(resolved.settings[key],[key==="outer_wall_jerk"?"6.5":key==="initial_layer_travel_jerk"?"50%":value]);
+    assert.ok(!resolved.unsupported.includes(key));
+  }
+  for(const invalid of [{default_jerk:"100%"},{outer_wall_jerk:["8","9"]},{travel_jerk:null},{initial_layer_travel_jerk:"nil"}])
+    assert.throws(()=>resolve(child(invalid),selection),/Invalid|outside the safe test range/);
+}
+console.log("PASS: independent inherited jerk slots and first-layer travel overrides");

@@ -856,3 +856,20 @@ console.log("PASS: independent narrow solid infill and thick bridge native-json 
   }
 }
 console.log("PASS: native-json acceleration slots (mocked session only)");
+
+{
+  const values=Object.fromEntries(["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk","initial_layer_travel_jerk"].map(k=>[k,[k==="initial_layer_travel_jerk"?"100%":"8"]]));
+  const preset={...selected,process:{settings:{...selected.process.settings,...values}}};
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{outer_wall_jerk:"6.5",initial_layer_travel_jerk:"50%"},preset);
+  const applied=calls.find(c=>c.name==="applyProfile");
+  assert.equal(applied.format,"orca.native-json");
+  for(const [key,value] of Object.entries(values))
+    assert.deepEqual(applied.value[key],key==="outer_wall_jerk"?["6.5"]:key==="initial_layer_travel_jerk"?["50%"]:value);
+  for(const override of [{default_jerk:"100%"},{outer_wall_jerk:["8","9"]},{travel_jerk:"101"},{initial_layer_travel_jerk:"nil"}]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,override,preset),/Invalid|outside the safe test range/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: native-json jerk slots (mocked session only)");

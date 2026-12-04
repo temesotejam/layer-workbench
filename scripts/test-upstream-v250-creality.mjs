@@ -443,3 +443,14 @@ for(const [key,chain] of Object.entries({
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: nine pinned CR-10 acceleration settings preserve native nozzle slots and units");
+
+for(const key of ["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surface_jerk","infill_jerk","initial_layer_jerk","travel_jerk"]){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"8"]);
+  assert.deepEqual(process.settings[key],["8"]);
+  assert.deepEqual(combined.process.settings[key],["8"]);
+  assert.ok(!process.unsupported.includes(key));
+}
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)["initial_layer_travel_jerk"]),[undefined,undefined,undefined]);
+assert.equal(process.settings["initial_layer_travel_jerk"],undefined);
+assert.equal(combined.process.settings["initial_layer_travel_jerk"],undefined);
+console.log("PASS: seven real CR-10 jerk vectors forwarded; absent first-layer travel jerk not synthesized");

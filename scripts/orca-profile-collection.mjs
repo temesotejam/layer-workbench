@@ -1,5 +1,5 @@
 import {resolveIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
-import {parseTestProcessOverrides,isTestAccelerationKey} from "./test-process-profile.mjs";
+import {parseTestProcessOverrides,isTestAccelerationKey,isTestJerkKey} from "./test-process-profile.mjs";
 // Restricted reader for OrcaSlicer's REAL flat JSON profile record shape.
 // A vendor index references files under machine/, filament/, process/; this
 // tool accepts an explicitly selected local collection of those JSON records.
@@ -253,7 +253,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
           if(typeof token!=="string"||!MACHINE_Z_HOP_TYPES.has(token))
             throw new Error('Invalid single-tool native Z-hop type');
           settings[key]=[token];
-        }else if(type==="process" && isTestAccelerationKey(key)) {
+        }else if(type==="process" && (isTestAccelerationKey(key)||isTestJerkKey(key))) {
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
         }else if(type==="process" && (key==="infill_wall_overlap" || key==="bridge_density" || key==="bridge_angle")) {
           // Native bridge angle and percentage settings are scalars, not nozzle vectors.
