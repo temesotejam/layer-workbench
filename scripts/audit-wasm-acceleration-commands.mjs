@@ -180,29 +180,47 @@ export function auditMarlinTravelModalAcceleration(code,parseToolpaths,target,fi
     later_mismatches:0,unknown_strokes:0,later_layers:0,unsupported_motion:(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0),
     unsupported_travel_strokes:candidates.length-strokes.length,matches:false,
     physical_acceleration_verified:false,native_parity_verified:false};
+  // Bounded numeric-only evidence for failures; never export raw commands or XY.
+  report.mismatch_samples=[];
   const layers=new Set();
-  let modal=null,mm=true,index=0,lineNo=0;
+  let modal=null,mm=true,index=0,lineNo=0,depositionIndex=0,wipeActive=false,modalLine=null;
   for(const raw of code.split(/\r?\n/)){
     lineNo++;
+    if(/^;\s*WIPE_START\s*$/i.test(raw.trim()))wipeActive=true;
+    if(/^;\s*WIPE_END\s*$/i.test(raw.trim()))wipeActive=false;
     const line=raw.split(';',1)[0].trim().replace(/^N\d+\s+/i,'');
     const detected=raw.split(';',1)[0].replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
     const unit=/^G0*(20|21)(?=[A-Z\s]|$)/i.exec(detected);
-    if(unit){mm=unit[1]==='21'&&/^G21\s*$/i.test(line);modal=null;}
+    if(unit){mm=unit[1]==='21'&&/^G21\s*$/i.test(line);modal=null;modalLine=lineNo;}
     const travel=/^M204\s+T(\d+)\s*$/i.exec(line);
     if(travel){
-      const n=Number(travel[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;
+      const n=Number(travel[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;modalLine=lineNo;
     }else if((/^M0*204(?=[A-Z\s]|$)/i.test(detected)&&!/^M204\s+P\d+\s*$/i.test(line))||
       /^M0*(501|502)(?=[A-Z\s]|$)/i.test(detected)||
       /^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)){
-      modal=null;
+      modal=null;modalLine=lineNo;
     }
     while(index<strokes.length&&strokes[index].sourceLine===lineNo){
       const s=strokes[index++],first=Math.abs(s.z2-firstZ)<1e-7;
       if(first)report.first_layer_strokes++;
       else{report.later_strokes++;layers.add(s.z2.toFixed(6));}
       if(modal===null)report.unknown_strokes++;
-      if(modal!==(first?firstLayerTarget:target)){
+      const expected=first?firstLayerTarget:target;
+      if(modal!==expected){
         if(first)report.first_layer_mismatches++;else report.later_mismatches++;
+        if(report.mismatch_samples.length<16){
+          while(depositionIndex<deposition.length&&deposition[depositionIndex].sourceLine<s.sourceLine)depositionIndex++;
+          const before=deposition[depositionIndex-1],after=deposition[depositionIndex];
+          report.mismatch_samples.push({
+            source_line:s.sourceLine,modal_source_line:modalLine,
+            expected,observed:modal,first_layer:first,
+            previous_deposition_same_plane:!!before&&Math.abs(before.z2-s.z2)<1e-7,
+            next_deposition_same_plane:!!after&&Math.abs(after.z2-s.z2)<1e-7,
+            // Only a canonical spaced E word indicator, not an extrusion sign or firmware classification.
+            explicit_e_word:/\sE[+-]?(?:\d|\.)/i.test(line),
+            wipe_marker_active:wipeActive,
+          });
+        }
       }
     }
   }
