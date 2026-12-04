@@ -211,6 +211,43 @@ for(const [native,forwarded] of [["0","enabled"],["1","disabled"],["0","sparse_i
 }
 assert.equal(arcAudit("0","disabled","unrelated_enum").families.process.unexplained_raw_value_difference_count,1);
 
+// Independent source-pinned acceleration serialization checks. The raw
+// differences remain reviewable; no resolved acceleration or parity claim.
+const accelerationKeys=[
+  "default_acceleration","travel_acceleration","initial_layer_acceleration",
+  "outer_wall_acceleration","inner_wall_acceleration","top_surface_acceleration",
+  "bridge_acceleration","sparse_infill_acceleration","internal_solid_infill_acceleration"
+];
+function accelerationAudit(key,native,forwarded){
+  return auditProfileCoverage({...full,process:{...full.process,[key]:native}},
+    {...restricted,process:{settings:{...restricted.process.settings,[key]:forwarded}}});
+}
+for(const [i,key] of accelerationKeys.entries()){
+  const valid=[["0",["0"]],["500.00",["500"]],[20000,["20000"]],["0.25",["0.25"]]];
+  if(i>=6)valid.push(["0%",["0%"]],["50.0%",["50%"]],["200%",["200%"]]);
+  for(const [native,forwarded] of valid){
+    const a=accelerationAudit(key,native,forwarded);
+    assert.equal(a.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,
+      "single-process-acceleration-scalar-to-nozzle-vector");
+    assert.ok(a.families.process.raw_value_differences_requiring_review.includes(key));
+    assert.equal(a.families.process.unexplained_raw_value_difference_count,0);
+    assert.equal(a.full_profile_parity_established,false);
+    assert.equal(a.native_vs_wasm_gcode_compared,false);
+    assert.equal(a.print_ready,false);
+  }
+  const invalid=[["500",["501"]],["500",[500]],["500",["500","500"]],
+    ["500",["500.0"]],["500",[["500"]]],["500",[]],["500",null],
+    ["20001",["20001"]],["-1",["-1"]],["nil",["0"]],[null,["0"]],
+    [true,["1"]],[" 500",["500"]],["500\n",["500"]],["1e3",["1000"]],
+    [["500","500"],["500"]],["50%",["50"]],["50",["50%"]],
+    ["201%",["201%"]]];
+  if(i<6)invalid.push(["50%",["50%"]]);
+  for(const [native,forwarded] of invalid)
+    assert.equal(accelerationAudit(key,native,forwarded).families.process.unexplained_raw_value_difference_count,1);
+}
+assert.equal(accelerationAudit("unknown_acceleration","500",["500"])
+  .families.process.unexplained_raw_value_difference_count,1);
+
 // Even exact keys/values cannot certify actual native/WASM execution parity.
 const exactlyMatched={machine:{settings:{nozzle_diameter:["0.4"],printable_height:"200",machine_start_gcode:"M104 S200"}},
  process:{settings:{layer_height:"0.2",sparse_infill_density:"15%",bridge_speed:"40"}},

@@ -110,6 +110,26 @@ function rawRepresentationHint(kind,key,native,restricted) {
       typeof native === "string" && /^\d+(?:\.\d+)?%$/.test(native.trim()) &&
       numeric(restricted) && Number(native.trim().slice(0,-1)) === Number(restricted))
     return "density-percent-token-to-numeric";
+  // Pinned v2.5.0 PrintConfig.cpp: six coFloats and three
+  // coFloatsOrPercents. Independently check the exact restricted one-slot
+  // serialization, not the resolved acceleration or an arbitrary vector.
+  if(kind==="process" && Array.isArray(restricted) && restricted.length===1 &&
+      Object.hasOwn(restricted,0) && typeof restricted[0]==="string"){
+    const absolute=["default_acceleration","travel_acceleration","initial_layer_acceleration",
+      "outer_wall_acceleration","inner_wall_acceleration","top_surface_acceleration"].includes(key);
+    const relative=["bridge_acceleration","sparse_infill_acceleration",
+      "internal_solid_infill_acceleration"].includes(key);
+    if((absolute||relative) && (typeof native==="string"||typeof native==="number")){
+      const match=/^(\d+(?:\.\d+)?)(%?)$/.exec(String(native));
+      if(match && match[0]===String(native) && (!match[2]||relative)){
+        const n=Number(match[1]);
+        // Same local diagnostic bounds as the bridge; not machine limits.
+        if(Number.isFinite(n) && n<=(match[2]?200:20000) &&
+            restricted[0]===String(n)+match[2])
+          return "single-process-acceleration-scalar-to-nozzle-vector";
+      }
+    }
+  }
   // Pinned top surface flow is a nullable coFloats option, serialized as
   // one scalar token in the CR-10 preset. The restricted parser emits a
   // one-slot string array; only the explicit positive local range is covered.
