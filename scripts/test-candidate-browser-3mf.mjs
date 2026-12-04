@@ -382,6 +382,75 @@ try {
   await writeFile('parity-output/private-rectangular-hole-deposition.json',JSON.stringify(holeReport,null,2)+'\n');
   console.log('PASS: real isolated WASM rectangular through-hole baseline, fractional XY, quarter-turn nonuniform XYZ, two-stage restoration, 64 independent world facets, fixed-layer continuity, full chord hole exclusion and sampled inner-edge coverage; no runtime admission or raw G-code export');
   console.log('PASS: real isolated WASM rectangular through-hole +30 degree nonuniform XYZ, independent pose guard and facets, sampled inner-edge coverage, stale-pose refusal, fixed sibling and restoration');
+  // The raw-session report above is independent of the probe-only owner.
+  const holeOwnerReport=await page.evaluate(async ({raw,facets})=>{
+    const engine=globalThis.__layerDiagnosticEngine.engine;
+    const {openPrivateViewerEditSession}=await import('/scripts/bridge-viewer-centered-transform.mjs');
+    const groups=[facets.slice(0,32),facets.slice(32)];
+    const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+    const builds=[
+      {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[20,16,12]}},
+      {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[18,20,14]}}
+    ];
+    const input={engine,archive:new Uint8Array(raw),builds,facetGroups:groups,syntheticSlice:true};
+    const refuse=async operation=>{try{await operation();}catch{return true;}return false;};
+    const refusedOpen=()=>refuse(async()=>{const unexpected=await openPrivateViewerEditSession(input);await unexpected.close();});
+    const saved=location.href,url=new URL(saved);
+    if(!await refusedOpen())throw new Error('Default slice gate accepted rectangular hole owner');
+    try{
+      for(const flag of ['privateSlopedCoreSlice','privateMultiLevelCoreSlice','privateConcaveLCoreSlice']){
+        const old=new URL(url);old.searchParams.set(flag,'1');history.replaceState(null,'',old);
+        if(!await refusedOpen())throw new Error('Old owner accepted rectangular hole source');
+      }
+      url.searchParams.set('privateRectangularHoleCoreSlice','1');
+      for(const flag of ['privateSlopedCoreSlice','privateMultiLevelCoreSlice','privateConcaveLCoreSlice','privatePrismSlice','privateDirectPrismSlice','privateThreePrismSlice','privateMultiPrismSlice']){
+        const conflict=new URL(url);conflict.searchParams.set(flag,'1');history.replaceState(null,'',conflict);
+        if(!await refusedOpen())throw new Error('Conflicting rectangular hole owner accepted: '+flag);
+      }
+      for(const flag of ['private3mfEdit','private3mfSlice']){
+        const missing=new URL(url);missing.searchParams.delete(flag);history.replaceState(null,'',missing);
+        if(!await refusedOpen())throw new Error('Missing opt-in accepted: '+flag);
+      }
+      for(const pathname of ['/','/index.html','/unsupported.html']){
+        const other=new URL(url);other.pathname=pathname;other.searchParams.set('engineLab','1');
+        history.replaceState(null,'',other);
+        if(!await refusedOpen())throw new Error('Rectangular hole owner admitted non-probe route');
+      }
+      history.replaceState(null,'',url);
+      const owner=await openPrivateViewerEditSession(input);
+      const theta=Math.PI/6,c=Math.cos(theta),s=Math.sin(theta);
+      const oblique=[{...builds[0],matrix:[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,
+        0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+      const obliqueFacets=groups[0].map(f=>f.map(([x,y,z])=>
+        [205+(x-150)*1.25*c-(y-90)*0.75*s,135+(x-150)*1.25*s+(y-90)*0.75*c,z*1.1])).concat(groups[1]);
+      try{
+        const baseline=await owner.sliceSynthetic(builds,facets,{includePreview:true});
+        if(!baseline.preview.layers.length||!baseline.preview.extrusions||
+           'gcode' in baseline||'gcode' in baseline.preview)
+          throw new Error('Missing or unsafe rectangular hole owner preview');
+        const edited=await owner.sync(oblique,obliqueFacets);
+        const transformed=await owner.sliceSynthetic(oblique,obliqueFacets);
+        const restored=await owner.sync(builds,facets);
+        const restoredSlice=await owner.sliceSynthetic(builds,facets);
+        if(!edited.changed||!restored.changed||edited.comparedTriangles!==64||restored.comparedTriangles!==64)
+          throw new Error('Rectangular hole owner edit not committed');
+        if(!await refuse(()=>owner.sliceSynthetic(oblique,obliqueFacets))||
+           !await refuse(()=>owner.sync(builds,facets)))
+          throw new Error('Rectangular hole owner allowed implicit edit or failed to close');
+        return {baseline:baseline.evidence,transformed,restored:restoredSlice,
+          previewLayers:baseline.preview.layers.length};
+      }finally{await owner.close();}
+    }finally{history.replaceState(null,'',saved);}
+  },{raw:Array.from(await readFile(holeRepackPath)),facets:holeSource.facets});
+  for(const [key,reference] of [['baseline',null],['transformed','obliqueTransformed'],['restored','restored']]){
+    const expected=reference?holeReport[reference]:holeReport;
+    assert.deepEqual(holeOwnerReport[key].deposition,expected.deposition);
+    assert.equal(holeOwnerReport[key].printApproved,false);
+    assert.equal(holeOwnerReport[key].nativeDesktopGcodeParity,false);
+    assert.equal('gcode' in holeOwnerReport[key],false);
+  }
+  assert.ok(holeOwnerReport.previewLayers>40);
+  console.log('PASS: isolated rectangular hole owner, repacked canonical source, oblique XYZ and restore evidence, preview, old/conflicting/missing flags, non-probe route refusal and stale-session closure');
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';
