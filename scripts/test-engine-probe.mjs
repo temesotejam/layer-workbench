@@ -145,7 +145,7 @@ try {
   const travelControl=(extra='')=>{
     const lines=['G90','M83','G92 X0 Y0 Z0 E0'];
     for(let i=0;i<3;i++){
-      lines.push('G1 Z'+((i+1)*.2).toFixed(1),'M204 T'+(i?137:100),';TYPE:Outer wall','G1 X2 E0.2');
+      lines.push(';LAYER_CHANGE','G1 Z'+((i+1)*.2).toFixed(1),'M204 T'+(i?137:100),';TYPE:Outer wall','G1 X2 E0.2');
       for(let j=0;j<8;j++){
         lines.push('M204 P500');
         if(i===1&&j===0&&extra)lines.push(extra);
@@ -157,6 +157,23 @@ try {
   assert.ok(auditMarlinTravelModalAcceleration(travelControl(),parseGcodeToolpaths,137,100).matches);
   for(const extra of ['M204 T263','M204 S500','N12M204 T263','(x) M204 T263','M501','G20','SET_VELOCITY_LIMIT ACCEL=500'])
     assert.equal(auditMarlinTravelModalAcceleration(travelControl(extra),parseGcodeToolpaths,137,100).matches,false,extra);
+
+  // A first-layer hop can land exactly on a future deposition plane. It
+  // remains first-layer travel, and a wrong T setpoint must still fail.
+  const hopped=travelControl().replace('G1 X2 E0.2\nM204 P500','G1 X2 E0.2\nG1 Z0.4\nG1 X3\nG1 Z0.2\nM204 P500');
+  const hopWitness=auditMarlinTravelModalAcceleration(hopped,parseGcodeToolpaths,137,100);
+  assert.ok(hopWitness.matches);
+  assert.equal(hopWitness.off_plane_strokes,1);
+  assert.equal(hopWitness.first_layer_strokes,8);
+  assert.equal(hopWitness.on_plane_first_strokes,7);
+  assert.equal(auditMarlinTravelModalAcceleration(hopped.replace('G1 Z0.4\nG1 X3','G1 Z0.4\nM204 T137\nG1 X3'),parseGcodeToolpaths,137,100).matches,false);
+  assert.equal(auditMarlinTravelModalAcceleration(hopped.replaceAll(';LAYER_CHANGE',';unverified'),parseGcodeToolpaths,137,100).matches,false);
+  assert.equal(auditMarlinTravelModalAcceleration(hopped.replace(';LAYER_CHANGE',';LAYER_CHANGE\n;LAYER_CHANGE'),parseGcodeToolpaths,137,100).matches,false);
+  assert.equal(auditMarlinTravelModalAcceleration(hopped.replace('G1 Z0.4\nG1 X3','G1 Z0.4\nG1 X3 E0.2'),parseGcodeToolpaths,137,100).matches,false);
+  assert.ok(auditMarlinTravelModalAcceleration(hopped.replaceAll(';LAYER_CHANGE','; CHANGE_LAYER'),parseGcodeToolpaths,137,100).matches);
+  const offFuture=hopped.replace('G1 Z0.4\nG1 X3','G1 Z0.35\nG1 X3');
+  assert.equal(auditMarlinTravelModalAcceleration(offFuture,parseGcodeToolpaths,137,100).off_plane_strokes,1);
+  assert.equal(auditMarlinTravelModalAcceleration(offFuture.replace('G1 Z0.35\nG1 X3','G1 Z0.35\nM204 T137\nG1 X3'),parseGcodeToolpaths,137,100).matches,false);
   console.log('PASS: Marlin travel modal witness synthetic controls');
   for(const [name,wire,expected,travel=false] of [
     ['pair-rows',['137,263','137,263'],137],
