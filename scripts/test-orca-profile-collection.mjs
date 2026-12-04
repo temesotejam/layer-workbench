@@ -1401,3 +1401,17 @@ console.log("PASS: bounded machine and nullable filament restart compensation in
   }
 }
 console.log("PASS: independent nullable filament lift gates, explicit zero and nil");
+
+{
+  const key="reduce_infill_retraction";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"1"}:p);
+  const child=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+  assert.equal(result.process.settings[key],undefined);
+  assert.equal(resolve(parent,selection).process.settings[key],"1");
+  const resolved=resolve(child("0"),selection).process;
+  assert.equal(resolved.settings[key],"0");
+  assert.ok(!resolved.unsupported.includes(key));
+  for(const bad of [0,1,true,false,"true","2"," 1 ",["1"],null])
+    assert.throws(()=>resolve(child(bad),selection),/Invalid native process enum/);
+}
+console.log("PASS: reduce-infill-retraction inherits, overrides and preserves absence");
