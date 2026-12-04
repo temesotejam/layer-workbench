@@ -1,4 +1,4 @@
-import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness} from './diagnose-concave-core-sections.mjs';
+import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness,createRectangularHoleSectionWitness,createRotatedRectangularHoleSectionWitness} from './diagnose-concave-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 import {parseGcodeToolpaths,isPlanarLayerSegment} from './gcode-preview-parser.mjs';
 // CI-only independent section witness for small convex two-level synthetic
@@ -199,6 +199,16 @@ export function createBoundedConcaveLPoseWitness(groups,builds) {
   groups.forEach(createConcaveLSectionWitness);
   return createBoundedUprightPoseWitness(groups,builds,createRotatedConcaveLSectionWitness,
     10,'Unsupported bounded concave pose');
+}
+
+// Separate CI-only rectangular annulus guard. Do not expand archive or UI
+// admission; use strict orthogonal source topology and rotated hole topology.
+export function createBoundedRectangularHolePoseWitness(groups,builds) {
+  if(!Array.isArray(groups)||groups.length!==2||!Array.from(groups).every(Array.isArray))
+    throw new Error('Unsupported bounded rectangular hole pose');
+  groups.forEach(createRectangularHoleSectionWitness);
+  return createBoundedUprightPoseWitness(groups,builds,createRotatedRectangularHoleSectionWitness,
+    10,'Unsupported bounded rectangular hole pose');
 }
 
 function createBoundedUprightPoseWitness(groups,builds,createWitness,minHeight=2,errorMessage='Unsupported bounded sloped pose') {
