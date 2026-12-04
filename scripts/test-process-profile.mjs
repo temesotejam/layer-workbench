@@ -136,6 +136,10 @@ const ENUMS = Object.freeze({
   role_based_wipe_speed: new Set(["0","1"]),
   // Pinned coBool: skip retraction for eligible internal infill travel only.
   reduce_infill_retraction: new Set(["0","1"]),
+  // Pinned coBool controls: narrow solid infill and distinct external/internal bridge flow.
+  detect_narrow_internal_solid_infill: new Set(["0","1"]),
+  thick_bridges: new Set(["0","1"]),
+  thick_internal_bridges: new Set(["0","1"]),
   // Native coBool: combine sparse infill layers, not a layer count.
   infill_combination: new Set(["0","1"]),
   // Native coBool; the classic perimeter generator can add thin-wall paths.
