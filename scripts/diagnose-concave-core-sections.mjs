@@ -113,7 +113,7 @@ export function inspectRotatedRectangularHoleWallDeposition(gcode,facetGroups) {
 // Measure union of projected intervals from parallel deposition strokes on
 // the material side, at most 1 mm from each inner edge. Repeated passes
 // cannot inflate coverage. Require 90% on every edge at every sample.
-function innerEdgeCoverage(hole,segments) {
+function innerEdgeCoverage(hole,segments,parallelTolerance=1e-5) {
   return hole.map((a,i)=>{
     const b=hole[(i+1)%hole.length],axis=a[0]===b[0]?1:0,normal=1-axis;
     const lo=Math.min(a[axis],b[axis]),hi=Math.max(a[axis],b[axis]);
@@ -123,7 +123,7 @@ function innerEdgeCoverage(hole,segments) {
     for(const p of segments){
       const u=[p.x1,p.y1],v=[p.x2,p.y2];
       const d1=sign*(u[normal]-a[normal]),d2=sign*(v[normal]-a[normal]);
-      if(d1<0||d2<0||d1>1||d2>1||Math.abs(d1-d2)>1e-5)continue;
+      if(d1<0||d2<0||d1>1||d2>1||Math.abs(d1-d2)>parallelTolerance)continue;
       const start=Math.max(lo,Math.min(u[axis],v[axis])),end=Math.min(hi,Math.max(u[axis],v[axis]));
       if(end>start)intervals.push([start,end]);
     }
@@ -182,7 +182,7 @@ function inspectBoundedLInteriorDeposition(gcode,facetGroups,createWitness,kind=
         const hole=regions[i].sectionAt(layer.z-0.1).holes[0];
         const coverage=regions[i].localInnerEdgeCoverage?.(layer.z-0.1,sampledSegments[i])??innerEdgeCoverage(hole,sampledSegments[i]);
         if(coverage.some(v=>v<0.9-1e-8))
-          throw new Error('Rectangular hole inner edge coverage mismatch at print Z '+layer.z);
+          throw new Error('Rectangular hole inner edge coverage mismatch at print Z '+layer.z+' group '+i+' ratios '+JSON.stringify(coverage));
         record.innerEdgeCoverage=coverage;
       }
       samples[i].push(record);
@@ -263,7 +263,11 @@ function createRotatedUprightWitness(facets,facetCount,axisCount,createWitness,k
       return innerEdgeCoverage(hole,segments.map(p=>{
         const [x1,y1]=localStroke([p.x1,p.y1]),[x2,y2]=localStroke([p.x2,p.y2]);
         return {x1,y1,x2,y2};
-      }));
+      // GCodeWriter.hpp at pinned v2.5.0 emits XYZ to 3 decimals (4 in
+      // high precision). Two rounded endpoints can differ along the local
+      // normal by at most sqrt(2)*0.001 mm. Only relax parallelism, not
+      // material-side distance, hole containment or the 90% union gate.
+      }),Math.SQRT2*0.001+1e-8);
     }}:{})
   });
 }
