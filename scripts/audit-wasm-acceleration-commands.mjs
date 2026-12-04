@@ -44,16 +44,30 @@ export function auditAccelerationCommandPair(baseline, changed, before, after) {
 // Unknown/malformed acceleration writes invalidate the witness until a new
 // recognized command. Travel-only M204 T never changes the print setpoint.
 export function auditOuterWallModalAcceleration(code, parseToolpaths, target, firstLayerTarget) {
+  return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,'outer wall');
+}
+
+// Infill may be absent on the first layer. Anchor its layer classification to
+// actual outer-wall deposition, never to the first occurrence of infill.
+export function auditInfillModalAcceleration(code,parseToolpaths,feature,target,firstLayerTarget) {
+  if(!['sparse infill','internal solid infill'].includes(feature))
+    throw new Error('Unsupported infill witness role');
+  return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,feature);
+}
+
+function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarget, feature) {
   if (![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
-    throw new Error('Invalid outer-wall diagnostic targets');
+    throw new Error('Invalid role diagnostic targets');
   const parsed=parseToolpaths(code,{includeSourceLine:true});
-  const strokes=parsed.layers.flatMap(l=>l.segments).filter(s=>
-    s.feature==='outer wall'&&s.extrusion&&s.sourceMotion==='G1'&&
+  const all=parsed.layers.flatMap(l=>l.segments);
+  const deposition=s=>s.extrusion&&s.sourceMotion==='G1'&&
     s.commandedPositiveEMm>0&&Math.abs(s.z2-s.z1)<1e-7&&
-    Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4).sort((a,b)=>a.sourceLine-b.sourceLine);
+    Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4;
+  const strokes=all.filter(s=>s.feature===feature&&deposition(s)).sort((a,b)=>a.sourceLine-b.sourceLine);
+  const outer=feature==='outer wall'?strokes:all.filter(s=>s.feature==='outer wall'&&deposition(s));
   if(strokes.some(s=>!Number.isSafeInteger(s.sourceLine)||s.sourceLine<1))
     throw new Error('Missing source-line provenance');
-  const firstZ=strokes.length?strokes.reduce((min,s)=>Math.min(min,s.z2),Infinity):null;
+  const firstZ=outer.length?outer.reduce((min,s)=>Math.min(min,s.z2),Infinity):null;
   let modal=null,mm=true,index=0,lineNo=0;
   const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,
     first_layer_mismatches:0,later_mismatches:0,unknown_strokes:0,later_layers:0,
@@ -84,7 +98,14 @@ export function auditOuterWallModalAcceleration(code, parseToolpaths, target, fi
     }
   }
   report.later_layers=laterLayers.size;
-  report.matches=index===strokes.length&&report.first_layer_strokes>0&&
+  const infill=feature!=='outer wall';
+  if(infill){
+    report.feature=feature;
+    report.unsupported_motion=(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0);
+    report.before_anchor_strokes=strokes.filter(s=>firstZ!==null&&s.z2<firstZ-1e-7).length;
+  }
+  report.matches=index===strokes.length&&firstZ!==null&&
+    (infill?(!report.unsupported_motion&&!report.before_anchor_strokes):report.first_layer_strokes>0)&&
     report.later_strokes>=12&&report.later_layers>=2&&
     !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;
   return report;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
-import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -535,6 +535,47 @@ try {
         'Outer-wall deposition modal acceleration mismatch: '+JSON.stringify(modal));
       console.log('PASS: actual WASM tagged outer-wall modal command witness: '+JSON.stringify(modal));
       console.log('PASS: actual WASM acceleration-command response (not role-modal, native or physical parity): '+JSON.stringify(report));
+    }
+    // Percent values resolve against default_acceleration in the pinned
+    // GCode.cpp (not the outer-wall setting). Change one infill role at a
+    // time and require the other role to retain its own modal setpoint.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM204 P500\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const layer=(z,sparse,solid)=>'\nG1 Z'+z+'\nM204 P'+sparse+
+        '\n; FEATURE: Sparse infill\n'+Array.from({length:6},(_,i)=>'G1 X'+(i%2?1:2)+' E0.1').join('\n')+
+        '\nM204 P'+solid+'\n; FEATURE: Internal solid infill\n'+
+        Array.from({length:6},(_,i)=>'G1 Y'+(i%2?1:2)+' E0.1').join('\n');
+      const good=first+layer(0.5,200,300)+layer(0.8,200,300);
+      const witness=(code,feature,target)=>auditInfillModalAcceleration(code,parseGcodeToolpaths,feature,target,500);
+      assert.equal(witness(good,'sparse infill',200).matches,true);
+      assert.equal(witness(good,'internal solid infill',300).matches,true);
+      assert.equal(witness(good,'sparse infill',200).first_layer_strokes,0);
+      assert.equal(witness(good,'sparse infill',300).matches,false);
+      assert.equal(witness(good.replaceAll('M204 P200','M204 P200\nM204 P500'),'sparse infill',200).matches,false);
+      assert.equal(witness(good.replaceAll('Sparse infill','Outer wall'),'sparse infill',200).matches,false);
+      assert.equal(witness(good.replace('Outer wall','Skirt'),'sparse infill',200).matches,false);
+      assert.equal(witness(good.replace('G1 Z0.5','G1 Z0.1'),'sparse infill',200).matches,false);
+      assert.equal(witness(good.replace('M204 P300','M204 P300 P200'),'internal solid infill',300).unknown_strokes,6);
+      assert.throws(()=>witness(good,'outer wall',200));
+      const settings={...sparseInfillSettings,default_acceleration:'500',
+        initial_layer_acceleration:'500',outer_wall_acceleration:'137',
+        inner_wall_acceleration:'500',travel_acceleration:'500',top_surface_acceleration:'500',
+        sparse_infill_acceleration:'40%',internal_solid_infill_acceleration:'60%'};
+      const cases=[
+        ['baseline',settings,200,300],
+        ['sparse_changed',{...settings,sparse_infill_acceleration:'70%'},350,300],
+        ['solid_changed',{...settings,internal_solid_infill_acceleration:'50%'},200,250],
+      ];
+      const report={};
+      for(const [name,profile,sparseTarget,solidTarget] of cases){
+        const code=await sliceSparseInfill('test-relative-infill-acceleration-'+name+'.json',profile);
+        report[name]={sparse:witness(code,'sparse infill',sparseTarget),
+          solid:witness(code,'internal solid infill',solidTarget)};
+      }
+      await writeFile(parityDir+'/relative-infill-acceleration-modal.json',JSON.stringify(report,null,2)+'\n');
+      assert.ok(Object.values(report).every(r=>r.sparse.matches&&r.solid.matches),
+        'Relative infill modal acceleration mismatch: '+JSON.stringify(report));
+      console.log('PASS: actual WASM relative infill role modal command witness: '+JSON.stringify(report));
     }
     const sparseBaselineGcode=await sliceSparseInfill(
       'test-sparse-infill-baseline.json',sparseInfillSettings);
