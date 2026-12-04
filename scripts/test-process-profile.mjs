@@ -107,6 +107,31 @@ const LIMITS = {
   support_speed: [1,800],
   support_interface_speed: [1,800],
 };
+// Native nullable coFloats and coFloatsOrPercents use one nozzle slot in this lab.
+const ABS_ACCEL = new Set(["default_acceleration","travel_acceleration","initial_layer_acceleration",
+  "outer_wall_acceleration","inner_wall_acceleration","top_surface_acceleration"]);
+const REL_ACCEL = new Set(["bridge_acceleration","sparse_infill_acceleration","internal_solid_infill_acceleration"]);
+export function isTestAccelerationKey(key) {
+  return ABS_ACCEL.has(key) || REL_ACCEL.has(key);
+}
+function parseAcceleration(key, input) {
+  // Official preset records serialize scalar tokens; native JSON gets a one-slot vector.
+  if (Array.isArray(input) && (input.length !== 1 || !Object.hasOwn(input,0)))
+    throw new Error("Invalid single-slot acceleration vector for " + key);
+  const raw = Array.isArray(input) ? input[0] : input;
+  if (typeof raw !== "string" && typeof raw !== "number")
+    throw new Error("Invalid acceleration for " + key);
+  const token = String(raw);
+  const percent = token.endsWith("%");
+  const number = percent ? token.slice(0,-1) : token;
+  if ((percent && !REL_ACCEL.has(key)) || !/^\d+(?:\.\d+)?$/.test(number))
+    throw new Error("Invalid acceleration unit or value for " + key);
+  const n = Number(number);
+  // Local diagnostic ceilings, not upstream maxima or printer capability.
+  if (!Number.isFinite(n) || n > (percent ? 200 : 20000))
+    throw new Error("Setting " + key + " is outside the safe test range.");
+  return [String(n) + (percent ? "%" : "")];
+}
 const INTEGERS = new Set(["wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
@@ -158,10 +183,14 @@ export function parseTestProcessOverrides(input) {
     throw new Error("Expected a flat process override JSON object.");
   const entries = Object.entries(input);
   if (!entries.length) throw new Error("No process overrides provided.");
-  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length)
+  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size)
     throw new Error("Too many override settings.");
   const clean = {};
   for(const [key,inputValue] of entries) {
+    if (isTestAccelerationKey(key)) {
+      clean[key] = parseAcceleration(key,inputValue);
+      continue;
+    }
     let raw=inputValue;
     const topFlowVector=key==="top_solid_infill_flow_ratio";
     if(topFlowVector && Array.isArray(raw)) {
