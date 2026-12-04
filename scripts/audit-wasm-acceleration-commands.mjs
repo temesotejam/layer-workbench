@@ -109,13 +109,16 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
   const infill=feature!=='outer wall';
   if(infill){
     report.feature=feature;
-    report.unsupported_motion=(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0);
     report.before_anchor_strokes=strokes.filter(s=>firstZ!==null&&s.z2<firstZ-1e-7).length;
   }
-  if(minLaterLayers===1)
-    report.unsupported_role_strokes=all.filter(s=>s.feature===feature&&s.extrusion&&!deposition(s)).length;
+  // All role witnesses cover only planar, positive-E linear deposition.
+  // Never certify a role after silently dropping unsupported deposition or
+  // malformed/skipped arcs, even when enough valid strokes remain.
+  report.unsupported_motion=(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0);
+  report.unsupported_role_strokes=all.filter(s=>s.feature===feature&&s.extrusion&&!deposition(s)).length;
   report.matches=index===strokes.length&&firstZ!==null&&
-    (infill?(!report.unsupported_motion&&!report.before_anchor_strokes):report.first_layer_strokes>0)&&
+    !report.unsupported_motion&&
+    (infill?!report.before_anchor_strokes:report.first_layer_strokes>0)&&
     report.later_strokes>=12&&report.later_layers>=minLaterLayers&&
     !report.unsupported_role_strokes&&
     !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;

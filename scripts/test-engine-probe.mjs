@@ -506,6 +506,25 @@ try {
       assert.equal(check(first).matches,false);
       assert.equal('sourceLine' in parseGcodeToolpaths(good).layers.flatMap(l=>l.segments)[0],false);
     }
+    // A valid linear subset cannot certify a role if other deposition was omitted.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM204 P500\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const later=(z,feature)=>'\nG1 Z'+z+'\nM204 P137\n; FEATURE: '+feature+'\n'+
+        Array.from({length:6},(_,i)=>'G1 X'+(i%2?1:2)+' E0.1').join('\n');
+      for(const [tag,feature] of [['Outer wall','outer wall'],['Sparse infill','sparse infill'],['Internal solid infill','internal solid infill']]){
+        const good=first+later(0.5,tag)+later(0.8,tag);
+        const check=code=>feature==='outer wall'?
+          auditOuterWallModalAcceleration(code,parseGcodeToolpaths,137,500):
+          auditInfillModalAcceleration(code,parseGcodeToolpaths,feature,137,500);
+        assert.equal(check(good).matches,true);
+        for(const tail of ['G2 X2 Y0 I0.5 J0 E0.1','G1 X2 Z0.9 E0.1','G2 X2 Y0 E0.1','G1 X2oops E0.1']){
+          const report=check(good+'\n'+tail);
+          assert.equal(report.matches,false,feature+': '+tail);
+          assert.ok(report.unsupported_motion+report.unsupported_role_strokes>0);
+        }
+      }
+      console.log('PASS: modal acceleration witnesses reject partially omitted role deposition');
+    }
     // Independently witness executable acceleration commands, not profile text/hash.
     // These two slices differ ONLY in outer_wall_acceleration. Low distinct
     // targets avoid common machine ceilings; a real clamp or unsupported wire
