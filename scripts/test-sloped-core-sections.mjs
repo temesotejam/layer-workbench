@@ -1,6 +1,6 @@
 import {createConcaveLSectionWitness,createRotatedConcaveLSectionWitness,createRectangularHoleSectionWitness,createRotatedRectangularHoleSectionWitness,inspectRotatedRectangularHoleWallDeposition} from './diagnose-concave-core-sections.mjs';
 import assert from 'node:assert/strict';
-import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness} from './diagnose-sloped-core-sections.mjs';
+import {createConvexSectionWitness,createMultiLevelConvexSectionWitness,inspectMultiLevelInteriorDeposition,inspectSlopedInteriorDeposition,createBoundedSlopedPoseWitness,createBoundedMultiLevelPoseWitness,createBoundedConcaveLPoseWitness,createBoundedRectangularHolePoseWitness} from './diagnose-sloped-core-sections.mjs';
 import {insideSyntheticPolygon} from './synthetic-3mf-pose.mjs';
 
 // Analytic expectations from the separately authored fixture dimensions,
@@ -422,6 +422,41 @@ function checkRectangularHoleSections() {
   rejectRotated(fs.slice(1));rejectRotated(fs.map(([a,b,c])=>[a,c,b]));
   const oblique=fs.map(f=>f.map(([x,y,z])=>[(x-y)/Math.SQRT2,(x+y)/Math.SQRT2,z]));
   assert.throws(()=>createRectangularHoleSectionWitness(oblique),/Unsupported bounded rectangular hole prism/);
+  // Independent bounded pose witness: analytic coordinates, immutable source,
+  // strict previous gates, invalid matrices and clearance before native calls.
+  const source=[150,90].map(x=>build().map(f=>f.map(([u,v,z])=>[x+u,90+v,z])));
+  const matrix=(x,y)=>[1,0,0,0,0,1,0,0,0,0,1,0,x-128,y-128,0,1];
+  const builds=[{key:1,matrix:matrix(150,90)},{key:2,matrix:matrix(90,90)}];
+  const project=createBoundedRectangularHolePoseWitness(source,builds);
+  assert.deepEqual(project(builds),source);
+  const cos=Math.sqrt(3)/2,sin=0.5;
+  const affine=[1.25*cos,1.25*sin,0,0,-0.75*sin,0.75*cos,0,0,0,0,1.1,0,77,7,0,1];
+  const changed=m=>[{...builds[0],matrix:m},builds[1]];
+  const actual=project(changed(affine));
+  const expected=source[0].map(f=>f.map(([x,y,z])=>
+    [205+1.25*cos*(x-150)-0.75*sin*(y-90),135+1.25*sin*(x-150)+0.75*cos*(y-90),1.1*z]));
+  assert.ok(actual[0].flat(2).every((v,i)=>Math.abs(v-expected.flat(2)[i])<1e-6));
+  assert.deepEqual(actual[1],source[1]);
+  assert.ok(Math.abs(createRotatedRectangularHoleSectionWitness(actual[0]).sectionAt(6).areaMm2-255)<1e-6);
+  const bad=next=>assert.throws(()=>project(next),/Unsupported bounded rectangular hole pose/);
+  for(const [i,v] of [[0,-1],[0,1.6],[4,0.2],[2,0.01],[10,0.75],[10,0.93],[14,1],[0,NaN]]){
+    const m=matrix(150,90);m[i]=v;bad(changed(m));
+  }
+  bad(changed(matrix(100,90))); // overlap
+  bad(changed(matrix(119.75,90))); // insufficient clearance
+  bad(changed(matrix(230,90))); // outside bed
+  assert.deepEqual(project(changed(matrix(120,90)))[1],source[1]); // exact clearance
+  bad([builds[1],builds[0]]);
+  bad([builds[0],{...builds[1],key:1}]);
+  assert.throws(()=>createBoundedRectangularHolePoseWitness(source,[builds[0],{...builds[1],key:1}]),/Unsupported bounded rectangular hole pose/);
+  assert.throws(()=>createBoundedRectangularHolePoseWitness([source[0].slice(1),source[1]],builds),/Unsupported bounded rectangular hole prism/);
+  assert.throws(()=>createBoundedConcaveLPoseWitness(source,builds),/Unsupported bounded concave L prism/);
+  assert.throws(()=>createBoundedSlopedPoseWitness(source,builds),/Unsupported bounded convex section mesh/);
+  assert.throws(()=>createBoundedMultiLevelPoseWitness(source,builds),/Unsupported bounded convex section mesh/);
+  const baseline=project(builds);
+  actual[0][0][0][0]=999;source[0][0][0][0]=999;
+  assert.deepEqual(project(builds),baseline);
+  console.log('PASS: independent bounded rectangular hole pose, fixed sibling, restore and invalid matrix, clearance, bed and key refusal');
   // Full parser/coverage integration at 30 degrees, two separated objects.
   const angle=Math.PI/6,c=Math.cos(angle),s=Math.sin(angle);
   const xy=([x,y],i)=>[80+80*i+c*x-s*y,80+s*x+c*y];
