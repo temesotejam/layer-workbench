@@ -94,14 +94,16 @@ export function parseGcodeToolpaths(source, options={}) {
       // Positive commanded filament-axis E for this LINEAR stroke only.
       // Not melted volume, extrusion width, or physical deposition; arcs
       // deliberately remain null (no invented per-tessellation E split).
-      commandedPositiveEMm});
+      commandedPositiveEMm,...(options.includeSourceLine===true?{sourceLine}:{})});
     if(extrusion){
       deposited++;
       extrusionsByTool.set(activeTool,(extrusionsByTool.get(activeTool)??0)+1);
       extrusionsByFeature.set(activeFeature,(extrusionsByFeature.get(activeFeature)??0)+1);
     }else travels++;
   }
+  let sourceLine=0;
   for(const input of source.split(/\r?\n/)){
+    sourceLine++;
     // Slicer feature annotations are comment-only lines: ;TYPE:... or
     // ; FEATURE:... . Never classify an inline or arbitrary comment as a
     // confirmed feature. A feature label alone is not proof of extrusion.
