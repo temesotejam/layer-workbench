@@ -151,13 +151,20 @@ try {
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine limit probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
-      const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
+      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
+      const machine=resolveOrcaProfileFamily([
+        {type:'machine',name:'base',machine_max_acceleration_extruding:['500']},
+        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:wire}
+      ],'machine','witness');
+      const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
+      if(JSON.stringify(config.machine_max_acceleration_extruding)!==JSON.stringify(wire))
+        throw new Error('Restricted cap wire changed before native init');
       const stl=new Uint8Array(bytes);
       const encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...GENERIC_PLA_TEST_CONFIG,gcode_flavor:'marlin2',
-          machine_max_acceleration_extruding:wire}));
+        await session.init(encode({...config,gcode_flavor:'marlin2'}));
         // Strict API 0.7 process application; keep requested acceleration
         // higher than all diagnostic machine limits except the unchanged first-layer control.
         await session.applyProfile('orca.native-json',encode({
