@@ -231,6 +231,7 @@ try {
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated rectangular hole baseline test');
     const {createRectangularHoleSectionWitness,createRotatedRectangularHoleSectionWitness,inspectRectangularHoleWallDeposition,inspectRotatedRectangularHoleWallDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {createBoundedRectangularHolePoseWitness}=await import('/scripts/diagnose-sloped-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
@@ -259,6 +260,7 @@ try {
         {key:1,matrix:matrix(150,90),bounds:{min:[0,0,0],max:[20,16,12]}},
         {key:2,matrix:matrix(90,90),bounds:{min:[0,0,0],max:[18,20,14]}}
       ];
+      const projectPose=createBoundedRectangularHolePoseWitness(groups,builds);
       const moved=[{...builds[0],matrix:matrix(175.5,105.25)},builds[1]];
       const movedGroups=[groups[0].map(f=>f.map(([x,y,z])=>[x+25.5,y+15.25,z])),groups[1]];
       const affine=[{...builds[0],matrix:[0,1.25,0,0,-0.75,0,0,0,
@@ -284,6 +286,9 @@ try {
           }finally{mod._free(ptr);}
         }});
       const witness=async(next,expected,stale=null,rotated=false,staleRotated=false)=>{
+        const projected=projectPose(next).flat(3),reference=expected.flat(3);
+        if(projected.length!==reference.length||projected.some((v,i)=>Math.abs(v-reference[i])>1e-6))
+          throw new Error('Rectangular hole pose precondition differs from independent affine expectation');
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -348,7 +353,7 @@ try {
   }
   await writeFile('parity-output/private-rectangular-hole-deposition.json',JSON.stringify(holeReport,null,2)+'\n');
   console.log('PASS: real isolated WASM rectangular through-hole baseline, fractional XY, quarter-turn nonuniform XYZ, two-stage restoration, 64 independent world facets, fixed-layer continuity, full chord hole exclusion and sampled inner-edge coverage; no runtime admission or raw G-code export');
-  console.log('PASS: real isolated WASM rectangular through-hole +30 degree nonuniform XYZ, independent facets, sampled inner-edge coverage, stale-pose refusal, fixed sibling and restoration');
+  console.log('PASS: real isolated WASM rectangular through-hole +30 degree nonuniform XYZ, independent pose guard and facets, sampled inner-edge coverage, stale-pose refusal, fixed sibling and restoration');
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';
