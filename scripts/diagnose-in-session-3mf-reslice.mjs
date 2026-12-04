@@ -128,6 +128,24 @@ export async function sliceSyntheticConcaveLEvidence(session,groups,{includePrev
   return {evidence,preview};
 }
 
+// Probe-only bounded rectangular annulus owner. Select the strict orthogonal
+// witness when applicable; oblique geometry uses the separately tested rigid
+// frame witness. Never retry a failed deposition check with a weaker oracle.
+export async function sliceSyntheticRectangularHoleEvidence(session,groups,{includePreview=false}={}) {
+  const {createRectangularHoleSectionWitness,inspectRectangularHoleWallDeposition,
+    inspectRotatedRectangularHoleWallDeposition}=await import('./diagnose-concave-core-sections.mjs');
+  let orthogonal=true;
+  try{groups.forEach(createRectangularHoleSectionWitness);}catch{orthogonal=false;}
+  const inspect=orthogonal?inspectRectangularHoleWallDeposition:inspectRotatedRectangularHoleWallDeposition;
+  const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
+  const evidence={deposition:inspect(gcode,groups),gcodeBytes,
+    printApproved:false,nativeDesktopGcodeParity:false};
+  if(!includePreview)return evidence;
+  const preview=parseGcodeToolpaths(gcode,{maxChars:12_000_000,maxSegments:200_000});
+  if(!preview.layers.length||!preview.extrusions)throw new Error('No synthetic rectangular hole preview paths');
+  return {evidence,preview};
+}
+
 export async function applySynthetic3mfTestProfile(session) {
   await session.applyProfile('orca.native-json',encode(TEST_PROFILE));
 }
