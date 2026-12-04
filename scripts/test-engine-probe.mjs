@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
-import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
+import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration,auditOuterWallModalJerk} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
@@ -541,6 +541,45 @@ try {
         assert.equal(check(first+later(0.5,'')+later(0.8,cmd)).matches,true,cmd);
       }
       console.log('PASS: modal acceleration refuses ambiguous control spellings');
+    }
+    // Synthetic controls for the independent modal jerk witness.
+    {
+      const first='G90\nM83\nG1 Z0.2\nM205 X4 Y4\n; FEATURE: Outer wall\nG1 X1 E0.1';
+      const later=(z,cmd)=>'\nG1 Z'+z+'\n'+cmd+'\n; FEATURE: Outer wall\n'+
+        Array.from({length:6},(_,i)=>'G1 X'+(i%2?1:2)+' E0.1').join('\n');
+      const check=code=>auditOuterWallModalJerk(code,parseGcodeToolpaths,2,4);
+      const good=first+later(0.5,'M205 X2 Y2')+later(0.8,'M205 X2.0 Y2 Z0.3 E2');
+      assert.equal(check(good).matches,true);
+      for(const cmd of ['M205 X2 Y3','M205 X2','M205 X2 Y2 X3','M205 X0 Y0',
+        'N12M205 X3 Y3','(change) M205 X3 Y3','M0205 X3 Y3',
+        'SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=3','M566 X120 Y120','G020','M501',
+        'M205 X2 Y2\nM205 X3 Y3','M205 X2 Y2\nG2 X1 Y0 I0.5 J0 E0.1']){
+        assert.equal(check(good.replace('M205 X2.0 Y2 Z0.3 E2', 'M205 X2 Y2\n'+cmd)).matches,false,cmd);
+      }
+      for(const cmd of ['M207 X2','SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=2',
+        'SET_VELOCITY_LIMIT ACCEL=500 MINIMUM_CRUISE_RATIO=0.5 SQUARE_CORNER_VELOCITY=2',
+        'M205 X2 Y2\nSET_VELOCITY_LIMIT ACCEL=500','M205 X2 Y2\n; M205 X3 Y3',
+        'G20\nG21\nM205 X2 Y2']){
+        assert.equal(check(good.replace('M205 X2.0 Y2 Z0.3 E2',cmd)).matches,true,cmd);
+      }
+      assert.equal(check(good.replace('M205 X4 Y4','M205 X2 Y2')).matches,false);
+      assert.equal(check(first).matches,false);
+    }
+    // Pinned GCode.cpp first-layer/default/outer-wall jerk precedence.
+    // Diagnostic targets below typical machine caps; a clamp fails the witness.
+    {
+      const settings={...sparseInfillSettings,default_jerk:'5',initial_layer_jerk:'4',
+        inner_wall_jerk:'5',top_surface_jerk:'5',infill_jerk:'5',travel_jerk:'5'};
+      const report={};
+      for(const [name,target] of [['baseline',2],['changed',3]]){
+        const code=await sliceSparseInfill('test-outer-wall-jerk-'+name+'.json',
+          {...settings,outer_wall_jerk:String(target)});
+        report[name]=auditOuterWallModalJerk(code,parseGcodeToolpaths,target,4);
+      }
+      await writeFile(parityDir+'/outer-wall-jerk-modal.json',JSON.stringify(report,null,2)+'\n');
+      assert.ok(report.baseline.matches&&report.changed.matches,
+        'Outer-wall deposition modal jerk mismatch: '+JSON.stringify(report));
+      console.log('PASS: actual WASM tagged outer-wall modal jerk witness: '+JSON.stringify(report));
     }
     // Independently witness executable acceleration commands, not profile text/hash.
     // These two slices differ ONLY in outer_wall_acceleration. Low distinct

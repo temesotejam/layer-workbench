@@ -63,7 +63,28 @@ export function auditBridgeModalAcceleration(code,parseToolpaths,feature,target,
   return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,feature,1);
 }
 
-function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarget, feature, minLaterLayers=2) {
+// Pinned GCodeWriter::set_jerk_xy / set_accel_and_jerk wire subset.
+ // A scalar witness requires both Marlin axes to equal the requested value.
+ // Unrecognized writes invalidate the previous value instead of hiding clamps.
+export function auditOuterWallModalJerk(code,parseToolpaths,target,firstLayerTarget) {
+  return auditRoleModalAcceleration(code,parseToolpaths,target,firstLayerTarget,'outer wall',2,true);
+}
+function readJerkControl(line,detected,mm,previous) {
+  const marlin=/^M205\s+X(\d+(?:\.\d+)?)\s+Y(\d+(?:\.\d+)?)(?:\s+Z\d+(?:\.\d+)?\s+E\d+(?:\.\d+)?)?\s*$/i.exec(line);
+  const repetier=/^M207\s+X(\d+(?:\.\d+)?)\s*$/i.exec(line);
+  const klipper=/^SET_VELOCITY_LIMIT(?:\s+ACCEL=\d+(?:\s+(?:ACCEL_TO_DECEL|MINIMUM_CRUISE_RATIO)=\d+(?:\.\d+)?)?)?\s+SQUARE_CORNER_VELOCITY=(\d+(?:\.\d+)?)\s*$/i.exec(line);
+  const match=marlin||repetier||klipper;
+  if(match){
+    const value=Number(match[1]);
+    return mm&&Number.isFinite(value)&&value>0&&(!marlin||value===Number(marlin[2]))?value:null;
+  }
+  if(/^M0*(205|207|566|501|502)(?=[A-Z\s]|$)/i.test(detected)||
+     (/^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)&&/SQUARE_CORNER_VELOCITY/i.test(detected)))
+    return null;
+  return previous;
+}
+
+function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarget, feature, minLaterLayers=2, jerk=false) {
   if (![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
     throw new Error('Invalid role diagnostic targets');
   const parsed=parseToolpaths(code,{includeSourceLine:true});
@@ -80,6 +101,7 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
   const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,
     first_layer_mismatches:0,later_mismatches:0,unknown_strokes:0,later_layers:0,
     matches:false,physical_acceleration_verified:false,native_parity_verified:false};
+  if(jerk) report.physical_jerk_verified=false;
   const laterLayers=new Set();
   for(const raw of code.split(/\r?\n/)){
     lineNo++;
@@ -93,6 +115,8 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
       mm=unit[1]==='21'&&/^G21\s*$/i.test(line);
       modal=null;
     }
+    if(jerk) modal=readJerkControl(line,detected,mm,modal);
+    else {
     const print=/^M204\s+[PS](\d+)\s*$/i.exec(line)||
       /^SET_VELOCITY_LIMIT\s+ACCEL=(\d+)(?:\s+(?:ACCEL_TO_DECEL|MINIMUM_CRUISE_RATIO|SQUARE_CORNER_VELOCITY)=\d+(?:\.\d+)?)*\s*$/i.exec(line);
     if(print){
@@ -100,6 +124,7 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
     }else if((/^M0*204(?=\s|[A-Z]|$)/i.test(detected)&&!/^M204\s+T\d+\s*$/i.test(line))||
       (/^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)&&/(?:^|\s)ACCEL(?=\s|=|$)/i.test(detected))){
       modal=null;
+    }
     }
     while(index<strokes.length&&strokes[index].sourceLine===lineNo){
       const s=strokes[index++];
