@@ -156,6 +156,30 @@ function rawRepresentationHint(kind,key,native,restricted) {
     return "single-top-flow-scalar-to-nozzle-vector";
   return null;
 }
+// Pinned PrintConfig.cpp printer_options_with_variant_2. Inspect only
+// source token shape; do not select a mode, extruder, or effective limit.
+const MACHINE_LIMIT_VARIANTS=new Set([
+  ...["x","y","z","e"].flatMap(axis=>["speed","acceleration","jerk"].map(kind=>"machine_max_"+kind+"_"+axis)),
+  "machine_max_acceleration_extruding","machine_max_acceleration_retracting",
+  "machine_max_acceleration_travel","machine_max_junction_deviation"
+]);
+function machineLimitShape(value) {
+  const numberToken=v=>typeof v==="string" && v.length<=32 &&
+    /^\d+(?:\.\d+)?$/.test(v) && !/\s/.test(v) && Number.isFinite(Number(v));
+  if(!Array.isArray(value)||value.length<1||value.length>16||
+      Array.from(value).some(v=>typeof v!=="string"||v.length>65))
+    return "unrecognized-shape";
+  if(value.every(numberToken))return "flat-numeric-vector";
+  const pairs=value.map(v=>v.split(","));
+  if(!pairs.every(p=>p.length===2&&p.every(numberToken)))return "unrecognized-shape";
+  // Equality here is lexical; it is not an effective native configuration.
+  if(pairs.length===1)return "single-pair-row";
+  const repeated=pairs.every(p=>p[0]===pairs[0][0]&&p[1]===pairs[0][1]);
+  const distinct=pairs.some(p=>p[0]!==p[1]);
+  return repeated ? (distinct?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots") :
+    "nonidentical-pair-rows";
+}
+
 function valueShape(value) {
   if(Array.isArray(value)) return "array(" + value.length + ")";
   if(value === null) return "null";
@@ -200,6 +224,7 @@ export function auditProfileCoverage(full, restricted) {
       not_forwarded_keys:notForwarded,
       not_forwarded_keys_by_role:missingRoles,
       not_forwarded_custom_gcode_hooks:missingHooks,
+      not_forwarded_machine_limit_variants:kind==="machine" ? notForwarded.filter(k=>MACHINE_LIMIT_VARIANTS.has(k)).map(key=>({key,shape:machineLimitShape(native[key])})) : [],
       restricted_only_keys:derived,
       raw_value_differences_requiring_review:transformed,
       raw_value_difference_shapes:differences,
@@ -252,6 +277,15 @@ async function main() {
        report.families[kind].not_forwarded_count<1)
       throw new Error("Pinned "+kind+" fixture lacks expected nontrivial coverage gap");
   }
+  // This CLI is deliberately pinned to the real CR-10 fixture. Verify the
+  // observed child shape without printing its values or selecting a slot.
+  const limitShapes=Object.keys(native.output.machine).filter(k=>MACHINE_LIMIT_VARIANTS.has(k))
+    .map(key=>({key,shape:machineLimitShape(native.output.machine[key])}));
+  const expectedDistinct=new Set(["machine_max_acceleration_retracting","machine_max_jerk_x",
+    "machine_max_jerk_y","machine_max_speed_e"]);
+  if(limitShapes.length!==15||limitShapes.some(({key,shape})=>
+      shape!==(expectedDistinct.has(key)?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots")))
+    throw new Error("Pinned CR-10 machine-limit shape changed; review native variant handling");
   writeFileSync(reportPath,JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
   for(const kind of FAMILIES) {
     const row=report.families[kind];
@@ -264,6 +298,7 @@ async function main() {
     console.log(kind+" missing-key roles: "+JSON.stringify(Object.fromEntries(
       Object.entries(row.not_forwarded_keys_by_role).map(([role,keys])=>[role,keys.length]))));
     if(row.not_forwarded_custom_gcode_hooks.length)console.log(kind+" missing custom G-code hook presence: "+JSON.stringify(row.not_forwarded_custom_gcode_hooks));
+    if(row.not_forwarded_machine_limit_variants.length)console.log(kind+" missing machine limit variant shapes: "+JSON.stringify(row.not_forwarded_machine_limit_variants));
     // Name and shape only; never emit original profile values or executable G-code.
     const unexplained=row.raw_value_difference_shapes.filter(item=>item.syntax_only_hint==="unexplained")
       .map(item=>({key:item.key,native_shape:item.native_shape,
