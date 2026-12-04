@@ -230,7 +230,7 @@ try {
        new URLSearchParams(location.search).get('private3mfEdit')!=='1'||
        new URLSearchParams(location.search).get('private3mfSlice')!=='1')
       throw new Error('Expected isolated rectangular hole baseline test');
-    const {createRectangularHoleSectionWitness,inspectRectangularHoleInteriorDeposition,inspectRectangularHoleWallDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
+    const {createRectangularHoleSectionWitness,createRotatedRectangularHoleSectionWitness,inspectRectangularHoleWallDeposition,inspectRotatedRectangularHoleWallDeposition}=await import('/scripts/diagnose-concave-core-sections.mjs');
     const {applySynthetic3mfTestProfile,sliceBoundedSyntheticGcode}=await import('/scripts/diagnose-in-session-3mf-reslice.mjs');
     const {auditNative3mfWorldFacets,auditNative3mfWorldFacetGroups}=await import('/scripts/audit-native-3mf-world-facets.mjs');
     const engine=globalThis.__layerDiagnosticEngine.engine,bytes=new Uint8Array(archive);
@@ -265,6 +265,12 @@ try {
         0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
       const affineGroups=[groups[0].map(f=>f.map(([x,y,z])=>
         [205-(y-90)*0.75,135+(x-150)*1.25,z*1.1])),groups[1]];
+      // Compose a separate oblique pose and independent world vertices.
+      const theta=Math.PI/6,c=Math.cos(theta),s=Math.sin(theta);
+      const oblique=[{...builds[0],matrix:[1.25*c,1.25*s,0,0,-0.75*s,0.75*c,0,0,
+        0,0,1.1,0,205-128,135-128,0,1]},builds[1]];
+      const obliqueGroups=[groups[0].map(f=>f.map(([x,y,z])=>
+        [205+(x-150)*1.25*c-(y-90)*0.75*s,135+(x-150)*1.25*s+(y-90)*0.75*c,z*1.1])),groups[1]];
       const mod=session.binding.module,handle=session.live();
       const relay=await createPrivateViewerEditRelay({session,builds,frameOffset:[128,128,0],
         writeTransform:async(instanceId,m)=>{
@@ -277,7 +283,7 @@ try {
               throw new Error('Rectangular hole private edit rejected');
           }finally{mod._free(ptr);}
         }});
-      const witness=async(next,expected,stale=null)=>{
+      const witness=async(next,expected,stale=null,rotated=false,staleRotated=false)=>{
         const state=await relay.sync(next);
         const exported=await session.export('project.3mf',{schemaVersion:'0.7.0',
           includeSliceArtifacts:false,preservation:'best-effort'});
@@ -286,36 +292,48 @@ try {
         if(stale&&auditNative3mfWorldFacets(stl,stale.flat()).facets!=='mismatch')
           throw new Error('Stale rectangular hole facets did not reject');
         const {gcode,gcodeBytes}=await sliceBoundedSyntheticGcode(session);
-        const deposition=inspectRectangularHoleWallDeposition(gcode,expected);
+        const deposition=(rotated?inspectRotatedRectangularHoleWallDeposition:inspectRectangularHoleWallDeposition)(gcode,expected);
         if(stale){
           let refused=false;
-          try{inspectRectangularHoleWallDeposition(gcode,stale);}
-          catch(error){refused=String(error.message).includes('Unexpected rectangular hole interior deposition');}
+          try{(staleRotated?inspectRotatedRectangularHoleWallDeposition:inspectRectangularHoleWallDeposition)(gcode,stale);}
+          catch(error){refused=String(error.message).includes('Unexpected '+(staleRotated?'rotated ':'')+'rectangular hole interior deposition');}
           if(!refused)throw new Error('Stale rectangular hole deposition accepted');
         }
         return {changed:state.changed,deposition,gcodeBytes,comparedTriangles:64,
-          sectionAreas:expected.map(g=>createRectangularHoleSectionWitness(g).sectionAt(6).areaMm2),
+          sectionAreas:expected.map(g=>(rotated?createRotatedRectangularHoleSectionWitness:createRectangularHoleSectionWitness)(g).sectionAt(6).areaMm2),
           printApproved:false,nativeDesktopGcodeParity:false};
       };
       const baseline=await witness(builds,groups);
       const edited=await witness(moved,movedGroups,groups);
       const transformed=await witness(affine,affineGroups,movedGroups);
       const affineRestored=await witness(moved,movedGroups,affineGroups);
+      const obliqueTransformed=await witness(oblique,obliqueGroups,movedGroups,true);
+      const obliqueRestored=await witness(moved,movedGroups,obliqueGroups,false,true);
       const restored=await witness(builds,groups,movedGroups);
-      return {...baseline,sectionAreas,edited,transformed,affineRestored,restored};
+      return {...baseline,sectionAreas,edited,transformed,affineRestored,obliqueTransformed,obliqueRestored,restored};
     }finally{await session.dispose();}
   },{archive:Array.from(await readFile(holePath)),facets:holeSource.facets});
   assert.deepEqual(holeReport.sectionAreas,[272,296]);
   assert.deepEqual(holeReport.deposition.map(r=>r.layers),[56,66]);
   assert.equal(holeReport.changed,false);
-  for(const state of [holeReport.edited,holeReport.transformed,holeReport.affineRestored,holeReport.restored])
+  for(const state of [holeReport.edited,holeReport.transformed,holeReport.affineRestored,holeReport.obliqueTransformed,holeReport.obliqueRestored,holeReport.restored])
     assert.equal(state.changed,true);
   assert.deepEqual(holeReport.edited.deposition.map(r=>r.layers),[56,66]);
   assert.deepEqual(holeReport.transformed.deposition.map(r=>r.layers),[62,66]);
   assert.deepEqual(holeReport.transformed.sectionAreas,[255,296]);
   assert.deepEqual(holeReport.affineRestored.deposition,holeReport.edited.deposition);
+  assert.deepEqual(holeReport.obliqueTransformed.deposition.map(r=>r.layers),[62,66]);
+  assert.ok(Math.abs(holeReport.obliqueTransformed.deposition[0].zBoundsMm[1]-13.2)<0.002);
+  for(const [i,area] of [255,296].entries())
+    assert.ok(Math.abs(holeReport.obliqueTransformed.sectionAreas[i]-area)<1e-7);
+  // The rigid witness may choose another starting edge for the fixed sibling.
+  // Compare its coverage multiset as well as its unchanged layer/extent evidence.
+  const normalizedSibling=r=>({...r,extentSamples:r.extentSamples.map(s=>({...s,
+    innerEdgeCoverage:s.innerEdgeCoverage.map(v=>Math.round(v*1e7)/1e7).sort((a,b)=>a-b)}))});
+  assert.deepEqual(normalizedSibling(holeReport.obliqueTransformed.deposition[1]),normalizedSibling(holeReport.deposition[1]));
+  assert.deepEqual(holeReport.obliqueRestored.deposition,holeReport.edited.deposition);
   assert.deepEqual(holeReport.restored.deposition,holeReport.deposition);
-  for(const state of [holeReport,holeReport.edited,holeReport.transformed,holeReport.affineRestored,holeReport.restored]){
+  for(const state of [holeReport,holeReport.edited,holeReport.transformed,holeReport.affineRestored,holeReport.obliqueTransformed,holeReport.obliqueRestored,holeReport.restored]){
     for(const r of state.deposition){
       assert.equal(r.extentSamples.length,3);
       for(const s of r.extentSamples){
@@ -330,6 +348,7 @@ try {
   }
   await writeFile('parity-output/private-rectangular-hole-deposition.json',JSON.stringify(holeReport,null,2)+'\n');
   console.log('PASS: real isolated WASM rectangular through-hole baseline, fractional XY, quarter-turn nonuniform XYZ, two-stage restoration, 64 independent world facets, fixed-layer continuity, full chord hole exclusion and sampled inner-edge coverage; no runtime admission or raw G-code export');
+  console.log('PASS: real isolated WASM rectangular through-hole +30 degree nonuniform XYZ, independent facets, sampled inner-edge coverage, stale-pose refusal, fixed sibling and restoration');
   // Independent Python-authored opposite-notch L prisms; no runtime admission.
   const concavePath='parity-output/private-concave-core.3mf';
   const concaveFacetsPath='parity-output/private-concave-facets.json';

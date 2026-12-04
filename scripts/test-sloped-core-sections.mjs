@@ -426,23 +426,26 @@ function checkRectangularHoleSections() {
   const angle=Math.PI/6,c=Math.cos(angle),s=Math.sin(angle);
   const xy=([x,y],i)=>[80+80*i+c*x-s*y,80+s*x+c*y];
   const groups=[0,1].map(i=>build().map(f=>f.map(([x,y,z])=>[...xy([x,y],i),z])));
-  const synthetic=(mode='complete')=>{
+  const synthetic=(mode='complete',digits=9)=>{
     const lines=['G90','M83'];
     for(let k=5;k<=60;k++){
       lines.push('G0 Z'+k/5);
       for(let i=0;i<2;i++){
         const stroke=(a,b)=>{
           const p=xy(a,i),q=xy(b,i);
-          lines.push('G0 X'+p[0].toFixed(9)+' Y'+p[1].toFixed(9),'G1 X'+q[0].toFixed(9)+' Y'+q[1].toFixed(9)+' E1');
+          lines.push('G0 X'+p[0].toFixed(digits)+' Y'+p[1].toFixed(digits),'G1 X'+q[0].toFixed(digits)+' Y'+q[1].toFixed(digits)+' E1');
         };
-        const ring=[[0,0],[20,0],[20,16],[0,16]];
+        // Real perimeter centers are inset; avoid rounding exact outer
+        // boundary coordinates outside the material in the quantized case.
+        const ring=digits===9?[[0,0],[20,0],[20,16],[0,16]]:[[0.2,0.2],[19.8,0.2],[19.8,15.8],[0.2,15.8]];
         for(let j=0;j<4;j++)stroke(ring[j],ring[(j+1)%4]);
         const edges=[[[4,2.7],[12,2.7]],[[12.3,3],[12.3,9]],[[12,9.3],[4,9.3]],[[3.7,9],[3.7,3]]];
         for(const [j,[a,b]] of edges.entries()){
           if(k===30&&i===0&&j===0&&mode==='missing')continue;
           if(k===30&&i===0&&j===0&&mode==='duplicates'){
             for(let n=0;n<4;n++)stroke(a,a.map((v,m)=>(v+b[m])/2));
-          }else stroke(a,b);
+          }else if(k===30&&i===0&&j===0&&mode==='nonparallel')stroke(a,[b[0],b[1]-0.01]);
+          else stroke(a,b);
         }
         if(k===30&&i===0&&mode==='crossing')stroke([1,6],[19,6]);
       }
@@ -452,5 +455,12 @@ function checkRectangularHoleSections() {
   assert.deepEqual(inspectRotatedRectangularHoleWallDeposition(synthetic(),groups).map(r=>r.layers),[56,56]);
   for(const mode of ['missing','duplicates'])assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic(mode),groups),/inner edge coverage mismatch/);
   assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic('crossing'),groups),/Unexpected rotated rectangular hole interior deposition/);
-  console.log('PASS: independent rotated rectangular hole frame, eight angles, inner-edge coverage and parsed oblique deposition controls');
+  for(const digits of [3,4]){
+    const report=inspectRotatedRectangularHoleWallDeposition(synthetic('complete',digits),groups);
+    assert.deepEqual(report.map(r=>r.layers),[56,56]);
+    assert.ok(report.every(r=>r.extentSamples.every(s=>s.innerEdgeCoverage.every(v=>v>=0.9))));
+    for(const mode of ['missing','duplicates','nonparallel'])assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic(mode,digits),groups),/inner edge coverage mismatch/);
+    assert.throws(()=>inspectRotatedRectangularHoleWallDeposition(synthetic('crossing',digits),groups),/Unexpected rotated rectangular hole interior deposition/);
+  }
+  console.log('PASS: independent rotated rectangular hole frame, eight angles, inner-edge coverage and parsed oblique deposition controls at 3, 4 and 9 decimals');
 }
