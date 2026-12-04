@@ -435,3 +435,10 @@ for(const bad of [0,1,true,"true","2",["1"],null])
   assert.throws(()=>parseTestProcessOverrides({role_based_wipe_speed:bad}),/native enum/);
 assert.deepEqual(parseTestProcessOverrides({role_based_wipe_speed:"1"}),{role_based_wipe_speed:"1"});
 console.log("PASS: bounded native wipe speed and role-based switch, preserving units");
+
+// Source-pinned coBool, separate from wipe/retraction vectors.
+for(const token of ["0","1"])
+  assert.deepEqual(parseTestProcessOverrides({reduce_infill_retraction:token}),{reduce_infill_retraction:token});
+for(const bad of [0,1,true,false,"true","false","2","1%"," 1 ",["1"],null,"1 G28"])
+  assert.throws(()=>parseTestProcessOverrides({reduce_infill_retraction:bad}),/native enum/);
+console.log("PASS: exact native reduce-infill-retraction bool only");
