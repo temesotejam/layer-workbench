@@ -37,3 +37,55 @@ export function auditAccelerationCommandPair(baseline, changed, before, after) {
     native_parity_verified: false,
   };
 }
+
+ 
+// Associate a bounded, source-pinned print-command subset with actual tagged
+// linear deposition in file order. This is not a firmware motion planner.
+// Unknown/malformed acceleration writes invalidate the witness until a new
+// recognized command. Travel-only M204 T never changes the print setpoint.
+export function auditOuterWallModalAcceleration(code, parseToolpaths, target, firstLayerTarget) {
+  if (![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
+    throw new Error('Invalid outer-wall diagnostic targets');
+  const parsed=parseToolpaths(code,{includeSourceLine:true});
+  const strokes=parsed.layers.flatMap(l=>l.segments).filter(s=>
+    s.feature==='outer wall'&&s.extrusion&&s.sourceMotion==='G1'&&
+    s.commandedPositiveEMm>0&&Math.abs(s.z2-s.z1)<1e-7&&
+    Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4).sort((a,b)=>a.sourceLine-b.sourceLine);
+  if(strokes.some(s=>!Number.isSafeInteger(s.sourceLine)||s.sourceLine<1))
+    throw new Error('Missing source-line provenance');
+  const firstZ=strokes.length?Math.min(...strokes.map(s=>s.z2)):null;
+  let modal=null,mm=true,index=0,lineNo=0;
+  const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,
+    first_layer_mismatches:0,later_mismatches:0,unknown_strokes:0,later_layers:0,
+    matches:false,physical_acceleration_verified:false,native_parity_verified:false};
+  const laterLayers=new Set();
+  for(const raw of code.split(/\r?\n/)){
+    lineNo++;
+    const line=raw.split(';',1)[0].trim();
+    if(/^G20(?:\s|$)/i.test(line)){mm=false;modal=null;}
+    if(/^G21(?:\s|$)/i.test(line)){mm=true;modal=null;}
+    const print=/^M204\s+[PS](\d+)\s*$/i.exec(line)||
+      /^SET_VELOCITY_LIMIT\s+ACCEL=(\d+)(?:\s+(?:ACCEL_TO_DECEL|MINIMUM_CRUISE_RATIO|SQUARE_CORNER_VELOCITY)=\d+(?:\.\d+)?)*\s*$/i.exec(line);
+    if(print){
+      const n=Number(print[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;
+    }else if((/^M204(?=\s|[A-Z]|$)/i.test(line)&&!/^M204\s+T\d+\s*$/i.test(line))||
+      (/^SET_VELOCITY_LIMIT(?=\s|$)/i.test(line)&&/(?:^|\s)ACCEL(?=\s|=|$)/i.test(line))){
+      modal=null;
+    }
+    while(index<strokes.length&&strokes[index].sourceLine===lineNo){
+      const s=strokes[index++];
+      const first=Math.abs(s.z2-firstZ)<1e-7;
+      if(first)report.first_layer_strokes++;
+      else{report.later_strokes++;laterLayers.add(s.z2.toFixed(6));}
+      if(modal===null)report.unknown_strokes++;
+      if(modal!==(first?firstLayerTarget:target)){
+        if(first)report.first_layer_mismatches++;else report.later_mismatches++;
+      }
+    }
+  }
+  report.later_layers=laterLayers.size;
+  report.matches=index===strokes.length&&report.first_layer_strokes>0&&
+    report.later_strokes>=12&&report.later_layers>=2&&
+    !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;
+  return report;
+}
