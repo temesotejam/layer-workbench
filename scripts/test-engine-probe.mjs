@@ -136,6 +136,52 @@ try {
     ' extrusion segments; sha256=' + actualGcodeHash);
   console.log('PASS: browser STL → WASM project → slice → G-code asset');
 
+  // CI-only raw API experiment: the pinned OrcaWasm compatibility init
+  // joins coFloats array elements with commas and can silently skip errors.
+  // Test both actual CR-10-style pair rows and an explicitly flat vector,
+  // with distinct normal/silent slots. Do not expand the public adapter yet.
+  const machineLimitReport={};
+  for(const [name,wire,expected] of [
+    ['pair-rows',['137,263','137,263'],137],
+    ['flat-vector',['137','263','137','263'],137],
+    ['silent-only-change',['137,389','137,389'],137],
+    ['normal-change',['263,137','263,137'],263],
+  ]){
+    const code=await page.evaluate(async ({bytes,wire})=>{
+      if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
+        throw new Error('Machine limit probe requires isolated localhost');
+      const engine=globalThis.__layerDiagnosticEngine?.engine;
+      const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const stl=new Uint8Array(bytes);
+      const encode=x=>new TextEncoder().encode(JSON.stringify(x));
+      const session=await engine.createSession();
+      try {
+        await session.init(encode({...GENERIC_PLA_TEST_CONFIG,gcode_flavor:'marlin2',
+          machine_max_acceleration_extruding:wire}));
+        // Strict API 0.7 process application; keep requested acceleration
+        // higher than all diagnostic machine limits except the unchanged first-layer control.
+        await session.applyProfile('orca.native-json',encode({
+          default_acceleration:['500'],initial_layer_acceleration:['100'],
+          outer_wall_acceleration:['500'],inner_wall_acceleration:['500'],
+          travel_acceleration:['500'],top_surface_acceleration:['500'],
+        }));
+        await session.setObjects(stl,makeSingleStlManifest(stl));
+        const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
+          plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+        const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+        if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing diagnostic G-code asset');
+        return new TextDecoder().decode(await session.getAsset(asset.id));
+      } finally { await session.dispose(); }
+    },{bytes:Array.from(cube),wire});
+    const witness=auditOuterWallModalAcceleration(code,parseGcodeToolpaths,expected,100);
+    machineLimitReport[name]=witness;
+  }
+  await writeFile(parityDir+'/machine-limit-wire-witness.json',JSON.stringify(machineLimitReport,null,2)+'\n');
+  console.log('WASM_MACHINE_LIMIT_WIRE_WITNESS '+JSON.stringify(machineLimitReport));
+  assert.ok(Object.values(machineLimitReport).every(w=>w.matches),
+    'Machine acceleration cap or normal/silent slot wire witness failed');
+  console.log('PASS: raw pair-row/flat-vector machine cap and normal-mode slot response on synthetic WASM deposition');
+
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
   const prepare = await browser.newPage({ viewport: {width: 1440, height: 900} });
