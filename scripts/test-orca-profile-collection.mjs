@@ -1673,3 +1673,22 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   assert.equal(result.process.settings[amount],undefined);
   assert.equal(result.process.settings[layers],undefined);
 }
+
+// Signed contour inheritance: explicit zero clears a negative ancestor, absence
+// retains it; invalid child must not fall back or be treated as omitted.
+{
+  const key="xy_contour_compensation",hole="xy_hole_compensation";
+  const records=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"-0.15"}:
+    p.name===selection.process?{...p,[key]:"0",[hole]:"0"}:p);
+  const child=resolve(records,selection).process;
+  assert.equal(child.settings[key],"0");
+  assert.ok(!child.unsupported.includes(key));
+  assert.ok(child.unsupported.includes(hole));
+  assert.equal(child.settings[hole],undefined);
+  const inherited=resolve(records.map(p=>{if(p.name!==selection.process)return p;const v={...p};delete v[key];return v;}),selection).process;
+  assert.equal(inherited.settings[key],"-0.15");
+  assert.equal(resolve(records.map(p=>p.name===selection.process?{...p,[key]:"0.15"}:p),selection).process.settings[key],"0.15");
+  for(const bad of ["-0.151","0.0001","15%",["0.15"],null,true])
+    assert.throws(()=>resolve(records.map(p=>p.name===selection.process?{...p,[key]:bad}:p),selection),/Invalid|safe test range/);
+  assert.equal(result.process.settings[key],undefined);
+}
