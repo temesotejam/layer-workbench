@@ -311,6 +311,30 @@ try {
   ])assert.equal(auditAxisEnvelope(bad,true,axisExpected).matches,false);
   assert.equal(auditAxisEnvelope(axisControl,false,axisExpected).matches,false);
   assert.equal(auditAxisEnvelope(axisDisabled+'\nM0201 X1',false,axisExpected).matches,false);
+  function auditJerkEnvelope(code, enabled, expected) {
+    let markers=0, full=0, matching=0, unexpected=0, xyAdjustments=0, junctionAdjustments=0;
+    for(const raw of code.split(/\r?\n/)){
+      if(/^\s*;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw)){markers++;continue;}
+      const line=raw.split(';',1)[0].trim();
+      const normalized=line.replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+      if(!/^M0*205(?=[^0-9]|$)/i.test(normalized))continue;
+      // Orca's envelope has all four axes; writer's XY adjustment and J are separate.
+      const canonical=/^M205\s+X(\d+\.\d{2})\s+Y(\d+\.\d{2})\s+Z(\d+\.\d{2})\s+E(\d+\.\d{2})$/i.exec(line);
+      if(canonical){
+        full++;
+        if(enabled&&markers===0&&canonical.slice(1).every((v,i)=>Number(v)===expected[i]))matching++;
+        else unexpected++;
+      }else if(/^M205\s+X\d+(?:\.\d+)?\s+Y\d+(?:\.\d+)?$/i.test(line))xyAdjustments++;
+      else if(/^M205\s+J\d+(?:\.\d+)?$/i.test(line))junctionAdjustments++;
+      else unexpected++;
+    }
+    return {full,matching,unexpected,xy_adjustments:xyAdjustments,junction_adjustments:junctionAdjustments,
+      layer_markers:markers,matches:markers>=2&&unexpected===0&&(enabled?full===1&&matching===1:full===0)};
+  }
+  const jerkExpected=[7.25,8.5,0.75,2.25];
+  for(const [code,enabled,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,true],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,true],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X7.25 Y8.5\n;CHANGE_LAYER",true,true],["M205 X7.25 Y8.50 Z0.75 E2.26 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X8.50 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 E3.00 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X7.25 Y8.50 Z0.75 E2.25",true,false],["N12M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["(start) M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M0205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;unrelated\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 Z0.75",false,false],["M205.0 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5 E2\n;CHANGE_LAYER",true,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X7.25 Y8.50 Z0.75 E2.25",true,false]])
+    assert.equal(auditJerkEnvelope(code,enabled,jerkExpected).matches,want);
+  const jerkEnvelopeReport={};
   const axisEnvelopeReport={};
   const retractEnvelopeReport={};
   for(const [name,wire,expected,enabled] of [
@@ -331,7 +355,15 @@ try {
       axisCaseExpected[command].push(n);
       axisConfig[prefix+axes[i]]=name==='flat-vector'?[String(n),String(q),String(n),String(q)]:[`${n},${q}`,`${n},${q}`];
     }
-    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig})=>{
+    const jerkConfig={}, jerkCaseExpected=[];
+    for(const [i,axis] of axes.entries()){
+      const normal=jerkExpected[i], silent=[11.5,12.75,1.25,4.5][i];
+      const n=name==='normal-change'?silent:normal;
+      const q=name==='normal-change'?normal:name==='silent-only-change'?silent+1:silent;
+      jerkCaseExpected.push(n);
+      jerkConfig['machine_max_jerk_'+axis]=name==='flat-vector'?[String(n),String(q),String(n),String(q)]:[`${n},${q}`,`${n},${q}`];
+    }
+    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -348,10 +380,11 @@ try {
         machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
       if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted emission gate');
+      if(Object.keys(jerkConfig).some(key=>Object.hasOwn(config,key)))throw new Error('Unexpected restricted jerk forwarding');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:'marlin2',
+        await session.init(encode({...config,...jerkConfig,gcode_flavor:'marlin2',
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -360,9 +393,10 @@ try {
         if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
         return new TextDecoder().decode(await session.getAsset(asset.id));
       } finally {await session.dispose();}
-    },{bytes:Array.from(cube),wire,enabled,axisConfig});
+    },{bytes:Array.from(cube),wire,enabled,axisConfig,jerkConfig});
     retractEnvelopeReport[name]=auditRetractEnvelope(code,enabled,expected);
     axisEnvelopeReport[name]=auditAxisEnvelope(code,enabled,axisCaseExpected);
+    jerkEnvelopeReport[name]=auditJerkEnvelope(code,enabled,jerkCaseExpected);
   }
   await writeFile(parityDir+'/machine-retract-envelope-witness.json',JSON.stringify(retractEnvelopeReport,null,2)+'\n');
   console.log('WASM_MACHINE_RETRACT_ENVELOPE_WITNESS '+JSON.stringify(retractEnvelopeReport));
@@ -374,6 +408,11 @@ try {
   assert.ok(Object.values(axisEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine axis envelope normal/silent wire or explicit emission gate failed');
   console.log('PASS: restricted eight-axis acceleration/speed envelope wire and CI-only emission control');
+  await writeFile(parityDir+'/machine-jerk-envelope-witness.json',JSON.stringify(jerkEnvelopeReport,null,2)+'\n');
+  console.log('WASM_MACHINE_JERK_ENVELOPE_WITNESS '+JSON.stringify(jerkEnvelopeReport));
+  assert.ok(Object.values(jerkEnvelopeReport).every(w=>w.matches),
+    'Marlin 2 machine jerk envelope wire or explicit emission gate failed');
+  console.log('PASS: four-axis machine jerk envelope normal/silent wire and CI-only emission control');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
