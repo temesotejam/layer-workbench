@@ -48,6 +48,13 @@ assert.deepEqual(travelCapSource,["500,500","500,500"]);
 assert.deepEqual(machine.settings[travelCapKey],travelCapSource);
 assert.ok(!machine.unsupported.includes(travelCapKey));
 console.log("PASS: pinned CR-10 travel acceleration cap retained verbatim");
+const retractCapKey="machine_max_acceleration_retracting";
+const retractCapSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle")[retractCapKey];
+assert.deepEqual(retractCapSource,["500,1000","500,1000"]);
+assert.deepEqual(machine.settings[retractCapKey],retractCapSource);
+assert.ok(!machine.unsupported.includes(retractCapKey));
+assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: pinned CR-10 retract acceleration cap retained; full emission gate remains unsupported");
 assert.equal(process.settings.layer_height,"0.2");
 // Official v2.5.0 CR-10 0.20mm child chooses the most extensive vertical
 // shell infill mode. Without this setting solid/bridge area parity is not
