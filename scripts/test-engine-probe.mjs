@@ -236,6 +236,79 @@ try {
     'Separate Marlin travel cap or independent print-control witness failed');
   console.log('PASS: restricted travel cap pair/flat wire and independent print acceleration on real WASM');
 
+  // Pinned OrcaSlicer GCode::print_machine_envelope emits M204 P/R/T only
+  // when emit_machine_limits_to_gcode is enabled for Marlin 2. R is a
+  // firmware setpoint, not a measured acceleration or a retract-speed F word.
+  // This raw API experiment deliberately does not extend the restricted adapter.
+  function auditRetractEnvelope(code, enabled, expectedR) {
+    let firstLayer=false, rCommands=0, matching=0, unexpected=0, markers=0;
+    for(const raw of code.split(/\r?\n/)){
+      if(/^\s*;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw)){
+        firstLayer=true; markers++; continue;
+      }
+      const line=raw.split(';',1)[0].trim();
+      const normalized=line.replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+      if(!/^M0*204(?=\s|[A-Z]|$)/i.test(normalized)||!/R/i.test(normalized))continue;
+      rCommands++;
+      const m=/^M204\s+P(\d+)\s+R(\d+)\s+T(\d+)\s*$/i.exec(line);
+      if(enabled&&!firstLayer&&m&&Number(m[1])===389&&Number(m[2])===expectedR&&Number(m[3])===457)matching++;
+      else unexpected++;
+    }
+    return {r_commands:rCommands,matching,unexpected,layer_markers:markers,
+      matches:markers>=2&&unexpected===0&&(enabled?rCommands===1&&matching===1:rCommands===0)};
+  }
+  const envelopeControl='M204 P389 R137 T457 ; machine envelope\n;LAYER_CHANGE\nM204 P100\n;LAYER_CHANGE\nM204 T457';
+  assert.ok(auditRetractEnvelope(envelopeControl,true,137).matches);
+  assert.ok(auditRetractEnvelope(envelopeControl.split('\n').slice(1).join('\n'),false,137).matches);
+  for(const bad of [
+    envelopeControl.replace('R137','R263'),
+    envelopeControl.replace('P389','P388'),
+    envelopeControl.replace('T457','T456'),
+    envelopeControl.replace('R137','R137 R263'),
+    envelopeControl+'\nM204 R137',
+    'N12'+envelopeControl,
+    '(start) '+envelopeControl,
+    envelopeControl.replaceAll(';LAYER_CHANGE',';not a layer'),
+    envelopeControl.replace('M204 P389 R137 T457 ; machine envelope\n','')+'\nM204 P389 R137 T457'
+  ])assert.equal(auditRetractEnvelope(bad,true,137).matches,false);
+  assert.equal(auditRetractEnvelope(envelopeControl,false,137).matches,false);
+  const retractEnvelopeReport={};
+  for(const [name,wire,expected,enabled] of [
+    ['pair-rows',['137,263','137,263'],137,true],
+    ['flat-vector',['137','263','137','263'],137,true],
+    ['silent-only-change',['137,389','137,389'],137,true],
+    ['normal-change',['263,137','263,137'],263,true],
+    ['emission-disabled',['137,263','137,263'],137,false],
+  ]){
+    const code=await page.evaluate(async ({bytes,wire,enabled})=>{
+      if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
+        throw new Error('Machine envelope probe requires isolated localhost');
+      const engine=globalThis.__layerDiagnosticEngine?.engine;
+      const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
+      const session=await engine.createSession();
+      try {
+        await session.init(encode({...GENERIC_PLA_TEST_CONFIG,gcode_flavor:'marlin2',
+          emit_machine_limits_to_gcode:enabled?'1':'0',
+          machine_max_acceleration_extruding:['389,389','389,389'],
+          machine_max_acceleration_travel:['457,457','457,457'],
+          machine_max_acceleration_retracting:wire}));
+        await session.setObjects(stl,makeSingleStlManifest(stl));
+        const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
+          plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+        const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+        if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
+        return new TextDecoder().decode(await session.getAsset(asset.id));
+      } finally {await session.dispose();}
+    },{bytes:Array.from(cube),wire,enabled});
+    retractEnvelopeReport[name]=auditRetractEnvelope(code,enabled,expected);
+  }
+  await writeFile(parityDir+'/machine-retract-envelope-witness.json',JSON.stringify(retractEnvelopeReport,null,2)+'\n');
+  console.log('WASM_MACHINE_RETRACT_ENVELOPE_WITNESS '+JSON.stringify(retractEnvelopeReport));
+  assert.ok(Object.values(retractEnvelopeReport).every(w=>w.matches),
+    'Marlin 2 machine retract envelope wire or explicit emission gate failed');
+  console.log('PASS: raw machine retract envelope normal/silent wire and disabled emission control');
+
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
   const prepare = await browser.newPage({ viewport: {width: 1440, height: 900} });
