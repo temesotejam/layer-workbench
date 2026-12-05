@@ -948,3 +948,30 @@ console.log("PASS: restricted init forwards four machine jerk caps and rejects b
   }
 }
 console.log("PASS: restricted init forwards junction deviation and rejects malformed, out-of-range or unwitnessed precision");
+
+// The direct restricted init boundary must not bypass the same scalar checks.
+{
+  const cases=[
+    ["input_shaping_emit",["0","1"],[0,true,"true","1\n",["1"],null]],
+    ["input_shaping_type",["Default","ZVD","Disable"],["MZV","default","ZVD\n",["ZVD"],null]],
+    ["input_shaping_freq_x",["0","37.25","49.50","1000","1000.000"],["1000.01","-1","0.001","3e1"," 1","1\n",["1"],1,null]],
+    ["input_shaping_freq_y",["0","49.50"],["0.001","NaN",null]],
+    ["input_shaping_damp_x",["0","0.123","1.000"],["1.001","0.0001","-0.1",["0.1"],null]],
+    ["input_shaping_damp_y",["0","0.234"],["0.2341","1.01",null]]
+  ];
+  const preset=(key,value)=>({...selected,machine:{settings:{...selected.machine.settings,[key]:value}}});
+  for(const [key,good,bad] of cases){
+    for(const value of good){
+      const {engine,calls}=mockedEngine();
+      await sliceMultiStlWithEngine(engine,items,null,null,preset(key,value));
+      assert.equal(calls.find(c=>c.name==="init").value[key],value);
+      assert.equal(calls.find(c=>c.name==="applyProfile").value[key],undefined);
+    }
+    for(const value of bad){
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(key,value)),/Invalid witnessed input shaping scalar/);
+      assert.equal(calls.length,0);
+    }
+  }
+}
+console.log("PASS: restricted input shaping init scalar forwarding and pre-session rejection");
