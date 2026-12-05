@@ -373,18 +373,17 @@ try {
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
-          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig}
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
       for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
-        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig}))
+        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
       if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted emission gate');
-      if(Object.keys(jerkConfig).some(key=>Object.hasOwn(config,key)))throw new Error('Unexpected restricted jerk forwarding');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,...jerkConfig,gcode_flavor:'marlin2',
+        await session.init(encode({...config,gcode_flavor:'marlin2',
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -412,7 +411,7 @@ try {
   console.log('WASM_MACHINE_JERK_ENVELOPE_WITNESS '+JSON.stringify(jerkEnvelopeReport));
   assert.ok(Object.values(jerkEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine jerk envelope wire or explicit emission gate failed');
-  console.log('PASS: four-axis machine jerk envelope normal/silent wire and CI-only emission control');
+  console.log('PASS: restricted four-axis machine jerk envelope normal/silent wire and CI-only emission control');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
