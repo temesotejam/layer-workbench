@@ -354,6 +354,38 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'}})=>{
+      if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
+        throw new Error('Machine envelope probe requires isolated localhost');
+      const engine=globalThis.__layerDiagnosticEngine?.engine;
+      const {makeRestrictedInitConfig,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
+      const print=['389,389','389,389'],travel=['457,457','457,457'];
+      const machine=resolveOrcaProfileFamily([
+        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
+        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}
+      ],'machine','witness');
+      const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
+      for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
+        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}))
+        if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
+      for(const key of ['emit_machine_limits_to_gcode','input_shaping_emit','input_shaping_type','input_shaping_freq_x','input_shaping_freq_y','input_shaping_damp_x','input_shaping_damp_y'])
+        if(Object.hasOwn(config,key))throw new Error('Unexpected restricted envelope option');
+      const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
+      const session=await engine.createSession();
+      try {
+        await session.init(encode({...config,gcode_flavor:flavor,...shaping,
+          emit_machine_limits_to_gcode:enabled?'1':'0'}));
+        await session.setObjects(stl,makeSingleStlManifest(stl));
+        const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
+          plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+        const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+        if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
+        return new TextDecoder().decode(await session.getAsset(asset.id));
+      } finally {await session.dispose();}
+    },inputs);
+  let shapingFixture;
   const junctionEnvelopeReport={};
   const jerkEnvelopeReport={};
   const axisEnvelopeReport={};
@@ -388,38 +420,9 @@ try {
     const junctionNormal=name==='zero-junction'?0:name==='normal-change'?0.083:0.037;
     const junctionSilent=name==='normal-change'?0.037:name==='silent-only-change'?0.127:0.083;
     const junctionWire=name==='flat-vector'?[String(junctionNormal),String(junctionSilent),String(junctionNormal),String(junctionSilent)]:[`${junctionNormal},${junctionSilent}`,`${junctionNormal},${junctionSilent}`];
-    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire})=>{
-      if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
-        throw new Error('Machine envelope probe requires isolated localhost');
-      const engine=globalThis.__layerDiagnosticEngine?.engine;
-      const {makeRestrictedInitConfig,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
-      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
-      const print=['389,389','389,389'],travel=['457,457','457,457'];
-      const machine=resolveOrcaProfileFamily([
-        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
-        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
-          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}
-      ],'machine','witness');
-      const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
-      for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
-        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}))
-        if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
-      for(const key of ['emit_machine_limits_to_gcode','input_shaping_emit'])
-        if(Object.hasOwn(config,key))throw new Error('Unexpected restricted envelope option');
-      const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
-      const session=await engine.createSession();
-      try {
-        await session.init(encode({...config,gcode_flavor:'marlin2',
-          input_shaping_emit:'0',
-          emit_machine_limits_to_gcode:enabled?'1':'0'}));
-        await session.setObjects(stl,makeSingleStlManifest(stl));
-        const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
-          plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
-        const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
-        if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
-        return new TextDecoder().decode(await session.getAsset(asset.id));
-      } finally {await session.dispose();}
-    },{bytes:Array.from(cube),wire,enabled,axisConfig,jerkConfig,junctionWire});
+    const inputs={bytes:Array.from(cube),wire,enabled,axisConfig,jerkConfig,junctionWire};
+    if(name==='pair-rows')shapingFixture=inputs;
+    const code=await sliceMachineEnvelope(inputs);
     retractEnvelopeReport[name]=auditRetractEnvelope(code,enabled,expected);
     axisEnvelopeReport[name]=auditAxisEnvelope(code,enabled,axisCaseExpected);
     jerkEnvelopeReport[name]=auditJerkEnvelope(code,enabled,jerkCaseExpected);
@@ -446,6 +449,54 @@ try {
   assert.ok(Object.values(junctionEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine junction deviation wire or explicit emission gate failed');
   console.log('PASS: restricted junction deviation normal/silent wire, zero and CI-only emission control');
+
+  // Pinned print_machine_envelope is gated to Marlin/RRF, not Klipper.
+  // Test only isolated raw native-json overrides; do not expand the public adapter.
+  function auditInputShapingEnvelope(code, expected) {
+    let layerMarkers=0, commands=0, matching=0, unexpected=0;
+    for(const raw of code.split(/\r?\n/)){
+      if(/^;(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw.trim()))layerMarkers++;
+      const line=raw.split(';',1)[0].trim();
+      if(!line || /^\([^()]*\)$/.test(line))continue;
+      // Fail closed on compact, numbered, prefixed or otherwise ambiguous writes.
+      if(!/M0*593(?!\d)|SET_INPUT_SHAPER/i.test(line))continue;
+      const index=commands++;
+      if(layerMarkers===0 && line===expected[index])matching++;
+      else unexpected++;
+    }
+    return {commands,matching,unexpected,layer_markers:layerMarkers,
+      matches:layerMarkers>=2&&commands===expected.length&&matching===expected.length&&unexpected===0};
+  }
+  const shapingControls=[["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],true],["M593 P\"ZVD\" F37.25 S0.123 ; comment\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 P\"ZVD\" F37.25 S0.123"],true],["M593 F0.00 D0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 F0.00 D0.000"],true],["M593 F0.00 S0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 F0.00 S0.000"],true],[";LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],true],[";M593 X F37.25\n(M593)\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],true],["M593 Y F49.50 D0.234\nM593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\nM593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER\nM593 X F37.25 D0.123",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\n;LAYER_CHANGE\nM593 Y F49.50 D0.234\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.26 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 S0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M0593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["N12M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["(start) M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123*12\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],[";LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER\nSET_INPUT_SHAPER SHAPER_FREQ_X=37.25",[],false],["SET_INPUT_SHAPER SHAPER_FREQ_X=37.25\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 F0.00 S0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 P\"ZVD\" F37.25 S0.123\nM593 F49.50 S0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 P\"ZVD\" F37.25 S0.123"],false]];
+  for(const [code,expected,want] of shapingControls)
+    assert.equal(auditInputShapingEnvelope(code,expected).matches,want);
+  const inputShapingReport={};
+  const positiveShaping={input_shaping_emit:'1',input_shaping_type:'Default',
+    input_shaping_freq_x:'37.25',input_shaping_freq_y:'49.50',
+    input_shaping_damp_x:'0.123',input_shaping_damp_y:'0.234'};
+  const marlinShapingExpected=["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"];
+  const rrfShapingExpected=["M593 P\"ZVD\" F37.25 S0.123"];
+  assert.ok(shapingFixture,'Missing isolated machine envelope fixture');
+  for(const [name,flavor,enabled,overrides,expected] of [
+    ['marlin2-positive','marlin2',true,{},marlinShapingExpected],
+    ['marlin2-disable-type','marlin2',true,{input_shaping_type:'Disable'},['M593 F0.00 D0.000']],
+    ['marlin2-shaping-off','marlin2',true,{input_shaping_emit:'0'},[]],
+    ['marlin2-envelope-off','marlin2',false,{},[]],
+    ['rrf-positive','reprapfirmware',true,{input_shaping_type:'ZVD'},rrfShapingExpected],
+    ['rrf-disable-type','reprapfirmware',true,{input_shaping_type:'Disable'},['M593 F0.00 S0.000']],
+    ['rrf-default-zero','reprapfirmware',true,{input_shaping_freq_x:'0',input_shaping_damp_x:'0'},[]],
+    ['legacy-excluded','marlin',true,{},[]],
+    ['klipper-envelope-excluded','klipper',true,{input_shaping_type:'ZVD'},[]],
+  ]){
+    const code=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
+      shaping:{...positiveShaping,...overrides}});
+    inputShapingReport[name]=auditInputShapingEnvelope(code,expected);
+  }
+  await writeFile(parityDir+'/machine-input-shaping-envelope-witness.json',JSON.stringify(inputShapingReport,null,2)+'\n');
+  console.log('WASM_MACHINE_INPUT_SHAPING_ENVELOPE_WITNESS '+JSON.stringify(inputShapingReport));
+  assert.ok(Object.values(inputShapingReport).every(w=>w.matches),
+    'Firmware-specific machine input shaping envelope witness failed');
+  console.log('PASS: isolated Marlin 2/RRF input shaping emission, disable and excluded-flavor controls');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
