@@ -121,6 +121,76 @@ try {
   const actualGcodeHash = createHash('sha256').update(wasmGcode, 'utf8').digest('hex');
   const parityDir = process.env.PARITY_OUTPUT_DIR || 'parity-output';
   await mkdir(parityDir, {recursive:true});
+
+  // Source-pinned CR-10 elephant-foot compensation witness (CI-only raw native-json).
+  // Hold the same placed cube, classic walls and one compensation layer fixed.
+  // Do not admit these keys to the public or restricted profile adapter yet.
+  function outerWallLayerSpans(parsed) {
+    assert.equal(parsed.skippedArcs,0);
+    assert.equal(parsed.skippedMalformedMotion,0);
+    const layers=new Map();
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.feature!=='outer wall'||s.extrusion!==true)continue;
+      assert.equal(s.sourceMotion,'G1');
+      assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+      assert.ok(s.commandedPositiveEMm>0);
+      if(Math.abs(s.z1-s.z2)>0.0005||Math.hypot(s.x2-s.x1,s.y2-s.y1)<0.001)continue;
+      const z=Math.round(s.z2*1000);
+      const b=layers.get(z)||{xmin:Infinity,xmax:-Infinity,ymin:Infinity,ymax:-Infinity,strokes:0};
+      b.xmin=Math.min(b.xmin,s.x1,s.x2);b.xmax=Math.max(b.xmax,s.x1,s.x2);
+      b.ymin=Math.min(b.ymin,s.y1,s.y2);b.ymax=Math.max(b.ymax,s.y1,s.y2);b.strokes++;
+      layers.set(z,b);
+    }
+    return [...layers].sort((a,b)=>a[0]-b[0]).map(([z,b])=>({z_um:z,...b,x_span:b.xmax-b.xmin,y_span:b.ymax-b.ymin}));
+  }
+  function auditElephantFoot(base,compensated) {
+    const near=(a,b,t)=>Math.abs(a-b)<=t;
+    if(base.length<3||base.length!==compensated.length)return false;
+    if(!base.every((b,i)=>{
+      const c=compensated[i];
+      if(![b,c].every(v=>v.strokes>=4&&v.x_span>18&&v.y_span>18)||b.z_um!==c.z_um)return false;
+      if(i===0)return ['xmin','ymin'].every(k=>near(c[k]-b[k],0.15,0.06))&&
+        ['xmax','ymax'].every(k=>near(b[k]-c[k],0.15,0.06));
+      return ['xmin','xmax','ymin','ymax'].every(k=>near(c[k],b[k],0.02));
+    }))return false;
+    return near(base[0].z_um,200,1);
+  }
+  const syntheticSpans=[200,400,600].map(z=>({z_um:z,xmin:128,xmax:148,ymin:128,ymax:148,x_span:20,y_span:20,strokes:4}));
+  const syntheticCompensated=syntheticSpans.map((s,i)=>i?{...s}:{...s,xmin:128.15,xmax:147.85,ymin:128.15,ymax:147.85,x_span:19.7,y_span:19.7});
+  assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated),true);
+  assert.equal(auditElephantFoot(syntheticSpans,syntheticSpans),false);
+  assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.slice(0,2)),false);
+  assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===1?{...s,xmin:s.xmin+0.15}:s)),false);
+  assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===0?{...s,strokes:0}:s)),false);
+  const sliceElephantFoot=async amount=>page.evaluate(async ({bytes,amount})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const stl=new Uint8Array(bytes),session=await engine.createSession();
+    try {
+      await session.init(encode(GENERIC_PLA_TEST_CONFIG));
+      await session.applyProfile('orca.native-json',encode({
+        wall_generator:'classic',raft_layers:'0',elefant_foot_compensation_layers:'1',
+        elefant_foot_compensation:amount,xy_contour_compensation:'0',xy_hole_compensation:'0'
+      }));
+      await session.setObjects(stl,makeSingleStlManifest(stl));
+      const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing elephant-foot diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    } finally {await session.dispose();}
+  },{bytes:Array.from(cube),amount});
+  const elephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0')));
+  const elephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0.15')));
+  const elephantReport={baseline_first:elephantBase[0],compensated_first:elephantCompensated[0],
+    layer_count:elephantBase.length,compensated_layer_count:elephantCompensated.length,
+    matches:auditElephantFoot(elephantBase,elephantCompensated),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_ELEPHANT_FOOT_COMPENSATION '+JSON.stringify(elephantReport));
+  await writeFile(parityDir+'/elephant-foot-compensation.json',JSON.stringify(elephantReport,null,2)+'\n');
+  assert.equal(elephantReport.matches,true,'Expected 0.15 mm inward outer-wall motion on first layer only');
+  console.log('PASS: first-layer outer-wall geometry responds to source-pinned elephant-foot amount');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
