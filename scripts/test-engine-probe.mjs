@@ -364,13 +364,15 @@ try {
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
-          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping,
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,
           ...(restrictedControls?{gcode_flavor:flavor,emit_machine_limits_to_gcode:enabled?'1':'0'}:{})}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
       for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
-        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping}))
+        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
+      if(Object.hasOwn(config,'machine_max_junction_deviation')!==(junctionWire!==undefined))
+        throw new Error('Unexpected restricted junction default');
       if(restrictedControls){
         if(config.gcode_flavor!==flavor||config.emit_machine_limits_to_gcode!==(enabled?'1':'0'))
           throw new Error('Complete restricted envelope controls were not forwarded');
@@ -610,6 +612,38 @@ try {
   assert.ok(Object.values(shapingDefaultReport).every(w=>w.matches),
     'Omitted vs explicit upstream shaping defaults diverged in isolated WASM');
   console.log('PASS: isolated shaping-default omission vs explicit command sequence; no full profile parity');
+
+  // Pinned PrintConfig.cpp declares the junction deviation default as 0.01 mm.
+  // The omitted side must truly omit the key; the raw firmware/gate override
+  // remains confined to the localhost diagnostic, not the restricted adapter.
+  const junctionDefaultReport={};
+  for(const flavor of ['marlin','marlin2','reprapfirmware']){
+    const enabled=true;
+    const junctionWire=['0.01,0.01','0.01,0.01'];
+    const omitted=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
+      shaping:shapingDefaults,junctionWire:undefined,restrictedControls:false});
+    const explicit=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
+      shaping:shapingDefaults,junctionWire,restrictedControls:true});
+    const expected=expectedFirmwareEnvelope[flavor].map(command=>command==='M205 J0.037'?'M205 J0.010':command);
+    const omittedEnvelope=auditCombinedFirmwareEnvelope(omitted,expected);
+    const explicitEnvelope=auditCombinedFirmwareEnvelope(explicit,expected);
+    const omittedJunction=auditJunctionEnvelope(omitted,flavor==='marlin2',0.01);
+    const explicitJunction=auditJunctionEnvelope(explicit,flavor==='marlin2',0.01);
+    const omittedShaping=auditInputShapingEnvelope(omitted,[]);
+    const explicitShaping=auditInputShapingEnvelope(explicit,[]);
+    const commandComparison=compareShapingDefaultCommands(omitted,explicit);
+    junctionDefaultReport[flavor]={omittedEnvelope,explicitEnvelope,omittedJunction,explicitJunction,
+      omittedShaping,explicitShaping,commandComparison,
+      matches:omittedEnvelope.matches&&explicitEnvelope.matches&&omittedJunction.matches&&
+        explicitJunction.matches&&omittedShaping.matches&&explicitShaping.matches&&commandComparison.matches,
+      effective_full_profile_equivalence_verified:false,usable_for_printing:false};
+  }
+  await writeFile(parityDir+'/machine-junction-default-omission-witness.json',
+    JSON.stringify(junctionDefaultReport,null,2)+'\n');
+  console.log('WASM_MACHINE_JUNCTION_DEFAULT_OMISSION_WITNESS '+JSON.stringify(junctionDefaultReport));
+  assert.ok(Object.values(junctionDefaultReport).every(w=>w.matches),
+    'Omitted vs explicit upstream junction default diverged in isolated WASM');
+  console.log('PASS: isolated junction-default omission vs explicit command sequence; no full profile parity');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
