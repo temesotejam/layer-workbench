@@ -515,3 +515,12 @@ assert.equal(combined.machine.settings.emit_machine_limits_to_gcode,"1");
 assert.ok(!combined.machine.unsupported.includes("gcode_flavor"));
 assert.ok(!combined.machine.unsupported.includes("emit_machine_limits_to_gcode"));
 console.log("PASS: pinned legacy CR-10 forwards atomic controls without synthesizing the seven absent values");
+
+// Real pinned inherited amount and one-layer compensation are distinct scalars.
+for(const [key,expected] of Object.entries({elefant_foot_compensation:"0.15",elefant_foot_compensation_layers:"1"})){
+  assert.equal(cr10Child[key],expected);
+  assert.equal(process.settings[key],expected);
+  assert.equal(combined.process.settings[key],expected);
+  assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 restricted one-layer elephant-foot settings");
