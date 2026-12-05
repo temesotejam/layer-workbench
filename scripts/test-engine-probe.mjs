@@ -571,6 +571,46 @@ try {
     'Combined firmware-specific machine envelope witness failed');
 
 
+  // Upstream PrintConfig.cpp (pinned v2.5.0, 5569-5618) declares these
+  // six defaults. Compare omission with explicit defaults on identical inputs.
+  // The omitted side uses the existing raw, isolated firmware/gate diagnostic
+  // override: it must not be mistaken for permission to synthesize settings.
+  function compareShapingDefaultCommands(omitted,explicit){
+    const commands=code=>code.split(/\r?\n/).map(line=>line.split(';',1)[0].trim()).filter(Boolean);
+    const a=commands(omitted), b=commands(explicit);
+    let mismatches=0;
+    for(let i=0;i<Math.max(a.length,b.length);i++)if(a[i]!==b[i])mismatches++;
+    return {omitted_commands:a.length,explicit_commands:b.length,mismatches,
+      matches:a.some(line=>/^G1\s/.test(line))&&b.some(line=>/^G1\s/.test(line))&&mismatches===0};
+  }
+  for(const [a,b,want] of [["G1 X1\n; a","G1 X1 ; b",true],["G1 X1","G1 X2",false],["G1 X1\nM593 F0","G1 X1",false],[";a",";b",false],["M201 X1","M201 X1",false],["G1 X1\nG1 X2","G1 X2\nG1 X1",false],["G1 X1\r\nG1 X2","G1 X1\nG1 X2",true],["G1 X1","G1 X1\nG1 X1",false]])
+    assert.equal(compareShapingDefaultCommands(a,b).matches,want);
+  const shapingDefaults={input_shaping_emit:'0',input_shaping_type:'Default',
+    input_shaping_freq_x:'0',input_shaping_freq_y:'0',
+    input_shaping_damp_x:'0.1',input_shaping_damp_y:'0.1'};
+  const shapingDefaultReport={};
+  for(const flavor of ['marlin','marlin2','reprapfirmware']){
+    const omitted=await sliceMachineEnvelope({...shapingFixture,flavor,enabled:true,
+      shaping:{},restrictedControls:false});
+    const explicit=await sliceMachineEnvelope({...shapingFixture,flavor,enabled:true,
+      shaping:shapingDefaults,restrictedControls:true});
+    const omittedEnvelope=auditCombinedFirmwareEnvelope(omitted,expectedFirmwareEnvelope[flavor]);
+    const explicitEnvelope=auditCombinedFirmwareEnvelope(explicit,expectedFirmwareEnvelope[flavor]);
+    const omittedShaping=auditInputShapingEnvelope(omitted,[]);
+    const explicitShaping=auditInputShapingEnvelope(explicit,[]);
+    const commandComparison=compareShapingDefaultCommands(omitted,explicit);
+    shapingDefaultReport[flavor]={omittedEnvelope,explicitEnvelope,omittedShaping,explicitShaping,
+      commandComparison,matches:omittedEnvelope.matches&&explicitEnvelope.matches&&
+        omittedShaping.matches&&explicitShaping.matches&&commandComparison.matches,
+      effective_full_profile_equivalence_verified:false,usable_for_printing:false};
+  }
+  await writeFile(parityDir+'/machine-shaping-default-omission-witness.json',
+    JSON.stringify(shapingDefaultReport,null,2)+'\n');
+  console.log('WASM_MACHINE_SHAPING_DEFAULT_OMISSION_WITNESS '+JSON.stringify(shapingDefaultReport));
+  assert.ok(Object.values(shapingDefaultReport).every(w=>w.matches),
+    'Omitted vs explicit upstream shaping defaults diverged in isolated WASM');
+  console.log('PASS: isolated shaping-default omission vs explicit command sequence; no full profile parity');
+
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
   const prepare = await browser.newPage({ viewport: {width: 1440, height: 900} });
