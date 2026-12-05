@@ -289,6 +289,11 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
         if not tokens:
             continue
         opcode = tokens[0].upper()
+        # A compact move that could not be fully tokenized remains opaque
+        # for strict equality, but must invalidate geometry evidence. Otherwise
+        # later valid strokes can be counted against an unknown modal position.
+        if not MOTION.fullmatch(opcode) and COMPACT_MOTION_HEAD.match(command):
+            return 0, None, None, 0, None, None, None
         if re.fullmatch(r'T\d+', opcode):
             tool = int(opcode[1:])
             # T255 and vendor-private selectors are not necessarily physical
