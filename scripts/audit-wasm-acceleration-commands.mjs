@@ -156,3 +156,113 @@ function auditRoleModalAcceleration(code, parseToolpaths, target, firstLayerTarg
     !report.first_layer_mismatches&&!report.later_mismatches&&!report.unknown_strokes;
   return report;
 }
+
+
+// Marlin 2 separate travel acceleration witness. Only certify linear planar
+// XY travel bracketed by real deposition. Horizontal Z-hop travel can
+// coincide with a future print plane; physical Z is not the logical layer.
+// Require explicit layer markers corroborated by deposition in this fixture.
+// Startup, shutdown, nonplanar and E-only motion remain outside this witness.
+export function auditMarlinTravelModalAcceleration(code,parseToolpaths,target,firstLayerTarget) {
+  if(![target,firstLayerTarget].every(v=>Number.isSafeInteger(v)&&v>0)||target===firstLayerTarget)
+    throw new Error('Invalid travel diagnostic targets');
+  const parsed=parseToolpaths(code,{includeSourceLine:true});
+  const all=parsed.layers.flatMap(l=>l.segments);
+  const planar=s=>Math.abs(s.z2-s.z1)<1e-7&&Math.hypot(s.x2-s.x1,s.y2-s.y1)>1e-4;
+  const deposition=all.filter(s=>s.extrusion&&s.sourceMotion==='G1'&&s.commandedPositiveEMm>0&&planar(s))
+    .sort((a,b)=>a.sourceLine-b.sourceLine);
+  const firstZ=deposition.length?deposition.reduce((z,s)=>Math.min(z,s.z2),Infinity):null;
+  const candidates=deposition.length?all.filter(s=>!s.extrusion&&planar(s)&&
+    s.sourceLine>deposition[0].sourceLine&&s.sourceLine<deposition.at(-1).sourceLine):[];
+  // Single-object, non-belt, monotone-layer diagnostic only. Associate
+  // source lines with logical layers independently of acceleration values.
+  const lines=code.split(/\r?\n/), markerLines=[];
+  for(let i=0;i<lines.length;i++)if(/^;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(lines[i].trim()))markerLines.push(i+1);
+  const logicalLayer=line=>{
+    let lo=0,hi=markerLines.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(markerLines[mid]<line)lo=mid+1;else hi=mid;}
+    return lo-1;
+  };
+  const layerPlanes=new Map();
+  for(const s of deposition){
+    const id=logicalLayer(s.sourceLine);
+    if(id<0)continue;
+    if(!layerPlanes.has(id))layerPlanes.set(id,new Set());
+    layerPlanes.get(id).add(s.z2.toFixed(6));
+  }
+  const validLayerPlanes=markerLines.map((_,i)=>{
+    const set=layerPlanes.get(i);return set?.size===1?Number([...set][0]):null;
+  });
+  const validLayers=validLayerPlanes.length>=3&&validLayerPlanes.every((z,i)=>z!==null&&z>0&&
+    (i===0?Math.abs(z-firstZ)<1e-6:z>validLayerPlanes[i-1]));
+  const strokes=candidates.filter(s=>['G0','G1'].includes(s.sourceMotion)).sort((a,b)=>a.sourceLine-b.sourceLine);
+  if([...deposition,...candidates].some(s=>!Number.isSafeInteger(s.sourceLine)||s.sourceLine<1))
+    throw new Error('Missing travel source-line provenance');
+  const report={first_layer_z:firstZ,first_layer_strokes:0,later_strokes:0,first_layer_mismatches:0,
+    later_mismatches:0,unknown_strokes:0,later_layers:0,unsupported_motion:(parsed.skippedArcs??0)+(parsed.skippedMalformedMotion??0),
+    unsupported_travel_strokes:candidates.length-strokes.length,matches:false,
+    logical_layer_markers:markerLines.length,logical_layer_anchors_valid:validLayers,
+    unanchored_strokes:0,off_plane_strokes:0,off_plane_mismatches:0,
+    on_plane_first_strokes:0,on_plane_later_strokes:0,
+    physical_acceleration_verified:false,native_parity_verified:false};
+  // Bounded numeric-only evidence for failures; never export raw commands or XY.
+  report.mismatch_samples=[];
+  report.off_plane_samples=[];
+  const layers=new Set();
+  let modal=null,mm=true,index=0,lineNo=0,depositionIndex=0,wipeActive=false,modalLine=null;
+  for(const raw of code.split(/\r?\n/)){
+    lineNo++;
+    if(/^;\s*WIPE_START\s*$/i.test(raw.trim()))wipeActive=true;
+    if(/^;\s*WIPE_END\s*$/i.test(raw.trim()))wipeActive=false;
+    const line=raw.split(';',1)[0].trim().replace(/^N\d+\s+/i,'');
+    const detected=raw.split(';',1)[0].replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+    const unit=/^G0*(20|21)(?=[A-Z\s]|$)/i.exec(detected);
+    if(unit){mm=unit[1]==='21'&&/^G21\s*$/i.test(line);modal=null;modalLine=lineNo;}
+    const travel=/^M204\s+T(\d+)\s*$/i.exec(line);
+    if(travel){
+      const n=Number(travel[1]);modal=mm&&Number.isSafeInteger(n)&&n>0?n:null;modalLine=lineNo;
+    }else if((/^M0*204(?=[A-Z\s]|$)/i.test(detected)&&!/^M204\s+P\d+\s*$/i.test(line))||
+      /^M0*(501|502)(?=[A-Z\s]|$)/i.test(detected)||
+      /^SET_VELOCITY_LIMIT(?=\s|$)/i.test(detected)){
+      modal=null;modalLine=lineNo;
+    }
+    while(index<strokes.length&&strokes[index].sourceLine===lineNo){
+      const s=strokes[index++],id=logicalLayer(s.sourceLine),first=id===0;
+      const anchored=validLayers&&id>=0&&validLayerPlanes[id]!=null;
+      const offPlane=anchored&&Math.abs(s.z2-validLayerPlanes[id])>1e-6;
+      if(!anchored)report.unanchored_strokes++;
+      if(first){report.first_layer_strokes++;if(anchored&&!offPlane)report.on_plane_first_strokes++;}
+      else{report.later_strokes++;if(anchored&&!offPlane){report.on_plane_later_strokes++;layers.add(id);}}
+      if(modal===null)report.unknown_strokes++;
+      const expected=anchored?(first?firstLayerTarget:target):null;
+      if(offPlane){
+        report.off_plane_strokes++;
+        if(report.off_plane_samples.length<16)report.off_plane_samples.push({source_line:s.sourceLine,
+          logical_layer:id,logical_plane:validLayerPlanes[id],commanded_z:s.z2,expected,observed:modal});
+      }
+      if(!anchored||modal!==expected){
+        if(offPlane)report.off_plane_mismatches++;
+        if(first)report.first_layer_mismatches++;else report.later_mismatches++;
+        if(report.mismatch_samples.length<16){
+          while(depositionIndex<deposition.length&&deposition[depositionIndex].sourceLine<s.sourceLine)depositionIndex++;
+          const before=deposition[depositionIndex-1],after=deposition[depositionIndex];
+          report.mismatch_samples.push({
+            source_line:s.sourceLine,modal_source_line:modalLine,
+            expected,observed:modal,first_layer:first,
+            logical_layer:id,logical_plane:validLayerPlanes[id]??null,commanded_z:s.z2,
+            previous_deposition_same_plane:!!before&&Math.abs(before.z2-s.z2)<1e-7,
+            next_deposition_same_plane:!!after&&Math.abs(after.z2-s.z2)<1e-7,
+            // Only a canonical spaced E word indicator, not an extrusion sign or firmware classification.
+            explicit_e_word:/\sE[+-]?(?:\d|\.)/i.test(line),
+            wipe_marker_active:wipeActive,
+          });
+        }
+      }
+    }
+  }
+  report.later_layers=layers.size;
+  report.matches=index===strokes.length&&firstZ!==null&&validLayers&&!report.unanchored_strokes&&
+    report.on_plane_first_strokes>0&&report.on_plane_later_strokes>=12&&report.later_layers>=2&&!report.unsupported_motion&&
+    !report.unsupported_travel_strokes&&!report.unknown_strokes&&!report.first_layer_mismatches&&!report.later_mismatches;
+  return report;
+}
