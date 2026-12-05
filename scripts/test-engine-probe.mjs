@@ -162,7 +162,7 @@ try {
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.slice(0,2)),false);
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===1?{...s,xmin:s.xmin+0.15}:s)),false);
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===0?{...s,strokes:0}:s)),false);
-  const sliceElephantFoot=async (amount,layers='1')=>page.evaluate(async ({bytes,amount,layers})=>{
+  const sliceElephantFoot=async (amount,layers='1',contour='0')=>page.evaluate(async ({bytes,amount,layers,contour})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -172,7 +172,7 @@ try {
       await session.init(encode(GENERIC_PLA_TEST_CONFIG));
       await session.applyProfile('orca.native-json',encode({
         wall_generator:'classic',raft_layers:'0',elefant_foot_compensation_layers:layers,
-        elefant_foot_compensation:amount,xy_contour_compensation:'0',xy_hole_compensation:'0'
+        elefant_foot_compensation:amount,xy_contour_compensation:contour,xy_hole_compensation:'0'
       }));
       await session.setObjects(stl,makeSingleStlManifest(stl));
       const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
@@ -180,7 +180,7 @@ try {
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing elephant-foot diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     } finally {await session.dispose();}
-  },{bytes:Array.from(cube),amount,layers});
+  },{bytes:Array.from(cube),amount,layers,contour});
   const elephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0')));
   const elephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0.15')));
   const elephantReport={baseline_first:elephantBase[0],compensated_first:elephantCompensated[0],
@@ -257,6 +257,35 @@ try {
     console.log('WASM_RESTRICTED_ELEPHANT_FOOT_TAPER '+JSON.stringify(report));
     await writeFile(parityDir+'/restricted-elephant-foot-taper-'+n+'.json',JSON.stringify(report,null,2)+'\n');
     assert.equal(report.matches,true,'Restricted adapter must preserve '+n+'-layer compensation taper');
+  }
+
+
+  // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
+  // and PrintObjectSlice.cpp define positive as outward and negative as inward.
+  // Keep elephant-foot and hole compensation at zero; compare actual G1 deposition.
+  function auditSignedContour(base,candidate,offset) {
+    if(![-0.15,0.15].includes(offset)||base.length!==100||candidate.length!==base.length)return false;
+    return base.every((b,i)=>{
+      const c=candidate[i];
+      if(![b,c].every(v=>v.strokes>=4&&v.x_span>18&&v.y_span>18&&v.z_um===200*(i+1)))return false;
+      const deltas=[b.xmin-c.xmin,c.xmax-b.xmax,b.ymin-c.ymin,c.ymax-b.ymax];
+      return deltas.every(v=>Number.isFinite(v)&&Math.abs(v-offset)<=0.02);
+    });
+  }
+  const contourFixture=Array.from({length:100},(_,i)=>({z_um:200*(i+1),xmin:128.225,xmax:147.775,ymin:128.225,ymax:147.775,x_span:19.55,y_span:19.55,strokes:4}));
+  const contourShift=d=>contourFixture.map(b=>({...b,xmin:b.xmin-d,xmax:b.xmax+d,ymin:b.ymin-d,ymax:b.ymax+d,x_span:b.x_span+2*d,y_span:b.y_span+2*d}));
+  for(const [c,d,e] of [[contourShift(.15),.15,true],[contourShift(-.15),-.15,true],[contourFixture,.15,false],[contourShift(-.15),.15,false],[contourShift(.15).slice(1),.15,false],[contourShift(.15).map((b,i)=>i===25?{...b,ymax:b.ymax-.05}:b),.15,false],[contourShift(.15).map((b,i)=>i===50?{...b,z_um:b.z_um+1}:b),.15,false],[contourShift(.15).map((b,i)=>i===60?{...b,xmin:NaN}:b),.15,false],[contourShift(.15).map((b,i)=>i===1?{...b,strokes:0}:b),.15,false]]){
+    assert.equal(auditSignedContour(contourFixture,c,d),e);
+  }
+  for(const offset of [-0.15,0.15]){
+    const candidate=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0','1',String(offset))));
+    const report={offset_mm:offset,baseline_first:elephantBase[0],candidate_first:candidate[0],
+      baseline_last:elephantBase.at(-1),candidate_last:candidate.at(-1),
+      baseline_layers:elephantBase.length,candidate_layers:candidate.length,
+      matches:auditSignedContour(elephantBase,candidate,offset),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_SIGNED_XY_CONTOUR '+JSON.stringify(report));
+    await writeFile(parityDir+'/xy-contour-'+(offset>0?'positive':'negative')+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Expected signed XY contour offset on all 100 layers: '+offset);
   }
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
