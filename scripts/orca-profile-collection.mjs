@@ -232,6 +232,25 @@ export function witnessedMachineLimitWire(key,value) {
 }
 // Retain the existing export for diagnostic callers.
 export const witnessedExtrudingAccelerationLimit=witnessedMachineAccelerationLimit;
+// Scalar native wire subset witnessed by isolated Chrome #47509429417.
+// Other upstream shaper types remain unsupported; the machine envelope gate
+// itself is deliberately not forwarded by this localhost diagnostic adapter.
+export const WITNESSED_INPUT_SHAPING_KEYS=Object.freeze([
+  "input_shaping_emit","input_shaping_type","input_shaping_freq_x","input_shaping_freq_y",
+  "input_shaping_damp_x","input_shaping_damp_y",
+]);
+export function witnessedInputShapingWire(key,value) {
+  if(typeof value!=="string" || value.length>32 || !WITNESSED_INPUT_SHAPING_KEYS.includes(key))return null;
+  if(key==="input_shaping_emit")return ["0","1"].includes(value)?value:null;
+  if(key==="input_shaping_type")return ["Default","ZVD","Disable"].includes(value)?value:null;
+  const match=/^(?:0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(value);
+  if(!match || match[0]!==value)return null;
+  const frequency=key.startsWith("input_shaping_freq_");
+  // Preserve the original scalar token, allowing trailing zeroes but not
+  // rounding to the native two-decimal Hz / three-decimal damping output.
+  if((match[1]||"").replace(/0+$/,"").length>(frequency?2:3))return null;
+  return Number(value)<=(frequency?1000:1)?value:null;
+}
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
   if(!Object.hasOwn(SPECS,type))throw new Error("Unknown Orca profile type");
   if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error("Invalid profile collection size");
@@ -320,6 +339,13 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         const wire=source && witnessedMachineLimitWire(key,source[key]);
         if(wire){settings[key]=wire;unsupported.delete(key);}
+      }
+    }
+    if(type==="machine"){
+      for(const key of WITNESSED_INPUT_SHAPING_KEYS){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        const wire=source ? witnessedInputShapingWire(key,source[key]) : null;
+        if(wire!==null){settings[key]=wire;unsupported.delete(key);}
       }
     }
     let selectedFilamentVariant=null;
