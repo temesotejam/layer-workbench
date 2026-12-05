@@ -524,3 +524,14 @@ for(const [key,expected] of Object.entries({elefant_foot_compensation:"0.15",ele
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 restricted one-layer elephant-foot settings");
+
+// All three pinned CR-10 process ancestors explicitly set contour and hole to
+// zero. Only contour is witnessed and forwarded; do not alias the hole key.
+for(const key of ["xy_contour_compensation","xy_hole_compensation"])
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["0","0","0"]);
+assert.equal(process.settings.xy_contour_compensation,"0");
+assert.equal(combined.process.settings.xy_contour_compensation,"0");
+assert.ok(!process.unsupported.includes("xy_contour_compensation"));
+assert.equal(process.settings.xy_hole_compensation,undefined);
+assert.ok(process.unsupported.includes("xy_hole_compensation"));
+console.log("PASS: pinned CR-10 explicit zero contour forwarded independently of hole");
