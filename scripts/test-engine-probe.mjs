@@ -273,6 +273,45 @@ try {
     envelopeControl.replace('M204 P389 R137 T457 ; machine envelope\n','')+'\nM204 P389 R137 T457'
   ])assert.equal(auditRetractEnvelope(bad,true,137).matches,false);
   assert.equal(auditRetractEnvelope(envelopeControl,false,137).matches,false);
+  function auditAxisEnvelope(code, enabled, expected) {
+    let markers=0;
+    const commands={M201:0,M203:0}, matching={M201:0,M203:0}, unexpected={M201:0,M203:0};
+    for(const raw of code.split(/\r?\n/)){
+      if(/^\s*;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw)){markers++;continue;}
+      const line=raw.split(';',1)[0].trim();
+      const normalized=line.replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+      const kind=/^M0*(201|203)(?=[^0-9]|$)/i.exec(normalized);
+      if(!kind)continue;
+      const key='M'+kind[1];
+      commands[key]++;
+      const canonical=/^M(201|203)\s+X(\d+)\s+Y(\d+)\s+Z(\d+)\s+E(\d+)\s*$/i.exec(line);
+      if(enabled&&markers===0&&canonical&&canonical.slice(2).every((v,i)=>Number(v)===expected[key][i]))matching[key]++;
+      else unexpected[key]++;
+    }
+    return {commands,matching,unexpected,layer_markers:markers,
+      matches:markers>=2&&Object.keys(commands).every(k=>unexpected[k]===0&&(enabled?commands[k]===1&&matching[k]===1:commands[k]===0))};
+  }
+  // Fixed upstream Marlin 2 M201/M203 envelope uses the normal slot of each axis.
+  // Keep eight keys raw/CI-only until actual candidate behavior is witnessed.
+  const axisExpected={"M201":[311,421,53,619],"M203":[131,143,9,37]};
+  const axisControl="M201 X311 Y421 Z53 E619\nM203 X131 Y143 Z9 E37\n;LAYER_CHANGE\nM204 P100\n;CHANGE_LAYER";
+  const axisDisabled=axisControl.split('\n').slice(2).join('\n');
+  assert.ok(auditAxisEnvelope(axisControl,true,axisExpected).matches);
+  assert.ok(auditAxisEnvelope(axisDisabled,false,axisExpected).matches);
+  assert.ok(auditAxisEnvelope(axisControl.replace('E619','E619 ; acceleration'),true,axisExpected).matches);
+  for(const bad of [
+    axisControl.replace('M203','M0203'),axisControl.replace('X311','X421'),
+    axisControl.replace('E37','E38'),axisControl.replace('Z53',''),
+    axisControl.replace('E619','E619 E620'),axisControl+'\nM203 X131 Y143 Z9 E37',
+    'N12'+axisControl,'(start) '+axisControl,
+    axisControl.replace(';LAYER_CHANGE',';unrelated'),
+    axisControl.replace('M201','M201.0'),
+    axisControl.replace('M203 X131 Y143 Z9 E37\n','')+'\nM203 X131 Y143 Z9 E37',
+    axisDisabled
+  ])assert.equal(auditAxisEnvelope(bad,true,axisExpected).matches,false);
+  assert.equal(auditAxisEnvelope(axisControl,false,axisExpected).matches,false);
+  assert.equal(auditAxisEnvelope(axisDisabled+'\nM0201 X1',false,axisExpected).matches,false);
+  const axisEnvelopeReport={};
   const retractEnvelopeReport={};
   for(const [name,wire,expected,enabled] of [
     ['pair-rows',['137,263','137,263'],137,true],
@@ -281,7 +320,18 @@ try {
     ['normal-change',['263,137','263,137'],263,true],
     ['emission-disabled',['137,263','137,263'],137,false],
   ]){
-    const code=await page.evaluate(async ({bytes,wire,enabled})=>{
+    const axisConfig={}, axisCaseExpected={M201:[],M203:[]};
+    const axes=['x','y','z','e'];
+    for(const [command,prefix,normal,silent] of [
+      ['M201','machine_max_acceleration_',axisExpected.M201,[501,601,71,701]],
+      ['M203','machine_max_speed_',axisExpected.M203,[181,193,13,47]]
+    ])for(let i=0;i<axes.length;i++){
+      const n=name==='normal-change'?silent[i]:normal[i];
+      const q=name==='normal-change'?normal[i]:name==='silent-only-change'?silent[i]+1:silent[i];
+      axisCaseExpected[command].push(n);
+      axisConfig[prefix+axes[i]]=name==='flat-vector'?[String(n),String(q),String(n),String(q)]:[`${n},${q}`,`${n},${q}`];
+    }
+    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -301,7 +351,7 @@ try {
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:'marlin2',
+        await session.init(encode({...config,...axisConfig,gcode_flavor:'marlin2',
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -310,14 +360,20 @@ try {
         if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
         return new TextDecoder().decode(await session.getAsset(asset.id));
       } finally {await session.dispose();}
-    },{bytes:Array.from(cube),wire,enabled});
+    },{bytes:Array.from(cube),wire,enabled,axisConfig});
     retractEnvelopeReport[name]=auditRetractEnvelope(code,enabled,expected);
+    axisEnvelopeReport[name]=auditAxisEnvelope(code,enabled,axisCaseExpected);
   }
   await writeFile(parityDir+'/machine-retract-envelope-witness.json',JSON.stringify(retractEnvelopeReport,null,2)+'\n');
   console.log('WASM_MACHINE_RETRACT_ENVELOPE_WITNESS '+JSON.stringify(retractEnvelopeReport));
   assert.ok(Object.values(retractEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine retract envelope wire or explicit emission gate failed');
   console.log('PASS: restricted machine retract envelope normal/silent wire and CI-only emission control');
+  await writeFile(parityDir+'/machine-axis-envelope-witness.json',JSON.stringify(axisEnvelopeReport,null,2)+'\n');
+  console.log('WASM_MACHINE_AXIS_ENVELOPE_WITNESS '+JSON.stringify(axisEnvelopeReport));
+  assert.ok(Object.values(axisEnvelopeReport).every(w=>w.matches),
+    'Marlin 2 machine axis envelope normal/silent wire or explicit emission gate failed');
+  console.log('PASS: raw eight-axis acceleration/speed envelope wire and CI-only emission control');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
