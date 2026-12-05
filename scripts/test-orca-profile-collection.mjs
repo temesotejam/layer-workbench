@@ -1486,7 +1486,7 @@ console.log("PASS: independent inherited acceleration units and overrides");
 console.log("PASS: independent inherited jerk slots and first-layer travel overrides");
 
 // Only the empirically witnessed repeated pair / flat wire representations.
-for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
+for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e"]){
   const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
   const rows=["137,263","137,263"],flat=["263","137","263","137"];
   assert.deepEqual(family(rows).settings[key],rows);
@@ -1496,6 +1496,12 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
     const result=family(rows,invalid);
     assert.equal(result.settings[key],undefined);
     assert.ok(result.unsupported.includes(key));
+  }
+  if(key.startsWith("machine_max_speed_")){
+    assert.deepEqual(family(["2000,1","2000,1"]).settings[key],["2000,1","2000,1"]);
+    const tooFast=family(rows,["2001,1","2001,1"]);
+    assert.equal(tooFast.settings[key],undefined);
+    assert.ok(tooFast.unsupported.includes(key));
   }
   console.log("PASS: witnessed machine cap shapes, nearest-definition precedence and unsupported fallback");
 }
