@@ -1056,3 +1056,19 @@ console.log("PASS: complete machine envelope init and rejection before session a
     assert.equal(invalid.calls.length,0);
   }
 }
+
+// Actual restricted adapter: signed inherited contour and explicit zero override.
+{
+  const key="xy_contour_compensation";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"-0.15"}}};
+  for(const override of [null,{[key]:"0"},{[key]:"0.15"}]){
+    const valid=mockedEngine();
+    await sliceMultiStlWithEngine(valid.engine,items,null,override,preset);
+    assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[{...preset.process.settings,...(override??{})}]);
+  }
+  for(const override of [{[key]:"-0.151"},{[key]:["-0.15"]},{[key]:"0.0001"},{xy_hole_compensation:"0.15"}]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,override,preset),/Invalid|safe test range|Unsupported/);
+    assert.equal(invalid.calls.length,0);
+  }
+}

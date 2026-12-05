@@ -8,6 +8,8 @@ const LIMITS = {
   // Local bounds only: absolute 0..0.15 mm, integer 1..3 layers.
   elefant_foot_compensation: [0,0.15],
   elefant_foot_compensation_layers: [1,3],
+  // Isolated signed contour witness, absolute mm; no hole compensation.
+  xy_contour_compensation: [-0.15,0.15],
   // First-layer physical height in mm, NOT an inferred percentage of layer_height.
   initial_layer_print_height: [0.06,0.5],
   // Native process line_width in absolute mm only (not e.g. 105%).
@@ -277,6 +279,18 @@ export function parseTestProcessOverrides(input) {
         clean[key] = String(ratio) + "%";
         continue;
       }
+    }
+    // Only this witnessed scalar accepts a minus sign. Bound precision so
+    // canonical serialization can be validated again at the applyProfile boundary.
+    if (key === "xy_contour_compensation") {
+      const token=String(raw).trim();
+      if (!/^-?\d+(?:\.\d+)?$/.test(token))
+        throw new Error("Invalid signed contour compensation");
+      const n=Number(token);
+      if (!Number.isFinite(n) || n<range[0] || n>range[1] || Number(n.toFixed(3))!==n)
+        throw new Error("Setting " + key + " is outside the safe test range or precision.");
+      clean[key]=String(n);
+      continue;
     }
     if (typeof raw === "string" && !/^\d+(?:\.\d+)?$/.test(raw.trim()))
       throw new Error("Invalid numeric value for " + key);

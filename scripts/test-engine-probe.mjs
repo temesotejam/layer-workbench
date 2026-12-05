@@ -232,13 +232,13 @@ try {
   assert.equal(taperReport.matches,true,'Expected three-layer elephant-foot linear taper and unchanged later layers');
   console.log('PASS: source-pinned three-layer elephant-foot taper in isolated WASM');
   // Exercise the real restricted adapter, not the preceding raw native-json control.
-  const sliceRestrictedElephantFoot=async (amount,layers='1')=>page.evaluate(async ({bytes,amount,layers})=>{
+  const sliceRestrictedElephantFoot=async (amount,layers='1',contour=null)=>page.evaluate(async ({bytes,amount,layers,contour})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
-      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:amount,elefant_foot_compensation_layers:layers});
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:amount,elefant_foot_compensation_layers:layers,...(contour===null?{}:{xy_contour_compensation:contour})});
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),amount,layers});
+  },{bytes:Array.from(cube),amount,layers,contour});
   const restrictedElephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0')));
   const restrictedElephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0.15')));
   const restrictedElephantReport={baseline_first:restrictedElephantBase[0],compensated_first:restrictedElephantCompensated[0],
@@ -286,6 +286,20 @@ try {
     console.log('WASM_SIGNED_XY_CONTOUR '+JSON.stringify(report));
     await writeFile(parityDir+'/xy-contour-'+(offset>0?'positive':'negative')+'.json',JSON.stringify(report,null,2)+'\n');
     assert.equal(report.matches,true,'Expected signed XY contour offset on all 100 layers: '+offset);
+  }
+
+  // Same signed geometry through the actual restricted adapter; raw witness
+  // remains independent. The explicit zero baseline is not a synthesized default.
+  const restrictedContourBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0','1','0')));
+  for(const offset of [-0.15,0.15]){
+    const candidate=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0','1',String(offset))));
+    const report={offset_mm:offset,baseline_first:restrictedContourBase[0],candidate_first:candidate[0],
+      baseline_last:restrictedContourBase.at(-1),candidate_last:candidate.at(-1),
+      baseline_layers:restrictedContourBase.length,candidate_layers:candidate.length,
+      matches:auditSignedContour(restrictedContourBase,candidate,offset),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_RESTRICTED_SIGNED_XY_CONTOUR '+JSON.stringify(report));
+    await writeFile(parityDir+'/restricted-xy-contour-'+(offset>0?'positive':'negative')+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Restricted adapter must preserve signed contour on all 100 layers: '+offset);
   }
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
