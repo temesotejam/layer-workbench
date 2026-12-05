@@ -53,8 +53,8 @@ const retractCapSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozz
 assert.deepEqual(retractCapSource,["500,1000","500,1000"]);
 assert.deepEqual(machine.settings[retractCapKey],retractCapSource);
 assert.ok(!machine.unsupported.includes(retractCapKey));
-assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
-console.log("PASS: pinned CR-10 retract acceleration cap retained; full emission gate remains unsupported");
+assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: pinned CR-10 retract acceleration cap retained; restricted emission gate supported");
 const axisSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle");
 for(const [key,expected] of Object.entries({
   machine_max_acceleration_x:"500,500",machine_max_acceleration_y:"500,500",
@@ -75,8 +75,8 @@ for(const [key,expected] of Object.entries({
   assert.deepEqual(machine.settings[key],axisSource[key]);
   assert.ok(!machine.unsupported.includes(key));
 }
-assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
-console.log("PASS: all four pinned CR-10 jerk caps retained verbatim; emission gate unsupported");
+assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: all four pinned CR-10 jerk caps retained verbatim; restricted emission gate supported");
 // No explicit JD in this pinned legacy Marlin chain: never synthesize a default.
 for(const n of machine.chain)assert.equal(indexed.records.find(p=>p.name===n).machine_max_junction_deviation,undefined);
 assert.equal(machine.settings.machine_max_junction_deviation,undefined);
@@ -501,10 +501,17 @@ assert.equal(combined.process.settings["initial_layer_travel_jerk"],undefined);
 console.log("PASS: seven real CR-10 jerk vectors forwarded; absent first-layer travel jerk not synthesized");
 
 // The pinned legacy CR-10 chain has no explicit shaping options. The
-// diagnostic bridge must not synthesize values or enable the envelope gate.
+// diagnostic bridge must preserve their absence through restricted forwarding.
 for(const key of ["input_shaping_emit","input_shaping_type","input_shaping_freq_x","input_shaping_freq_y","input_shaping_damp_x","input_shaping_damp_y"]){
   for(const n of machine.chain)assert.equal(indexed.records.find(p=>p.name===n)[key],undefined);
   assert.equal(machine.settings[key],undefined);
 }
-assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
-console.log("PASS: pinned legacy CR-10 chain has no explicit input shaping; no synthesized values or gate");
+assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
+assert.equal(machine.settings.gcode_flavor,"marlin");
+assert.equal(machine.settings.emit_machine_limits_to_gcode,"1");
+assert.ok(!machine.unsupported.includes("gcode_flavor"));
+assert.equal(combined.machine.settings.gcode_flavor,"marlin");
+assert.equal(combined.machine.settings.emit_machine_limits_to_gcode,"1");
+assert.ok(!combined.machine.unsupported.includes("gcode_flavor"));
+assert.ok(!combined.machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: pinned legacy CR-10 forwards atomic controls without synthesizing the seven absent values");
