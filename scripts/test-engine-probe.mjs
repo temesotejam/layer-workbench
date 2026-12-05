@@ -124,7 +124,7 @@ try {
 
   // Source-pinned CR-10 elephant-foot compensation witness (CI-only raw native-json).
   // Hold the same placed cube, classic walls and one compensation layer fixed.
-  // Do not admit these keys to the public or restricted profile adapter yet.
+  // Raw control; the restricted adapter below separately covers one layer only.
   function outerWallLayerSpans(parsed) {
     assert.equal(parsed.skippedArcs,0);
     assert.equal(parsed.skippedMalformedMotion,0);
@@ -162,7 +162,7 @@ try {
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.slice(0,2)),false);
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===1?{...s,xmin:s.xmin+0.15}:s)),false);
   assert.equal(auditElephantFoot(syntheticSpans,syntheticCompensated.map((s,i)=>i===0?{...s,strokes:0}:s)),false);
-  const sliceElephantFoot=async amount=>page.evaluate(async ({bytes,amount})=>{
+  const sliceElephantFoot=async (amount,layers='1')=>page.evaluate(async ({bytes,amount,layers})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -171,7 +171,7 @@ try {
     try {
       await session.init(encode(GENERIC_PLA_TEST_CONFIG));
       await session.applyProfile('orca.native-json',encode({
-        wall_generator:'classic',raft_layers:'0',elefant_foot_compensation_layers:'1',
+        wall_generator:'classic',raft_layers:'0',elefant_foot_compensation_layers:layers,
         elefant_foot_compensation:amount,xy_contour_compensation:'0',xy_hole_compensation:'0'
       }));
       await session.setObjects(stl,makeSingleStlManifest(stl));
@@ -180,7 +180,7 @@ try {
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing elephant-foot diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     } finally {await session.dispose();}
-  },{bytes:Array.from(cube),amount});
+  },{bytes:Array.from(cube),amount,layers});
   const elephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0')));
   const elephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0.15')));
   const elephantReport={baseline_first:elephantBase[0],compensated_first:elephantCompensated[0],
@@ -190,6 +190,44 @@ try {
   await writeFile(parityDir+'/elephant-foot-compensation.json',JSON.stringify(elephantReport,null,2)+'\n');
   assert.equal(elephantReport.matches,true,'Expected 0.15 mm inward outer-wall motion on first layer only');
   console.log('PASS: first-layer outer-wall geometry responds to source-pinned elephant-foot amount');
+
+  // CI-only: pinned PrintObjectSlice.cpp tapers amount by (N-layer_id)/N.
+  // Compare two otherwise identical raw profiles with N=3; keep forwarding at N=1.
+  function auditElephantFootTaper(base,compensated) {
+    if(base.length<4||base.length!==compensated.length)return false;
+    return base.every((b,i)=>{
+      const c=compensated[i];
+      if(![b,c].every(v=>v.strokes>=4&&v.x_span>18&&v.y_span>18)||b.z_um!==c.z_um)return false;
+      if(b.z_um!==200*(i+1))return false;
+      const expected=i<3?0.15*(3-i)/3:0;
+      const tolerance=0.02;
+      const deltas=[c.xmin-b.xmin,b.xmax-c.xmax,c.ymin-b.ymin,b.ymax-c.ymax];
+      return deltas.every(v=>Number.isFinite(v)&&Math.abs(v-expected)<=tolerance);
+    });
+  }
+  const taperSyntheticBase=[200,400,600,800,1000].map(z=>({z_um:z,xmin:128,xmax:148,ymin:128,ymax:148,x_span:20,y_span:20,strokes:4}));
+  const taperShift=ds=>taperSyntheticBase.map((b,i)=>({...b,xmin:b.xmin+ds[i],xmax:b.xmax-ds[i],ymin:b.ymin+ds[i],ymax:b.ymax-ds[i],x_span:b.x_span-2*ds[i],y_span:b.y_span-2*ds[i]}));
+  const taperGood=taperShift([0.15,0.10,0.05,0,0]);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood),true);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperSyntheticBase),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperShift([0.15,0.15,0.15,0,0])),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperShift([0.15,0,0,0,0])),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperShift([0.15,0.10,0.05,0.05,0])),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood.slice(0,4)),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood.map((b,i)=>i===1?{...b,z_um:401}:b)),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood.map((b,i)=>i===2?{...b,ymax:b.ymax+0.05}:b)),false);
+  const taperBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0','3')));
+  const taperCandidate=outerWallLayerSpans(parseGcodeToolpaths(await sliceElephantFoot('0.15','3')));
+  const taperReport={amount_mm:0.15,compensation_layers:3,expected_inward_mm:[0.15,0.10,0.05,0],
+    layer_count:taperBase.length,candidate_layer_count:taperCandidate.length,
+    first_four:taperBase.slice(0,4).map((b,i)=>{
+      const c=taperCandidate[i];
+      return {z_um:b.z_um,inward_mm:c?[c.xmin-b.xmin,b.xmax-c.xmax,c.ymin-b.ymin,b.ymax-c.ymax]:null};
+    }),matches:auditElephantFootTaper(taperBase,taperCandidate),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_ELEPHANT_FOOT_TAPER '+JSON.stringify(taperReport));
+  await writeFile(parityDir+'/elephant-foot-taper.json',JSON.stringify(taperReport,null,2)+'\n');
+  assert.equal(taperReport.matches,true,'Expected three-layer elephant-foot linear taper and unchanged later layers');
+  console.log('PASS: source-pinned three-layer elephant-foot taper in isolated WASM');
   // Exercise the real restricted adapter, not the preceding raw native-json control.
   const sliceRestrictedElephantFoot=async amount=>page.evaluate(async ({bytes,amount})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
