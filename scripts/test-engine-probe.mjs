@@ -21,6 +21,7 @@ import {auditSupportDeposition,auditSupportSpeedEffect} from './support-feature-
 import {auditSupportWidthEffect} from './support-extrusion-diagnostic.mjs';
 import {checkBrowser3mfRoundTrip} from './test-browser-3mf-roundtrip.mjs';
 import {checkBrowserMultiObject3mf} from './test-browser-3mf-multiobject.mjs';
+import {extractVendorProfileRecords} from './orca-vendor-index.mjs';
 const base = process.env.ENGINE_PROBE_URL || 'http://127.0.0.1:8766/';
 const artifactDir = process.env.ENGINE_ARTIFACT_DIR || 'engine-test-artifacts';
 const browser = await chromium.launch({
@@ -354,15 +355,14 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
-  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false})=>{
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250'})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
       const {makeRestrictedInitConfig,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
       const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
-      const print=['389,389','389,389'],travel=['457,457','457,457'];
       const machine=resolveOrcaProfileFamily([
-        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
+        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:printableHeight,machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
           machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,
           ...(restrictedControls?{gcode_flavor:flavor,emit_machine_limits_to_gcode:enabled?'1':'0'}:{})}
@@ -644,6 +644,82 @@ try {
   assert.ok(Object.values(junctionDefaultReport).every(w=>w.matches),
     'Omitted vs explicit upstream junction default diverged in isolated WASM');
   console.log('PASS: isolated junction-default omission vs explicit command sequence; no full profile parity');
+
+  // Test the interaction of both omissions before allowing any relaxed gate.
+  // Also exercise the exact pinned CR-10 envelope subset fetched only in CI.
+  // The remaining machine/process/filament settings are still synthetic.
+  function auditJointDefaults(omitted,explicit,expected,expectJunction){
+    const omittedEnvelope=auditCombinedFirmwareEnvelope(omitted,expected);
+    const explicitEnvelope=auditCombinedFirmwareEnvelope(explicit,expected);
+    const omittedJunction=auditJunctionEnvelope(omitted,expectJunction,0.01);
+    const explicitJunction=auditJunctionEnvelope(explicit,expectJunction,0.01);
+    const omittedShaping=auditInputShapingEnvelope(omitted,[]);
+    const explicitShaping=auditInputShapingEnvelope(explicit,[]);
+    const commandComparison=compareShapingDefaultCommands(omitted,explicit);
+    return {omittedEnvelope,explicitEnvelope,omittedJunction,explicitJunction,
+      omittedShaping,explicitShaping,commandComparison,
+      matches:[omittedEnvelope,explicitEnvelope,omittedJunction,explicitJunction,
+        omittedShaping,explicitShaping,commandComparison].every(w=>w.matches),
+      effective_full_profile_equivalence_verified:false,usable_for_printing:false};
+  }
+  const jointDefaultsReport={};
+  const defaultJunctionWire=['0.01,0.01','0.01,0.01'];
+  const validJointControl=expectedFirmwareEnvelope.marlin2.map(c=>c==='M205 J0.037'?'M205 J0.010':c);
+  const jointBody='\n;LAYER_CHANGE\nG1 X1 Y1 E1\n;CHANGE_LAYER\nG1 X2 Y2 E2';
+  const jointControl=validJointControl.join('\n')+jointBody;
+  assert.ok(auditJointDefaults(jointControl,jointControl,validJointControl,true).matches);
+  for(const invalid of [jointControl.replace('J0.010','J0.011'),jointControl.replace('G1 X2','G1 X3'),
+    jointControl+'\nM593 F0.00 D0.000',jointControl.replace(';CHANGE_LAYER',';unrelated')])
+    assert.equal(auditJointDefaults(jointControl,invalid,validJointControl,true).matches,false);
+  assert.ok(auditJointDefaults(jointBody,jointBody,[],false).matches);
+  assert.equal(auditJointDefaults(jointBody,jointControl,[],false).matches,false);
+  for(const flavor of ['marlin','marlin2','reprapfirmware'])for(const enabled of [true,false]){
+    const omitted=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
+      shaping:{},junctionWire:undefined,restrictedControls:false});
+    const explicit=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
+      shaping:shapingDefaults,junctionWire:defaultJunctionWire,restrictedControls:true});
+    const expected=enabled?expectedFirmwareEnvelope[flavor].map(c=>c==='M205 J0.037'?'M205 J0.010':c):[];
+    jointDefaultsReport[flavor+'-'+(enabled?'enabled':'disabled')]=
+      auditJointDefaults(omitted,explicit,expected,enabled&&flavor==='marlin2');
+  }
+  if(process.env.PINNED_CR10_ENVELOPE_FIXTURE){
+    const fixture=JSON.parse(await readFile(process.env.PINNED_CR10_ENVELOPE_FIXTURE,'utf8'));
+    assert.equal(fixture.upstream_commit,'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19');
+    const {records}=extractVendorProfileRecords(fixture.vendor_index,fixture.files);
+    const chain=['fdm_machine_common','fdm_creality_common','Creality CR-10 0.4 nozzle']
+      .map(name=>records.find(p=>p.name===name));
+    assert.ok(chain.every(Boolean));
+    assert.equal(chain[1].inherits,chain[0].name);
+    assert.equal(chain[2].inherits,chain[1].name);
+    const raw=Object.assign({},...chain);
+    assert.equal(raw.gcode_flavor,'marlin');
+    assert.equal(raw.emit_machine_limits_to_gcode,'1');
+    assert.deepEqual(raw.nozzle_diameter,['0.4']);
+    assert.equal(raw.printable_height,'400');
+    for(const key of ['machine_max_junction_deviation',...Object.keys(shapingDefaults)])
+      assert.ok(!Object.hasOwn(raw,key),'Pinned CR-10 omission changed: '+key);
+    const axes=['x','y','z','e'];
+    const axisConfig={},jerkConfig={};
+    for(const axis of axes){
+      for(const kind of ['acceleration','speed']){
+        const key='machine_max_'+kind+'_'+axis;axisConfig[key]=raw[key];
+      }
+      const key='machine_max_jerk_'+axis;jerkConfig[key]=raw[key];
+    }
+    const inputs={bytes:Array.from(cube),flavor:raw.gcode_flavor,enabled:true,
+      print:raw.machine_max_acceleration_extruding,travel:raw.machine_max_acceleration_travel,
+      wire:raw.machine_max_acceleration_retracting,axisConfig,jerkConfig,printableHeight:raw.printable_height};
+    const omitted=await sliceMachineEnvelope({...inputs,shaping:{},junctionWire:undefined,restrictedControls:false});
+    const explicit=await sliceMachineEnvelope({...inputs,shaping:shapingDefaults,junctionWire:defaultJunctionWire,restrictedControls:true});
+    // Independent expected commands from the pinned CR-10 child and legacy Marlin writer.
+    const expected=['M201 X500 Y500 Z500 E5000','M203 X500 Y500 Z10 E50',
+      'M204 P500 R500 T500','M205 X10.00 Y10.00 Z0.40 E5.00'];
+    jointDefaultsReport['pinned-cr10-envelope-subset']=auditJointDefaults(omitted,explicit,expected,false);
+  }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
+  await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
+  console.log('WASM_MACHINE_JOINT_DEFAULT_OMISSION_WITNESS '+JSON.stringify(jointDefaultsReport));
+  assert.ok(Object.values(jointDefaultsReport).every(w=>w.matches),'Joint omitted/explicit machine defaults diverged');
+  console.log('PASS: isolated joint default omission vs explicit command sequence; no full profile parity');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
