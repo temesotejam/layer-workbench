@@ -930,3 +930,21 @@ for(const axis of ["x","y","z","e"]){
   }
 }
 console.log("PASS: restricted init forwards four machine jerk caps and rejects bypasses");
+
+// Junction deviation must traverse the actual init path, including zero.
+{
+  const key="machine_max_junction_deviation";
+  const preset=wire=>({...selected,machine:{settings:{...selected.machine.settings,[key]:wire}}});
+  for(const wire of [["0.037,0.083","0.037,0.083"],["0.037","0.083","0.037","0.083"],["0,0.083","0,0.083"],["0.3","0","0.3","0"],["0.0370,0.000","0.0370,0.000"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset(wire));
+    assert.deepEqual(calls.find(c=>c.name==="init").value[key],wire);
+    assert.equal(calls.find(c=>c.name==="applyProfile").value[key],undefined);
+  }
+  for(const wire of [null,[],["0.037"],["0.037","0.083"],["0.037,0.083","0.083,0.037"],["0.037","0.083","0.037","0.084"],["-0.001,0.083","-0.001,0.083"],["0.301,0.083","0.301,0.083"],["0.0001,0.083","0.0001,0.083"],["0.037,0.0831","0.037,0.0831"],["0.037,0.083\n","0.037,0.083\n"],["0.037,3e-2","0.037,3e-2"],[0,0,0,0]]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(wire)),/Invalid witnessed machine acceleration limit vector/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: restricted init forwards junction deviation and rejects malformed, out-of-range or unwitnessed precision");
