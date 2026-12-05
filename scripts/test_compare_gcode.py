@@ -543,8 +543,12 @@ class ComparatorTests(unittest.TestCase):
                 self.assertFalse(report['match'], report)
                 self.assertEqual(report['mismatched_commands'], 0)
                 self.assertIsNone(report['native_counted_positive_e_mm'])
-                self.assertEqual(len(report['input_issues']), 2)
-                self.assertFalse(self.run_compare(code, code)['match'])
+                self.assertEqual(len(report['input_issues']), 4)
+                self.assertEqual(sum('malformed stateful geometry' in issue
+                                     for issue in report['input_issues']), 2)
+                without_minimum = self.run_compare(code, code)
+                self.assertFalse(without_minimum['match'])
+                self.assertEqual(len(without_minimum['input_issues']), 2)
 
     def test_opaque_nonmotion_remains_outside_fixture_geometry(self):
         code = 'M83\nG10\nG28\nG90\nM900K0.1\nG1X1E1\nG1X2E1\n'
