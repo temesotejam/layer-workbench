@@ -874,7 +874,7 @@ console.log("PASS: native-json acceleration slots (mocked session only)");
 }
 console.log("PASS: native-json jerk slots (mocked session only)");
 
-for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel"]){
+for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
   const preset=wire=>({...selected,machine:{settings:{...selected.machine.settings,[key]:wire}}});
   for(const wire of [["137,263","137,263"],["263","137","263","137"]]){
     const {engine,calls}=mockedEngine();
@@ -898,4 +898,12 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
   const init=calls.find(c=>c.name==="init").value;
   assert.deepEqual(init.machine_max_acceleration_extruding,print);
   assert.deepEqual(init.machine_max_acceleration_travel,travel);
+}
+
+// The full machine-envelope gate is still not a permitted native init key.
+for(const token of ["0","1"]){
+  const preset={...selected,machine:{settings:{...selected.machine.settings,emit_machine_limits_to_gcode:token}}};
+  const {engine,calls}=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset),/Unsupported restricted machine init key/);
+  assert.equal(calls.length,0);
 }
