@@ -1522,3 +1522,21 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
   assert.equal(machine.settings.emit_machine_limits_to_gcode,undefined);
   assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
 }
+
+// Four source-pinned fractional jerk caps: preserve repeated wire tokens, not a
+// synthesized default. Zero and unwitnessed representations remain unsupported.
+for (const axis of ["x","y","z","e"]) {
+  const key="machine_max_jerk_"+axis;
+  const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
+  const rows=["7.25,8.50","7.25,8.50"],flat=["0.4","100","0.4","100"];
+  assert.deepEqual(family(rows).settings[key],rows);
+  assert.deepEqual(family(["5"],rows).settings[key],rows);
+  assert.deepEqual(family(rows,flat).settings[key],flat);
+  assert.ok(!family(rows).unsupported.includes(key));
+  for(const invalid of [null,[],["5"],["5","5"],["1,2","3,4"],["1","2","3","4"],["0,2","0,2"],["100.01,2","100.01,2"],["1%,2","1%,2"],["1,2\n","1,2\n"]]){
+    const resolved=family(rows,invalid);
+    assert.equal(resolved.settings[key],undefined);
+    assert.ok(resolved.unsupported.includes(key));
+  }
+}
+console.log("PASS: four fractional machine jerk caps, nearest explicit definition and restricted ceiling");
