@@ -493,3 +493,14 @@ for(const key of ["default_jerk","outer_wall_jerk","inner_wall_jerk","top_surfac
 for(const v of ["0%","50%","200%"])assert.deepEqual(parseTestProcessOverrides({initial_layer_travel_jerk:v})["initial_layer_travel_jerk"],[v]);
 assert.throws(()=>parseTestProcessOverrides({initial_layer_travel_jerk:"200.01%"}),/outside the safe test range/);
 console.log("PASS: eight bounded process jerk vectors and relative first-layer travel units");
+
+// The layer count is native coInt, never a vector, ratio or fractional value.
+for(const v of [1,2,3,"1","2","3","3.0"])
+  assert.equal(parseTestProcessOverrides({elefant_foot_compensation_layers:v}).elefant_foot_compensation_layers,String(Number(v)));
+for(const v of [0,-1,4,1.5,"2.5","3%","3e0",["3"],null,true,{},Infinity])
+  assert.throws(()=>parseTestProcessOverrides({elefant_foot_compensation_layers:v}),/Invalid|safe test range/);
+for(const v of [0,"0.075",0.15])
+  assert.equal(parseTestProcessOverrides({elefant_foot_compensation:v}).elefant_foot_compensation,String(Number(v)));
+for(const v of [-0.01,0.16,"15%",["0.15"],null,true])
+  assert.throws(()=>parseTestProcessOverrides({elefant_foot_compensation:v}),/Invalid|safe test range/);
+console.log("PASS: bounded integer elephant-foot layers and absolute compensation");

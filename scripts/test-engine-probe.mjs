@@ -124,7 +124,7 @@ try {
 
   // Source-pinned CR-10 elephant-foot compensation witness (CI-only raw native-json).
   // Hold the same placed cube, classic walls and one compensation layer fixed.
-  // Raw control; the restricted adapter below separately covers one layer only.
+  // Raw control; the restricted adapter below separately covers 1..3 layers.
   function outerWallLayerSpans(parsed) {
     assert.equal(parsed.skippedArcs,0);
     assert.equal(parsed.skippedMalformedMotion,0);
@@ -192,14 +192,14 @@ try {
   console.log('PASS: first-layer outer-wall geometry responds to source-pinned elephant-foot amount');
 
   // CI-only: pinned PrintObjectSlice.cpp tapers amount by (N-layer_id)/N.
-  // Compare two otherwise identical raw profiles with N=3; keep forwarding at N=1.
-  function auditElephantFootTaper(base,compensated) {
-    if(base.length<4||base.length!==compensated.length)return false;
+  // Compare two otherwise identical raw profiles with N=3.
+  function auditElephantFootTaper(base,compensated,n=3) {
+    if(!Number.isInteger(n)||n<1||n>3||base.length<n+1||base.length!==compensated.length)return false;
     return base.every((b,i)=>{
       const c=compensated[i];
       if(![b,c].every(v=>v.strokes>=4&&v.x_span>18&&v.y_span>18)||b.z_um!==c.z_um)return false;
       if(b.z_um!==200*(i+1))return false;
-      const expected=i<3?0.15*(3-i)/3:0;
+      const expected=i<n?0.15*(n-i)/n:0;
       const tolerance=0.02;
       const deltas=[c.xmin-b.xmin,b.xmax-c.xmax,c.ymin-b.ymin,b.ymax-c.ymax];
       return deltas.every(v=>Number.isFinite(v)&&Math.abs(v-expected)<=tolerance);
@@ -208,6 +208,9 @@ try {
   const taperSyntheticBase=[200,400,600,800,1000].map(z=>({z_um:z,xmin:128,xmax:148,ymin:128,ymax:148,x_span:20,y_span:20,strokes:4}));
   const taperShift=ds=>taperSyntheticBase.map((b,i)=>({...b,xmin:b.xmin+ds[i],xmax:b.xmax-ds[i],ymin:b.ymin+ds[i],ymax:b.ymax-ds[i],x_span:b.x_span-2*ds[i],y_span:b.y_span-2*ds[i]}));
   const taperGood=taperShift([0.15,0.10,0.05,0,0]);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperShift([0.15,0.075,0,0,0]),2),true);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood,2),false);
+  assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood,4),false);
   assert.equal(auditElephantFootTaper(taperSyntheticBase,taperGood),true);
   assert.equal(auditElephantFootTaper(taperSyntheticBase,taperSyntheticBase),false);
   assert.equal(auditElephantFootTaper(taperSyntheticBase,taperShift([0.15,0.15,0.15,0,0])),false);
@@ -229,13 +232,13 @@ try {
   assert.equal(taperReport.matches,true,'Expected three-layer elephant-foot linear taper and unchanged later layers');
   console.log('PASS: source-pinned three-layer elephant-foot taper in isolated WASM');
   // Exercise the real restricted adapter, not the preceding raw native-json control.
-  const sliceRestrictedElephantFoot=async amount=>page.evaluate(async ({bytes,amount})=>{
+  const sliceRestrictedElephantFoot=async (amount,layers='1')=>page.evaluate(async ({bytes,amount,layers})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
-      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:amount,elefant_foot_compensation_layers:'1'});
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:amount,elefant_foot_compensation_layers:layers});
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),amount});
+  },{bytes:Array.from(cube),amount,layers});
   const restrictedElephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0')));
   const restrictedElephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0.15')));
   const restrictedElephantReport={baseline_first:restrictedElephantBase[0],compensated_first:restrictedElephantCompensated[0],
@@ -245,6 +248,16 @@ try {
   await writeFile(parityDir+'/restricted-elephant-foot.json',JSON.stringify(restrictedElephantReport,null,2)+'\n');
   assert.equal(restrictedElephantReport.matches,true,'Restricted adapter must preserve first-layer compensation');
   console.log('PASS: restricted profile adapter produces first-layer elephant-foot geometry');
+  for(const n of [2,3]){
+    const base=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0',String(n))));
+    const candidate=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0.15',String(n))));
+    const report={amount_mm:0.15,compensation_layers:n,layer_count:base.length,candidate_layer_count:candidate.length,
+      first_four:base.slice(0,4).map((b,i)=>{const c=candidate[i];return {z_um:b.z_um,inward_mm:c?[c.xmin-b.xmin,b.xmax-c.xmax,c.ymin-b.ymin,b.ymax-c.ymax]:null};}),
+      matches:base.length===100&&auditElephantFootTaper(base,candidate,n),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_RESTRICTED_ELEPHANT_FOOT_TAPER '+JSON.stringify(report));
+    await writeFile(parityDir+'/restricted-elephant-foot-taper-'+n+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Restricted adapter must preserve '+n+'-layer compensation taper');
+  }
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
