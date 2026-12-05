@@ -209,7 +209,11 @@ function validateNum(key,raw,limits){
 // Only the two repeated normal/silent wire shapes witnessed by real WASM
 // #47399366648 (extruding) and #47440895082 (travel). Preserve every token; never guess missing variants or flatten
 // unequal rows. Local diagnostic ceiling, not a printer rating.
-export const WITNESSED_MACHINE_LIMIT_KEYS=Object.freeze(["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e"]);
+export const WITNESSED_MACHINE_LIMIT_KEYS=Object.freeze(["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e","machine_max_jerk_x","machine_max_jerk_y","machine_max_jerk_z","machine_max_jerk_e"]);
+// Shared restricted diagnostic ceilings (not machine ratings).
+export function witnessedMachineLimitCeiling(key) {
+  return key.startsWith("machine_max_jerk_")?100:key.startsWith("machine_max_speed_")?2000:20000;
+}
 export function witnessedMachineAccelerationLimit(value, ceiling=20000) {
   if(!Array.isArray(value)||![2,4].includes(value.length)||
       Array.from(value).some(v=>typeof v!=="string"||v.length>65))return null;
@@ -309,7 +313,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     if(type==="machine"){
       for(const key of WITNESSED_MACHINE_LIMIT_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-        const wire=source && witnessedMachineAccelerationLimit(source[key],key.startsWith("machine_max_speed_")?2000:20000);
+        const wire=source && witnessedMachineAccelerationLimit(source[key],witnessedMachineLimitCeiling(key));
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
