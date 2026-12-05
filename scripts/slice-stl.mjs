@@ -184,7 +184,7 @@ export function makeRestrictedInitConfig(profileCollection=null) {
     } else throw new Error("Unsupported restricted machine init key: " + key);
   }
   if ((Object.hasOwn(machine,"gcode_flavor")||Object.hasOwn(machine,"emit_machine_limits_to_gcode")) &&
-      !witnessedMachineEnvelopeControls(machine))
+      !witnessedMachineEnvelopeControls(machine,profileCollection.machine.unsupported??[]))
     throw new Error("Unsupported restricted machine init key: incomplete or invalid machine envelope controls");
   if (!Object.hasOwn(machine,"nozzle_diameter") ||
       !Object.hasOwn(machine,"printable_height"))
