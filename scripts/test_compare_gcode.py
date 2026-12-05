@@ -532,6 +532,26 @@ class ComparatorTests(unittest.TestCase):
         self.assertFalse(self.run_compare('M900K0.1\nG1X1E1\n',
                                           'M900 K0.1\nG1 X1 E1\n')['match'])
 
+    def test_identical_opaque_compact_motion_invalidates_geometry(self):
+        for malformed in ('G1X10oopsY20E1', 'G1X10Y20E1*99',
+                          'G1X10Y20E1?', 'G1X10XerrY20E1',
+                          'N12G01X10bad', 'N12 G2X10Y20E1*99',
+                          'G0X10oops'):
+            with self.subTest(malformed=malformed):
+                code = 'M83\n' + malformed + '\nG1 X20 E1\nG1 X30 E1\n'
+                report = self.run_compare(code, code, min_extrusion_moves=2)
+                self.assertFalse(report['match'], report)
+                self.assertEqual(report['mismatched_commands'], 0)
+                self.assertIsNone(report['native_counted_positive_e_mm'])
+                self.assertEqual(len(report['input_issues']), 2)
+                self.assertFalse(self.run_compare(code, code)['match'])
+
+    def test_opaque_nonmotion_remains_outside_fixture_geometry(self):
+        code = 'M83\nG10\nG28\nG90\nM900K0.1\nG1X1E1\nG1X2E1\n'
+        report = self.run_compare(code, code, min_extrusion_moves=2)
+        self.assertTrue(report['match'], report)
+        self.assertEqual(report['native_extrusion_moves'], 2)
+
     def test_stationary_xy_words_are_not_deposition(self):
         gcode = ('M82\nG1 X0 E1\nG1 Y0 E2\n'
                  'G1 X1 E3\nG1 X1 E4\nG1 Y1 E5\n')
