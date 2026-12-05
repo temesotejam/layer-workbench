@@ -1486,7 +1486,7 @@ console.log("PASS: independent inherited acceleration units and overrides");
 console.log("PASS: independent inherited jerk slots and first-layer travel overrides");
 
 // Only the empirically witnessed repeated pair / flat wire representations.
-for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel"]){
+for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
   const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
   const rows=["137,263","137,263"],flat=["263","137","263","137"];
   assert.deepEqual(family(rows).settings[key],rows);
@@ -1507,4 +1507,12 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
   assert.deepEqual(machine.settings.machine_max_acceleration_extruding,["389,389","389,389"]);
   assert.equal(machine.settings.machine_max_acceleration_travel,undefined);
   assert.ok(machine.unsupported.includes("machine_max_acceleration_travel"));
+}
+
+// Do not enable emission of unverified axis envelope defaults through a profile.
+{
+  const records=profiles.map(p=>p.name==="base printer"?{...p,emit_machine_limits_to_gcode:"1"}:p);
+  const machine=resolveOrcaProfileFamily(records,"machine","TestPrinter 0.4 nozzle");
+  assert.equal(machine.settings.emit_machine_limits_to_gcode,undefined);
+  assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
 }
