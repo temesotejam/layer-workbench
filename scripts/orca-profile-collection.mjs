@@ -306,7 +306,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     // The nearest definition wins even if its wire shape is unsupported.
     // Never inherit an older cap in place of an unverified child value.
     if(type==="machine"){
-      for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel"]){
+      for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         const wire=source && witnessedMachineAccelerationLimit(source[key]);
         if(wire){settings[key]=wire;unsupported.delete(key);}
