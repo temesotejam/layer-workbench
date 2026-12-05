@@ -209,21 +209,26 @@ function validateNum(key,raw,limits){
 // Only the two repeated normal/silent wire shapes witnessed by real WASM
 // #47399366648 (extruding) and #47440895082 (travel). Preserve every token; never guess missing variants or flatten
 // unequal rows. Local diagnostic ceiling, not a printer rating.
-export const WITNESSED_MACHINE_LIMIT_KEYS=Object.freeze(["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e","machine_max_jerk_x","machine_max_jerk_y","machine_max_jerk_z","machine_max_jerk_e"]);
+export const WITNESSED_MACHINE_LIMIT_KEYS=Object.freeze(["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e","machine_max_jerk_x","machine_max_jerk_y","machine_max_jerk_z","machine_max_jerk_e","machine_max_junction_deviation"]);
 // Shared restricted diagnostic ceilings (not machine ratings).
 export function witnessedMachineLimitCeiling(key) {
-  return key.startsWith("machine_max_jerk_")?100:key.startsWith("machine_max_speed_")?2000:20000;
+  return key==="machine_max_junction_deviation"?0.3:key.startsWith("machine_max_jerk_")?100:key.startsWith("machine_max_speed_")?2000:20000;
 }
-export function witnessedMachineAccelerationLimit(value, ceiling=20000) {
+export function witnessedMachineAccelerationLimit(value, ceiling=20000, junction=false) {
   if(!Array.isArray(value)||![2,4].includes(value.length)||
       Array.from(value).some(v=>typeof v!=="string"||v.length>65))return null;
   const valid=v=>v.length<=32 && /^\d+(?:\.\d+)?$/.test(v) &&
-    !/\s/.test(v) && Number(v)>0 && Number(v)<=ceiling;
+    !/\s/.test(v) && (junction ? Number(v)>=0 && /^\d+(?:\.\d{1,3}0*)?$/.test(v) : Number(v)>0) && Number(v)<=ceiling;
   if(value.length===2){
     const pair=value[0].split(",");
     if(value[0]!==value[1]||pair.length!==2||!pair.every(valid))return null;
   }else if(!value.every(valid)||value[0]!==value[2]||value[1]!==value[3])return null;
   return [...value];
+}
+// Junction deviation has an explicit zero sentinel; only values exactly
+// representable at the witnessed three-decimal output precision are accepted.
+export function witnessedMachineLimitWire(key,value) {
+  return witnessedMachineAccelerationLimit(value,witnessedMachineLimitCeiling(key),key==="machine_max_junction_deviation");
 }
 // Retain the existing export for diagnostic callers.
 export const witnessedExtrudingAccelerationLimit=witnessedMachineAccelerationLimit;
@@ -313,7 +318,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     if(type==="machine"){
       for(const key of WITNESSED_MACHINE_LIMIT_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-        const wire=source && witnessedMachineAccelerationLimit(source[key],witnessedMachineLimitCeiling(key));
+        const wire=source && witnessedMachineLimitWire(key,source[key]);
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
