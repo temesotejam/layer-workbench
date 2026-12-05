@@ -154,7 +154,7 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_BOUNDS[key]);
     else if (Object.hasOwn(MACHINE_INIT_VECTORS,key))
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_VECTORS[key],true);
-    else if (key==="machine_max_acceleration_extruding"||key==="machine_max_acceleration_travel") {
+    else if (key==="machine_max_acceleration_extruding"||key==="machine_max_acceleration_travel"||key==="machine_max_acceleration_retracting") {
       const wire=witnessedMachineAccelerationLimit(value);
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;

@@ -239,7 +239,8 @@ try {
   // Pinned OrcaSlicer GCode::print_machine_envelope emits M204 P/R/T only
   // when emit_machine_limits_to_gcode is enabled for Marlin 2. R is a
   // firmware setpoint, not a measured acceleration or a retract-speed F word.
-  // This raw API experiment deliberately does not extend the restricted adapter.
+  // The three caps now use restricted resolution/init. Only the explicit
+  // CI emission switch is injected: other axis envelope keys remain unverified.
   function auditRetractEnvelope(code, enabled, expectedR) {
     let firstLayer=false, rCommands=0, matching=0, unexpected=0, markers=0;
     for(const raw of code.split(/\r?\n/)){
@@ -284,15 +285,24 @@ try {
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
-      const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const {makeRestrictedInitConfig,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
+      const print=['389,389','389,389'],travel=['457,457','457,457'];
+      const machine=resolveOrcaProfileFamily([
+        {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
+        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire}
+      ],'machine','witness');
+      const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
+      for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
+        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire}))
+        if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
+      if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted emission gate');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...GENERIC_PLA_TEST_CONFIG,gcode_flavor:'marlin2',
-          emit_machine_limits_to_gcode:enabled?'1':'0',
-          machine_max_acceleration_extruding:['389,389','389,389'],
-          machine_max_acceleration_travel:['457,457','457,457'],
-          machine_max_acceleration_retracting:wire}));
+        await session.init(encode({...config,gcode_flavor:'marlin2',
+          emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
           plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
@@ -307,7 +317,7 @@ try {
   console.log('WASM_MACHINE_RETRACT_ENVELOPE_WITNESS '+JSON.stringify(retractEnvelopeReport));
   assert.ok(Object.values(retractEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine retract envelope wire or explicit emission gate failed');
-  console.log('PASS: raw machine retract envelope normal/silent wire and disabled emission control');
+  console.log('PASS: restricted machine retract envelope normal/silent wire and CI-only emission control');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
