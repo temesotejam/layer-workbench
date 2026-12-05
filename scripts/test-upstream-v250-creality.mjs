@@ -67,6 +67,16 @@ for(const [key,expected] of Object.entries({
   assert.ok(!machine.unsupported.includes(key));
 }
 console.log("PASS: all eight pinned CR-10 axis envelope values retained verbatim");
+for(const [key,expected] of Object.entries({
+  machine_max_jerk_x:"10,8",machine_max_jerk_y:"10,8",
+  machine_max_jerk_z:"0.4,0.4",machine_max_jerk_e:"5,5"
+})){
+  assert.deepEqual(axisSource[key],[expected,expected]);
+  assert.deepEqual(machine.settings[key],axisSource[key]);
+  assert.ok(!machine.unsupported.includes(key));
+}
+assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: all four pinned CR-10 jerk caps retained verbatim; emission gate unsupported");
 assert.equal(process.settings.layer_height,"0.2");
 // Official v2.5.0 CR-10 0.20mm child chooses the most extensive vertical
 // shell infill mode. Without this setting solid/bridge area parity is not
