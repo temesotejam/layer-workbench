@@ -233,8 +233,7 @@ export function witnessedMachineLimitWire(key,value) {
 // Retain the existing export for diagnostic callers.
 export const witnessedExtrudingAccelerationLimit=witnessedMachineAccelerationLimit;
 // Scalar native wire subset witnessed by isolated Chrome #47509429417.
-// Other upstream shaper types remain unsupported; the machine envelope gate
-// itself is deliberately not forwarded by this localhost diagnostic adapter.
+// Other upstream shaper types remain unsupported.
 export const WITNESSED_INPUT_SHAPING_KEYS=Object.freeze([
   "input_shaping_emit","input_shaping_type","input_shaping_freq_x","input_shaping_freq_y",
   "input_shaping_damp_x","input_shaping_damp_y",
@@ -250,6 +249,17 @@ export function witnessedInputShapingWire(key,value) {
   // rounding to the native two-decimal Hz / three-decimal damping output.
   if((match[1]||"").replace(/0+$/,"").length>(frequency?2:3))return null;
   return Number(value)<=(frequency?1000:1)?value:null;
+}
+// The two envelope controls are atomic: only an explicit, fully witnessed
+// single-tool bundle can opt in. Never fill missing limits from engine defaults.
+export function witnessedMachineEnvelopeControls(settings) {
+  const own=key=>Object.hasOwn(settings,key);
+  const flavor=settings.gcode_flavor, gate=settings.emit_machine_limits_to_gcode;
+  if(!own("gcode_flavor")||!own("emit_machine_limits_to_gcode")||
+     !["marlin","marlin2","reprapfirmware"].includes(flavor)||!["0","1"].includes(gate))return null;
+  if(!WITNESSED_MACHINE_LIMIT_KEYS.every(k=>own(k)&&witnessedMachineLimitWire(k,settings[k]))||
+     !WITNESSED_INPUT_SHAPING_KEYS.every(k=>own(k)&&witnessedInputShapingWire(k,settings[k])!==null))return null;
+  return {gcode_flavor:flavor,emit_machine_limits_to_gcode:gate};
 }
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
   if(!Object.hasOwn(SPECS,type))throw new Error("Unknown Orca profile type");
@@ -346,6 +356,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         const wire=source ? witnessedInputShapingWire(key,source[key]) : null;
         if(wire!==null){settings[key]=wire;unsupported.delete(key);}
+      }
+    }
+    if(type==="machine"){
+      const controls={};
+      for(const key of ["gcode_flavor","emit_machine_limits_to_gcode"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(source)controls[key]=source[key];
+      }
+      const bundle=witnessedMachineEnvelopeControls({...settings,...controls});
+      if(bundle)for(const [key,value] of Object.entries(bundle)){
+        settings[key]=value;unsupported.delete(key);
       }
     }
     let selectedFilamentVariant=null;

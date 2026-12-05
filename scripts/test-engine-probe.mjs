@@ -354,7 +354,7 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
-  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'}})=>{
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -364,19 +364,24 @@ try {
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
-          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping}
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping,
+          ...(restrictedControls?{gcode_flavor:flavor,emit_machine_limits_to_gcode:enabled?'1':'0'}:{})}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
       for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
         machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
-      if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted envelope gate');
+      if(restrictedControls){
+        if(config.gcode_flavor!==flavor||config.emit_machine_limits_to_gcode!==(enabled?'1':'0'))
+          throw new Error('Complete restricted envelope controls were not forwarded');
+      }else if(Object.hasOwn(config,'emit_machine_limits_to_gcode')||Object.hasOwn(config,'gcode_flavor'))
+        throw new Error('Unexpected restricted envelope controls');
       for(const key of ['input_shaping_emit','input_shaping_type','input_shaping_freq_x','input_shaping_freq_y','input_shaping_damp_x','input_shaping_damp_y'])
         if(Object.hasOwn(config,key)!==Object.hasOwn(shaping,key))throw new Error('Unexpected restricted shaping default');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:flavor,
+        await session.init(encode(restrictedControls?config:{...config,gcode_flavor:flavor,
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -549,7 +554,7 @@ try {
     ['legacy-envelope-off','marlin',false,{},[]],
   ]){
     const code=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
-      shaping:{...positiveShaping,...overrides}});
+      shaping:{...positiveShaping,...overrides},restrictedControls:flavor!=='klipper'});
     inputShapingReport[name]=auditInputShapingEnvelope(code,expected);
     combinedFirmwareEnvelopeReport[name]=auditCombinedFirmwareEnvelope(code,
       enabled?(expectedFirmwareEnvelope[flavor]??[]):[]);
