@@ -77,6 +77,10 @@ for(const [key,expected] of Object.entries({
 }
 assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
 console.log("PASS: all four pinned CR-10 jerk caps retained verbatim; emission gate unsupported");
+// No explicit JD in this pinned legacy Marlin chain: never synthesize a default.
+for(const n of machine.chain)assert.equal(indexed.records.find(p=>p.name===n).machine_max_junction_deviation,undefined);
+assert.equal(machine.settings.machine_max_junction_deviation,undefined);
+console.log("PASS: pinned CR-10 chain contains no explicit junction deviation; no default forwarded");
 assert.equal(process.settings.layer_height,"0.2");
 // Official v2.5.0 CR-10 0.20mm child chooses the most extensive vertical
 // shell infill mode. Without this setting solid/bridge area parity is not

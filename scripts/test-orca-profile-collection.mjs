@@ -1540,3 +1540,23 @@ for (const axis of ["x","y","z","e"]) {
   }
 }
 console.log("PASS: four fractional machine jerk caps, nearest explicit definition and restricted ceiling");
+
+// Junction deviation: explicit zero is valid here, not for the other machine caps.
+{
+  const key="machine_max_junction_deviation";
+  const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
+  const rows=["0.037,0.083","0.037,0.083"];
+  for(const wire of [["0.037,0.083","0.037,0.083"],["0.037","0.083","0.037","0.083"],["0,0.083","0,0.083"],["0.3","0","0.3","0"],["0.0370,0.000","0.0370,0.000"]]){
+    assert.deepEqual(family(wire).settings[key],wire);
+    assert.deepEqual(family(rows,wire).settings[key],wire);
+    assert.ok(!family(rows,wire).unsupported.includes(key));
+  }
+  for(const wire of [null,[],["0.037"],["0.037","0.083"],["0.037,0.083","0.083,0.037"],["0.037","0.083","0.037","0.084"],["-0.001,0.083","-0.001,0.083"],["0.301,0.083","0.301,0.083"],["0.0001,0.083","0.0001,0.083"],["0.037,0.0831","0.037,0.0831"],["0.037,0.083\n","0.037,0.083\n"],["0.037,3e-2","0.037,3e-2"],[0,0,0,0]]){
+    const resolved=family(rows,wire);
+    assert.equal(resolved.settings[key],undefined);
+    assert.ok(resolved.unsupported.includes(key));
+  }
+  const absent=resolveOrcaProfileFamily(profiles,"machine","TestPrinter 0.4 nozzle");
+  assert.equal(absent.settings[key],undefined);
+}
+console.log("PASS: junction deviation zero, precise bounded wire, nearest explicit definition and no synthesized default");
