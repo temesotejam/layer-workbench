@@ -4,6 +4,10 @@
 // machine settings, inherited profile trees, or untrusted executable content.
 const LIMITS = {
   layer_height: [0.06,0.4],
+  // Pinned CR-10 one-layer elephant-foot witness; absolute mm only.
+  // Limit to the observed 0..0.15 range; multi-layer taper needs its own witness.
+  elefant_foot_compensation: [0,0.15],
+  elefant_foot_compensation_layers: [1,1],
   // First-layer physical height in mm, NOT an inferred percentage of layer_height.
   initial_layer_print_height: [0.06,0.5],
   // Native process line_width in absolute mm only (not e.g. 105%).

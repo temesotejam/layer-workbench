@@ -190,6 +190,23 @@ try {
   await writeFile(parityDir+'/elephant-foot-compensation.json',JSON.stringify(elephantReport,null,2)+'\n');
   assert.equal(elephantReport.matches,true,'Expected 0.15 mm inward outer-wall motion on first layer only');
   console.log('PASS: first-layer outer-wall geometry responds to source-pinned elephant-foot amount');
+  // Exercise the real restricted adapter, not the preceding raw native-json control.
+  const sliceRestrictedElephantFoot=async amount=>page.evaluate(async ({bytes,amount})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
+    const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:amount,elefant_foot_compensation_layers:'1'});
+    return new TextDecoder().decode(result.gcode);
+  },{bytes:Array.from(cube),amount});
+  const restrictedElephantBase=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0')));
+  const restrictedElephantCompensated=outerWallLayerSpans(parseGcodeToolpaths(await sliceRestrictedElephantFoot('0.15')));
+  const restrictedElephantReport={baseline_first:restrictedElephantBase[0],compensated_first:restrictedElephantCompensated[0],
+    layer_count:restrictedElephantBase.length,compensated_layer_count:restrictedElephantCompensated.length,
+    matches:auditElephantFoot(restrictedElephantBase,restrictedElephantCompensated),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_ELEPHANT_FOOT '+JSON.stringify(restrictedElephantReport));
+  await writeFile(parityDir+'/restricted-elephant-foot.json',JSON.stringify(restrictedElephantReport,null,2)+'\n');
+  assert.equal(restrictedElephantReport.matches,true,'Restricted adapter must preserve first-layer compensation');
+  console.log('PASS: restricted profile adapter produces first-layer elephant-foot geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

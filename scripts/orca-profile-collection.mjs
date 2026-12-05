@@ -325,7 +325,8 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         }else if(type==="process" && (key==="infill_anchor" || key==="infill_anchor_max" || key==="infill_combination_max_layer_height" || key==="wipe_speed")) {
           // Native FloatOrPercent scalar; preserve mm vs % across inheritance.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
-        }else if(type==="process" && (key==="minimum_sparse_infill_area" || key==="bottom_solid_infill_flow_ratio")) {
+        }else if(type==="process" && (key==="minimum_sparse_infill_area" || key==="bottom_solid_infill_flow_ratio" ||
+            key==="elefant_foot_compensation" || key==="elefant_foot_compensation_layers")) {
           // Native coFloat is a scalar (area or flow multiplier), never a filament vector.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
         }else if(type==="process" && key==="top_solid_infill_flow_ratio") {

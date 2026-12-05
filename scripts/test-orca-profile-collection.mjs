@@ -1644,3 +1644,21 @@ console.log("PASS: input shaping scalar inheritance, exact tokens, zero, unsuppo
   }
 }
 console.log("PASS: complete explicit inherited machine envelope controls; incomplete and invalid-child controls remain unsupported");
+
+// Restricted elephant-foot scalars: child precedence, absence, and no vector coercion.
+{
+  const amount="elefant_foot_compensation", layers="elefant_foot_compensation_layers";
+  const records=profiles.map(p=>p.name==="fdm_process_common"?{...p,[amount]:"0.1"}:
+    p.name===selection.process?{...p,[amount]:"0.15",[layers]:"1"}:p);
+  const selected=resolve(records,selection).process;
+  assert.equal(selected.settings[amount],"0.15");
+  assert.equal(selected.settings[layers],"1");
+  assert.ok(!selected.unsupported.includes(amount)&&!selected.unsupported.includes(layers));
+  const inherited=resolve(records.map(p=>{if(p.name!==selection.process)return p;const v={...p};delete v[amount];delete v[layers];return v;}),selection).process;
+  assert.equal(inherited.settings[amount],"0.1");
+  assert.equal(inherited.settings[layers],undefined);
+  for(const [key,values] of [[amount,[-1,"0.16","15%",["0.15"],null,true]],[layers,[0,2,"1.5",["1"],null,true]]])
+    for(const bad of values)assert.throws(()=>resolve(records.map(p=>p.name===selection.process?{...p,[key]:bad}:p),selection),/Invalid|safe test range/);
+  assert.equal(result.process.settings[amount],undefined);
+  assert.equal(result.process.settings[layers],undefined);
+}
