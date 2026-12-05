@@ -472,6 +472,62 @@ try {
   const shapingControls=[["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],true],["M593 P\"ZVD\" F37.25 S0.123 ; comment\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 P\"ZVD\" F37.25 S0.123"],true],["M593 F0.00 D0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 F0.00 D0.000"],true],["M593 F0.00 S0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 F0.00 S0.000"],true],[";LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],true],[";M593 X F37.25\n(M593)\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],true],["M593 Y F49.50 D0.234\nM593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\nM593 X F37.25 D0.123\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER\nM593 X F37.25 D0.123",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\n;LAYER_CHANGE\nM593 Y F49.50 D0.234\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.26 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 S0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M0593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["N12M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["(start) M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123*12\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],[";LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER\nSET_INPUT_SHAPER SHAPER_FREQ_X=37.25",[],false],["SET_INPUT_SHAPER SHAPER_FREQ_X=37.25\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 F0.00 S0.000\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",[],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123\nM593 Y F49.50 D0.234",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 X F37.25 D0.123 D0.123\nM593 Y F49.50 D0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 X F37.25 D0.123","M593 Y F49.50 D0.234"],false],["M593 P\"ZVD\" F37.25 S0.123\nM593 F49.50 S0.234\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;CHANGE_LAYER",["M593 P\"ZVD\" F37.25 S0.123"],false]];
   for(const [code,expected,want] of shapingControls)
     assert.equal(auditInputShapingEnvelope(code,expected).matches,want);
+  // Verify the complete pre-layer envelope in the existing shaping slices,
+  // not just the shaping commands. RRF uses mm/min for speed and jerk;
+  // legacy Marlin uses the print acceleration for the envelope travel limit.
+  // The fixture is single-tool, with explicit witnessed normal/silent slots.
+  function auditCombinedFirmwareEnvelope(code, expected) {
+    let markers=0, commands=0, matching=0, unexpected=0;
+    for(const raw of code.split(/\r?\n/)){
+      if(/^\s*;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw)){markers++;continue;}
+      const line=raw.split(';',1)[0].trim();
+      const normalized=line.replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+      if(!/^M0*(201|203|204|205|566)(?=[^0-9]|$)/i.test(normalized))continue;
+      // Writer's single acceleration setpoint or XY-only jerk adjustment
+      // is not the full envelope. Do not exempt malformed spellings.
+      if(/^M204\s+[PST]\d+$/.test(line) ||
+         /^M205\s+X\d+(?:\.\d+)?\s+Y\d+(?:\.\d+)?$/.test(line))continue;
+      const index=commands++;
+      if(markers===0 && line===expected[index])matching++;
+      else unexpected++;
+    }
+    return {commands,matching,unexpected,layer_markers:markers,
+      matches:markers>=2&&commands===expected.length&&matching===expected.length&&unexpected===0};
+  }
+  const expectedFirmwareEnvelope={
+    marlin2:['M201 X311 Y421 Z53 E619','M203 X131 Y143 Z9 E37',
+      'M204 P389 R137 T457','M205 X7.25 Y8.50 Z0.75 E2.25','M205 J0.037'],
+    marlin:['M201 X311 Y421 Z53 E619','M203 X131 Y143 Z9 E37',
+      'M204 P389 R137 T389','M205 X7.25 Y8.50 Z0.75 E2.25'],
+    reprapfirmware:['M201 X311 Y421 Z53 E619','M203 X7860 Y8580 Z540 E2220',
+      'M204 P389 T457','M566 X435.00 Y510.00 Z45.00 E135.00'],
+  };
+  const layers='\n;LAYER_CHANGE\nM204 P100\nM205 X5 Y5\n;CHANGE_LAYER\nM204 T457';
+  const controls=[];
+  for(const envelope of Object.values(expectedFirmwareEnvelope)){
+    const block=envelope.join('\n');
+    controls.push([block+layers,envelope,true],
+      [block+' ; envelope'+layers,envelope,true],
+      [envelope.slice(1).join('\n')+layers,envelope,false],
+      [block+layers+'\n'+envelope[0],envelope,false],
+      [block.replace('M201','N12M201')+layers,envelope,false],
+      [block.replace('M201','M0201')+layers,envelope,false],
+      [block.replace('X311','X312')+layers,envelope,false],
+      [block+layers,[],false]);
+  }
+  const rrf=expectedFirmwareEnvelope.reprapfirmware;
+  const legacy=expectedFirmwareEnvelope.marlin;
+  controls.push([layers,[],true],
+    [rrf.join('\n').replace('X7860','X131')+layers,rrf,false],
+    [rrf.join('\n').replace('M566','M205')+layers,rrf,false],
+    [rrf.join('\n').replace('M204 P389 T457','M204 P389 R137 T457')+layers,rrf,false],
+    [legacy.join('\n').replace('T389','T457')+layers,legacy,false],
+    [legacy.join('\n')+'\nM205 J0.037'+layers,legacy,false],
+    [layers+'\nM566 X435.00 Y510.00 Z45.00 E135.00',[],false],
+    [layers.replace(';CHANGE_LAYER',';not a layer'),[],false]);
+  for(const [code,expected,want] of controls)
+    assert.equal(auditCombinedFirmwareEnvelope(code,expected).matches,want);
+  const combinedFirmwareEnvelopeReport={};
   const inputShapingReport={};
   const positiveShaping={input_shaping_emit:'1',input_shaping_type:'Default',
     input_shaping_freq_x:'37.25',input_shaping_freq_y:'49.50',
@@ -489,16 +545,26 @@ try {
     ['rrf-default-zero','reprapfirmware',true,{input_shaping_freq_x:'0',input_shaping_damp_x:'0'},[]],
     ['legacy-excluded','marlin',true,{},[]],
     ['klipper-envelope-excluded','klipper',true,{input_shaping_type:'ZVD'},[]],
+    ['rrf-envelope-off','reprapfirmware',false,{input_shaping_type:'ZVD'},[]],
+    ['legacy-envelope-off','marlin',false,{},[]],
   ]){
     const code=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
       shaping:{...positiveShaping,...overrides}});
     inputShapingReport[name]=auditInputShapingEnvelope(code,expected);
+    combinedFirmwareEnvelopeReport[name]=auditCombinedFirmwareEnvelope(code,
+      enabled?(expectedFirmwareEnvelope[flavor]??[]):[]);
   }
   await writeFile(parityDir+'/machine-input-shaping-envelope-witness.json',JSON.stringify(inputShapingReport,null,2)+'\n');
   console.log('WASM_MACHINE_INPUT_SHAPING_ENVELOPE_WITNESS '+JSON.stringify(inputShapingReport));
   assert.ok(Object.values(inputShapingReport).every(w=>w.matches),
     'Firmware-specific machine input shaping envelope witness failed');
   console.log('PASS: isolated Marlin 2/RRF input shaping emission, disable and excluded-flavor controls');
+  await writeFile(parityDir+'/machine-combined-firmware-envelope-witness.json',
+    JSON.stringify(combinedFirmwareEnvelopeReport,null,2)+'\n');
+  console.log('WASM_COMBINED_FIRMWARE_ENVELOPE_WITNESS '+JSON.stringify(combinedFirmwareEnvelopeReport));
+  assert.ok(Object.values(combinedFirmwareEnvelopeReport).every(w=>w.matches),
+    'Combined firmware-specific machine envelope witness failed');
+
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
