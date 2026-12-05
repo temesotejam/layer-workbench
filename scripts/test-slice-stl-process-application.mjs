@@ -912,3 +912,21 @@ for(const token of ["0","1"]){
   await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset),/Unsupported restricted machine init key/);
   assert.equal(calls.length,0);
 }
+
+// Exercise the actual restricted init path, including failure before session allocation.
+for(const axis of ["x","y","z","e"]){
+  const key="machine_max_jerk_"+axis;
+  const preset=wire=>({...selected,machine:{settings:{...selected.machine.settings,[key]:wire}}});
+  for(const wire of [["7.25,8.50","7.25,8.50"],["0.4","100","0.4","100"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset(wire));
+    assert.deepEqual(calls.find(c=>c.name==="init").value[key],wire);
+    assert.equal(calls.find(c=>c.name==="applyProfile").value[key],undefined);
+  }
+  for(const wire of [null,"7.25,8.50",["7.25"],["7,8","8,7"],["7","8","7","9"],["0,1","0,1"],["100.01,1","100.01,1"],["1e1,2","1e1,2"]]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(wire)),/Invalid witnessed machine acceleration limit vector/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: restricted init forwards four machine jerk caps and rejects bypasses");
