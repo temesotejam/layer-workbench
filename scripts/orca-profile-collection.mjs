@@ -209,11 +209,12 @@ function validateNum(key,raw,limits){
 // Only the two repeated normal/silent wire shapes witnessed by real WASM
 // #47399366648 (extruding) and #47440895082 (travel). Preserve every token; never guess missing variants or flatten
 // unequal rows. Local diagnostic ceiling, not a printer rating.
-export function witnessedMachineAccelerationLimit(value) {
+export const WITNESSED_MACHINE_LIMIT_KEYS=Object.freeze(["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e"]);
+export function witnessedMachineAccelerationLimit(value, ceiling=20000) {
   if(!Array.isArray(value)||![2,4].includes(value.length)||
       Array.from(value).some(v=>typeof v!=="string"||v.length>65))return null;
   const valid=v=>v.length<=32 && /^\d+(?:\.\d+)?$/.test(v) &&
-    !/\s/.test(v) && Number(v)>0 && Number(v)<=20000;
+    !/\s/.test(v) && Number(v)>0 && Number(v)<=ceiling;
   if(value.length===2){
     const pair=value[0].split(",");
     if(value[0]!==value[1]||pair.length!==2||!pair.every(valid))return null;
@@ -306,9 +307,9 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     // The nearest definition wins even if its wire shape is unsupported.
     // Never inherit an older cap in place of an unverified child value.
     if(type==="machine"){
-      for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
+      for(const key of WITNESSED_MACHINE_LIMIT_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-        const wire=source && witnessedMachineAccelerationLimit(source[key]);
+        const wire=source && witnessedMachineAccelerationLimit(source[key],key.startsWith("machine_max_speed_")?2000:20000);
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
