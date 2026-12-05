@@ -1041,7 +1041,16 @@ console.log("PASS: complete machine envelope init and rejection before session a
   const valid=mockedEngine();
   await sliceMultiStlWithEngine(valid.engine,items,null,{[amount]:"0"},preset);
   assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[{...preset.process.settings,[amount]:"0"}]);
-  for(const [key,bad] of [[amount,["0.15"]],[amount,"0.2"],[layers,2],[layers,"1.5"]]){
+  for(const n of ["2","3"]){
+    const valid=mockedEngine();
+    const multi={...preset,process:{settings:{...preset.process.settings,[layers]:n}}};
+    await sliceMultiStlWithEngine(valid.engine,items,null,null,multi);
+    assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[multi.process.settings]);
+    const overridden=mockedEngine();
+    await sliceMultiStlWithEngine(overridden.engine,items,null,{[layers]:"1"},multi);
+    assert.deepEqual(overridden.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[{...multi.process.settings,[layers]:"1"}]);
+  }
+  for(const [key,bad] of [[amount,["0.15"]],[amount,"0.2"],[layers,4],[layers,"1.5"],[layers,"2.5"],[layers,["3"]]]){
     const invalid=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[key]:bad},preset),/Invalid|safe test range/);
     assert.equal(invalid.calls.length,0);
