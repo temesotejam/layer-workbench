@@ -499,3 +499,12 @@ assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)["initi
 assert.equal(process.settings["initial_layer_travel_jerk"],undefined);
 assert.equal(combined.process.settings["initial_layer_travel_jerk"],undefined);
 console.log("PASS: seven real CR-10 jerk vectors forwarded; absent first-layer travel jerk not synthesized");
+
+// The pinned legacy CR-10 chain has no explicit shaping options. The
+// diagnostic bridge must not synthesize values or enable the envelope gate.
+for(const key of ["input_shaping_emit","input_shaping_type","input_shaping_freq_x","input_shaping_freq_y","input_shaping_damp_x","input_shaping_damp_y"]){
+  for(const n of machine.chain)assert.equal(indexed.records.find(p=>p.name===n)[key],undefined);
+  assert.equal(machine.settings[key],undefined);
+}
+assert.ok(machine.unsupported.includes("emit_machine_limits_to_gcode"));
+console.log("PASS: pinned legacy CR-10 chain has no explicit input shaping; no synthesized values or gate");

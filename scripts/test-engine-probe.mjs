@@ -364,18 +364,19 @@ try {
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
-          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}
+          machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
       for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
-        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire}))
+        machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,machine_max_junction_deviation:junctionWire,...shaping}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
-      for(const key of ['emit_machine_limits_to_gcode','input_shaping_emit','input_shaping_type','input_shaping_freq_x','input_shaping_freq_y','input_shaping_damp_x','input_shaping_damp_y'])
-        if(Object.hasOwn(config,key))throw new Error('Unexpected restricted envelope option');
+      if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted envelope gate');
+      for(const key of ['input_shaping_emit','input_shaping_type','input_shaping_freq_x','input_shaping_freq_y','input_shaping_damp_x','input_shaping_damp_y'])
+        if(Object.hasOwn(config,key)!==Object.hasOwn(shaping,key))throw new Error('Unexpected restricted shaping default');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:flavor,...shaping,
+        await session.init(encode({...config,gcode_flavor:flavor,
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -451,7 +452,8 @@ try {
   console.log('PASS: restricted junction deviation normal/silent wire, zero and CI-only emission control');
 
   // Pinned print_machine_envelope is gated to Marlin/RRF, not Klipper.
-  // Test only isolated raw native-json overrides; do not expand the public adapter.
+  // Exercise the restricted scalar wire through profile resolution/init;
+  // the flavor and machine envelope gate are still isolated CI-only controls.
   function auditInputShapingEnvelope(code, expected) {
     let layerMarkers=0, commands=0, matching=0, unexpected=0;
     for(const raw of code.split(/\r?\n/)){

@@ -1560,3 +1560,32 @@ console.log("PASS: four fractional machine jerk caps, nearest explicit definitio
   assert.equal(absent.settings[key],undefined);
 }
 console.log("PASS: junction deviation zero, precise bounded wire, nearest explicit definition and no synthesized default");
+
+// The nearest explicit shaping scalar wins, including zero; invalid children
+// remain unsupported rather than falling back to a valid inherited command.
+{
+  const cases=[
+    ["input_shaping_emit",["0","1"],[0,true,"true","1\n",["1"],null]],
+    ["input_shaping_type",["Default","ZVD","Disable"],["MZV","default","ZVD\n",["ZVD"],null]],
+    ["input_shaping_freq_x",["0","37.25","49.50","1000","1000.000"],["1000.01","-1","0.001","3e1"," 1","1\n",["1"],1,null]],
+    ["input_shaping_freq_y",["0","49.50"],["0.001","NaN",null]],
+    ["input_shaping_damp_x",["0","0.123","1.000"],["1.001","0.0001","-0.1",["0.1"],null]],
+    ["input_shaping_damp_y",["0","0.234"],["0.2341","1.01",null]]
+  ];
+  const family=(key,parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
+  const absent=resolveOrcaProfileFamily(profiles,"machine","TestPrinter 0.4 nozzle");
+  for(const [key,good,bad] of cases){
+    assert.equal(absent.settings[key],undefined);
+    for(const value of good){
+      assert.equal(family(key,value).settings[key],value);
+      assert.equal(family(key,good[0],value).settings[key],value);
+      assert.ok(!family(key,good[0],value).unsupported.includes(key));
+    }
+    for(const value of bad){
+      const resolved=family(key,good[0],value);
+      assert.equal(resolved.settings[key],undefined);
+      assert.ok(resolved.unsupported.includes(key));
+    }
+  }
+}
+console.log("PASS: input shaping scalar inheritance, exact tokens, zero, unsupported types and invalid-child controls");

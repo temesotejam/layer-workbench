@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -157,6 +157,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
     else if (WITNESSED_MACHINE_LIMIT_KEYS.includes(key)) {
       const wire=witnessedMachineLimitWire(key,value);
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
+      machine[key]=wire;
+    }
+    else if (WITNESSED_INPUT_SHAPING_KEYS.includes(key)) {
+      const wire=witnessedInputShapingWire(key,value);
+      if(wire===null)throw new Error("Invalid witnessed input shaping scalar: "+key);
       machine[key]=wire;
     }
     else if (key==="wipe"||key==="retract_when_changing_layer") {
