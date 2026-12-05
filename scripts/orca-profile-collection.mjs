@@ -250,15 +250,23 @@ export function witnessedInputShapingWire(key,value) {
   if((match[1]||"").replace(/0+$/,"").length>(frequency?2:3))return null;
   return Number(value)<=(frequency?1000:1)?value:null;
 }
-// The two envelope controls are atomic: only an explicit, fully witnessed
-// single-tool bundle can opt in. Never fill missing limits from engine defaults.
-export function witnessedMachineEnvelopeControls(settings) {
+// Atomic controls, with one witnessed exception: all seven optional keys
+// absent together (#47540376443). Preserve actual absence; never synthesize
+// defaults or accept mixed omissions. The other 15 limits remain mandatory.
+export function witnessedMachineEnvelopeControls(settings,unsupported=[]) {
   const own=key=>Object.hasOwn(settings,key);
   const flavor=settings.gcode_flavor, gate=settings.emit_machine_limits_to_gcode;
   if(!own("gcode_flavor")||!own("emit_machine_limits_to_gcode")||
      !["marlin","marlin2","reprapfirmware"].includes(flavor)||!["0","1"].includes(gate))return null;
-  if(!WITNESSED_MACHINE_LIMIT_KEYS.every(k=>own(k)&&witnessedMachineLimitWire(k,settings[k]))||
-     !WITNESSED_INPUT_SHAPING_KEYS.every(k=>own(k)&&witnessedInputShapingWire(k,settings[k])!==null))return null;
+  const junction="machine_max_junction_deviation";
+  const optional=[junction,...WITNESSED_INPUT_SHAPING_KEYS];
+  if(!WITNESSED_MACHINE_LIMIT_KEYS.filter(k=>k!==junction).every(k=>own(k)&&witnessedMachineLimitWire(k,settings[k])))return null;
+  // A rejected explicit source value is not a genuine omission.
+  if(!Array.isArray(unsupported)||optional.some(k=>unsupported.includes(k)))return null;
+  const omitted=optional.every(k=>!own(k));
+  const explicit=own(junction)&&witnessedMachineLimitWire(junction,settings[junction])&&
+     WITNESSED_INPUT_SHAPING_KEYS.every(k=>own(k)&&witnessedInputShapingWire(k,settings[k])!==null);
+  if(!omitted&&!explicit)return null;
   return {gcode_flavor:flavor,emit_machine_limits_to_gcode:gate};
 }
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
@@ -364,7 +372,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         if(source)controls[key]=source[key];
       }
-      const bundle=witnessedMachineEnvelopeControls({...settings,...controls});
+      const bundle=witnessedMachineEnvelopeControls({...settings,...controls},[...unsupported]);
       if(bundle)for(const [key,value] of Object.entries(bundle)){
         settings[key]=value;unsupported.delete(key);
       }

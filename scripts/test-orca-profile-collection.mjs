@@ -1616,6 +1616,24 @@ console.log("PASS: input shaping scalar inheritance, exact tokens, zero, unsuppo
     assert.equal(result.settings.gcode_flavor,undefined);
     assert.equal(result.settings.emit_machine_limits_to_gcode,undefined);
   }
+  const optional=["machine_max_junction_deviation","input_shaping_emit","input_shaping_type",
+    "input_shaping_freq_x","input_shaping_freq_y","input_shaping_damp_x","input_shaping_damp_y"];
+  const omitted=Object.fromEntries(Object.entries(bundle).filter(([key])=>!optional.includes(key)));
+  for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
+    const result=resolve(omitted,{gcode_flavor:flavor,emit_machine_limits_to_gcode:gate});
+    assert.equal(result.settings.gcode_flavor,flavor);
+    assert.equal(result.settings.emit_machine_limits_to_gcode,gate);
+    for(const key of optional)assert.ok(!Object.hasOwn(result.settings,key));
+  }
+  for(const key of optional)for(const value of [null,bundle[key]]){
+    const result=resolve(omitted,{[key]:value});
+    assert.equal(result.settings.gcode_flavor,undefined);
+    assert.equal(result.settings.emit_machine_limits_to_gcode,undefined);
+  }
+  for(const key of Object.keys(omitted)){
+    const partial={...omitted};delete partial[key];
+    assert.equal(resolve(partial).settings.gcode_flavor,undefined);
+  }
   for(const child of [{gcode_flavor:"klipper"},{gcode_flavor:["marlin2"]},{emit_machine_limits_to_gcode:true},
     {emit_machine_limits_to_gcode:"1\n"},{machine_max_speed_x:["1"]},{input_shaping_type:"MZV"}]){
     const result=resolve(bundle,child);

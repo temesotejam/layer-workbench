@@ -1001,6 +1001,31 @@ console.log("PASS: restricted input shaping init scalar forwarding and pre-sessi
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,candidate),/Unsupported restricted machine init key/);
     assert.equal(calls.length,0);
   }
+  const optional=["machine_max_junction_deviation","input_shaping_emit","input_shaping_type",
+    "input_shaping_freq_x","input_shaping_freq_y","input_shaping_damp_x","input_shaping_damp_y"];
+  const omitted=Object.fromEntries(Object.entries(bundle).filter(([key])=>!optional.includes(key)));
+  for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset({...omitted,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    const init=calls.find(c=>c.name==="init").value;
+    assert.equal(init.gcode_flavor,flavor);
+    assert.equal(init.emit_machine_limits_to_gcode,gate);
+    for(const key of optional)assert.ok(!Object.hasOwn(init,key));
+  }
+  for(const key of optional){
+    for(const candidate of [preset({...omitted,[key]:bundle[key]}),
+      {...preset(omitted),machine:{...preset(omitted).machine,unsupported:[key]}}]){
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,candidate),/Unsupported restricted machine init key/);
+      assert.equal(calls.length,0);
+    }
+  }
+  for(const key of Object.keys(omitted)){
+    const candidate=preset(omitted);delete candidate.machine.settings[key];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,candidate),/Unsupported restricted machine init key/);
+    assert.equal(calls.length,0);
+  }
   for(const override of [{gcode_flavor:"klipper"},{gcode_flavor:["marlin2"]},{emit_machine_limits_to_gcode:true},{emit_machine_limits_to_gcode:"1\n"}]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset({...bundle,...override})),/Unsupported restricted machine init key/);
