@@ -1033,3 +1033,17 @@ console.log("PASS: restricted input shaping init scalar forwarding and pre-sessi
   }
 }
 console.log("PASS: complete machine envelope init and rejection before session allocation");
+
+// Actual adapter must forward inherited elephant-foot values, not just parse them.
+{
+  const amount="elefant_foot_compensation",layers="elefant_foot_compensation_layers";
+  const preset={...selected,process:{settings:{...selected.process.settings,[amount]:"0.15",[layers]:"1"}}};
+  const valid=mockedEngine();
+  await sliceMultiStlWithEngine(valid.engine,items,null,{[amount]:"0"},preset);
+  assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[{...preset.process.settings,[amount]:"0"}]);
+  for(const [key,bad] of [[amount,["0.15"]],[amount,"0.2"],[layers,2],[layers,"1.5"]]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[key]:bad},preset),/Invalid|safe test range/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
