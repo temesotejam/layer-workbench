@@ -334,6 +334,27 @@ try {
   const jerkExpected=[7.25,8.5,0.75,2.25];
   for(const [code,enabled,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,true],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,true],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X7.25 Y8.5\n;CHANGE_LAYER",true,true],["M205 X7.25 Y8.50 Z0.75 E2.26 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X8.50 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 E3.00 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X7.25 Y8.50 Z0.75 E2.25",true,false],["N12M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["(start) M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M0205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;unrelated\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 Z0.75",false,false],["M205.0 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,false],["M205 X7.25 Y8.50 Z0.75 E2.25 ; limits\nM205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5 E2\n;CHANGE_LAYER",true,false],["M205 J0.01\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X7.25 Y8.50 Z0.75 E2.25",true,false]])
     assert.equal(auditJerkEnvelope(code,enabled,jerkExpected).matches,want);
+  // Marlin 2 emits a positive junction deviation once, at three decimal places.
+  // Zero explicitly disables the J command; do not infer a value from profile text.
+  function auditJunctionEnvelope(code, enabled, expected) {
+    let markers=0, commands=0, matching=0, unexpected=0;
+    const required=enabled&&expected>0;
+    for(const raw of code.split(/\r?\n/)){
+      if(/^\s*;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\s*$/.test(raw)){markers++;continue;}
+      const line=raw.split(';',1)[0].trim();
+      const normalized=line.replace(/\([^)]*\)/g,'').trim().replace(/^N\d+\s*/i,'');
+      if(!/^M0*205(?=[^0-9]|$)/i.test(normalized)||!/[jJ]/.test(normalized.slice(normalized.match(/^M0*205/i)[0].length)))continue;
+      commands++;
+      const canonical=/^M205\s+J(\d+\.\d{3})$/i.exec(line);
+      if(required&&markers===0&&canonical&&Number(canonical[1])===expected)matching++;
+      else unexpected++;
+    }
+    return {commands,matching,unexpected,layer_markers:markers,
+      matches:markers>=2&&unexpected===0&&(required?commands===1&&matching===1:commands===0)};
+  }
+  for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
+    assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
+  const junctionEnvelopeReport={};
   const jerkEnvelopeReport={};
   const axisEnvelopeReport={};
   const retractEnvelopeReport={};
@@ -343,6 +364,7 @@ try {
     ['silent-only-change',['137,389','137,389'],137,true],
     ['normal-change',['263,137','263,137'],263,true],
     ['emission-disabled',['137,263','137,263'],137,false],
+    ['zero-junction',['137,263','137,263'],137,true],
   ]){
     const axisConfig={}, axisCaseExpected={M201:[],M203:[]};
     const axes=['x','y','z','e'];
@@ -363,7 +385,10 @@ try {
       jerkCaseExpected.push(n);
       jerkConfig['machine_max_jerk_'+axis]=name==='flat-vector'?[String(n),String(q),String(n),String(q)]:[`${n},${q}`,`${n},${q}`];
     }
-    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig})=>{
+    const junctionNormal=name==='zero-junction'?0:name==='normal-change'?0.083:0.037;
+    const junctionSilent=name==='normal-change'?0.037:name==='silent-only-change'?0.127:0.083;
+    const junctionWire=name==='flat-vector'?[String(junctionNormal),String(junctionSilent),String(junctionNormal),String(junctionSilent)]:[`${junctionNormal},${junctionSilent}`,`${junctionNormal},${junctionSilent}`];
+    const code=await page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire})=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -379,11 +404,13 @@ try {
       for(const [key,value] of Object.entries({machine_max_acceleration_extruding:print,
         machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig}))
         if(JSON.stringify(config[key])!==JSON.stringify(value))throw new Error('Restricted machine envelope wire changed');
-      if(Object.hasOwn(config,'emit_machine_limits_to_gcode'))throw new Error('Unexpected restricted emission gate');
+      for(const key of ['emit_machine_limits_to_gcode','machine_max_junction_deviation','input_shaping_emit'])
+        if(Object.hasOwn(config,key))throw new Error('Unexpected restricted envelope option');
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
         await session.init(encode({...config,gcode_flavor:'marlin2',
+          machine_max_junction_deviation:junctionWire,input_shaping_emit:'0',
           emit_machine_limits_to_gcode:enabled?'1':'0'}));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
@@ -392,10 +419,11 @@ try {
         if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing envelope diagnostic asset');
         return new TextDecoder().decode(await session.getAsset(asset.id));
       } finally {await session.dispose();}
-    },{bytes:Array.from(cube),wire,enabled,axisConfig,jerkConfig});
+    },{bytes:Array.from(cube),wire,enabled,axisConfig,jerkConfig,junctionWire});
     retractEnvelopeReport[name]=auditRetractEnvelope(code,enabled,expected);
     axisEnvelopeReport[name]=auditAxisEnvelope(code,enabled,axisCaseExpected);
     jerkEnvelopeReport[name]=auditJerkEnvelope(code,enabled,jerkCaseExpected);
+    junctionEnvelopeReport[name]=auditJunctionEnvelope(code,enabled,junctionNormal);
   }
   await writeFile(parityDir+'/machine-retract-envelope-witness.json',JSON.stringify(retractEnvelopeReport,null,2)+'\n');
   console.log('WASM_MACHINE_RETRACT_ENVELOPE_WITNESS '+JSON.stringify(retractEnvelopeReport));
@@ -412,6 +440,12 @@ try {
   assert.ok(Object.values(jerkEnvelopeReport).every(w=>w.matches),
     'Marlin 2 machine jerk envelope wire or explicit emission gate failed');
   console.log('PASS: restricted four-axis machine jerk envelope normal/silent wire and CI-only emission control');
+
+  await writeFile(parityDir+'/machine-junction-envelope-witness.json',JSON.stringify(junctionEnvelopeReport,null,2)+'\n');
+  console.log('WASM_MACHINE_JUNCTION_ENVELOPE_WITNESS '+JSON.stringify(junctionEnvelopeReport));
+  assert.ok(Object.values(junctionEnvelopeReport).every(w=>w.matches),
+    'Marlin 2 machine junction deviation wire or explicit emission gate failed');
+  console.log('PASS: raw CI-only junction deviation normal/silent wire, zero and emission control');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.
