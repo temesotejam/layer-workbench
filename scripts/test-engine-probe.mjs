@@ -302,6 +302,126 @@ try {
     assert.equal(report.matches,true,'Restricted adapter must preserve signed contour on all 100 layers: '+offset);
   }
 
+
+  // Raw native-json witness only: separate signed hole and contour compensation
+  // on a watertight 20x20x2 mm ring with a 10x10 mm through-hole.
+  // No adapter relaxation; the real sliced paths must prove both boundaries.
+  function makeHoleRingObj(){
+    const square=(lo,hi,z)=>[[lo,lo,z],[hi,lo,z],[hi,hi,z],[lo,hi,z]];
+    const vertices=[...square(0,20,0),...square(5,15,0),...square(0,20,2),...square(5,15,2)];
+    const faces=[];
+    const quad=(a,b,c,d)=>faces.push([a,b,c],[a,c,d]);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      quad(i+1,j+1,j+9,i+9);
+      quad(j+5,i+5,i+13,j+13);
+      quad(i+9,j+9,j+13,i+13);
+      quad(j+1,i+1,i+5,j+5);
+    }
+    return [...vertices.map(v=>'v '+v.join(' ')),...faces.map(f=>'f '+f.join(' '))].join('\n')+'\n';
+  }
+
+  function squareRingWallBounds(parsed){
+    if(parsed.skippedArcs!==0||parsed.renderedArcs!==0||parsed.skippedMalformedMotion!==0)return null;
+    const byZ=new Map(),center=138;
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.feature!=='outer wall'||s.extrusion!==true)continue;
+      if(s.sourceMotion!=='G1'||![s.x1,s.y1,s.x2,s.y2,s.z1,s.z2,s.commandedPositiveEMm].every(Number.isFinite)||s.commandedPositiveEMm<=0)return null;
+      if(Math.abs(s.z1-s.z2)>0.0005)return null;
+      const dx=Math.abs(s.x2-s.x1),dy=Math.abs(s.y2-s.y1);
+      const xSide=dx<=0.002&&dy>=1,ySide=dy<=0.002&&dx>=1;
+      if(!xSide&&!ySide)continue; // corner/short seam fragments cannot witness a straight edge
+      const a=xSide?'x':'y',p=xSide?(s.x1+s.x2)/2:(s.y1+s.y2)/2;
+      const radius=Math.abs(p-center);
+      const band=radius>=9&&radius<=11?'outer':radius>=4&&radius<=6?'hole':null;
+      if(!band)return null;
+      const side=a+(p<center?'min':'max'),z=Math.round(s.z2*1000);
+      const row=byZ.get(z)||{z_um:z,outer:{},hole:{}};
+      const old=row[band][side];
+      if(old!==undefined&&Math.abs(old-p)>0.01)return null;
+      row[band][side]=p;byZ.set(z,row);
+    }
+    const rows=[...byZ.values()].sort((a,b)=>a.z_um-b.z_um);
+    const sides=['xmin','xmax','ymin','ymax'];
+    if(rows.length!==10||rows.some((v,i)=>v.z_um!==200*(i+1)||['outer','hole'].some(k=>sides.some(s=>!Number.isFinite(v[k][s])))))return null;
+    return rows;
+  }
+
+  function auditSquareRingOffsets(base,candidate,contour,hole){
+    if(!base||!candidate||base.length!==10||candidate.length!==10)return false;
+    return base.every((b,i)=>{
+      const c=candidate[i];
+      if(b.z_um!==200*(i+1)||c.z_um!==b.z_um)return false;
+      return [['outer',contour],['hole',hole]].every(([k,d])=>{
+        if(!b[k]||!c[k])return false;
+        const deltas=[b[k].xmin-c[k].xmin,c[k].xmax-b[k].xmax,b[k].ymin-c[k].ymin,c[k].ymax-b[k].ymax];
+        return deltas.every(v=>Number.isFinite(v)&&Math.abs(v-d)<=0.02);
+      });
+    });
+  }
+
+  function syntheticRing(contour=0,hole=0){
+    const layers=Array.from({length:10},(_,i)=>{
+      const z=(i+1)*0.2,segments=[];
+      for(const radius of [9.775+contour,5.225+hole]){
+        const lo=138-radius,hi=138+radius;
+        const corners=[[lo,lo],[hi,lo],[hi,hi],[lo,hi]];
+        for(let j=0;j<4;j++){
+          const a=corners[j],b=corners[(j+1)%4];
+          segments.push({x1:a[0],y1:a[1],x2:b[0],y2:b[1],z1:z,z2:z,sourceMotion:'G1',feature:'outer wall',extrusion:true,commandedPositiveEMm:0.1});
+        }
+      }
+      return {segments};
+    });
+    return {layers,skippedArcs:0,renderedArcs:0,skippedMalformedMotion:0};
+  }
+
+  function runRingControls(){
+    const b=squareRingWallBounds(syntheticRing());
+    const p=squareRingWallBounds(syntheticRing(0,.15));
+    const n=squareRingWallBounds(syntheticRing(0,-.15));
+    const c=squareRingWallBounds(syntheticRing(.15,0));
+    const both=squareRingWallBounds(syntheticRing(.15,-.15));
+    const missing=syntheticRing();missing.layers[2].segments.splice(4,4);
+    const fake=syntheticRing();fake.layers[2].segments[4].extrusion=false;
+    const wrongZ=syntheticRing();wrongZ.layers[4].segments.forEach(s=>{s.z1+=.01;s.z2+=.01;});
+    const malformed=syntheticRing();malformed.layers[0].segments[4].commandedPositiveEMm=NaN;
+    return [!!b,auditSquareRingOffsets(b,p,0,.15),auditSquareRingOffsets(b,n,0,-.15),auditSquareRingOffsets(b,c,.15,0),auditSquareRingOffsets(b,both,.15,-.15),!auditSquareRingOffsets(b,p,0,-.15),!auditSquareRingOffsets(b,both,.15,0),!auditSquareRingOffsets(b,b,0,.15),squareRingWallBounds(missing)===null,squareRingWallBounds(fake)===null,squareRingWallBounds(wrongZ)===null,squareRingWallBounds(malformed)===null,squareRingWallBounds({...syntheticRing(),renderedArcs:1})===null];
+  }
+  for(const passed of runRingControls())assert.equal(passed,true,'Square-ring geometry auditor control');
+  const {objToBinaryStl}=await import('./obj-to-stl.mjs');
+  const holeRing=objToBinaryStl(makeHoleRingObj());
+  assert.equal(new DataView(holeRing.buffer,holeRing.byteOffset,holeRing.byteLength).getUint32(80,true),32);
+  const sliceHoleRing=async(contour,hole)=>page.evaluate(async({bytes,contour,hole})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const stl=new Uint8Array(bytes),session=await engine.createSession();
+    try{
+      await session.init(encode(GENERIC_PLA_TEST_CONFIG));
+      await session.applyProfile('orca.native-json',encode({wall_generator:'classic',raft_layers:'0',
+        elefant_foot_compensation:'0',xy_contour_compensation:contour,xy_hole_compensation:hole}));
+      await session.setObjects(stl,makeSingleStlManifest(stl));
+      const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing square-ring diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    }finally{await session.dispose();}
+  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole)});
+  const holeBaseline=squareRingWallBounds(parseGcodeToolpaths(await sliceHoleRing(0,0)));
+  assert.ok(holeBaseline,'Expected both independently tagged outer and hole walls on all ten baseline layers');
+  for(const [contour,hole] of [[0,-0.15],[0,0.15],[0.15,0],[0.15,-0.15]]){
+    const candidate=squareRingWallBounds(parseGcodeToolpaths(await sliceHoleRing(contour,hole)));
+    const report={contour_mm:contour,hole_mm:hole,baseline_first:holeBaseline[0],candidate_first:candidate?.[0]??null,
+      baseline_last:holeBaseline.at(-1),candidate_last:candidate?.at(-1)??null,
+      baseline_layers:holeBaseline.length,candidate_layers:candidate?.length??0,
+      matches:auditSquareRingOffsets(holeBaseline,candidate,contour,hole),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_SIGNED_XY_HOLE_RING '+JSON.stringify(report));
+    await writeFile(parityDir+'/xy-hole-ring-'+contour+'-'+hole+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Expected independent signed contour/hole offsets on all ten layers');
+  }
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
