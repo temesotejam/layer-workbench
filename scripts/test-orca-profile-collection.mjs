@@ -1486,8 +1486,7 @@ console.log("PASS: independent inherited acceleration units and overrides");
 console.log("PASS: independent inherited jerk slots and first-layer travel overrides");
 
 // Only the empirically witnessed repeated pair / flat wire representations.
-{
-  const key="machine_max_acceleration_extruding";
+for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel"]){
   const family=(parent,child)=>resolveOrcaProfileFamily(profiles.map(p=>p.name==="base printer"?{...p,[key]:parent}:p.name==="TestPrinter 0.4 nozzle"&&child!==undefined?{...p,[key]:child}:p),"machine","TestPrinter 0.4 nozzle");
   const rows=["137,263","137,263"],flat=["263","137","263","137"];
   assert.deepEqual(family(rows).settings[key],rows);
@@ -1499,4 +1498,13 @@ console.log("PASS: independent inherited jerk slots and first-layer travel overr
     assert.ok(result.unsupported.includes(key));
   }
   console.log("PASS: witnessed machine cap shapes, nearest-definition precedence and unsupported fallback");
+}
+
+// An invalid explicit travel cap must not suppress a separately valid print cap.
+{
+  const records=profiles.map(p=>p.name==="base printer"?{...p,machine_max_acceleration_extruding:["389,389","389,389"],machine_max_acceleration_travel:["137,263","137,263"]}:p.name==="TestPrinter 0.4 nozzle"?{...p,machine_max_acceleration_travel:["500"]}:p);
+  const machine=resolveOrcaProfileFamily(records,"machine","TestPrinter 0.4 nozzle");
+  assert.deepEqual(machine.settings.machine_max_acceleration_extruding,["389,389","389,389"]);
+  assert.equal(machine.settings.machine_max_acceleration_travel,undefined);
+  assert.ok(machine.unsupported.includes("machine_max_acceleration_travel"));
 }

@@ -207,9 +207,9 @@ function validateNum(key,raw,limits){
   return String(n);
 }
 // Only the two repeated normal/silent wire shapes witnessed by real WASM
-// #47399366648. Preserve every token; never guess missing variants or flatten
+// #47399366648 (extruding) and #47440895082 (travel). Preserve every token; never guess missing variants or flatten
 // unequal rows. Local diagnostic ceiling, not a printer rating.
-export function witnessedExtrudingAccelerationLimit(value) {
+export function witnessedMachineAccelerationLimit(value) {
   if(!Array.isArray(value)||![2,4].includes(value.length)||
       Array.from(value).some(v=>typeof v!=="string"||v.length>65))return null;
   const valid=v=>v.length<=32 && /^\d+(?:\.\d+)?$/.test(v) &&
@@ -220,6 +220,8 @@ export function witnessedExtrudingAccelerationLimit(value) {
   }else if(!value.every(valid)||value[0]!==value[2]||value[1]!==value[3])return null;
   return [...value];
 }
+// Retain the existing export for diagnostic callers.
+export const witnessedExtrudingAccelerationLimit=witnessedMachineAccelerationLimit;
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
   if(!Object.hasOwn(SPECS,type))throw new Error("Unknown Orca profile type");
   if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error("Invalid profile collection size");
@@ -304,10 +306,11 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     // The nearest definition wins even if its wire shape is unsupported.
     // Never inherit an older cap in place of an unverified child value.
     if(type==="machine"){
-      const key="machine_max_acceleration_extruding";
-      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-      const wire=source && witnessedExtrudingAccelerationLimit(source[key]);
-      if(wire){settings[key]=wire;unsupported.delete(key);}
+      for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        const wire=source && witnessedMachineAccelerationLimit(source[key]);
+        if(wire){settings[key]=wire;unsupported.delete(key);}
+      }
     }
     let selectedFilamentVariant=null;
     if(type==="filament"){

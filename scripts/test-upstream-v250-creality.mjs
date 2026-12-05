@@ -42,6 +42,12 @@ assert.equal(capSource.length,2);
 assert.deepEqual(machine.settings[extrudingCapKey],capSource);
 assert.ok(!machine.unsupported.includes(extrudingCapKey));
 console.log("PASS: pinned CR-10 extruding acceleration cap retained verbatim");
+const travelCapKey="machine_max_acceleration_travel";
+const travelCapSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle")[travelCapKey];
+assert.deepEqual(travelCapSource,["500,500","500,500"]);
+assert.deepEqual(machine.settings[travelCapKey],travelCapSource);
+assert.ok(!machine.unsupported.includes(travelCapKey));
+console.log("PASS: pinned CR-10 travel acceleration cap retained verbatim");
 assert.equal(process.settings.layer_height,"0.2");
 // Official v2.5.0 CR-10 0.20mm child chooses the most extensive vertical
 // shell infill mode. Without this setting solid/bridge area parity is not

@@ -139,7 +139,7 @@ try {
   // CI-only raw API experiment: the pinned OrcaWasm compatibility init
   // joins coFloats array elements with commas and can silently skip errors.
   // Test both actual CR-10-style pair rows and an explicitly flat vector,
-  // with distinct normal/silent slots. Do not expand the public adapter yet.
+  // with distinct normal/silent slots through the restricted localhost adapter.
   const machineLimitReport={},travelLimitReport={};
   // Positive and negative controls for the travel-specific modal witness.
   const travelControl=(extra='')=>{
@@ -193,16 +193,18 @@ try {
       const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
       const machine=resolveOrcaProfileFamily([
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:'250',machine_max_acceleration_extruding:['500']},
-        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:travel?['389,389','389,389']:wire}
+        {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:travel?['389,389','389,389']:wire,...(travel?{machine_max_acceleration_travel:wire}:{})}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
       if(JSON.stringify(config.machine_max_acceleration_extruding)!==JSON.stringify(travel?['389,389','389,389']:wire))
         throw new Error('Restricted cap wire changed before native init');
+      if(travel&&JSON.stringify(config.machine_max_acceleration_travel)!==JSON.stringify(wire))
+        throw new Error('Restricted travel cap wire changed before native init');
       const stl=new Uint8Array(bytes);
       const encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode({...config,gcode_flavor:'marlin2',...(travel?{machine_max_acceleration_travel:wire}:{})}));
+        await session.init(encode({...config,gcode_flavor:'marlin2'}));
         // Strict API 0.7 process application; keep requested acceleration
         // higher than all diagnostic machine limits except the unchanged first-layer control.
         await session.applyProfile('orca.native-json',encode({
@@ -232,7 +234,7 @@ try {
   console.log('WASM_MACHINE_TRAVEL_LIMIT_WIRE_WITNESS '+JSON.stringify(travelLimitReport));
   assert.ok(Object.values(travelLimitReport).every(w=>w.travel.matches&&w.print.matches),
     'Separate Marlin travel cap or independent print-control witness failed');
-  console.log('PASS: raw travel cap pair/flat wire and independent print acceleration on real WASM');
+  console.log('PASS: restricted travel cap pair/flat wire and independent print acceleration on real WASM');
 
   // Integration gate: the exact STL imported into the Prepare WebGL view
   // is the file passed to WASM in an opt-in local-only test.

@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides} from "./test-process-profile.mjs";
-import {witnessedExtrudingAccelerationLimit} from "./orca-profile-collection.mjs";
+import {witnessedMachineAccelerationLimit} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -154,8 +154,8 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_BOUNDS[key]);
     else if (Object.hasOwn(MACHINE_INIT_VECTORS,key))
       machine[key]=boundedNativeNumber(value,key,MACHINE_INIT_VECTORS[key],true);
-    else if (key==="machine_max_acceleration_extruding") {
-      const wire=witnessedExtrudingAccelerationLimit(value);
+    else if (key==="machine_max_acceleration_extruding"||key==="machine_max_acceleration_travel") {
+      const wire=witnessedMachineAccelerationLimit(value);
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;
     }
