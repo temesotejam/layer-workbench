@@ -905,7 +905,7 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
   assert.deepEqual(init.machine_max_acceleration_travel,travel);
 }
 
-// The full machine-envelope gate is still not a permitted native init key.
+// A standalone machine-envelope gate is not a permitted native init key.
 for(const token of ["0","1"]){
   const preset={...selected,machine:{settings:{...selected.machine.settings,emit_machine_limits_to_gcode:token}}};
   const {engine,calls}=mockedEngine();
@@ -975,3 +975,36 @@ console.log("PASS: restricted init forwards junction deviation and rejects malfo
   }
 }
 console.log("PASS: restricted input shaping init scalar forwarding and pre-session rejection");
+
+// Direct callers cannot bypass the complete-bundle check before session creation.
+{
+  const bundle={gcode_flavor:"marlin2",emit_machine_limits_to_gcode:"1",
+    input_shaping_emit:"0",input_shaping_type:"Default",input_shaping_freq_x:"0",
+    input_shaping_freq_y:"0",input_shaping_damp_x:"0",input_shaping_damp_y:"0"};
+  for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting",
+    ...["acceleration","speed","jerk"].flatMap(kind=>["x","y","z","e"].map(axis=>"machine_max_"+kind+"_"+axis))])
+    bundle[key]=["1,2","1,2"];
+  bundle.machine_max_junction_deviation=["0.037,0.083","0.037,0.083"];
+  const preset=settings=>({...selected,machine:{settings:{...selected.machine.settings,...settings}}});
+  for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset({...bundle,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    const init=calls.find(c=>c.name==="init").value;
+    assert.equal(init.gcode_flavor,flavor);
+    assert.equal(init.emit_machine_limits_to_gcode,gate);
+  }
+  for(const key of Object.keys(bundle)){
+    const partial={...bundle};delete partial[key];
+    const candidate=preset(partial);
+    delete candidate.machine.settings[key];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,candidate),/Unsupported restricted machine init key/);
+    assert.equal(calls.length,0);
+  }
+  for(const override of [{gcode_flavor:"klipper"},{gcode_flavor:["marlin2"]},{emit_machine_limits_to_gcode:true},{emit_machine_limits_to_gcode:"1\n"}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset({...bundle,...override})),/Unsupported restricted machine init key/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: complete machine envelope init and rejection before session allocation");

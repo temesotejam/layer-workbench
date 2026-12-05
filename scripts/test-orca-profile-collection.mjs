@@ -1589,3 +1589,40 @@ console.log("PASS: junction deviation zero, precise bounded wire, nearest explic
   }
 }
 console.log("PASS: input shaping scalar inheritance, exact tokens, zero, unsupported types and invalid-child controls");
+
+// Full explicit envelope controls must be resolved atomically, never via defaults.
+{
+  const bundle={gcode_flavor:"marlin2",emit_machine_limits_to_gcode:"1",
+    input_shaping_emit:"0",input_shaping_type:"Default",input_shaping_freq_x:"0",
+    input_shaping_freq_y:"0",input_shaping_damp_x:"0",input_shaping_damp_y:"0"};
+  for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting",
+    ...["acceleration","speed","jerk"].flatMap(kind=>["x","y","z","e"].map(axis=>"machine_max_"+kind+"_"+axis))])
+    bundle[key]=["1,2","1,2"];
+  bundle.machine_max_junction_deviation=["0.037,0.083","0.037,0.083"];
+  const resolve=(parent,child={})=>resolveOrcaProfileFamily([
+    {type:"machine",name:"parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"child",inherits:"parent",...child}
+  ],"machine","child");
+  for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
+    const result=resolve(bundle,{gcode_flavor:flavor,emit_machine_limits_to_gcode:gate});
+    assert.equal(result.settings.gcode_flavor,flavor);
+    assert.equal(result.settings.emit_machine_limits_to_gcode,gate);
+    assert.ok(!result.unsupported.includes("gcode_flavor"));
+    assert.ok(!result.unsupported.includes("emit_machine_limits_to_gcode"));
+  }
+  for(const key of Object.keys(bundle)){
+    const parent={...bundle};delete parent[key];
+    const result=resolve(parent);
+    assert.equal(result.settings.gcode_flavor,undefined);
+    assert.equal(result.settings.emit_machine_limits_to_gcode,undefined);
+  }
+  for(const child of [{gcode_flavor:"klipper"},{gcode_flavor:["marlin2"]},{emit_machine_limits_to_gcode:true},
+    {emit_machine_limits_to_gcode:"1\n"},{machine_max_speed_x:["1"]},{input_shaping_type:"MZV"}]){
+    const result=resolve(bundle,child);
+    assert.equal(result.settings.gcode_flavor,undefined);
+    assert.equal(result.settings.emit_machine_limits_to_gcode,undefined);
+    assert.ok(result.unsupported.includes("gcode_flavor"));
+    assert.ok(result.unsupported.includes("emit_machine_limits_to_gcode"));
+  }
+}
+console.log("PASS: complete explicit inherited machine envelope controls; incomplete and invalid-child controls remain unsupported");

@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -164,6 +164,10 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(wire===null)throw new Error("Invalid witnessed input shaping scalar: "+key);
       machine[key]=wire;
     }
+    else if (key==="gcode_flavor"||key==="emit_machine_limits_to_gcode") {
+      // Validate the complete bundle after all machine keys have been read.
+      machine[key]=value;
+    }
     else if (key==="wipe"||key==="retract_when_changing_layer") {
       if(!Array.isArray(value)||value.length!==1||(value[0]!=="0"&&value[0]!=="1"))
         throw new Error("Invalid single-tool native "+(key==="wipe"?"wipe toggle":key)+" vector");
@@ -179,6 +183,9 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       machine[key]=[value[0]];
     } else throw new Error("Unsupported restricted machine init key: " + key);
   }
+  if ((Object.hasOwn(machine,"gcode_flavor")||Object.hasOwn(machine,"emit_machine_limits_to_gcode")) &&
+      !witnessedMachineEnvelopeControls(machine))
+    throw new Error("Unsupported restricted machine init key: incomplete or invalid machine envelope controls");
   if (!Object.hasOwn(machine,"nozzle_diameter") ||
       !Object.hasOwn(machine,"printable_height"))
     throw new Error("Restricted machine requires nozzle diameter and printable height.");
