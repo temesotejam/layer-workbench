@@ -4,10 +4,10 @@
 // machine settings, inherited profile trees, or untrusted executable content.
 const LIMITS = {
   layer_height: [0.06,0.4],
-  // Pinned CR-10 one-layer elephant-foot witness; absolute mm only.
-  // Limit to the observed 0..0.15 range; multi-layer taper needs its own witness.
+  // Pinned CR-10 one-layer and isolated three-layer taper witnesses.
+  // Local bounds only: absolute 0..0.15 mm, integer 1..3 layers.
   elefant_foot_compensation: [0,0.15],
-  elefant_foot_compensation_layers: [1,1],
+  elefant_foot_compensation_layers: [1,3],
   // First-layer physical height in mm, NOT an inferred percentage of layer_height.
   initial_layer_print_height: [0.06,0.5],
   // Native process line_width in absolute mm only (not e.g. 105%).
@@ -156,7 +156,7 @@ function parseJerk(key,input) {
     throw new Error("Setting " + key + " is outside the safe test range.");
   return [String(n)+match[2]];
 }
-const INTEGERS = new Set(["wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
+const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
