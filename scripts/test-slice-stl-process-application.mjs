@@ -874,7 +874,7 @@ console.log("PASS: native-json acceleration slots (mocked session only)");
 }
 console.log("PASS: native-json jerk slots (mocked session only)");
 
-for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting"]){
+for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting","machine_max_acceleration_x","machine_max_acceleration_y","machine_max_acceleration_z","machine_max_acceleration_e","machine_max_speed_x","machine_max_speed_y","machine_max_speed_z","machine_max_speed_e"]){
   const preset=wire=>({...selected,machine:{settings:{...selected.machine.settings,[key]:wire}}});
   for(const wire of [["137,263","137,263"],["263","137","263","137"]]){
     const {engine,calls}=mockedEngine();
@@ -885,6 +885,11 @@ for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration
   for(const wire of [null,"137,263",["137"],["137,263","263,137"],["137","263","137","389"],["0,1","0,1"],["1e3,2","1e3,2"],["20001,2","20001,2"]]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(wire)),/Invalid witnessed machine acceleration limit vector/);
+    assert.equal(calls.length,0);
+  }
+  if(key.startsWith("machine_max_speed_")){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(["2001,1","2001,1"])),/Invalid witnessed machine acceleration limit vector/);
     assert.equal(calls.length,0);
   }
   console.log("PASS: restricted native init preserves witnessed machine cap tokens and rejects bypasses");
