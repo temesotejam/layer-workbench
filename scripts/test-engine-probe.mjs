@@ -645,7 +645,7 @@ try {
     'Omitted vs explicit upstream junction default diverged in isolated WASM');
   console.log('PASS: isolated junction-default omission vs explicit command sequence; no full profile parity');
 
-  // Test the interaction of both omissions before allowing any relaxed gate.
+  // Recheck the witnessed joint omission through the restricted gate (no raw injection).
   // Also exercise the exact pinned CR-10 envelope subset fetched only in CI.
   // The remaining machine/process/filament settings are still synthetic.
   function auditJointDefaults(omitted,explicit,expected,expectJunction){
@@ -675,7 +675,7 @@ try {
   assert.equal(auditJointDefaults(jointBody,jointControl,[],false).matches,false);
   for(const flavor of ['marlin','marlin2','reprapfirmware'])for(const enabled of [true,false]){
     const omitted=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
-      shaping:{},junctionWire:undefined,restrictedControls:false});
+      shaping:{},junctionWire:undefined,restrictedControls:true});
     const explicit=await sliceMachineEnvelope({...shapingFixture,flavor,enabled,
       shaping:shapingDefaults,junctionWire:defaultJunctionWire,restrictedControls:true});
     const expected=enabled?expectedFirmwareEnvelope[flavor].map(c=>c==='M205 J0.037'?'M205 J0.010':c):[];
@@ -709,7 +709,7 @@ try {
     const inputs={bytes:Array.from(cube),flavor:raw.gcode_flavor,enabled:true,
       print:raw.machine_max_acceleration_extruding,travel:raw.machine_max_acceleration_travel,
       wire:raw.machine_max_acceleration_retracting,axisConfig,jerkConfig,printableHeight:raw.printable_height};
-    const omitted=await sliceMachineEnvelope({...inputs,shaping:{},junctionWire:undefined,restrictedControls:false});
+    const omitted=await sliceMachineEnvelope({...inputs,shaping:{},junctionWire:undefined,restrictedControls:true});
     const explicit=await sliceMachineEnvelope({...inputs,shaping:shapingDefaults,junctionWire:defaultJunctionWire,restrictedControls:true});
     // Independent expected commands from the pinned CR-10 child and legacy Marlin writer.
     const expected=['M201 X500 Y500 Z500 E5000','M203 X500 Y500 Z10 E50',
