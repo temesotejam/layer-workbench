@@ -1657,7 +1657,18 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   const inherited=resolve(records.map(p=>{if(p.name!==selection.process)return p;const v={...p};delete v[amount];delete v[layers];return v;}),selection).process;
   assert.equal(inherited.settings[amount],"0.1");
   assert.equal(inherited.settings[layers],undefined);
-  for(const [key,values] of [[amount,[-1,"0.16","15%",["0.15"],null,true]],[layers,[0,2,"1.5",["1"],null,true]]])
+  for(const n of ["2","3"]){
+    const child=resolve(records.map(p=>p.name===selection.process?{...p,[layers]:n}:p),selection).process;
+    assert.equal(child.settings[layers],n);
+    assert.equal(child.settings[amount],"0.15");
+  }
+  const parentLayers=resolve(records.map(p=>{
+    if(p.name==="fdm_process_common")return {...p,[layers]:"3"};
+    if(p.name===selection.process){const v={...p};delete v[layers];return v;}
+    return p;
+  }),selection).process;
+  assert.equal(parentLayers.settings[layers],"3");
+  for(const [key,values] of [[amount,[-1,"0.16","15%",["0.15"],null,true]],[layers,[0,4,"1.5","2.5","3%",["3"],null,true]]])
     for(const bad of values)assert.throws(()=>resolve(records.map(p=>p.name===selection.process?{...p,[key]:bad}:p),selection),/Invalid|safe test range/);
   assert.equal(result.process.settings[amount],undefined);
   assert.equal(result.process.settings[layers],undefined);
