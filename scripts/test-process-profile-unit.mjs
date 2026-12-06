@@ -588,8 +588,8 @@ for(const bad of [0,null,true,["0","30"],{}, "0","30","0,90","0,30,60","0, 30","
 console.log("PASS: restricted solid rotation string lists and explicit clear");
 
  // Native sparse template is independent of the solid template and base angle.
-for(const value of ["","0,30","30,0"])
+for(const value of ["","0,30","30,0","0,22.5,120","0,30,60,90"])
   assert.deepEqual(parseTestProcessOverrides({sparse_infill_rotate_template:value,solid_infill_rotate_template:"30,0",infill_direction:90}),{sparse_infill_rotate_template:value,solid_infill_rotate_template:"30,0",infill_direction:"90"});
-for(const bad of [0,null,true,["0","30"],{}, "0","30","0,90","0,30,60","0, 30"," 0,30","0,30\n","+5","+5#5","0,,30","0,30,","-30,0","0,30;G28","0,30%"])
+for(const bad of [0,null,true,["0","30"],{}, "0","30","0,90","0,30,60","0,22.50,120","0,30,60,90,120","0, 30"," 0,30","0,30\n","+5","+5#5","0,,30","0,30,","-30,0","0,30;G28","0,30%"])
   assert.throws(()=>parseTestProcessOverrides({sparse_infill_rotate_template:bad}),/Unsupported native enum value/);
 console.log("PASS: restricted sparse rotation string lists and explicit clear");
