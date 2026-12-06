@@ -932,6 +932,59 @@ try {
   console.log('WASM_RESTRICTED_FIXED_SKIN_DIRECTIONS '+JSON.stringify(restrictedSkinReport));
   await writeFile(parityDir+'/restricted-fixed-skin-directions.json',JSON.stringify(restrictedSkinReport,null,2)+'\n');
 
+
+  // CI-only raw noncardinal fixed skin angles; retain exact restricted bounds until witnessed.
+  function skinAngleWitness(strokes,target){
+    if(!Array.isArray(strokes)||strokes.length<4||!Number.isFinite(target))return null;
+    let total=0,aligned=0,n=0;
+    for(const stroke of strokes){
+      const m=/^(-?\d+):(-?\d+),(-?\d+)>(-?\d+),(-?\d+)$/.exec(stroke);
+      if(!m)return null;
+      const [,z,x1,y1,x2,y2]=m.map(Number);
+      if(![z,x1,y1,x2,y2].every(Number.isSafeInteger))return null;
+      const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+      if(len<2000)continue;
+      const angle=Math.atan2(dy,dx)*180/Math.PI;
+      const error=Math.abs(((angle-target+90)%180+180)%180-90);
+      total+=len;n++;
+      if(error<=.5)aligned+=len;
+    }
+    if(n<4||!total)return null;
+    return {target_deg:target,long_strokes:n,total_mm:total/1000,aligned_mm:aligned/1000,aligned_fraction:aligned/total,matches:aligned/total>=.8};
+  }
+
+  function compareNoncardinalSkin(base,candidate,role,target){
+    if(!base||!candidate||!['top','bottom'].includes(role))return {matches:false};
+    const before=skinAngleWitness(base[role],0),after=skinAngleWitness(candidate[role],target);
+    const other=['top','bottom','sparse','wall'].filter(k=>k!==role);
+    const unchanged=Object.fromEntries(other.map(k=>[k,Array.isArray(base[k])&&base[k].length>=4&&JSON.stringify(base[k])===JSON.stringify(candidate[k])]));
+    const changed=JSON.stringify(base[role])!==JSON.stringify(candidate[role]);
+    return {matches:!!before?.matches&&!!after?.matches&&changed&&Object.values(unchanged).every(Boolean),role,before,after,changed,unchanged};
+  }
+
+  function noncardinalSkinControls(){
+    const strokes=(dx,dy)=>Array.from({length:5},(_,i)=>`20000:${i*400},${i*400}>${i*400+dx},${i*400+dy}`);
+    const x=strokes(10000,0),d45=strokes(10000,10000),d135=strokes(-10000,10000),d225=strokes(-10000,-10000),d22=strokes(10000,4142);
+    const base={top:x,bottom:x,sparse:x,wall:x};
+    return [skinAngleWitness(x,0)?.matches,skinAngleWitness(d45,45)?.matches,skinAngleWitness(d225,45)?.matches,skinAngleWitness(d135,135)?.matches,skinAngleWitness(d22,22.5)?.matches,
+      !skinAngleWitness(d135,45)?.matches,!skinAngleWitness(x,22.5)?.matches,skinAngleWitness([...d45,'bad'],45)===null,skinAngleWitness(d45.slice(0,3),45)===null,
+      skinAngleWitness(d45,NaN)===null,!skinAngleWitness([...d45,...x],45)?.matches,
+      compareNoncardinalSkin(base,{...base,top:d45},'top',45).matches,
+      compareNoncardinalSkin(base,{...base,bottom:d135},'bottom',135).matches,
+      !compareNoncardinalSkin(base,{...base,top:d45,sparse:d45},'top',45).matches,
+      !compareNoncardinalSkin(base,base,'top',45).matches];
+  }
+  for(const ok of noncardinalSkinControls())assert.equal(ok,true,'Noncardinal skin angle auditor control');
+  const noncardinalCases=[];
+  for(const [top,bottom,role,target] of [[45,0,'top',45],[0,135,'bottom',135],[22.5,0,'top',22.5]]){
+    const actual=await sliceFixedSkin(top,bottom);
+    noncardinalCases.push({top,bottom,...compareNoncardinalSkin(fixedSkinBase,actual,role,target)});
+  }
+  const noncardinalReport={cases:noncardinalCases,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NONCARDINAL_FIXED_SKIN_DIRECTIONS '+JSON.stringify(noncardinalReport));
+  await writeFile(parityDir+'/noncardinal-fixed-skin-directions.json',JSON.stringify(noncardinalReport,null,2)+'\n');
+  assert.ok(noncardinalCases.every(c=>c.matches),'Noncardinal fixed angle must orient only the selected skin');
+  
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
