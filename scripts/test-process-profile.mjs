@@ -162,6 +162,24 @@ function parseJerk(key,input) {
     throw new Error("Setting " + key + " is outside the safe test range.");
   return [String(n)+match[2]];
 }
+// Native nullable nozzle vectors; only explicit one-slot values are witnessed.
+// Local bounds are deliberately narrow, not upstream maxima or physical limits.
+const SMALL_PERIMETER_KEYS = new Set(["small_perimeter_speed","small_perimeter_threshold"]);
+function parseSmallPerimeter(key,input) {
+  if (Array.isArray(input) && (input.length!==1 || !Object.hasOwn(input,0)))
+    throw new Error("Invalid single-slot small perimeter vector for "+key);
+  const raw=Array.isArray(input)?input[0]:input;
+  if (typeof raw!=="string" && typeof raw!=="number")
+    throw new Error("Invalid small perimeter value for "+key);
+  const token=String(raw), match=/^(\d+(?:\.\d+)?)(%?)$/.exec(token);
+  const speed=key==="small_perimeter_speed";
+  if (!match || match[0]!==token || (!speed && match[2]))
+    throw new Error("Invalid small perimeter value or unit for "+key);
+  const n=Number(match[1]);
+  if (!Number.isFinite(n) || n<(speed?1:0) || n>(speed?(match[2]?100:12):20) || Number(n.toFixed(3))!==n)
+    throw new Error("Setting "+key+" is outside the safe test range or precision.");
+  return [String(n)+match[2]];
+}
 const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
@@ -213,7 +231,7 @@ export function parseTestProcessOverrides(input) {
     throw new Error("Expected a flat process override JSON object.");
   const entries = Object.entries(input);
   if (!entries.length) throw new Error("No process overrides provided.");
-  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1)
+  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1 + SMALL_PERIMETER_KEYS.size)
     throw new Error("Too many override settings.");
   const clean = {};
   for(const [key,inputValue] of entries) {
@@ -223,6 +241,10 @@ export function parseTestProcessOverrides(input) {
     }
     if (isTestJerkKey(key)) {
       clean[key] = parseJerk(key,inputValue);
+      continue;
+    }
+    if (SMALL_PERIMETER_KEYS.has(key)) {
+      clean[key]=parseSmallPerimeter(key,inputValue);
       continue;
     }
     let raw=inputValue;

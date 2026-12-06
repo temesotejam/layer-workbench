@@ -395,3 +395,22 @@ console.log("PASS: exact process jerk syntax hints without parity promotion");
   assert.equal(forwarded.families.machine.unexplained_raw_value_difference_count,1);
 }
 console.log("PASS: missing machine-limit variant shapes without flattening or parity promotion");
+
+for(const [key,native,wire] of [
+  ["small_perimeter_speed","50.0%",["50%"]],["small_perimeter_speed",6,["6"]],
+  ["small_perimeter_threshold","0",["0"]],["small_perimeter_threshold","20.000",["20"]]
+]){
+  const a=accelerationAudit(key,native,wire);
+  assert.equal(a.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,
+    "single-process-small-perimeter-scalar-to-nozzle-vector");
+  assert.equal(a.families.process.unexplained_raw_value_difference_count,0);
+  assert.equal(a.full_profile_parity_established,false);
+}
+for(const [key,native,wire] of [
+  ["small_perimeter_speed","50%",["50"]],["small_perimeter_speed","0",["0"]],
+  ["small_perimeter_speed","12.001",["12.001"]],["small_perimeter_speed","100.001%",["100.001%"]],
+  ["small_perimeter_threshold","5%",["5%"]],["small_perimeter_threshold","21",["21"]],
+  ["small_perimeter_threshold","0.0001",["0.0001"]],["small_perimeter_threshold","0",["0","0"]],
+  ["small_perimeter_threshold","0\n",["0"]],["small_perimeter_speed","nil",["6"]]
+])assert.equal(accelerationAudit(key,native,wire).families.process.unexplained_raw_value_difference_count,1);
+console.log("PASS: small perimeter syntax audit is not semantic parity");

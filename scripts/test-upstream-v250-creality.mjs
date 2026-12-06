@@ -543,3 +543,12 @@ console.log("PASS: pinned CR-10 explicit zero contour and hole forwarded indepen
  assert.equal(combined.process.settings.seam_gap,"10%");
  assert.ok(!process.unsupported.includes("seam_gap"));
  console.log("PASS: pinned CR-10 nozzle-relative seam gap retained verbatim");
+
+// Pinned child scalar tokens retain exact units as explicit native nozzle slots.
+for(const [key,value] of Object.entries({small_perimeter_speed:"50%",small_perimeter_threshold:"0"})){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,value]);
+  assert.deepEqual(process.settings[key],[value]);
+  assert.deepEqual(combined.process.settings[key],[value]);
+  assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 small perimeter speed and zero radius retained");

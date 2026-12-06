@@ -144,6 +144,19 @@ function rawRepresentationHint(kind,key,native,restricted) {
       }
     }
   }
+  // Independent syntax-only witness for two pinned nullable nozzle vectors.
+  if(kind==="process" && ["small_perimeter_speed","small_perimeter_threshold"].includes(key) &&
+      Array.isArray(restricted) && restricted.length===1 && Object.hasOwn(restricted,0) &&
+      (typeof native==="string"||typeof native==="number")){
+    const token=String(native),match=/^(\d+(?:\.\d+)?)(%?)$/.exec(token);
+    const speed=key==="small_perimeter_speed";
+    if(match && match[0]===token && (speed||!match[2])){
+      const n=Number(match[1]);
+      if(Number.isFinite(n) && n>=(speed?1:0) && n<=(speed?(match[2]?100:12):20) &&
+          Number(n.toFixed(3))===n && restricted[0]===String(n)+match[2])
+        return "single-process-small-perimeter-scalar-to-nozzle-vector";
+    }
+  }
   // Pinned top surface flow is a nullable coFloats option, serialized as
   // one scalar token in the CR-10 preset. The restricted parser emits a
   // one-slot string array; only the explicit positive local range is covered.

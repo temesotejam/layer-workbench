@@ -329,6 +329,9 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
             key==="elefant_foot_compensation" || key==="elefant_foot_compensation_layers" || key==="xy_contour_compensation" || key==="xy_hole_compensation")) {
           // Native coFloat is a scalar (area or flow multiplier), never a filament vector.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
+        }else if(type==="process" && (key==="small_perimeter_speed" || key==="small_perimeter_threshold")) {
+          // Preserve explicit native one-slot vector and the speed unit.
+          settings[key]=parseTestProcessOverrides({[key]:value})[key];
         }else if(type==="process" && key==="top_solid_infill_flow_ratio") {
           // Preserve one explicit native nozzle slot; never flatten it into bottom flow.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];

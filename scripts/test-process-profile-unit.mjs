@@ -536,3 +536,20 @@ console.log("PASS: signed scalar contour bounds, precision, stable normalization
  for(const v of [-.001,.201,"50.001%","-1%","0.0001","0.0001%","1e-2","0.04mm","10 %",["10%"],null,true,{},NaN,Infinity,""])
    assert.throws(()=>parseTestProcessOverrides({seam_gap:v}),/Invalid|safe test range/);
  console.log("PASS: bounded seam gap scalar, units and stable serialization");
+
+// Native one-slot small perimeter settings, never a guessed nullable fallback.
+for(const [key,valid,bad] of [
+  ["small_perimeter_speed",[[6,"6"],["50%","50%"],[["50.000%"],"50%"],["1","1"],["12","12"],["100%","100%"],["1.001","1.001"]],
+    [0,"0%","0.999",12.001,"100.001%","1.0001","nil","-1","6 mm/s"]],
+  ["small_perimeter_threshold",[[0,"0"],["5","5"],[["20.000"],"20"],["0.001","0.001"]],
+    [-1,20.001,"0.0001","5%","nil"]]
+]){
+  for(const [v,e] of valid){
+    const clean=parseTestProcessOverrides({[key]:v});
+    assert.deepEqual(clean[key],[e]);
+    assert.deepEqual(parseTestProcessOverrides(clean),clean);
+  }
+  for(const v of [...bad,[],[,"5"],Array(1),["5","5"],[["5"]],null,true,{},"1e0","5\n",NaN,Infinity])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|safe test range/);
+}
+console.log("PASS: restricted small perimeter nozzle vectors, unit and explicit threshold zero");
