@@ -1757,8 +1757,10 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   assert.equal(resolve(parent,selection).process.settings[top],"90");
   const resolved=resolve(child({[top]:"0",[bottom]:"-1"}),selection).process;
   assert.equal(resolved.settings[top],"0");assert.equal(resolved.settings[bottom],"-1");
+  const diagonal=resolve(child({[top]:"22.500",[bottom]:"135"}),selection).process;
+  assert.equal(diagonal.settings[top],"22.5");assert.equal(diagonal.settings[bottom],"135");
   for(const k of [top,bottom]){
     assert.ok(!resolved.unsupported.includes(k));
-    for(const bad of [45,-2,"90%",["90"],null])assert.throws(()=>resolve(child({[k]:bad}),selection),/Invalid/);
+    for(const bad of [361,22.5001,-2,"90%",["90"],null])assert.throws(()=>resolve(child({[k]:bad}),selection),/Invalid/);
   }
 }
