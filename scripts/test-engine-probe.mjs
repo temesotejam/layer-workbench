@@ -679,6 +679,47 @@ try {
     assert.equal(matches,true,'Small-perimeter threshold and modal feedrate with unchanged outer geometry: '+threshold+' '+speed);
   }
 
+  // Use the actual restricted adapter and native vector serialization. Only
+  // CI injects the same cooling/flow isolation used by the raw witness above.
+  const sliceRestrictedSmallPerimeter=async(threshold,speed)=>page.evaluate(async({bytes,threshold,speed})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
+    const native=globalThis.__layerDiagnosticEngine?.engine;
+    let forwarded=null;
+    const testEngine={createSession:async()=>{
+      const session=await native.createSession();
+      return {
+        init:encoded=>session.init(new TextEncoder().encode(JSON.stringify({
+          ...JSON.parse(new TextDecoder().decode(encoded)),slow_down_for_layer_cooling:'0',filament_max_volumetric_speed:'20'}))),
+        applyProfile:(kind,encoded)=>{
+          forwarded=JSON.parse(new TextDecoder().decode(encoded));
+          return session.applyProfile(kind,encoded);
+        },
+        setObjects:(...args)=>session.setObjects(...args),slice:(...args)=>session.slice(...args),
+        getAsset:(...args)=>session.getAsset(...args),dispose:()=>session.dispose()
+      };
+    }};
+    const result=await sliceMultiStlWithEngine(testEngine,[{bytes:new Uint8Array(bytes)}],null,{
+      wall_generator:'classic',seam_position:'back',enable_arc_fitting:'disabled',
+      elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
+      outer_wall_speed:'12',inner_wall_speed:'12',initial_layer_speed:'12',
+      small_perimeter_threshold:threshold,small_perimeter_speed:speed});
+    if(JSON.stringify(forwarded?.small_perimeter_threshold)!==JSON.stringify([threshold])||
+       JSON.stringify(forwarded?.small_perimeter_speed)!==JSON.stringify([speed]))
+      throw new Error('Restricted small perimeter vector was not forwarded');
+    return new TextDecoder().decode(result.gcode);
+  },{bytes:Array.from(cube),threshold,speed});
+  for(const [threshold,speed,expected] of [['0','50%',720],['5','50%',720],['20','50%',360],['20','6',360]]){
+    const candidate=smallPerimeterRates(parseGcodeToolpaths(await sliceRestrictedSmallPerimeter(threshold,speed)));
+    const matches=auditSmallPerimeterRates(smallBase,candidate,expected);
+    console.log('WASM_RESTRICTED_SMALL_PERIMETER '+JSON.stringify({threshold,speed,expected,matches,
+      first:candidate?.[0],second:candidate?.[1],last:candidate?.at(-1),layers:candidate?.length??0}));
+    await writeFile(parityDir+'/restricted-small-perimeter-'+threshold+'-'+speed.replace('%','pct')+'.json',
+      JSON.stringify({threshold,speed,expected,matches,raw_baseline_layers:smallBase,candidate_layers:candidate,
+        native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+    assert.equal(matches,true,'Restricted small perimeter native nozzle-slot geometry/rate: '+threshold+' '+speed);
+  }
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',

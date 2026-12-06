@@ -1717,3 +1717,19 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
    for(const bad of ["-1%","51%","0.201","0.0001",["10%"],null,true])
      assert.throws(()=>resolve(child(bad),selection),/Invalid|safe test range/);
  }
+
+// Scalar official records and explicit single-slot child overrides preserve units.
+{
+  const speed="small_perimeter_speed",threshold="small_perimeter_threshold";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[speed]:"50%",[threshold]:"20"}:p);
+  const child=values=>parent.map(p=>p.name===selection.process?{...p,...values}:p);
+  for(const key of [speed,threshold])assert.equal(result.process.settings[key],undefined);
+  assert.deepEqual(resolve(parent,selection).process.settings[speed],["50%"]);
+  assert.deepEqual(resolve(parent,selection).process.settings[threshold],["20"]);
+  const chosen=resolve(child({[speed]:["6"],[threshold]:"0"}),selection).process;
+  assert.deepEqual(chosen.settings[speed],["6"]);
+  assert.deepEqual(chosen.settings[threshold],["0"]);
+  for(const key of [speed,threshold])assert.ok(!chosen.unsupported.includes(key));
+  for(const values of [{[speed]:"0%"},{[speed]:["6","6"]},{[threshold]:"5%"},{[threshold]:null},{[threshold]:"20.001"}])
+    assert.throws(()=>resolve(child(values),selection),/Invalid|safe test range/);
+}

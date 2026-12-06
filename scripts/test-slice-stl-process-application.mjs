@@ -1089,3 +1089,25 @@ console.log("PASS: complete machine envelope init and rejection before session a
      assert.equal(invalid.calls.length,0);
    }
  }
+
+// The adapter independently validates inherited and explicit nozzle-slot values.
+{
+  const speed="small_perimeter_speed",threshold="small_perimeter_threshold";
+  const preset={...selected,process:{settings:{...selected.process.settings,[speed]:["50%"],[threshold]:["20"]}}};
+  for(const override of [null,{[threshold]:"0"},{[speed]:6},{[speed]:["50%"],[threshold]:5}]){
+    const valid=mockedEngine();
+    await sliceMultiStlWithEngine(valid.engine,items,null,override,preset);
+    const expected={...preset.process.settings};
+    for(const [key,v] of Object.entries(override??{}))expected[key]=Array.isArray(v)?v:[String(v)];
+    assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[expected]);
+  }
+  for(const override of [{[speed]:0},{[speed]:["50%","50%"]},{[threshold]:"5%"},{[threshold]:null}]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,override,preset),/Invalid|safe test range/);
+    assert.equal(invalid.calls.length,0);
+  }
+  const invalid=mockedEngine();
+  const badPreset={...preset,process:{settings:{...preset.process.settings,[speed]:"nil"}}};
+  await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[speed]:"50%"},badPreset),/Invalid/);
+  assert.equal(invalid.calls.length,0);
+}
