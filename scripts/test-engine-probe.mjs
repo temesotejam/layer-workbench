@@ -1290,6 +1290,30 @@ try {
   assert.ok(restrictedSparseRotationCases.length===4&&restrictedSparseRotationCases.every(c=>c.raw_equal),
     'Restricted sparse rotation lists and explicit clear must match raw role geometry');
 
+  // Longer plain lists: raw native-json witnesses only, not expanded adapter admission.
+  // Pinned upstream Fill.cpp uses object-relative layer index modulo numeric list length.
+  const longerSparseLists=[[0,22.5,120],[0,30,60,90]];
+  const longerSparseReports=[];
+  for(const angles of longerSparseLists){
+    const actual=await sparseRotationSlice(angles.join(','),0);
+    const report=auditSparseRotationTemplate(sparseRotationBase,actual,angles);
+    const observedPhases=new Set((report.reports??[]).map(v=>v.index%angles.length));
+    const everyPhase=observedPhases.size===angles.length;
+    longerSparseReports.push({...report,angles,every_phase:everyPhase});
+  }
+  const longerSolidAngles=[0,30,60,90];
+  const longerSolidAuto=await rotationTemplateSlice(longerSolidAngles,-1);
+  const longerSolidFixed=await rotationTemplateSlice(longerSolidAngles,0);
+  const longerSolidReport=auditSolidRotationTemplate(longerSolidAuto,longerSolidFixed,automatic0,fixed0,longerSolidAngles);
+  // The 100-layer cube exposes phases 0 and 3 at its outermost skins; it
+  // does not witness the middle phases of a four-element solid list.
+  const longerRotationReport={sparse:longerSparseReports,solid:longerSolidReport,
+    solid_all_phases_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_LONGER_ROTATION_LISTS '+JSON.stringify(longerRotationReport));
+  await writeFile(parityDir+'/longer-rotation-lists.json',JSON.stringify(longerRotationReport,null,2)+'\n');
+  assert.ok(longerSparseReports.length===2&&longerSparseReports.every(v=>v.matches&&v.every_phase)&&longerSolidReport.matches,
+    'Longer plain rotation lists must follow object-layer modulo and preserve unrelated geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
