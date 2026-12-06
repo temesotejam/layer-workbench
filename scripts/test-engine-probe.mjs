@@ -599,6 +599,86 @@ try {
     assert.equal(rawMatches,true,'Restricted/raw seam geometry mismatch: '+gap);
   }
 
+  // CI-only raw native-json small perimeter speed/threshold witness.
+  // Pinned upstream GCode.cpp compares loop length to 2*pi*threshold radius.
+  // Cube outer perimeter ~78 mm: radius 5 is below, radius 20 above.
+  // No cooling slowdown, high volumetric cap, equal first-layer/base wall speeds.
+  function smallPerimeterRates(parsed) {
+    if(parsed.skippedArcs!==0||parsed.renderedArcs!==0||parsed.skippedMalformedMotion!==0)return null;
+    const rows=new Map();
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.feature!=='outer wall'||s.extrusion!==true)continue;
+      if(s.sourceMotion!=='G1'||![s.x1,s.x2,s.y1,s.y2,s.z1,s.z2,s.commandedPositiveEMm,s.feedrateMmMin].every(Number.isFinite)||s.commandedPositiveEMm<=0||s.feedrateMmMin<=0||Math.abs(s.z1-s.z2)>0.0005)return null;
+      const z=Math.round(s.z2*1000),length=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(length<=0)return null;
+      const b=rows.get(z)||{z_um:z,length_mm:0,strokes:0,xmin:Infinity,ymin:Infinity,xmax:-Infinity,ymax:-Infinity,min_f:Infinity,max_f:-Infinity};
+      b.length_mm+=length;b.strokes++;
+      b.xmin=Math.min(b.xmin,s.x1,s.x2);b.xmax=Math.max(b.xmax,s.x1,s.x2);
+      b.ymin=Math.min(b.ymin,s.y1,s.y2);b.ymax=Math.max(b.ymax,s.y1,s.y2);
+      b.min_f=Math.min(b.min_f,s.feedrateMmMin);b.max_f=Math.max(b.max_f,s.feedrateMmMin);
+      rows.set(z,b);
+    }
+    const out=[...rows.values()].sort((a,b)=>a.z_um-b.z_um);
+    return out.length===100&&out.every((b,i)=>b.z_um===200*(i+1)&&b.strokes>=4&&b.length_mm>=70&&b.length_mm<=85)?out:null;
+  }
+
+  function auditSmallPerimeterRates(base,candidate,expected) {
+    if(!base||!candidate||base.length!==100||candidate.length!==100||![360,720].includes(expected))return false;
+    return base.every((b,i)=>{
+      const c=candidate[i];
+      return b.z_um===200*(i+1)&&c.z_um===b.z_um&&
+        ['length_mm','xmin','xmax','ymin','ymax'].every(k=>Number.isFinite(b[k])&&Number.isFinite(c[k])&&Math.abs(b[k]-c[k])<=0.02)&&
+        ['min_f','max_f'].every(k=>Number.isFinite(b[k])&&Number.isFinite(c[k])&&Math.abs(b[k]-720)<=1&&Math.abs(c[k]-(i===0?720:expected))<=1);
+    });
+  }
+
+  function smallPerimeterControls(){
+    const make=f=>({skippedArcs:0,renderedArcs:0,skippedMalformedMotion:0,layers:Array.from({length:100},(_,i)=>{
+      const z=(i+1)*.2,pts=[[128,128],[148,128],[148,148],[128,148],[128,128]];
+      return {segments:pts.slice(1).map((b,j)=>({x1:pts[j][0],y1:pts[j][1],x2:b[0],y2:b[1],z1:z,z2:z,feature:'outer wall',extrusion:true,sourceMotion:'G1',commandedPositiveEMm:.1,feedrateMmMin:i===0?720:f}))};
+    })});
+    const base=smallPerimeterRates(make(720)),slow=smallPerimeterRates(make(360));
+    const wrong=make(360);wrong.layers[2].segments[1].feedrateMmMin=720;
+    const shift=make(360);for(const s of shift.layers[3].segments){s.x1+=.05;s.x2+=.05;}
+    const missing=make(360);missing.layers.pop();
+    const nan=make(360);nan.layers[3].segments[0].feedrateMmMin=NaN;
+    const first=make(360);first.layers[0].segments[0].feedrateMmMin=360;
+    return [!!base,auditSmallPerimeterRates(base,base,720),auditSmallPerimeterRates(base,slow,360),!auditSmallPerimeterRates(base,base,360),!auditSmallPerimeterRates(base,smallPerimeterRates(wrong),360),!auditSmallPerimeterRates(base,smallPerimeterRates(shift),360),smallPerimeterRates(missing)===null,smallPerimeterRates(nan)===null,!auditSmallPerimeterRates(base,smallPerimeterRates(first),360),smallPerimeterRates({...make(360),renderedArcs:1})===null];
+  }
+  for(const ok of smallPerimeterControls())assert.equal(ok,true,'Small perimeter modal F auditor control');
+  const sliceSmallPerimeter=async (threshold,speed)=>page.evaluate(async({bytes,threshold,speed})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const stl=new Uint8Array(bytes),session=await engine.createSession();
+    try{
+      await session.init(encode({...GENERIC_PLA_TEST_CONFIG,slow_down_for_layer_cooling:'0',filament_max_volumetric_speed:'20'}));
+      await session.applyProfile('orca.native-json',encode({wall_generator:'classic',raft_layers:'0',
+        spiral_mode:'0',seam_slope_type:'none',seam_position:'back',enable_arc_fitting:'disabled',
+        elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
+        outer_wall_speed:'12',inner_wall_speed:'12',initial_layer_speed:'12',small_perimeter_threshold:threshold,
+        small_perimeter_speed:speed}));
+      await session.setObjects(stl,makeSingleStlManifest(stl));
+      const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing small-perimeter diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    }finally{await session.dispose();}
+  },{bytes:Array.from(cube),threshold,speed});
+  const smallBase=smallPerimeterRates(parseGcodeToolpaths(await sliceSmallPerimeter('0','50%')));
+  assert.ok(smallBase,'Expected 100 layers of outer-wall deposition for zero small-perimeter threshold');
+  for(const [threshold,speed,expected] of [['5','50%',720],['20','50%',360],['20','6',360]]){
+    const candidate=smallPerimeterRates(parseGcodeToolpaths(await sliceSmallPerimeter(threshold,speed)));
+    const matches=auditSmallPerimeterRates(smallBase,candidate,expected);
+    const report={threshold_radius_mm:Number(threshold),speed,expected_nonfirst_f_mm_min:expected,
+      baseline_layers:smallBase,candidate_layers:candidate,matches,native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_SMALL_PERIMETER_SPEED '+JSON.stringify({threshold,speed,expected,matches,
+      baseline_first:smallBase[0],baseline_second:smallBase[1],first:candidate?.[0],second:candidate?.[1],last:candidate?.at(-1),layers:candidate?.length??0}));
+    await writeFile(parityDir+'/small-perimeter-'+threshold+'-'+speed.replace('%','pct')+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(matches,true,'Small-perimeter threshold and modal feedrate with unchanged outer geometry: '+threshold+' '+speed);
+  }
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
