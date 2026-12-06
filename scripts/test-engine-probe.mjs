@@ -816,7 +816,10 @@ try {
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
     let forwarded=null;
+    const sparseRotation=!!directions&&Object.hasOwn(directions,'sparse_infill_rotate_template');
     const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
+      // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
+      ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
@@ -834,13 +837,14 @@ try {
     }};
     const result=await sliceMultiStlWithEngine(testEngine,[{bytes:new Uint8Array(bytes)}],null,{
       wall_generator:'classic',wall_loops:'2',top_shell_layers:'3',bottom_shell_layers:'3',
-      top_surface_pattern:'monotonic',bottom_surface_pattern:'monotonic',sparse_infill_pattern:'grid',
-      sparse_infill_density:15,infill_wall_overlap:'30%',line_width:'0.42',inner_wall_line_width:'0.45',
+      top_surface_pattern:'monotonic',bottom_surface_pattern:'monotonic',
+      ...(sparseRotation?{}:{sparse_infill_pattern:'grid',sparse_infill_density:15}),
+      infill_wall_overlap:'30%',line_width:'0.42',inner_wall_line_width:'0.45',
       outer_wall_line_width:'0.42',seam_position:'back',enable_arc_fitting:'disabled',
       elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
       top_bottom_infill_wall_overlap:overlap,...(directions?{infill_direction:'45',...directions}:{})});
     if(directions&&Object.entries(directions).some(([k,v])=>forwarded?.[k]!==v))
-      throw new Error('Fixed skin direction not forwarded verbatim');
+      throw new Error('Diagnostic direction setting not forwarded verbatim');
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
@@ -1270,6 +1274,21 @@ try {
   await writeFile(parityDir+'/sparse-rotation-template.json',JSON.stringify(sparseRotationReport,null,2)+'\n');
   assert.ok(sparseRotationReport.phase_changed&&sparseRotationReport.base_angle_ignored&&sparseRotationCases.every(c=>c.matches),
     'Sparse rectilinear rotation list must follow layer phase and override base angle without changing other roles');
+
+  // Compare the exact restricted adapter string (including explicit clear) to the raw witness.
+  const restrictedSparseRotationCases=[];
+  for(const [template,angle,raw] of [['',45,sparseRotationBase],['0,30',0,sparseRotationA],
+    ['30,0',0,sparseRotationB],['0,30',90,sparseRotationOverride]]){
+    const actual=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      sparse_infill_rotate_template:template,infill_direction:String(angle),solid_infill_rotate_template:'',
+      top_layer_direction:'0',bottom_layer_direction:'0'})));
+    const complete=!!raw&&!!actual&&['top','bottom','sparse','wall'].every(k=>Array.isArray(raw[k])&&raw[k].length>=4);
+    restrictedSparseRotationCases.push({template,angle,raw_equal:complete&&JSON.stringify(actual)===JSON.stringify(raw)});
+  }
+  console.log('WASM_RESTRICTED_SPARSE_ROTATION_TEMPLATE '+JSON.stringify(restrictedSparseRotationCases));
+  await writeFile(parityDir+'/restricted-sparse-rotation-template.json',JSON.stringify({cases:restrictedSparseRotationCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSparseRotationCases.length===4&&restrictedSparseRotationCases.every(c=>c.raw_equal),
+    'Restricted sparse rotation lists and explicit clear must match raw role geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

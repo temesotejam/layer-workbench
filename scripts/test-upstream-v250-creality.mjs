@@ -578,3 +578,7 @@ assert.equal(combined.process.settings.solid_infill_direction,undefined);
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).solid_infill_rotate_template),[undefined,undefined,undefined]);
 assert.equal(process.settings.solid_infill_rotate_template,undefined);
 assert.equal(combined.process.settings.solid_infill_rotate_template,undefined);
+
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).sparse_infill_rotate_template),[undefined,undefined,undefined]);
+assert.equal(process.settings.sparse_infill_rotate_template,undefined);
+assert.equal(combined.process.settings.sparse_infill_rotate_template,undefined);
