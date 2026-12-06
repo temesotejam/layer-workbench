@@ -11,6 +11,9 @@ const LIMITS = {
   // Isolated independent signed contour and hole witnesses, absolute mm.
   xy_contour_compensation: [-0.15,0.15],
   xy_hole_compensation: [-0.15,0.15],
+  // Native coFloatOrPercent, relative to nozzle diameter (not line width).
+  // Local diagnostic caps only: 0..0.20 mm or 0..50%.
+  seam_gap: [0,0.20],
   // First-layer physical height in mm, NOT an inferred percentage of layer_height.
   initial_layer_print_height: [0.06,0.5],
   // Native process line_width in absolute mm only (not e.g. 105%).
@@ -242,6 +245,16 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "seam_gap") {
+      const token=String(raw).trim();
+      const match=/^(\d+(?:\.\d+)?)(%)?$/.exec(token);
+      if (!match) throw new Error("Invalid seam gap value or unit");
+      const n=Number(match[1]), percent=match[2]==="%";
+      if (!Number.isFinite(n) || n<range[0] || n>(percent?50:range[1]) || Number(n.toFixed(3))!==n)
+        throw new Error("Setting " + key + " is outside the safe test range or precision.");
+      clean[key]=String(n)+(percent?"%":"");
+      continue;
+    }
     if (key === "infill_wall_overlap" || key === "bridge_density") {
       const percent = typeof raw === "string" && /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
       if (!percent) throw new Error("Invalid percentage for " + key);
