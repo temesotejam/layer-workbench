@@ -1061,6 +1061,46 @@ try {
   await writeFile(parityDir+'/restricted-solid-infill-direction.json',JSON.stringify({cases:restrictedSolidDirections,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedSolidDirections.every(c=>c.raw_equal),'Restricted solid direction must reproduce raw geometry');
 
+  // CI-only decimal/noncardinal solid-direction witness. Fixed skins must ignore it.
+  function compareAdditionalSolidDirection(auto, fixed, baseline, fixedBaseline, angle){
+    const roles=['top','bottom','sparse','wall'];
+    if(!Number.isFinite(angle)||angle<0||angle>360||
+      ![auto,fixed,baseline,fixedBaseline].every(v=>v&&roles.every(k=>Array.isArray(v[k])&&v[k].length>=4)))return {matches:false};
+    const same=(a,b,k)=>JSON.stringify(a[k])===JSON.stringify(b[k]);
+    const skins=Object.fromEntries(['top','bottom'].map(k=>[k,solidDirectionFamily(auto[k],angle)]));
+    const untouched=['sparse','wall'].every(k=>same(auto,baseline,k));
+    const fixedUntouched=roles.every(k=>same(fixed,fixedBaseline,k));
+    const changed=['top','bottom'].every(k=>!same(auto,baseline,k));
+    // 360 belongs to the zero-degree family; do not require different coordinates.
+    const distinctFamily=angle%90!==0;
+    return {angle,skins,untouched,fixedUntouched,changed,
+      matches:untouched&&fixedUntouched&&(!distinctFamily||changed)&&Object.values(skins).every(v=>v?.matches)};
+  }
+  function additionalSolidDirectionControls(){
+    const make=(dx,dy)=>Array.from({length:5},(_,i)=>'20000:'+i*500+',0>'+(i*500+dx)+','+dy);
+    const x=make(10000,0),d=make(10000,4142),e=make(-5000,8660);
+    const base={top:x,bottom:x,sparse:x,wall:x},a={...base,top:d,bottom:d},b={...base,top:e,bottom:e};
+    return [compareAdditionalSolidDirection(a,base,base,base,22.5).matches,
+      compareAdditionalSolidDirection(b,base,base,base,120).matches,
+      compareAdditionalSolidDirection(base,base,base,base,360).matches,
+      !compareAdditionalSolidDirection(a,base,base,base,120).matches,
+      !compareAdditionalSolidDirection({...a,wall:d},base,base,base,22.5).matches,
+      !compareAdditionalSolidDirection(a,{...base,bottom:d},base,base,22.5).matches,
+      !compareAdditionalSolidDirection({...a,bottom:x},base,base,base,22.5).matches,
+      !compareAdditionalSolidDirection(a,base,base,base,361).matches,
+      !compareAdditionalSolidDirection(null,base,base,base,22.5).matches];
+  }
+  for(const ok of additionalSolidDirectionControls())assert.equal(ok,true,'Decimal solid direction auditor control');
+  const additionalSolidDirections=[];
+  for(const angle of [22.5,120,360]){
+    const auto=await solidDirectionSlice(angle,-1),fixed=await solidDirectionSlice(angle,0);
+    additionalSolidDirections.push(compareAdditionalSolidDirection(auto,fixed,automatic0,fixed0,angle));
+  }
+  console.log('WASM_DECIMAL_SOLID_DIRECTION '+JSON.stringify(additionalSolidDirections));
+  await writeFile(parityDir+'/decimal-solid-infill-direction.json',JSON.stringify({cases:additionalSolidDirections,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(additionalSolidDirections.length===3&&additionalSolidDirections.every(c=>c.matches),'Decimal solid directions must preserve fixed skins and unrelated geometry');
+
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
