@@ -536,3 +536,10 @@ assert.equal(process.settings.xy_hole_compensation,"0");
 assert.equal(combined.process.settings.xy_hole_compensation,"0");
 assert.ok(!process.unsupported.includes("xy_hole_compensation"));
 console.log("PASS: pinned CR-10 explicit zero contour and hole forwarded independently");
+
+ // The pinned CR-10 child explicitly sets 10%; neither parent sets the key.
+ assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).seam_gap),[undefined,undefined,"10%"]);
+ assert.equal(process.settings.seam_gap,"10%");
+ assert.equal(combined.process.settings.seam_gap,"10%");
+ assert.ok(!process.unsupported.includes("seam_gap"));
+ console.log("PASS: pinned CR-10 nozzle-relative seam gap retained verbatim");
