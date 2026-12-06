@@ -52,8 +52,8 @@ const LIMITS = {
   sparse_infill_density: [0,100],
   // Pinned native v2.5.0 process angle in degrees, never % or vector.
   infill_direction: [0,360],
-  // Only 0 and 45 degrees have a real automatic-skin witness.
-  solid_infill_direction: [0,45],
+  // Native normal solid angle; bounded decimal scalar, no negative sentinel.
+  solid_infill_direction: [0,360],
   // Fixed skin angles: native default sentinel or bounded decimal degrees.
   top_layer_direction: [-1,360],
   bottom_layer_direction: [-1,360],
@@ -276,8 +276,10 @@ export function parseTestProcessOverrides(input) {
       throw new Error("Invalid value for " + key);
     if (key === "solid_infill_direction") {
       const token=String(raw).trim();
-      if (!/^(?:0|45)(?:\.0+)?$/.test(token)) throw new Error("Invalid solid infill direction (expected 0 or 45 degrees)");
-      clean[key]=String(Number(token));
+      const n=Number(token);
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
+        throw new Error("Invalid solid infill direction (expected 0..360 degrees, at most three decimal places)");
+      clean[key]=String(n);
       continue;
     }
     if (key === "top_layer_direction" || key === "bottom_layer_direction") {
