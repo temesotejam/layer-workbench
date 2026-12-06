@@ -52,6 +52,9 @@ const LIMITS = {
   sparse_infill_density: [0,100],
   // Pinned native v2.5.0 process angle in degrees, never % or vector.
   infill_direction: [0,360],
+  // Fixed skin angles: exact witnessed endpoints and native default sentinel.
+  top_layer_direction: [-1,90],
+  bottom_layer_direction: [-1,90],
   // Pinned native coPercent, relative to inner_wall_line_width (not mm).
   // The localhost adapter accepts only explicit percentages from 0 to 100.
   infill_wall_overlap: [0,100],
@@ -269,6 +272,13 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "top_layer_direction" || key === "bottom_layer_direction") {
+      const token=String(raw).trim();
+      if (!/^(?:-1|0|90)(?:\.0+)?$/.test(token))
+        throw new Error("Invalid fixed skin direction (expected -1, 0 or 90): " + key);
+      clean[key]=String(Number(token));
+      continue;
+    }
     if (key === "seam_gap") {
       const token=String(raw).trim();
       const match=/^(\d+(?:\.\d+)?)(%)?$/.exec(token);
