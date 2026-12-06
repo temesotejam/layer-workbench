@@ -720,6 +720,96 @@ try {
     assert.equal(matches,true,'Restricted small perimeter native nozzle-slot geometry/rate: '+threshold+' '+speed);
   }
 
+
+  // CI-only classic cube: distinguish external solid skin overlap from the
+  // separately configured sparse overlap. Compare direction/order-independent
+  // planar, positive-E G1 segment multisets at 1 um resolution.
+  function solidOverlapWitness(parsed) {
+    if(!parsed||parsed.skippedMalformedMotion!==0||parsed.skippedArcs!==0||parsed.renderedArcs!==0)return null;
+    const groups={top:[],bottom:[],sparse:[],wall:[]};
+    const roles={'top surface':'top','bottom surface':'bottom','sparse infill':'sparse','outer wall':'wall'};
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      const role=roles[s.feature];
+      if(!role||s.extrusion!==true)continue;
+      if(s.sourceMotion!=='G1'||![s.x1,s.y1,s.x2,s.y2,s.z1,s.z2,s.commandedPositiveEMm].every(Number.isFinite)||
+          s.commandedPositiveEMm<=0||Math.abs(s.z1-s.z2)>0.0005)return null;
+      const z=Math.round(s.z2*1000);
+      if(role==='sparse'&&(z<5000||z>15000))continue;
+      const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(len<=0)return null;
+      const points=[[s.x1,s.y1],[s.x2,s.y2]].map(p=>p.map(v=>Math.round(v*1000)).join(',')).sort();
+      groups[role].push(z+':'+points.join('>'));
+    }
+    for(const key of Object.keys(groups)){
+      if(groups[key].length<4)return null;
+      groups[key].sort();
+    }
+    return groups;
+  }
+  function compareSolidOverlap(a,b){
+    if(!a||!b)return {matches:false,roles:null};
+    const roles=Object.fromEntries(Object.keys(a).map(k=>[k,{
+      before:a[k].length,after:b[k].length,
+      same:JSON.stringify(a[k])===JSON.stringify(b[k])
+    }]));
+    return {matches:!roles.top.same&&!roles.bottom.same&&roles.sparse.same&&roles.wall.same,roles};
+  }
+  function solidOverlapControls(){
+    const make=()=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:
+      ['top surface','bottom surface','sparse infill','outer wall'].flatMap((feature,i)=>
+        Array.from({length:4},(_,j)=>({feature,extrusion:true,sourceMotion:'G1',commandedPositiveEMm:.1,
+          x1:0,y1:j,x2:10,y2:j,z1:[20,.2,10,10][i],z2:[20,.2,10,10][i]})))}]});
+    const before=make(),after=make();
+    for(const s of after.layers[0].segments)if(s.feature.endsWith('surface'))s.x2+=.1;
+    const a=solidOverlapWitness(before),b=solidOverlapWitness(after);
+    const reversed=make();
+    reversed.layers[0].segments.reverse();
+    for(const s of reversed.layers[0].segments)[s.x1,s.x2]=[s.x2,s.x1];
+    const contaminated=make();
+    for(const s of contaminated.layers[0].segments)s.x2+=.1;
+    const oneRole=make();oneRole.layers[0].segments[0].x2+=.1;
+    const missing=make();missing.layers[0].segments=missing.layers[0].segments.filter(s=>s.feature!=='bottom surface');
+    const malformed=make();malformed.layers[0].segments[0].x1=NaN;
+    return [!!a,compareSolidOverlap(a,b).matches,!compareSolidOverlap(a,a).matches,
+      !compareSolidOverlap(a,solidOverlapWitness(reversed)).matches,
+      !compareSolidOverlap(a,solidOverlapWitness(contaminated)).matches,
+      !compareSolidOverlap(a,solidOverlapWitness(oneRole)).matches,
+      solidOverlapWitness(missing)===null,solidOverlapWitness(malformed)===null,
+      solidOverlapWitness({...before,skippedArcs:1})===null];
+  }
+
+  for(const ok of solidOverlapControls())assert.equal(ok,true,'Solid skin overlap auditor control');
+  const sliceSolidOverlap=async overlap=>page.evaluate(async({bytes,overlap})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const stl=new Uint8Array(bytes),session=await engine.createSession();
+    try{
+      await session.init(encode(GENERIC_PLA_TEST_CONFIG));
+      await session.applyProfile('orca.native-json',encode({wall_generator:'classic',wall_loops:'2',
+        top_shell_layers:'3',bottom_shell_layers:'3',top_surface_pattern:'monotonic',bottom_surface_pattern:'monotonic',
+        sparse_infill_pattern:'grid',sparse_infill_density:'15%',infill_wall_overlap:'30%',
+        line_width:'0.42',inner_wall_line_width:'0.45',outer_wall_line_width:'0.42',solid_infill_line_width:'0.42',
+        raft_layers:'0',spiral_mode:'0',seam_position:'back',seam_slope_type:'none',enable_arc_fitting:'disabled',
+        elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
+        top_bottom_infill_wall_overlap:overlap}));
+      await session.setObjects(stl,makeSingleStlManifest(stl));
+      const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing solid overlap diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    }finally{await session.dispose();}
+  },{bytes:Array.from(cube),overlap});
+  const solidOverlapBase=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('0%')));
+  const solidOverlap30=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%')));
+  const solidOverlapReport={native_key:'top_bottom_infill_wall_overlap',baseline:'0%',candidate:'30%',
+    fixed_sparse_overlap:'30%',...compareSolidOverlap(solidOverlapBase,solidOverlap30),
+    native_desktop_parity:false,physical_overlap_verified:false,printer_ready:false};
+  console.log('WASM_SOLID_SKIN_OVERLAP '+JSON.stringify(solidOverlapReport));
+  await writeFile(parityDir+'/solid-skin-wall-overlap.json',JSON.stringify(solidOverlapReport,null,2)+'\n');
+  assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
