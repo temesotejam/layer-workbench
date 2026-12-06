@@ -1133,13 +1133,13 @@ console.log("PASS: complete machine envelope init and rejection before session a
 {
   const top="top_layer_direction",bottom="bottom_layer_direction";
   const preset={...selected,process:{settings:{...selected.process.settings,[top]:"90",[bottom]:"0"}}};
-  for(const [override,expected] of [[null,["90","0"]],[{[top]:0},["0","0"]],[{[bottom]:-1},["90","-1"]]]){
+  for(const [override,expected] of [[null,["90","0"]],[{[top]:0},["0","0"]],[{[bottom]:-1},["90","-1"]],[{[top]:22.5,[bottom]:135},["22.5","135"]],[{[top]:360},["360","0"]]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset);
     const applied=calls.find(c=>c.name==="applyProfile").value;
     assert.deepEqual([applied[top],applied[bottom]],expected);
   }
-  for(const key of [top,bottom])for(const bad of [45,"90%",["90"],-2]){
+  for(const key of [top,bottom])for(const bad of [361,22.5001,"90%",["90"],-2]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
     assert.equal(calls.length,0);
