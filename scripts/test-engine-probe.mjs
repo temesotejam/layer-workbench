@@ -422,6 +422,32 @@ try {
     assert.equal(report.matches,true,'Expected independent signed contour/hole offsets on all ten layers');
   }
 
+  // Separate restricted adapter witness: never inject raw hole settings.
+  const sliceRestrictedRing=async(contour,hole)=>page.evaluate(async({bytes,contour,hole})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
+    const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:'0',
+        xy_contour_compensation:contour,xy_hole_compensation:hole});
+    return new TextDecoder().decode(result.gcode);
+  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole)});
+  const restrictedRingBase=squareRingWallBounds(parseGcodeToolpaths(await sliceRestrictedRing(0,0)));
+  assert.ok(restrictedRingBase,'Expected both boundaries via restricted adapter');
+  assert.equal(auditSquareRingOffsets(holeBaseline,restrictedRingBase,0,0),true,'Restricted baseline must match raw ring geometry');
+  for(const [contour,hole] of [[0,-0.15],[0,0.15],[0.15,0],[0.15,-0.15]]){
+    const candidate=squareRingWallBounds(parseGcodeToolpaths(await sliceRestrictedRing(contour,hole)));
+    const report={contour_mm:contour,hole_mm:hole,baseline_first:restrictedRingBase[0],candidate_first:candidate?.[0]??null,
+      baseline_last:restrictedRingBase.at(-1),candidate_last:candidate?.at(-1)??null,
+      baseline_layers:restrictedRingBase.length,candidate_layers:candidate?.length??0,
+      matches:auditSquareRingOffsets(restrictedRingBase,candidate,contour,hole),
+      raw_baseline_geometry_matches:auditSquareRingOffsets(holeBaseline,candidate,contour,hole),
+      native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_RESTRICTED_XY_HOLE_RING '+JSON.stringify(report));
+    await writeFile(parityDir+'/restricted-xy-hole-ring-'+contour+'-'+hole+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Restricted adapter must preserve independent signed contour and hole offsets');
+    assert.equal(report.raw_baseline_geometry_matches,true,'Restricted geometry must also match raw baseline offsets');
+  }
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
