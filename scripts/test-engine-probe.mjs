@@ -347,12 +347,14 @@ try {
     return rows;
   }
 
-  function auditSquareRingOffsets(base,candidate,contour,hole){
-    if(!base||!candidate||base.length!==10||candidate.length!==10)return false;
+  function auditSquareRingOffsets(base,candidate,contour,hole,foot=0,footLayers=1){
+    if(!base||!candidate||base.length!==10||candidate.length!==10||
+      ![contour,hole,foot].every(Number.isFinite)||foot<0||!Number.isInteger(footLayers)||footLayers<1||footLayers>3)return false;
     return base.every((b,i)=>{
       const c=candidate[i];
       if(b.z_um!==200*(i+1)||c.z_um!==b.z_um)return false;
-      return [['outer',contour],['hole',hole]].every(([k,d])=>{
+      const taper=foot*Math.max(0,1-i/footLayers);
+      return [['outer',contour-taper],['hole',hole+taper]].every(([k,d])=>{
         if(!b[k]||!c[k])return false;
         const deltas=[b[k].xmin-c[k].xmin,c[k].xmax-b[k].xmax,b[k].ymin-c[k].ymin,c[k].ymax-b[k].ymax];
         return deltas.every(v=>Number.isFinite(v)&&Math.abs(v-d)<=0.02);
@@ -389,10 +391,34 @@ try {
     return [!!b,auditSquareRingOffsets(b,p,0,.15),auditSquareRingOffsets(b,n,0,-.15),auditSquareRingOffsets(b,c,.15,0),auditSquareRingOffsets(b,both,.15,-.15),!auditSquareRingOffsets(b,p,0,-.15),!auditSquareRingOffsets(b,both,.15,0),!auditSquareRingOffsets(b,b,0,.15),squareRingWallBounds(missing)===null,squareRingWallBounds(fake)===null,squareRingWallBounds(wrongZ)===null,squareRingWallBounds(malformed)===null,squareRingWallBounds({...syntheticRing(),renderedArcs:1})===null];
   }
   for(const passed of runRingControls())assert.equal(passed,true,'Square-ring geometry auditor control');
+  // Thick square-ring hypothesis: XY offsets precede the tapered inward material
+  // offset. Thin walls and painted/multiple regions are deliberately excluded.
+  function runCombinedRingControls(){
+    const base=squareRingWallBounds(syntheticRing());
+    const make=(contour,hole,foot,n,reverseHole=false,extra=false)=>{
+      const fixture=syntheticRing();
+      fixture.layers=fixture.layers.map((_,i)=>{
+        const d=foot*Math.max(0,1-i/n)+(extra&&i===n?0.05:0);
+        return syntheticRing(contour-d,hole+(reverseHole?-d:d)).layers[i];
+      });
+      return squareRingWallBounds(fixture);
+    };
+    const good=make(.15,-.15,.15,3);
+    return [auditSquareRingOffsets(base,good,.15,-.15,.15,3),
+      auditSquareRingOffsets(base,make(-.15,.15,.15,3),-.15,.15,.15,3),
+      !auditSquareRingOffsets(base,good,.15,-.15,0,3),
+      !auditSquareRingOffsets(base,good,.15,-.15,.15,2),
+      !auditSquareRingOffsets(base,make(.15,-.15,.15,3,true),.15,-.15,.15,3),
+      !auditSquareRingOffsets(base,make(.15,-.15,.15,3,false,true),.15,-.15,.15,3),
+      !auditSquareRingOffsets(base,good,.15,-.15,NaN,3),
+      !auditSquareRingOffsets(base,good,.15,-.15,.15,0),
+      !auditSquareRingOffsets(base,good,.15,-.15,.15,1.5)];
+  }
+  for(const passed of runCombinedRingControls())assert.equal(passed,true,'Combined ring taper auditor control');
   const {objToBinaryStl}=await import('./obj-to-stl.mjs');
   const holeRing=objToBinaryStl(makeHoleRingObj());
   assert.equal(new DataView(holeRing.buffer,holeRing.byteOffset,holeRing.byteLength).getUint32(80,true),32);
-  const sliceHoleRing=async(contour,hole)=>page.evaluate(async({bytes,contour,hole})=>{
+  const sliceHoleRing=async(contour,hole,foot=0,footLayers=1)=>page.evaluate(async({bytes,contour,hole,foot,footLayers})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -401,14 +427,15 @@ try {
     try{
       await session.init(encode(GENERIC_PLA_TEST_CONFIG));
       await session.applyProfile('orca.native-json',encode({wall_generator:'classic',raft_layers:'0',
-        elefant_foot_compensation:'0',xy_contour_compensation:contour,xy_hole_compensation:hole}));
+        elefant_foot_compensation:foot,elefant_foot_compensation_layers:footLayers,
+        xy_contour_compensation:contour,xy_hole_compensation:hole}));
       await session.setObjects(stl,makeSingleStlManifest(stl));
       const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
       const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing square-ring diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     }finally{await session.dispose();}
-  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole)});
+  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole),foot:String(foot),footLayers:String(footLayers)});
   const holeBaseline=squareRingWallBounds(parseGcodeToolpaths(await sliceHoleRing(0,0)));
   assert.ok(holeBaseline,'Expected both independently tagged outer and hole walls on all ten baseline layers');
   for(const [contour,hole] of [[0,-0.15],[0,0.15],[0.15,0],[0.15,-0.15]]){
@@ -423,14 +450,14 @@ try {
   }
 
   // Separate restricted adapter witness: never inject raw hole settings.
-  const sliceRestrictedRing=async(contour,hole)=>page.evaluate(async({bytes,contour,hole})=>{
+  const sliceRestrictedRing=async(contour,hole,foot=0,footLayers=1)=>page.evaluate(async({bytes,contour,hole,foot,footLayers})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
-      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:'0',
-        xy_contour_compensation:contour,xy_hole_compensation:hole});
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',elefant_foot_compensation:foot,
+        elefant_foot_compensation_layers:footLayers,xy_contour_compensation:contour,xy_hole_compensation:hole});
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole)});
+  },{bytes:Array.from(holeRing),contour:String(contour),hole:String(hole),foot:String(foot),footLayers:String(footLayers)});
   const restrictedRingBase=squareRingWallBounds(parseGcodeToolpaths(await sliceRestrictedRing(0,0)));
   assert.ok(restrictedRingBase,'Expected both boundaries via restricted adapter');
   assert.equal(auditSquareRingOffsets(holeBaseline,restrictedRingBase,0,0),true,'Restricted baseline must match raw ring geometry');
@@ -446,6 +473,22 @@ try {
     await writeFile(parityDir+'/restricted-xy-hole-ring-'+contour+'-'+hole+'.json',JSON.stringify(report,null,2)+'\n');
     assert.equal(report.matches,true,'Restricted adapter must preserve independent signed contour and hole offsets');
     assert.equal(report.raw_baseline_geometry_matches,true,'Restricted geometry must also match raw baseline offsets');
+  }
+
+  // Test the existing restricted settings together, not a new production feature.
+  for(const [contour,hole] of [[.15,-.15],[-.15,.15]]){
+    const foot=.15,footLayers=3;
+    const raw=squareRingWallBounds(parseGcodeToolpaths(await sliceHoleRing(contour,hole,foot,footLayers)));
+    const restricted=squareRingWallBounds(parseGcodeToolpaths(await sliceRestrictedRing(contour,hole,foot,footLayers)));
+    const report={contour_mm:contour,hole_mm:hole,foot_mm:foot,foot_layers:footLayers,
+      raw_layers:raw,restricted_layers:restricted,raw_baseline_layers:holeBaseline,restricted_baseline_layers:restrictedRingBase,
+      raw_matches:auditSquareRingOffsets(holeBaseline,raw,contour,hole,foot,footLayers),
+      restricted_matches:auditSquareRingOffsets(restrictedRingBase,restricted,contour,hole,foot,footLayers),
+      routes_agree:auditSquareRingOffsets(raw,restricted,0,0),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_COMBINED_XY_ELEPHANT_FOOT '+JSON.stringify(report));
+    await writeFile(parityDir+'/combined-xy-elephant-foot-'+contour+'-'+hole+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.ok(report.raw_matches&&report.restricted_matches&&report.routes_agree,
+      'Expected independent XY offsets followed by a three-layer material-inward taper on both ring boundaries');
   }
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
