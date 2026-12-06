@@ -515,6 +515,14 @@ for(const v of [-0.15,-0.001,0,0.001,0.15,"-0.150","0.000","0.15"]){
 for(const v of [-0.151,0.151,0.0001,-0.0001,"-0.15%","-1.5e-1","+0.15",["-0.15"],null,true,{},NaN,Infinity]){
   assert.throws(()=>parseTestProcessOverrides({xy_contour_compensation:v}),/Invalid|safe test range/);
 }
-assert.throws(()=>parseTestProcessOverrides({xy_hole_compensation:0.15}),/Unsupported/);
+for(const v of [-0.15,-0.001,0,0.001,0.15,"-0.150","0.000","0.15"]){
+  const clean=parseTestProcessOverrides({xy_hole_compensation:v});
+  assert.equal(clean.xy_hole_compensation,String(Number(v)));
+  assert.deepEqual(parseTestProcessOverrides(clean),clean);
+}
+for(const v of [-0.151,0.151,0.0001,-0.0001,"-0.15%","-1.5e-1","+0.15",["-0.15"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({xy_hole_compensation:v}),/Invalid|safe test range/);
+assert.deepEqual(parseTestProcessOverrides({xy_contour_compensation:0.15,xy_hole_compensation:-0.15}),
+  {xy_contour_compensation:"0.15",xy_hole_compensation:"-0.15"});
 assert.throws(()=>parseTestProcessOverrides({elefant_foot_compensation:"-0.15"}),/Invalid|safe test range/);
-console.log("PASS: signed scalar contour bounds, precision, stable normalization and independent hole key");
+console.log("PASS: signed scalar contour bounds, precision, stable normalization and independent signed hole key");
