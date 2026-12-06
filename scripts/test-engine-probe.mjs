@@ -817,7 +817,8 @@ try {
     const native=globalThis.__layerDiagnosticEngine?.engine;
     let forwarded=null;
     const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
-      ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{})};
+      ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
+      ...(directions&&Object.hasOwn(directions,'solid_infill_direction')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
       return {
@@ -1049,6 +1050,16 @@ try {
   console.log('WASM_AUTOMATIC_SOLID_DIRECTION '+JSON.stringify(solidDirectionReport));
   await writeFile(parityDir+'/automatic-solid-infill-direction.json',JSON.stringify(solidDirectionReport,null,2)+'\n');
   assert.equal(solidDirectionReport.matches,true,'Solid direction must affect automatic skins without changing fixed skins or central sparse/outer-wall geometry');
+  const restrictedSolidDirections=[];
+  for(const [angle,skin,raw] of [[45,-1,automatic45],[0,-1,automatic0],[45,0,fixed45],[0,0,fixed0]]){
+    const actual=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      solid_infill_direction:String(angle),top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
+    assert.ok(actual,'Missing restricted solid direction geometry');
+    restrictedSolidDirections.push({angle,skin,raw_equal:JSON.stringify(actual)===JSON.stringify(raw)});
+  }
+  console.log('WASM_RESTRICTED_SOLID_DIRECTION '+JSON.stringify(restrictedSolidDirections));
+  await writeFile(parityDir+'/restricted-solid-infill-direction.json',JSON.stringify({cases:restrictedSolidDirections,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSolidDirections.every(c=>c.raw_equal),'Restricted solid direction must reproduce raw geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

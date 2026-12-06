@@ -573,3 +573,9 @@ for(const key of ["top_layer_direction","bottom_layer_direction"]){
 }
 assert.deepEqual(parseTestProcessOverrides({top_layer_direction:90,bottom_layer_direction:-1}),{top_layer_direction:"90",bottom_layer_direction:"-1"});
 console.log("PASS: independent bounded fixed skin direction scalars and default sentinel");
+
+// Normal solid direction is separate from sparse and fixed skin angles.
+for(const [input,expected] of [[0,"0"],["0.000","0"],[45,"45"],[" 45.0 ","45"]])
+  assert.deepEqual(parseTestProcessOverrides({solid_infill_direction:input,infill_direction:90,top_layer_direction:-1}),{solid_infill_direction:expected,infill_direction:"90",top_layer_direction:"-1"});
+for(const bad of [-1,22.5,90,360,"45%","4.5e1","45.001",["45"],null,true,NaN,Infinity,"45 G28"])
+  assert.throws(()=>parseTestProcessOverrides({solid_infill_direction:bad}),/Invalid/);
