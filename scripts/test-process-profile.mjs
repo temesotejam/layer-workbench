@@ -191,10 +191,10 @@ const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
-  // Native coString, not an enum: only the two witnessed literal lists and
+  // Native coString, not an enum: only the witnessed literal lists and
   // the explicit empty/default fallback. Reject all template metalanguage.
   solid_infill_rotate_template: new Set(["","0,30","30,0"]),
-  sparse_infill_rotate_template: new Set(["","0,30","30,0"]),
+  sparse_infill_rotate_template: new Set(["","0,30","30,0","0,22.5,120","0,30,60,90"]),
   // Source-pinned v2.5.0 enum; not a 0/1 flag or arbitrary text label.
   // This option can alter internal solid regions even with shell layers fixed.
   ensure_vertical_shell_thickness: new Set(["none","ensure_critical_only","ensure_moderate","ensure_all"]),
