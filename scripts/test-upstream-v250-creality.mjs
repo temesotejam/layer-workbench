@@ -552,3 +552,10 @@ for(const [key,value] of Object.entries({small_perimeter_speed:"50%",small_perim
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 small perimeter speed and zero radius retained");
+
+{
+  const key="top_bottom_infill_wall_overlap";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,undefined]);
+  assert.equal(process.settings[key],undefined);
+  assert.equal(combined.process.settings[key],undefined);
+}
