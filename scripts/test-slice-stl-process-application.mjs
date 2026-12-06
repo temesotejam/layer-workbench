@@ -1073,3 +1073,19 @@ console.log("PASS: complete machine envelope init and rejection before session a
     assert.equal(invalid.calls.length,0);
   }
 }
+
+ // Preserve native scalar mm/percent form through both restricted entry routes.
+ {
+   const key="seam_gap";
+   const preset={...selected,process:{settings:{...selected.process.settings,[key]:"10%"}}};
+   for(const override of [null,{[key]:"0"},{[key]:"0%"},{[key]:"0.04"},{[key]:"50%"},{[key]:"0.2"}]){
+     const valid=mockedEngine();
+     await sliceMultiStlWithEngine(valid.engine,items,null,override,preset);
+     assert.deepEqual(valid.calls.filter(c=>c.name==="applyProfile").map(c=>c.value),[{...preset.process.settings,...(override??{})}]);
+   }
+   for(const bad of ["51%","0.201","0.0001%",["10%"],null]){
+     const invalid=mockedEngine();
+     await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[key]:bad},preset),/Invalid|safe test range/);
+     assert.equal(invalid.calls.length,0);
+   }
+ }
