@@ -573,3 +573,8 @@ console.log("PASS: pinned CR-10 fixed skin directions omitted without default sy
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).solid_infill_direction),[undefined,undefined,undefined]);
 assert.equal(process.settings.solid_infill_direction,undefined);
 assert.equal(combined.process.settings.solid_infill_direction,undefined);
+
+// Pinned selected source chain omits this native string; do not synthesize it.
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).solid_infill_rotate_template),[undefined,undefined,undefined]);
+assert.equal(process.settings.solid_infill_rotate_template,undefined);
+assert.equal(combined.process.settings.solid_infill_rotate_template,undefined);
