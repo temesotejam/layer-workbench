@@ -1779,3 +1779,18 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   }
   for(const bad of [-1,360.001,22.5001,"45%",["45"]])assert.throws(()=>resolve(child({[key]:bad}),selection),/Invalid/);
 }
+
+{
+  const key="solid_infill_rotate_template";
+  assert.equal(result.process.settings[key],undefined);
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0,30",solid_infill_direction:"45",top_layer_direction:"-1"}:p);
+  const child=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"0,30");
+  for(const value of ["30,0",""]){
+    const settings=resolve(child(value),selection).process.settings;
+    assert.equal(settings[key],value);
+    assert.equal(settings.solid_infill_direction,"45");assert.equal(settings.top_layer_direction,"-1");
+  }
+  for(const bad of [null,["0","30"],"+5#5","0,90","0,30\n"])
+    assert.throws(()=>resolve(child(bad),selection),/Unsupported native enum value/);
+}
