@@ -572,6 +572,33 @@ try {
   assert.equal(auditSeamLength(seamGapResults['10%'],seamGapResults['0.04'],0),true,
     '10% of a 0.4 mm nozzle must match explicit 0.04 mm in deposited outer-wall length');
 
+  // Exercise the same geometric witness through the restricted adapter.
+  // Keep the raw probe above separate; do not relax any other native key.
+  const sliceRestrictedSeamGap=async gap=>page.evaluate(async({bytes,gap})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
+    const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',seam_position:'back',
+        enable_arc_fitting:'disabled',elefant_foot_compensation:'0',
+        xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:gap});
+    return new TextDecoder().decode(result.gcode);
+  },{bytes:Array.from(cube),gap});
+  const restrictedSeamBase=seamOuterLengths(parseGcodeToolpaths(await sliceRestrictedSeamGap('0')));
+  assert.equal(auditSeamLength(seamGapBase,restrictedSeamBase,0),true,'Restricted seam-gap zero baseline matches raw outer geometry');
+  for(const [gap,expected,rawToken] of [['0%',0,null],['10%',.04,'10%'],['0.04',.04,'0.04'],['50%',.2,'50%'],['0.2',.2,'50%']]){
+    const candidate=seamOuterLengths(parseGcodeToolpaths(await sliceRestrictedSeamGap(gap)));
+    const matches=auditSeamLength(restrictedSeamBase,candidate,expected);
+    const rawMatches=auditSeamLength(rawToken===null?seamGapBase:seamGapResults[rawToken],candidate,0);
+    const report={gap,expected_mm:expected,baseline_layers:restrictedSeamBase,candidate_layers:candidate,
+      length_delta_mm:candidate?.map((b,i)=>restrictedSeamBase[i].length_mm-b.length_mm)??null,
+      matches,raw_matches:rawMatches,native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_RESTRICTED_SEAM_GAP '+JSON.stringify({gap,expected_mm:expected,matches,raw_matches:rawMatches,
+      first:report.length_delta_mm?.[0],last:report.length_delta_mm?.at(-1),layers:candidate?.length??0}));
+    await writeFile(parityDir+'/restricted-seam-gap-'+gap.replace('%','pct')+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(matches,true,'Restricted seam clipping length and unchanged outer bounds: '+gap);
+    assert.equal(rawMatches,true,'Restricted/raw seam geometry mismatch: '+gap);
+  }
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',

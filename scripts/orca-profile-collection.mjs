@@ -322,7 +322,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
           // Native bridge angle and percentage settings are scalars, not nozzle vectors.
           // Share the final native-json validation, preserving the % token.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
-        }else if(type==="process" && (key==="infill_anchor" || key==="infill_anchor_max" || key==="infill_combination_max_layer_height" || key==="wipe_speed")) {
+        }else if(type==="process" && (key==="infill_anchor" || key==="infill_anchor_max" || key==="infill_combination_max_layer_height" || key==="wipe_speed" || key==="seam_gap")) {
           // Native FloatOrPercent scalar; preserve mm vs % across inheritance.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
         }else if(type==="process" && (key==="minimum_sparse_infill_area" || key==="bottom_solid_infill_flow_ratio" ||

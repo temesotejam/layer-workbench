@@ -526,3 +526,13 @@ assert.deepEqual(parseTestProcessOverrides({xy_contour_compensation:0.15,xy_hole
   {xy_contour_compensation:"0.15",xy_hole_compensation:"-0.15"});
 assert.throws(()=>parseTestProcessOverrides({elefant_foot_compensation:"-0.15"}),/Invalid|safe test range/);
 console.log("PASS: signed scalar contour bounds, precision, stable normalization and independent signed hole key");
+
+ // Scalar FloatOrPercent: native nozzle-relative gap is not a line-width ratio.
+ for(const [v,e] of [[0,"0"],["0%","0%"],["10%","10%"],[0.04,"0.04"],["0.040","0.04"],["50%","50%"],[0.2,"0.2"],["0.001","0.001"],["0.001%","0.001%"],["10.000%","10%"]]){
+   const clean=parseTestProcessOverrides({seam_gap:v});
+   assert.equal(clean.seam_gap,e);
+   assert.deepEqual(parseTestProcessOverrides(clean),clean);
+ }
+ for(const v of [-.001,.201,"50.001%","-1%","0.0001","0.0001%","1e-2","0.04mm","10 %",["10%"],null,true,{},NaN,Infinity,""])
+   assert.throws(()=>parseTestProcessOverrides({seam_gap:v}),/Invalid|safe test range/);
+ console.log("PASS: bounded seam gap scalar, units and stable serialization");
