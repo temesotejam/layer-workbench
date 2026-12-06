@@ -1764,3 +1764,14 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
     for(const bad of [361,22.5001,-2,"90%",["90"],null])assert.throws(()=>resolve(child({[k]:bad}),selection),/Invalid/);
   }
 }
+
+{
+  const key="solid_infill_direction";
+  assert.equal(result.process.settings[key],undefined);
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"45",infill_direction:"90",top_layer_direction:"-1"}:p);
+  const child=values=>parent.map(p=>p.name===selection.process?{...p,...values}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"45");
+  const settings=resolve(child({[key]:"0"}),selection).process.settings;
+  assert.equal(settings[key],"0");assert.equal(settings.infill_direction,"90");assert.equal(settings.top_layer_direction,"-1");
+  for(const bad of [-1,22.5,90,"45%",["45"]])assert.throws(()=>resolve(child({[key]:bad}),selection),/Invalid/);
+}
