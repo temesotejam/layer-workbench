@@ -975,15 +975,25 @@ try {
       !compareNoncardinalSkin(base,base,'top',45).matches];
   }
   for(const ok of noncardinalSkinControls())assert.equal(ok,true,'Noncardinal skin angle auditor control');
-  const noncardinalCases=[];
+  const noncardinalCases=[], restrictedNoncardinalCases=[];
   for(const [top,bottom,role,target] of [[45,0,'top',45],[0,135,'bottom',135],[22.5,0,'top',22.5]]){
     const actual=await sliceFixedSkin(top,bottom);
     noncardinalCases.push({top,bottom,...compareNoncardinalSkin(fixedSkinBase,actual,role,target)});
+    const forwarded=await restrictedSkin(top,bottom);
+    restrictedNoncardinalCases.push({top,bottom,raw_equal:JSON.stringify(actual)===JSON.stringify(forwarded),...compareNoncardinalSkin(fixedSkinBase,forwarded,role,target)});
   }
-  const noncardinalReport={cases:noncardinalCases,native_desktop_parity:false,printer_ready:false};
+  // Boundary and wraparound cases: compare raw and restricted geometry, not assumed identical paths at 0/360.
+  for(const [top,bottom] of [[360,180],[0.001,359.999]]){
+    const raw=await sliceFixedSkin(top,bottom), forwarded=await restrictedSkin(top,bottom);
+    const topAngle=skinAngleWitness(forwarded.top,top), bottomAngle=skinAngleWitness(forwarded.bottom,bottom);
+    const unchanged=['sparse','wall'].every(k=>JSON.stringify(fixedSkinBase[k])===JSON.stringify(forwarded[k]));
+    restrictedNoncardinalCases.push({top,bottom,raw_equal:JSON.stringify(raw)===JSON.stringify(forwarded),topAngle,bottomAngle,unchanged,matches:!!topAngle?.matches&&!!bottomAngle?.matches&&unchanged});
+  }
+  const noncardinalReport={cases:noncardinalCases,restricted_cases:restrictedNoncardinalCases,native_desktop_parity:false,printer_ready:false};
   console.log('WASM_NONCARDINAL_FIXED_SKIN_DIRECTIONS '+JSON.stringify(noncardinalReport));
   await writeFile(parityDir+'/noncardinal-fixed-skin-directions.json',JSON.stringify(noncardinalReport,null,2)+'\n');
   assert.ok(noncardinalCases.every(c=>c.matches),'Noncardinal fixed angle must orient only the selected skin');
+  assert.ok(restrictedNoncardinalCases.length===5&&restrictedNoncardinalCases.every(c=>c.matches&&c.raw_equal),'Restricted skin angles must match raw geometry and orientation');
   
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

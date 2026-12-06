@@ -566,9 +566,9 @@ console.log("PASS: restricted small perimeter nozzle vectors, unit and explicit 
 
 // Keep top and bottom independent; -1 is a native sentinel, not a negative angle.
 for(const key of ["top_layer_direction","bottom_layer_direction"]){
-  for(const [input,expected] of [[-1,"-1"],["-1.0","-1"],[0,"0"],["90","90"],[" 90.0 ","90"]])
+  for(const [input,expected] of [[-1,"-1"],["-1.0","-1"],[0,"0"],["90","90"],[" 90.0 ","90"],[45,"45"],[135,"135"],[22.5,"22.5"],[360,"360"],["359.999","359.999"],["0.001","0.001"],["22.5000","22.5"]])
     assert.deepEqual(parseTestProcessOverrides({[key]:input,infill_direction:"45"}),{[key]:expected,infill_direction:"45"});
-  for(const bad of [-2,-0.5,45,91,360,"90%","auto",["90"],null,true,NaN,Infinity,"9e1","90 G28"])
+  for(const bad of [-2,-0.5,361,360.001,22.5001,"0.0001","90%","auto",["90"],null,true,NaN,Infinity,"9e1","90 G28"])
     assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
 }
 assert.deepEqual(parseTestProcessOverrides({top_layer_direction:90,bottom_layer_direction:-1}),{top_layer_direction:"90",bottom_layer_direction:"-1"});
