@@ -1145,3 +1145,15 @@ console.log("PASS: complete machine envelope init and rejection before session a
     assert.equal(calls.length,0);
   }
 }
+
+{
+  const key="solid_infill_direction";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"45",infill_direction:"90",top_layer_direction:"-1"}}};
+  for(const [override,expected] of [[null,"45"],[{[key]:0},"0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],expected);assert.equal(applied.infill_direction,"90");assert.equal(applied.top_layer_direction,"-1");
+  }
+  for(const bad of [-1,90,"45%",["45"]])assert.throws(()=>resolveRestrictedProcessSettings({[key]:bad},preset),/Invalid/);
+}
