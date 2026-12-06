@@ -1733,3 +1733,17 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   for(const values of [{[speed]:"0%"},{[speed]:["6","6"]},{[threshold]:"5%"},{[threshold]:null},{[threshold]:"20.001"}])
     assert.throws(()=>resolve(child(values),selection),/Invalid|safe test range/);
 }
+
+{
+  const key="top_bottom_infill_wall_overlap";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"25%",infill_wall_overlap:"30%"}:p);
+  const child=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+  assert.equal(result.process.settings[key],undefined);
+  assert.equal(resolve(parent,selection).process.settings[key],"25%");
+  const resolved=resolve(child("0%"),selection).process;
+  assert.equal(resolved.settings[key],"0%");
+  assert.equal(resolved.settings.infill_wall_overlap,"30%");
+  assert.ok(!resolved.unsupported.includes(key));
+  for(const bad of [30,["30%"],null,"31%","0.0001%"])
+    assert.throws(()=>resolve(child(bad),selection),/Invalid|safe test range/);
+}
