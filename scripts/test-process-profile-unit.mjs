@@ -553,3 +553,12 @@ for(const [key,valid,bad] of [
     assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|safe test range/);
 }
 console.log("PASS: restricted small perimeter nozzle vectors, unit and explicit threshold zero");
+
+{
+  const key="top_bottom_infill_wall_overlap";
+  for(const [input,expected] of [["0%","0%"],["30%","30%"],[" 25.125% ","25.125%"],["0.001%","0.001%"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input,infill_wall_overlap:"30%"}),{[key]:expected,infill_wall_overlap:"30%"});
+  for(const bad of [0,30,"30",["30%"],null,true,"-1%","30.001%","0.0001%","30%%","30% G28","Infinity%"])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid|safe test range/);
+  assert.ok(!Object.hasOwn(parseTestProcessOverrides({infill_wall_overlap:"30%"}),key));
+}
