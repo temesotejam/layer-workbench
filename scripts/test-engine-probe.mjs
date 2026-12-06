@@ -1118,6 +1118,73 @@ try {
   assert.ok(restrictedDecimalSolidDirections.length===8&&restrictedDecimalSolidDirections.every(c=>c.raw_equal),'Restricted decimal solid direction must reproduce raw role geometry');
 
 
+
+  // CI-only simple rotation lists: absolute object-layer modulo, no metalanguage.
+  function auditSolidRotationTemplate(auto,fixed,baseline,fixedBaseline,angles) {
+    const roles=['top','bottom','sparse','wall'];
+    if(!Array.isArray(angles)||angles.length<2||angles.some(a=>!Number.isFinite(a)||a<0||a>360)||
+       ![auto,fixed,baseline,fixedBaseline].every(v=>v&&roles.every(k=>Array.isArray(v[k])&&v[k].length>=4)))return {matches:false};
+    const zOf=s=>typeof s==='string'&&/^-?\d+:/.test(s)?Number(s.split(':',1)[0]):NaN;
+    const levels=[...new Set(auto.wall.map(zOf))].sort((a,b)=>a-b);
+    if(levels.some(z=>!Number.isSafeInteger(z))||levels.length<angles.length*2)return {matches:false};
+    const reports={};
+    for(const role of ['top','bottom']){
+      const byZ=new Map();
+      for(const stroke of auto[role]){
+        const m=/^(-?\d+):(-?\d+),(-?\d+)>(-?\d+),(-?\d+)$/.exec(stroke);
+        if(!m)return {matches:false};
+        const [,z,x1,y1,x2,y2]=m.map(Number);
+        if(![z,x1,y1,x2,y2].every(Number.isSafeInteger)||!levels.includes(z))return {matches:false};
+        if(!byZ.has(z))byZ.set(z,{total:0,aligned:0,count:0});
+        const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+        if(len<2000)continue;
+        const target=angles[levels.indexOf(z)%angles.length];
+        const error=Math.abs(((Math.atan2(dy,dx)*180/Math.PI-target+90)%180+180)%180-90);
+        const v=byZ.get(z);v.total+=len;v.count++;if(error<=.5)v.aligned+=len;
+      }
+      reports[role]=[...byZ].sort((a,b)=>a[0]-b[0]).map(([z,v])=>({z_mm:z/1000,index:levels.indexOf(z),target_deg:angles[levels.indexOf(z)%angles.length],long_strokes:v.count,aligned_fraction:v.total?v.aligned/v.total:0,matches:v.count>=4&&v.total>0&&v.aligned/v.total>=.8}));
+    }
+    const same=(a,b,k)=>JSON.stringify(a[k])===JSON.stringify(b[k]);
+    const untouched=['wall','sparse'].every(k=>same(auto,baseline,k));
+    const fixedUntouched=roles.every(k=>same(fixed,fixedBaseline,k));
+    const observed=Object.values(reports).flat();
+    const distinct=new Set(observed.map(v=>v.target_deg%180)).size>=2;
+    return {matches:untouched&&fixedUntouched&&distinct&&observed.every(v=>v.matches),
+      layer_count:levels.length,angles,reports,untouched,fixedUntouched,distinct};
+  }
+
+  function solidRotationTemplateControls(){
+    const make=(z,dx,dy)=>Array.from({length:5},(_,i)=>`${z}:${i*400},0>${i*400+dx},${dy}`);
+    const x=z=>make(z,10000,0),d=z=>make(z,10000,5774);
+    const wall=[200,400,600,800].flatMap(x),base={top:x(800),bottom:x(200),sparse:x(400),wall};
+    const a={...base,top:d(800)},b={...base,bottom:d(200)};
+    const audit=(auto,fixed=base,angles=[0,30])=>auditSolidRotationTemplate(auto,fixed,base,base,angles);
+    return [audit(a).matches,audit(b,base,[30,0]).matches,
+      !audit(base).matches,!audit(b).matches,!audit({...a,sparse:d(400)}).matches,
+      !audit(a,{...base,top:d(800)}).matches,!audit({...a,top:d(900)}).matches,
+      !audit({...a,top:[...a.top,'bad']}).matches,!audit({...a,wall:x(200)}).matches,
+      !audit(a,base,[0,NaN]).matches,!audit({...a,top:[]}).matches];
+  }
+  for(const ok of solidRotationTemplateControls())assert.equal(ok,true,'Solid rotation template auditor control');
+  const rotationTemplateSlice=async(angles,skin)=>solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    ...directionControls,solid_infill_direction:'0',solid_infill_rotate_template:angles.join(','),
+    top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
+  const rotationTemplateCases=[];
+  const rotationTemplateAutos=[];
+  for(const angles of [[0,30],[30,0]]){
+    const auto=await rotationTemplateSlice(angles,-1),fixed=await rotationTemplateSlice(angles,0);
+    rotationTemplateAutos.push(auto);
+    rotationTemplateCases.push(auditSolidRotationTemplate(auto,fixed,automatic0,fixed0,angles));
+  }
+  const rotationPhaseChanged=!!rotationTemplateAutos[0]&&!!rotationTemplateAutos[1]&&['top','bottom'].every(k=>
+    JSON.stringify(rotationTemplateAutos[0][k])!==JSON.stringify(rotationTemplateAutos[1][k]));
+  const rotationTemplateReport={cases:rotationTemplateCases,phase_changed:rotationPhaseChanged,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SOLID_ROTATION_TEMPLATE '+JSON.stringify(rotationTemplateReport));
+  await writeFile(parityDir+'/solid-rotation-template.json',JSON.stringify(rotationTemplateReport,null,2)+'\n');
+  assert.ok(rotationPhaseChanged&&rotationTemplateCases.every(c=>c.matches),
+    'Simple solid rotation lists must follow object-layer modulo while fixed skins and unrelated roles remain unchanged');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
