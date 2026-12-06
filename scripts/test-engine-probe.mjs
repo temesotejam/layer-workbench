@@ -491,6 +491,87 @@ try {
       'Expected independent XY offsets followed by a three-layer material-inward taper on both ring boundaries');
   }
 
+  // CI-only raw native-json seam gap witness: pinned upstream GCode.cpp
+  // clips the loop by the absolute gap or nozzle-relative percentage.
+  // Compare actual outer-wall deposited length, not comments or settings.
+  function seamOuterLengths(parsed) {
+    if(parsed.skippedArcs!==0||parsed.renderedArcs!==0||parsed.skippedMalformedMotion!==0)return null;
+    const rows=new Map();
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.feature!=='outer wall'||s.extrusion!==true)continue;
+      if(s.sourceMotion!=='G1'||![s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite)||s.commandedPositiveEMm<=0||Math.abs(s.z1-s.z2)>0.0005)return null;
+      const z=Math.round(s.z2*1000),d=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(d<=0)return null;
+      const b=rows.get(z)||{z_um:z,length_mm:0,strokes:0,xmin:Infinity,ymin:Infinity,xmax:-Infinity,ymax:-Infinity};
+      b.length_mm+=d;b.strokes++;
+      b.xmin=Math.min(b.xmin,s.x1,s.x2);b.xmax=Math.max(b.xmax,s.x1,s.x2);
+      b.ymin=Math.min(b.ymin,s.y1,s.y2);b.ymax=Math.max(b.ymax,s.y1,s.y2);
+      rows.set(z,b);
+    }
+    const result=[...rows.values()].sort((a,b)=>a.z_um-b.z_um);
+    if(result.length!==100||result.some((b,i)=>b.z_um!==200*(i+1)||b.strokes<4||b.length_mm<70||b.length_mm>85))return null;
+    return result;
+  }
+
+  function auditSeamLength(base,candidate,expected) {
+    if(!base||!candidate||base.length!==100||candidate.length!==100||![0,0.04,0.20].includes(expected))return false;
+    return base.every((b,i)=>{
+      const c=candidate[i];
+      return b.z_um===200*(i+1)&&c.z_um===b.z_um&&
+        [b.length_mm,c.length_mm].every(Number.isFinite)&&
+        Math.abs(b.length_mm-c.length_mm-expected)<=0.012&&
+        ['xmin','xmax','ymin','ymax'].every(k=>Number.isFinite(b[k])&&Number.isFinite(c[k])&&Math.abs(b[k]-c[k])<=0.02);
+    });
+  }
+
+  function runSeamGapControls() {
+    const make=gap=>({skippedArcs:0,renderedArcs:0,skippedMalformedMotion:0,layers:Array.from({length:100},(_,i)=>{
+      const z=(i+1)*0.2,pts=[[128,128],[148,128],[148,148],[128,148],[128,128+gap]];
+      return {segments:pts.slice(1).map((b,j)=>({x1:pts[j][0],y1:pts[j][1],x2:b[0],y2:b[1],z1:z,z2:z,feature:'outer wall',extrusion:true,sourceMotion:'G1',commandedPositiveEMm:0.1}))};
+    })});
+    const b=seamOuterLengths(make(0)),p=seamOuterLengths(make(.04)),q=seamOuterLengths(make(.2));
+    const missing=make(.04);missing.layers.pop();
+    const malformed=make(.04);malformed.layers[4].segments[0].commandedPositiveEMm=NaN;
+    const shifted=make(.04);for(const s of shifted.layers[3].segments){s.x1+=.05;s.x2+=.05;}
+    const fake=make(.04);fake.layers[2].segments[0].extrusion=false;
+    return [!!b,auditSeamLength(b,p,.04),auditSeamLength(b,q,.2),auditSeamLength(p,p,0),!auditSeamLength(b,b,.04),!auditSeamLength(b,q,.04),!auditSeamLength(b,seamOuterLengths(shifted),.04),seamOuterLengths(missing)===null,seamOuterLengths(malformed)===null,seamOuterLengths(fake)===null,seamOuterLengths({...make(.04),renderedArcs:1})===null,!auditSeamLength(b,p,NaN)];
+  }
+  for(const passed of runSeamGapControls())assert.equal(passed,true,'Seam gap length auditor control');
+  const sliceSeamGap=async gap=>page.evaluate(async({bytes,gap})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const stl=new Uint8Array(bytes),session=await engine.createSession();
+    try{
+      await session.init(encode(GENERIC_PLA_TEST_CONFIG));
+      await session.applyProfile('orca.native-json',encode({wall_generator:'classic',raft_layers:'0',
+        spiral_mode:'0',seam_slope_type:'none',seam_position:'back',enable_arc_fitting:'disabled',
+        elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:gap}));
+      await session.setObjects(stl,makeSingleStlManifest(stl));
+      const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing seam-gap diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    }finally{await session.dispose();}
+  },{bytes:Array.from(cube),gap});
+  const seamGapBase=seamOuterLengths(parseGcodeToolpaths(await sliceSeamGap('0')));
+  assert.ok(seamGapBase,'Expected 100 layers of planar outer-wall deposition for zero seam gap');
+  const seamGapResults={};
+  for(const [gap,expected] of [['10%',.04],['0.04',.04],['50%',.2]]){
+    const candidate=seamOuterLengths(parseGcodeToolpaths(await sliceSeamGap(gap)));
+    const report={gap,expected_mm:expected,baseline_layers:seamGapBase,candidate_layers:candidate,
+      length_delta_mm:candidate?.map((b,i)=>seamGapBase[i].length_mm-b.length_mm)??null,
+      matches:auditSeamLength(seamGapBase,candidate,expected),native_desktop_parity:false,printer_ready:false};
+    console.log('WASM_SEAM_GAP '+JSON.stringify({gap,expected_mm:expected,matches:report.matches,
+      first:report.length_delta_mm?.[0],last:report.length_delta_mm?.at(-1),layers:candidate?.length??0}));
+    await writeFile(parityDir+'/seam-gap-'+gap.replace('%','pct')+'.json',JSON.stringify(report,null,2)+'\n');
+    assert.equal(report.matches,true,'Expected source-pinned seam clipping length and unchanged outer bounds: '+gap);
+    seamGapResults[gap]=candidate;
+  }
+  assert.equal(auditSeamLength(seamGapResults['10%'],seamGapResults['0.04'],0),true,
+    '10% of a 0.4 mm nozzle must match explicit 0.04 mm in deposited outer-wall length');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
