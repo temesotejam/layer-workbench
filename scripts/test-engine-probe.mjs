@@ -1202,6 +1202,75 @@ try {
   assert.ok(restrictedRotationCases.length===6&&restrictedRotationCases.every(c=>c.raw_equal),
     'Restricted solid rotation lists and explicit clear must match raw role geometry');
 
+
+  // CI-only sparse rectilinear template: audit every central layer, not just skins.
+  function auditSparseRotationTemplate(base,candidate,angles){
+    const roles=['top','bottom','sparse','wall'];
+    if(!Array.isArray(angles)||angles.length<2||angles.some(a=>!Number.isFinite(a)||a<0||a>360)||
+       ![base,candidate].every(v=>v&&roles.every(k=>Array.isArray(v[k])&&v[k].length>=4)))return {matches:false};
+    const zOf=s=>typeof s==='string'&&/^-?\d+:/.test(s)?Number(s.split(':',1)[0]):NaN;
+    const levels=[...new Set(candidate.wall.map(zOf))].sort((a,b)=>a-b);
+    if(levels.some(z=>!Number.isSafeInteger(z)))return {matches:false};
+    const expected=levels.filter(z=>z>=5000&&z<=15000);
+    if(expected.length<angles.length*2)return {matches:false};
+    const byZ=new Map();
+    for(const stroke of candidate.sparse){
+      const z=zOf(stroke);
+      if(!expected.includes(z))return {matches:false};
+      if(!byZ.has(z))byZ.set(z,[]);
+      byZ.get(z).push(stroke);
+    }
+    const reports=expected.map(z=>{
+      const index=levels.indexOf(z),target=angles[index%angles.length];
+      const report=skinAngleWitness(byZ.get(z),target);
+      return {z_mm:z/1000,index,target_deg:target,long_strokes:report?.long_strokes??0,
+        aligned_fraction:report?.aligned_fraction??0,matches:report?.matches===true};
+    });
+    const same=(a,b,k)=>JSON.stringify(a[k])===JSON.stringify(b[k]);
+    const untouched=['top','bottom','wall'].every(k=>same(base,candidate,k));
+    const distinct=new Set(reports.map(v=>v.target_deg%180)).size>=2;
+    const changed=!same(base,candidate,'sparse');
+    return {matches:untouched&&distinct&&changed&&reports.every(v=>v.matches),
+      layer_count:levels.length,central_layers:reports.length,untouched,distinct,changed,reports};
+  }
+
+  function sparseRotationTemplateControls(){
+    const make=(z,dx,dy)=>Array.from({length:5},(_,i)=>z+':'+i*400+',0>'+(i*400+dx)+','+dy);
+    const levels=[4800,5000,5200,5400,5600];
+    const x=z=>make(z,10000,0),d=z=>make(z,10000,5774);
+    const wall=levels.flatMap(x),base={top:x(5600),bottom:x(4800),sparse:levels.slice(1).flatMap(x),wall};
+    const a={...base,sparse:[...d(5000),...x(5200),...d(5400),...x(5600)]};
+    const b={...base,sparse:[...x(5000),...d(5200),...x(5400),...d(5600)]};
+    const audit=(v,angles=[0,30])=>auditSparseRotationTemplate(base,v,angles);
+    return [audit(a).matches,audit(b,[30,0]).matches,!audit(b).matches,!audit(base).matches,
+      !audit({...a,top:d(5600)}).matches,!audit({...a,wall:wall.slice(5)}).matches,
+      !audit({...a,sparse:a.sparse.filter(s=>!s.startsWith('5200:'))}).matches,
+      !audit({...a,sparse:[...a.sparse,'5000:bad']}).matches,
+      !audit({...a,sparse:[...a.sparse,...x(5800)]}).matches,!audit(a,[0,NaN]).matches];
+  }
+
+  for(const ok of sparseRotationTemplateControls())assert.equal(ok,true,'Sparse rotation template auditor control');
+  const sparseRotationSlice=async(template,angle)=>solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    ...directionControls,sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',
+    infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0',
+    infill_direction:String(angle),sparse_infill_rotate_template:template,
+    solid_infill_rotate_template:'',top_layer_direction:'0',bottom_layer_direction:'0'})));
+  const sparseRotationBase=await sparseRotationSlice('',45);
+  const sparseRotationA=await sparseRotationSlice('0,30',0);
+  const sparseRotationB=await sparseRotationSlice('30,0',0);
+  const sparseRotationOverride=await sparseRotationSlice('0,30',90);
+  const sparseRotationCases=[auditSparseRotationTemplate(sparseRotationBase,sparseRotationA,[0,30]),
+    auditSparseRotationTemplate(sparseRotationBase,sparseRotationB,[30,0]),
+    auditSparseRotationTemplate(sparseRotationBase,sparseRotationOverride,[0,30])];
+  const sparseRotationReport={cases:sparseRotationCases,
+    phase_changed:!!sparseRotationA&&!!sparseRotationB&&JSON.stringify(sparseRotationA.sparse)!==JSON.stringify(sparseRotationB.sparse),
+    base_angle_ignored:!!sparseRotationA&&!!sparseRotationOverride&&JSON.stringify(sparseRotationA)===JSON.stringify(sparseRotationOverride),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SPARSE_ROTATION_TEMPLATE '+JSON.stringify(sparseRotationReport));
+  await writeFile(parityDir+'/sparse-rotation-template.json',JSON.stringify(sparseRotationReport,null,2)+'\n');
+  assert.ok(sparseRotationReport.phase_changed&&sparseRotationReport.base_angle_ignored&&sparseRotationCases.every(c=>c.matches),
+    'Sparse rectilinear rotation list must follow layer phase and override base angle without changing other roles');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
