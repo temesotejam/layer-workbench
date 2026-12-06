@@ -818,7 +818,7 @@ try {
     let forwarded=null;
     const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
-      ...(directions&&Object.hasOwn(directions,'solid_infill_direction')?{solid_infill_rotate_template:''}:{})};
+      ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
       return {
@@ -1170,10 +1170,10 @@ try {
     ...directionControls,solid_infill_direction:'0',solid_infill_rotate_template:angles.join(','),
     top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
   const rotationTemplateCases=[];
-  const rotationTemplateAutos=[];
+  const rotationTemplateAutos=[],rotationTemplateFixed=[];
   for(const angles of [[0,30],[30,0]]){
     const auto=await rotationTemplateSlice(angles,-1),fixed=await rotationTemplateSlice(angles,0);
-    rotationTemplateAutos.push(auto);
+    rotationTemplateAutos.push(auto);rotationTemplateFixed.push(fixed);
     rotationTemplateCases.push(auditSolidRotationTemplate(auto,fixed,automatic0,fixed0,angles));
   }
   const rotationPhaseChanged=!!rotationTemplateAutos[0]&&!!rotationTemplateAutos[1]&&['top','bottom'].every(k=>
@@ -1184,6 +1184,23 @@ try {
   await writeFile(parityDir+'/solid-rotation-template.json',JSON.stringify(rotationTemplateReport,null,2)+'\n');
   assert.ok(rotationPhaseChanged&&rotationTemplateCases.every(c=>c.matches),
     'Simple solid rotation lists must follow object-layer modulo while fixed skins and unrelated roles remain unchanged');
+
+  // The tested native string must come from the restricted adapter, not fixtureOnly.
+  const restrictedRotationCases=[];
+  for(const [template,auto,fixed] of [['0,30',rotationTemplateAutos[0],rotationTemplateFixed[0]],
+    ['30,0',rotationTemplateAutos[1],rotationTemplateFixed[1]],['',automatic0,fixed0]]){
+    for(const [skin,raw] of [[-1,auto],[0,fixed]]){
+      const actual=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+        solid_infill_direction:'0',solid_infill_rotate_template:template,
+        top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
+      const complete=!!raw&&!!actual&&['top','bottom','sparse','wall'].every(k=>Array.isArray(raw[k])&&raw[k].length>=4);
+      restrictedRotationCases.push({template,skin,raw_equal:complete&&JSON.stringify(actual)===JSON.stringify(raw)});
+    }
+  }
+  console.log('WASM_RESTRICTED_SOLID_ROTATION_TEMPLATE '+JSON.stringify(restrictedRotationCases));
+  await writeFile(parityDir+'/restricted-solid-rotation-template.json',JSON.stringify({cases:restrictedRotationCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedRotationCases.length===6&&restrictedRotationCases.every(c=>c.raw_equal),
+    'Restricted solid rotation lists and explicit clear must match raw role geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

@@ -579,3 +579,10 @@ for(const [input,expected] of [[0,"0"],["0.000","0"],[45,"45"],[" 45.0 ","45"],[
   assert.deepEqual(parseTestProcessOverrides({solid_infill_direction:input,infill_direction:90,top_layer_direction:-1}),{solid_infill_direction:expected,infill_direction:"90",top_layer_direction:"-1"});
 for(const bad of [-1,-0.001,361,360.001,22.5001,"0.0001","45%","4.5e1",["45"],null,true,NaN,Infinity,"45 G28","0x2d",""])
   assert.throws(()=>parseTestProcessOverrides({solid_infill_direction:bad}),/Invalid/);
+
+// Native coString: retain explicit clearing and exact witnessed list order.
+for(const value of ["","0,30","30,0"])
+  assert.deepEqual(parseTestProcessOverrides({solid_infill_rotate_template:value,solid_infill_direction:45,top_layer_direction:-1}),{solid_infill_rotate_template:value,solid_infill_direction:"45",top_layer_direction:"-1"});
+for(const bad of [0,null,true,["0","30"],{}, "0","30","0,90","0,30,60","0, 30"," 0,30","0,30\n","+5","+5#5","0,,30","0,30,","-30,0","0,30;G28","0,30%"])
+  assert.throws(()=>parseTestProcessOverrides({solid_infill_rotate_template:bad}),/Unsupported native enum value/);
+console.log("PASS: restricted solid rotation string lists and explicit clear");
