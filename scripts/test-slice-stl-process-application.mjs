@@ -1111,3 +1111,20 @@ console.log("PASS: complete machine envelope init and rejection before session a
   await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{[speed]:"50%"},badPreset),/Invalid/);
   assert.equal(invalid.calls.length,0);
 }
+
+{
+  const key="top_bottom_infill_wall_overlap";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"30%",infill_wall_overlap:"30%"}}};
+  for(const [override,expected] of [[null,"30%"],[{[key]:"0%"},"0%"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.infill_wall_overlap,"30%");
+  }
+  for(const bad of [30,["30%"],"31%","0.0001%"]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|safe test range/);
+    assert.equal(calls.length,0);
+  }
+}
