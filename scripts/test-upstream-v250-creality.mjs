@@ -568,3 +568,8 @@ for(const key of ["top_layer_direction","bottom_layer_direction"]){
   assert.equal(combined.process.settings[key],undefined);
 }
 console.log("PASS: pinned CR-10 fixed skin directions omitted without default synthesis");
+
+// No invented default for normal solid infill angle in the selected chain.
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).solid_infill_direction),[undefined,undefined,undefined]);
+assert.equal(process.settings.solid_infill_direction,undefined);
+assert.equal(combined.process.settings.solid_infill_direction,undefined);
