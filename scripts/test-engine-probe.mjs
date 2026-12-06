@@ -1290,17 +1290,28 @@ try {
   assert.ok(restrictedSparseRotationCases.length===4&&restrictedSparseRotationCases.every(c=>c.raw_equal),
     'Restricted sparse rotation lists and explicit clear must match raw role geometry');
 
-  // Longer plain lists: raw native-json witnesses only, not expanded adapter admission.
+  // Longer plain lists: compare accepted sparse raw witnesses with restricted adapter forwarding.
   // Pinned upstream Fill.cpp uses object-relative layer index modulo numeric list length.
   const longerSparseLists=[[0,22.5,120],[0,30,60,90]];
   const longerSparseReports=[];
+  const restrictedLongerSparseReports=[];
   for(const angles of longerSparseLists){
     const actual=await sparseRotationSlice(angles.join(','),0);
     const report=auditSparseRotationTemplate(sparseRotationBase,actual,angles);
     const observedPhases=new Set((report.reports??[]).map(v=>v.index%angles.length));
     const everyPhase=observedPhases.size===angles.length;
     longerSparseReports.push({...report,angles,every_phase:everyPhase});
+    const template=angles.join(',');
+    const forwarded=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      sparse_infill_rotate_template:template,infill_direction:'0',solid_infill_rotate_template:'',
+      top_layer_direction:'0',bottom_layer_direction:'0'})));
+    const complete=!!actual&&!!forwarded&&['top','bottom','sparse','wall'].every(k=>Array.isArray(actual[k])&&actual[k].length>=4);
+    restrictedLongerSparseReports.push({template,raw_equal:complete&&JSON.stringify(forwarded)===JSON.stringify(actual)});
   }
+  console.log('WASM_RESTRICTED_LONGER_SPARSE_ROTATION_LISTS '+JSON.stringify(restrictedLongerSparseReports));
+  await writeFile(parityDir+'/restricted-longer-sparse-rotation-lists.json',JSON.stringify({cases:restrictedLongerSparseReports,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedLongerSparseReports.length===2&&restrictedLongerSparseReports.every(v=>v.raw_equal),
+    'Longer restricted sparse lists must match raw role geometry');
   const longerSolidAngles=[0,30,60,90];
   const longerSolidAuto=await rotationTemplateSlice(longerSolidAngles,-1);
   const longerSolidFixed=await rotationTemplateSlice(longerSolidAngles,0);
