@@ -55,6 +55,8 @@ const LIMITS = {
   // Pinned native coPercent, relative to inner_wall_line_width (not mm).
   // The localhost adapter accepts only explicit percentages from 0 to 100.
   infill_wall_overlap: [0,100],
+  // Independent solid-skin percentage; local witnessed range only.
+  top_bottom_infill_wall_overlap: [0,30],
   // Pinned v2.5.0 external bridge: 0 = automatic, 180 = zero absolute angle.
   bridge_angle: [0,180],
   // Native coPercent: preserve explicit %, including values above 100.
@@ -277,12 +279,14 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n)+(percent?"%":"");
       continue;
     }
-    if (key === "infill_wall_overlap" || key === "bridge_density") {
+    if (key === "infill_wall_overlap" || key === "top_bottom_infill_wall_overlap" || key === "bridge_density") {
       const percent = typeof raw === "string" && /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
       if (!percent) throw new Error("Invalid percentage for " + key);
       const ratio = Number(percent[1]);
       if (!Number.isFinite(ratio) || ratio < range[0] || ratio > range[1])
         throw new Error("Setting " + key + " is outside the safe test range.");
+      if (key === "top_bottom_infill_wall_overlap" && !/^\d+(?:\.\d{1,3})?$/.test(percent[1]))
+        throw new Error("Invalid percentage precision for " + key);
       clean[key] = String(ratio) + "%";
       continue;
     }
