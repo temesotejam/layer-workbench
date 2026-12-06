@@ -1171,3 +1171,17 @@ console.log("PASS: complete machine envelope init and rejection before session a
   for(const bad of [null,["0","30"],"+5#5","0,90","0,30\n"])
     assert.throws(()=>resolveRestrictedProcessSettings({[key]:bad},preset),/Unsupported native enum value/);
 }
+
+{
+  const key="sparse_infill_rotate_template";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0,30",solid_infill_rotate_template:"30,0",infill_direction:"90"}}};
+  for(const [override,expected] of [[null,"0,30"],[{[key]:"30,0"},"30,0"],[{[key]:""},""]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],expected);
+    assert.equal(applied.solid_infill_rotate_template,"30,0");assert.equal(applied.infill_direction,"90");
+  }
+  for(const bad of [null,["0","30"],"+5#5","0,90","0,30\n"])
+    assert.throws(()=>resolveRestrictedProcessSettings({[key]:bad},preset),/Unsupported native enum value/);
+}
