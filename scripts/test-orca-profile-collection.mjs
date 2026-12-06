@@ -1747,3 +1747,18 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
   for(const bad of [30,["30%"],null,"31%","0.0001%"])
     assert.throws(()=>resolve(child(bad),selection),/Invalid|safe test range/);
 }
+
+
+{
+  const top="top_layer_direction",bottom="bottom_layer_direction";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[top]:"90",[bottom]:"0"}:p);
+  const child=values=>parent.map(p=>p.name===selection.process?{...p,...values}:p);
+  for(const k of [top,bottom])assert.equal(result.process.settings[k],undefined);
+  assert.equal(resolve(parent,selection).process.settings[top],"90");
+  const resolved=resolve(child({[top]:"0",[bottom]:"-1"}),selection).process;
+  assert.equal(resolved.settings[top],"0");assert.equal(resolved.settings[bottom],"-1");
+  for(const k of [top,bottom]){
+    assert.ok(!resolved.unsupported.includes(k));
+    for(const bad of [45,-2,"90%",["90"],null])assert.throws(()=>resolve(child({[k]:bad}),selection),/Invalid/);
+  }
+}

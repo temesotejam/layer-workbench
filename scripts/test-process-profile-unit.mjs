@@ -562,3 +562,14 @@ console.log("PASS: restricted small perimeter nozzle vectors, unit and explicit 
     assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid|safe test range/);
   assert.ok(!Object.hasOwn(parseTestProcessOverrides({infill_wall_overlap:"30%"}),key));
 }
+
+
+// Keep top and bottom independent; -1 is a native sentinel, not a negative angle.
+for(const key of ["top_layer_direction","bottom_layer_direction"]){
+  for(const [input,expected] of [[-1,"-1"],["-1.0","-1"],[0,"0"],["90","90"],[" 90.0 ","90"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input,infill_direction:"45"}),{[key]:expected,infill_direction:"45"});
+  for(const bad of [-2,-0.5,45,91,360,"90%","auto",["90"],null,true,NaN,Infinity,"9e1","90 G28"])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+}
+assert.deepEqual(parseTestProcessOverrides({top_layer_direction:90,bottom_layer_direction:-1}),{top_layer_direction:"90",bottom_layer_direction:"-1"});
+console.log("PASS: independent bounded fixed skin direction scalars and default sentinel");

@@ -559,3 +559,12 @@ console.log("PASS: pinned CR-10 small perimeter speed and zero radius retained")
   assert.equal(process.settings[key],undefined);
   assert.equal(combined.process.settings[key],undefined);
 }
+
+
+// The pinned selected CR-10 chain omits both keys. Do not synthesize -1.
+for(const key of ["top_layer_direction","bottom_layer_direction"]){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,undefined]);
+  assert.equal(process.settings[key],undefined);
+  assert.equal(combined.process.settings[key],undefined);
+}
+console.log("PASS: pinned CR-10 fixed skin directions omitted without default synthesis");

@@ -318,8 +318,8 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
           settings[key]=[token];
         }else if(type==="process" && (isTestAccelerationKey(key)||isTestJerkKey(key))) {
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
-        }else if(type==="process" && (key==="infill_wall_overlap" || key==="top_bottom_infill_wall_overlap" || key==="bridge_density" || key==="bridge_angle")) {
-          // Native bridge angle and percentage settings are scalars, not nozzle vectors.
+        }else if(type==="process" && (key==="infill_wall_overlap" || key==="top_bottom_infill_wall_overlap" || key==="bridge_density" || key==="bridge_angle" || key==="top_layer_direction" || key==="bottom_layer_direction")) {
+          // Native bridge/skin angles and percentage settings are scalars, not nozzle vectors.
           // Share the final native-json validation, preserving the % token.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
         }else if(type==="process" && (key==="infill_anchor" || key==="infill_anchor_max" || key==="infill_combination_max_layer_height" || key==="wipe_speed" || key==="seam_gap")) {

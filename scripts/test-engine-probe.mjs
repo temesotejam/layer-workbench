@@ -811,12 +811,13 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async overlap=>page.evaluate(async({bytes,overlap})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null)=>page.evaluate(async({bytes,overlap,directions})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
     let forwarded=null;
-    const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none'};
+    const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
+      ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
       return {
@@ -836,11 +837,13 @@ try {
       sparse_infill_density:15,infill_wall_overlap:'30%',line_width:'0.42',inner_wall_line_width:'0.45',
       outer_wall_line_width:'0.42',seam_position:'back',enable_arc_fitting:'disabled',
       elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
-      top_bottom_infill_wall_overlap:overlap});
+      top_bottom_infill_wall_overlap:overlap,...(directions?{infill_direction:'45',...directions}:{})});
+    if(directions&&Object.entries(directions).some(([k,v])=>forwarded?.[k]!==v))
+      throw new Error('Fixed skin direction not forwarded verbatim');
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),overlap});
+  },{bytes:Array.from(cube),overlap,directions});
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -910,6 +913,24 @@ try {
   await writeFile(parityDir+'/fixed-skin-directions.json',JSON.stringify(fixedSkinReport,null,2)+'\n');
   assert.equal(fixedSkinReport.top.matches,true,'Top fixed direction changes only top skin geometry');
   assert.equal(fixedSkinReport.bottom.matches,true,'Bottom fixed direction changes only bottom skin geometry');
+
+  // Verify restricted forwarding against raw paths, plus explicit -1 versus omitted defaults.
+  const directionControls={align_infill_direction_to_model:'0',infill_direction:'45',ironing_type:'no ironing'};
+  const omittedSkin=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%',directionControls)));
+  const autoSkin=await sliceFixedSkin(-1,-1);
+  assert.equal(JSON.stringify(autoSkin),JSON.stringify(omittedSkin),'Explicit native -1 must match omitted fixture defaults');
+  const restrictedSkin=async(top,bottom)=>solidOverlapWitness(parseGcodeToolpaths(
+    await sliceRestrictedSolidOverlap('30%',{top_layer_direction:String(top),bottom_layer_direction:String(bottom)})));
+  const restrictedCases=[];
+  for(const [top,bottom,raw] of [[0,0,fixedSkinBase],[90,0,fixedSkinTop],[0,90,fixedSkinBottom],[-1,-1,autoSkin]]){
+    const actual=await restrictedSkin(top,bottom);
+    const equal=JSON.stringify(raw)===JSON.stringify(actual);
+    restrictedCases.push({top,bottom,raw_equal:equal,top_axis:skinAxis(actual.top),bottom_axis:skinAxis(actual.bottom)});
+    assert.equal(equal,true,'Restricted skin geometry must equal raw for '+top+'/'+bottom);
+  }
+  const restrictedSkinReport={cases:restrictedCases,explicit_auto_matches_omission:true,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_FIXED_SKIN_DIRECTIONS '+JSON.stringify(restrictedSkinReport));
+  await writeFile(parityDir+'/restricted-fixed-skin-directions.json',JSON.stringify(restrictedSkinReport,null,2)+'\n');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
