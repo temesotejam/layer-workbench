@@ -995,6 +995,61 @@ try {
   assert.ok(noncardinalCases.every(c=>c.matches),'Noncardinal fixed angle must orient only the selected skin');
   assert.ok(restrictedNoncardinalCases.length===5&&restrictedNoncardinalCases.every(c=>c.matches&&c.raw_equal),'Restricted skin angles must match raw geometry and orientation');
   
+
+  // CI-only: native solid direction controls automatic skins independently of sparse direction.
+  // The normal solid pattern can rotate 90 degrees between layers, so compare axis families.
+  function solidDirectionFamily(strokes,target){
+    if(!Array.isArray(strokes)||!Number.isFinite(target))return null;
+    let total=0,aligned=0,count=0;
+    for(const stroke of strokes){
+      const m=/^(-?\d+):(-?\d+),(-?\d+)>(-?\d+),(-?\d+)$/.exec(stroke);
+      if(!m)return null;
+      const [,z,x1,y1,x2,y2]=m.map(Number);
+      if(![z,x1,y1,x2,y2].every(Number.isSafeInteger))return null;
+      const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+      if(len<2000)continue;
+      const error=Math.abs(((Math.atan2(dy,dx)*180/Math.PI-target+45)%90+90)%90-45);
+      total+=len;count++;
+      if(error<=.5)aligned+=len;
+    }
+    return count>=4&&total>0?{target_deg:target,long_strokes:count,aligned_fraction:aligned/total,matches:aligned/total>=.8}:null;
+  }
+  function compareAutomaticSolidDirection(a,b,fixedA,fixedB){
+    if(![a,b,fixedA,fixedB].every(v=>v&&['top','bottom','sparse','wall'].every(k=>Array.isArray(v[k])&&v[k].length>=4)))return {matches:false};
+    const same=(x,y,k)=>JSON.stringify(x[k])===JSON.stringify(y[k]);
+    const auto45=Object.fromEntries(['top','bottom'].map(k=>[k,solidDirectionFamily(a[k],45)]));
+    const auto0=Object.fromEntries(['top','bottom'].map(k=>[k,solidDirectionFamily(b[k],0)]));
+    const changed=['top','bottom'].every(k=>!same(a,b,k));
+    const automaticUntouched=['sparse','wall'].every(k=>same(a,b,k));
+    const fixedUntouched=['top','bottom','sparse','wall'].every(k=>same(fixedA,fixedB,k));
+    return {auto45,auto0,changed,automaticUntouched,fixedUntouched,
+      matches:changed&&automaticUntouched&&fixedUntouched&&[...Object.values(auto45),...Object.values(auto0)].every(v=>v?.matches)};
+  }
+  function solidDirectionControls(){
+    const make=(dx,dy)=>Array.from({length:5},(_,i)=>`20000:${i*500},0>${i*500+dx},${dy}`);
+    const x=make(10000,0),y=make(0,10000),d=make(10000,10000),e=make(-10000,10000);
+    const fixed={top:x,bottom:x,sparse:d,wall:x},a={...fixed,top:d,bottom:e},b={...fixed,top:y,bottom:x};
+    return [solidDirectionFamily([...x,...y],0)?.matches,solidDirectionFamily([...d,...e],45)?.matches,
+      !solidDirectionFamily(d,0)?.matches,solidDirectionFamily(x.slice(0,3),0)===null,
+      solidDirectionFamily([...x,'invalid'],0)===null,solidDirectionFamily(x,NaN)===null,
+      compareAutomaticSolidDirection(a,b,fixed,fixed).matches,
+      !compareAutomaticSolidDirection(a,a,fixed,fixed).matches,
+      !compareAutomaticSolidDirection(a,{...b,sparse:x},fixed,fixed).matches,
+      !compareAutomaticSolidDirection(a,b,fixed,{...fixed,top:y}).matches,
+      !compareAutomaticSolidDirection(null,b,fixed,fixed).matches];
+  }
+  for(const ok of solidDirectionControls())assert.equal(ok,true,'Automatic solid direction auditor control');
+  const solidDirectionSlice=async(angle,skin)=>solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    ...directionControls,solid_infill_direction:String(angle),solid_infill_rotate_template:'',
+    top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
+  const automatic45=await solidDirectionSlice(45,-1),automatic0=await solidDirectionSlice(0,-1);
+  const fixed45=await solidDirectionSlice(45,0),fixed0=await solidDirectionSlice(0,0);
+  const solidDirectionReport={...compareAutomaticSolidDirection(automatic45,automatic0,fixed45,fixed0),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_AUTOMATIC_SOLID_DIRECTION '+JSON.stringify(solidDirectionReport));
+  await writeFile(parityDir+'/automatic-solid-infill-direction.json',JSON.stringify(solidDirectionReport,null,2)+'\n');
+  assert.equal(solidDirectionReport.matches,true,'Solid direction must affect automatic skins without changing fixed skins or central sparse/outer-wall geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
