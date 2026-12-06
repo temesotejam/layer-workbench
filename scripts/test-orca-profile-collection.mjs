@@ -1701,3 +1701,19 @@ console.log("PASS: complete explicit inherited machine envelope controls; incomp
     assert.throws(()=>resolve(records.map(p=>p.name===selection.process?{...p,[key]:bad}:p),selection),/Invalid|safe test range/);
   assert.equal(result.process.settings[key],undefined);
 }
+
+ // Keep the explicit source unit and zero rather than guessing nozzle diameter.
+ {
+   const key="seam_gap";
+   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"10%"}:p);
+   const child=v=>parent.map(p=>p.name===selection.process?{...p,[key]:v}:p);
+   assert.equal(result.process.settings[key],undefined);
+   assert.equal(resolve(parent,selection).process.settings[key],"10%");
+   for(const v of ["0","0%","0.04","50%"]){
+     const selected=resolve(child(v),selection).process;
+     assert.equal(selected.settings[key],v);
+     assert.ok(!selected.unsupported.includes(key));
+   }
+   for(const bad of ["-1%","51%","0.201","0.0001",["10%"],null,true])
+     assert.throws(()=>resolve(child(bad),selection),/Invalid|safe test range/);
+ }
