@@ -1091,14 +1091,31 @@ try {
       !compareAdditionalSolidDirection(null,base,base,base,22.5).matches];
   }
   for(const ok of additionalSolidDirectionControls())assert.equal(ok,true,'Decimal solid direction auditor control');
-  const additionalSolidDirections=[];
+  const additionalSolidDirections=[],restrictedDecimalSolidDirections=[];
   for(const angle of [22.5,120,360]){
     const auto=await solidDirectionSlice(angle,-1),fixed=await solidDirectionSlice(angle,0);
     additionalSolidDirections.push(compareAdditionalSolidDirection(auto,fixed,automatic0,fixed0,angle));
+    for(const [skin,raw] of [[-1,auto],[0,fixed]]){
+      const actual=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+        solid_infill_direction:String(angle),top_layer_direction:String(skin),bottom_layer_direction:String(skin)})));
+      restrictedDecimalSolidDirections.push({angle,skin,raw_equal:!!actual&&JSON.stringify(actual)===JSON.stringify(raw)});
+    }
   }
   console.log('WASM_DECIMAL_SOLID_DIRECTION '+JSON.stringify(additionalSolidDirections));
   await writeFile(parityDir+'/decimal-solid-infill-direction.json',JSON.stringify({cases:additionalSolidDirections,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(additionalSolidDirections.length===3&&additionalSolidDirections.every(c=>c.matches),'Decimal solid directions must preserve fixed skins and unrelated geometry');
+  // Compare boundary decimals with their own raw geometry, not an assumed periodic equivalent.
+  for(const angle of [0.001,359.999]){
+    const raw=await solidDirectionSlice(angle,-1);
+    const actual=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      solid_infill_direction:String(angle),top_layer_direction:'-1',bottom_layer_direction:'-1'})));
+    const roles=['top','bottom','sparse','wall'];
+    const complete=!!raw&&!!actual&&roles.every(k=>Array.isArray(raw[k])&&raw[k].length>=4);
+    restrictedDecimalSolidDirections.push({angle,skin:-1,raw_equal:complete&&JSON.stringify(actual)===JSON.stringify(raw)});
+  }
+  console.log('WASM_RESTRICTED_DECIMAL_SOLID_DIRECTION '+JSON.stringify(restrictedDecimalSolidDirections));
+  await writeFile(parityDir+'/restricted-decimal-solid-infill-direction.json',JSON.stringify({cases:restrictedDecimalSolidDirections,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedDecimalSolidDirections.length===8&&restrictedDecimalSolidDirections.every(c=>c.raw_equal),'Restricted decimal solid direction must reproduce raw role geometry');
 
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
