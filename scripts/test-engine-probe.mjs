@@ -779,7 +779,7 @@ try {
   }
 
   for(const ok of solidOverlapControls())assert.equal(ok,true,'Solid skin overlap auditor control');
-  const sliceSolidOverlap=async overlap=>page.evaluate(async({bytes,overlap})=>{
+  const sliceSolidOverlap=async (overlap,directions={})=>page.evaluate(async({bytes,overlap,directions})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -793,14 +793,14 @@ try {
         line_width:'0.42',inner_wall_line_width:'0.45',outer_wall_line_width:'0.42',solid_infill_line_width:'0.42',
         raft_layers:'0',spiral_mode:'0',seam_position:'back',seam_slope_type:'none',enable_arc_fitting:'disabled',
         elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
-        top_bottom_infill_wall_overlap:overlap}));
+        top_bottom_infill_wall_overlap:overlap,...directions}));
       await session.setObjects(stl,makeSingleStlManifest(stl));
       const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
       const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing solid overlap diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     }finally{await session.dispose();}
-  },{bytes:Array.from(cube),overlap});
+  },{bytes:Array.from(cube),overlap,directions});
   const solidOverlapBase=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('0%')));
   const solidOverlap30=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%')));
   const solidOverlapReport={native_key:'top_bottom_infill_wall_overlap',baseline:'0%',candidate:'30%',
@@ -852,6 +852,64 @@ try {
   assert.equal(restrictedSolidReport.matches,true);
   assert.equal(restrictedSolidReport.raw_baseline_equal,true);
   assert.equal(restrictedSolidReport.raw_candidate_equal,true);
+
+
+  // CI-only fixed skin directions: isolate top and bottom with identical cube,
+  // sparse fill direction and explicit model-alignment off. Long planar strokes
+  // must switch dominant axis; linking strokes need not be axis-aligned.
+  function skinAxis(strokes) {
+    if(!Array.isArray(strokes)||strokes.length<4)return null;
+    let x=0,y=0,other=0,n=0;
+    for(const stroke of strokes){
+      const m=/^(-?\d+):(-?\d+),(-?\d+)>(-?\d+),(-?\d+)$/.exec(stroke);
+      if(!m)return null;
+      const [,z,x1,y1,x2,y2]=m.map(Number);
+      if(![z,x1,y1,x2,y2].every(Number.isSafeInteger))return null;
+      const dx=Math.abs(x2-x1),dy=Math.abs(y2-y1),len=Math.hypot(dx,dy);
+      if(len<2000)continue;
+      n++;
+      if(dy<=3)x+=len;
+      else if(dx<=3)y+=len;
+      else other+=len;
+    }
+    const total=x+y+other;
+    if(n<4||!total)return null;
+    const axis=x/total>=.8?'X':y/total>=.8?'Y':null;
+    return {axis,long_strokes:n,x_mm:x/1000,y_mm:y/1000,other_mm:other/1000};
+  }
+  function compareSkinDirection(base,candidate,role) {
+    if(!base||!candidate||!['top','bottom'].includes(role))return {matches:false};
+    const before=skinAxis(base[role]),after=skinAxis(candidate[role]);
+    const other=['top','bottom','sparse','wall'].filter(k=>k!==role);
+    const unchanged=Object.fromEntries(other.map(k=>[k,Array.isArray(base[k])&&base[k].length>=4&&JSON.stringify(base[k])===JSON.stringify(candidate[k])]));
+    return {matches:!!before?.axis&&!!after?.axis&&before.axis!==after.axis&&Object.values(unchanged).every(Boolean),role,before,after,unchanged};
+  }
+  {
+    const x=Array.from({length:4},(_,i)=>'20000:0,'+(i*400)+'>10000,'+(i*400));
+    const y=Array.from({length:4},(_,i)=>'20000:'+(i*400)+',0>'+(i*400)+',10000');
+    const diag=Array.from({length:4},(_,i)=>'20000:0,'+(i*400)+'>10000,'+(10000+i*400));
+    const b={top:x,bottom:x,sparse:x,wall:x};
+    for(const ok of [skinAxis(x)?.axis==='X',skinAxis(y)?.axis==='Y',skinAxis(diag)?.axis===null,
+      skinAxis(['invalid'])===null,skinAxis([...x.slice(0,3),'invalid'])===null,
+      compareSkinDirection(b,{...b,top:y},'top').matches,
+      compareSkinDirection(b,{...b,bottom:y},'bottom').matches,
+      !compareSkinDirection(b,b,'top').matches,!compareSkinDirection(b,{...b,top:y,sparse:y},'top').matches,
+      !compareSkinDirection(b,{...b,top:diag},'top').matches,!compareSkinDirection(b,{...b,top:y,wall:[]},'top').matches])
+      assert.equal(ok,true,'Fixed skin direction auditor control');
+  }
+  const sliceFixedSkin=async(top,bottom)=>solidOverlapWitness(parseGcodeToolpaths(
+    await sliceSolidOverlap('30%',{top_layer_direction:String(top),bottom_layer_direction:String(bottom),
+      align_infill_direction_to_model:'0',infill_direction:'45',ironing_type:'no ironing'})));
+  const fixedSkinBase=await sliceFixedSkin(0,0);
+  const fixedSkinTop=await sliceFixedSkin(90,0);
+  const fixedSkinBottom=await sliceFixedSkin(0,90);
+  const fixedSkinReport={baseline:[0,0],top:compareSkinDirection(fixedSkinBase,fixedSkinTop,'top'),
+    bottom:compareSkinDirection(fixedSkinBase,fixedSkinBottom,'bottom'),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_FIXED_SKIN_DIRECTIONS '+JSON.stringify(fixedSkinReport));
+  await writeFile(parityDir+'/fixed-skin-directions.json',JSON.stringify(fixedSkinReport,null,2)+'\n');
+  assert.equal(fixedSkinReport.top.matches,true,'Top fixed direction changes only top skin geometry');
+  assert.equal(fixedSkinReport.bottom.matches,true,'Bottom fixed direction changes only bottom skin geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
