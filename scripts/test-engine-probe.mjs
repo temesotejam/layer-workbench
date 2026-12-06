@@ -1325,6 +1325,74 @@ try {
   assert.ok(longerSparseReports.length===2&&longerSparseReports.every(v=>v.matches&&v.every_phase)&&longerSolidReport.matches,
     'Longer plain rotation lists must follow object-layer modulo and preserve unrelated geometry');
 
+
+  // CI-only object flow multiplier witness. Same geometry, distinct filament factor.
+  function measurePrintFlow(parsed) {
+    if(!parsed||parsed.skippedMalformedMotion!==0||parsed.skippedArcs!==0||parsed.renderedArcs!==0||!Array.isArray(parsed.layers))return null;
+    const roles=Object.fromEntries(['outer wall','inner wall','sparse infill','top surface','bottom surface'].map(k=>[k,{xy_mm:0,e_mm:0,geometry:[]}]));
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(!Object.hasOwn(roles,s.feature)||s.extrusion!==true)continue;
+      const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2];
+      if(s.sourceMotion!=='G1'||![...xyz,s.commandedPositiveEMm].every(Number.isFinite)||s.commandedPositiveEMm<=0||Math.abs(s.z2-s.z1)>0.0005)return null;
+      const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(len<=0)return null;
+      const points=[xyz.slice(0,3),xyz.slice(3)].map(p=>p.map(v=>Math.round(v*1000)).join(',')).sort();
+      const v=roles[s.feature];v.xy_mm+=len;v.e_mm+=s.commandedPositiveEMm;v.geometry.push(points.join('/'));
+    }
+    for(const v of Object.values(roles)){
+      if(v.geometry.length<4||!Number.isFinite(v.xy_mm)||!Number.isFinite(v.e_mm)||v.xy_mm<=0||v.e_mm<=0)return null;
+      v.geometry.sort();
+    }
+    return roles;
+  }
+
+  function comparePrintFlow(base,candidate,expected) {
+    if(!base||!candidate||!Number.isFinite(expected)||expected<=0)return {matches:false};
+    const reports={};
+    for(const [role,b] of Object.entries(base)){
+      const v=candidate[role];
+      if(!v)return {matches:false};
+      const geometry_equal=JSON.stringify(b.geometry)===JSON.stringify(v.geometry);
+      const ratio=(v.e_mm/v.xy_mm)/(b.e_mm/b.xy_mm);
+      reports[role]={strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm,ratio,expected,geometry_equal,
+        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=0.015};
+    }
+    return {matches:Object.keys(reports).length===5&&Object.values(reports).every(v=>v.matches),reports};
+  }
+
+  function printFlowControls(){
+    const make=(factor=1)=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:
+      ['outer wall','inner wall','sparse infill','top surface','bottom surface'].flatMap((feature,i)=>
+        Array.from({length:5},(_,j)=>({feature,extrusion:true,sourceMotion:'G1',x1:0,x2:10,y1:j,y2:j,z1:i+1,z2:i+1,commandedPositiveEMm:0.2*factor})))}]});
+    const base=measurePrintFlow(make()),low=measurePrintFlow(make(.95)),high=measurePrintFlow(make(1.05)),product=measurePrintFlow(make(.84));
+    const moved=make(1.05);moved.layers[0].segments[0].x2+=.1;
+    const missing=make(1.05);missing.layers[0].segments=missing.layers[0].segments.filter(s=>s.feature!=='inner wall');
+    const wrongRole=make(1.05);wrongRole.layers[0].segments[0].commandedPositiveEMm*=2;
+    const malformed=make(1.05);malformed.layers[0].segments[0].commandedPositiveEMm=NaN;
+    return [comparePrintFlow(base,low,.95).matches,comparePrintFlow(base,high,1.05).matches,
+      comparePrintFlow(base,product,.84).matches,!comparePrintFlow(base,base,.95).matches,
+      !comparePrintFlow(base,measurePrintFlow(moved),1.05).matches,measurePrintFlow(missing)===null,
+      !comparePrintFlow(base,measurePrintFlow(wrongRole),1.05).matches,measurePrintFlow(malformed)===null,
+      measurePrintFlow({...make(),skippedArcs:1})===null,!comparePrintFlow(base,product,1.05).matches];
+  }
+  for(const ok of printFlowControls())assert.equal(ok,true,'Object flow auditor control');
+  const printFlowSlice=async(print,filament)=>measurePrintFlow(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    print_flow_ratio:String(print),filament_flow_ratio:[String(filament)],
+    top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+    align_infill_direction_to_model:'0',ironing_type:'no ironing',sparse_infill_rotate_template:'',solid_infill_rotate_template:''
+  })));
+  const printFlowBase=await printFlowSlice(1,1);
+  const printFlowCases=[];
+  for(const [print,filament] of [[.95,1],[1.05,1],[1.05,.8]]){
+    const actual=await printFlowSlice(print,filament);
+    printFlowCases.push({print,filament,...comparePrintFlow(printFlowBase,actual,print*filament)});
+  }
+  const printFlowReport={cases:printFlowCases,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_PRINT_FLOW_RATIO '+JSON.stringify(printFlowReport));
+  await writeFile(parityDir+'/print-flow-ratio.json',JSON.stringify(printFlowReport,null,2)+'\n');
+  assert.ok(printFlowCases.length===3&&printFlowCases.every(v=>v.matches),
+    'Object flow must multiply filament flow for each selected role without changing its planar geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
