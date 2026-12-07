@@ -1723,6 +1723,83 @@ try {
   await writeFile(parityDir+"/restricted-brim-type.json",JSON.stringify({cases:restrictedBrimTypeCases,native_desktop_parity:false,printer_ready:false},null,2)+"\n");
   assert.ok(restrictedBrimTypeCases.length===7&&restrictedBrimTypeCases.every(v=>v.matches),"Restricted brim modes must match direct API geometry");
 
+  // Through-hole witness: distinguish inner, outer, both and disabled brim.
+  // Convert the existing watertight ring OBJ to a binary STL for the same raw API.
+  const ringObj=makeGapRingObj({outer:40,wall:1.5,height:8});
+  const ringVertices=[],ringFaces=[];
+  for(const line of ringObj.split('\n')){
+    if(line.startsWith('v '))ringVertices.push(line.slice(2).split(' ').map(Number));
+    if(line.startsWith('f '))ringFaces.push(line.slice(2).split(' ').map(v=>Number(v)-1));
+  }
+  assert.equal(ringVertices.length,16);assert.equal(ringFaces.length,32);
+  const ringStl=Buffer.alloc(84+50*ringFaces.length);
+  ringStl.writeUInt32LE(ringFaces.length,80);
+  for(const [i,face] of ringFaces.entries()){
+    const [a,b,c]=face.map(v=>ringVertices[v]);
+    const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
+    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const norm=Math.hypot(...n);assert.ok(norm>0);
+    [...n.map(x=>x/norm),...a,...b,...c].forEach((x,j)=>ringStl.writeFloatLE(x,84+50*i+4*j));
+  }
+  function classifyRingBrim(parsed){
+    const base=measureOuterBrim(parsed,{requireSparse:false});
+    if(!base)return null;
+    const [xmin,ymin,xmax,ymax]=base.wall_bounds;
+    // The fixture is 40 mm across with a 1.5 mm wall. Use conservative
+    // regions separated by a dead band rather than guessing mixed strokes.
+    if(xmax-xmin<38||xmax-xmin>40||ymax-ymin<38||ymax-ymin>40)return null;
+    const point=(x,y)=>x<xmin-.1||x>xmax+.1||y<ymin-.1||y>ymax+.1?'outer':
+      x>xmin+1&&x<xmax-1&&y>ymin+1&&y<ymax-1?'inner':'ambiguous';
+    const counts={inner:0,outer:0,ambiguous:0},lengths={inner:0,outer:0,ambiguous:0};
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.extrusion!==true||s.feature!=='brim')continue;
+      const a=point(s.x1,s.y1),b=point(s.x2,s.y2),m=point((s.x1+s.x2)/2,(s.y1+s.y2)/2);
+      const role=a===b&&b===m?a:'ambiguous';
+      counts[role]++;lengths[role]+=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+    }
+    return {...base,counts,lengths};
+  }
+  function ringModeMatches(modes){
+    if(modes.length!==4||modes.some(v=>!v))return false;
+    const [off,outer,inner,both]=modes;
+    const same=modes.every(v=>v.first_z_mm===off.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(off.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(off.upperGeometry)&&
+      v.counts.ambiguous===0&&v.counts.inner+v.counts.outer===v.brim_strokes);
+    const positive=(v,k)=>v.counts[k]>=4&&v.lengths[k]>0;
+    return same&&off.brim_strokes===0&&outer.counts.inner===0&&positive(outer,'outer')&&
+      inner.counts.outer===0&&positive(inner,'inner')&&positive(both,'inner')&&positive(both,'outer');
+  }
+  {
+    const base={first_z_mm:.2,wall_bounds:[0,0,40,40],upperGeometry:['wall'],brim_strokes:0,
+      counts:{inner:0,outer:0,ambiguous:0},lengths:{inner:0,outer:0,ambiguous:0}};
+    const make=(inner,outer,ambiguous=0)=>({...base,brim_strokes:inner+outer+ambiguous,
+      counts:{inner,outer,ambiguous},lengths:{inner:inner*10,outer:outer*10,ambiguous:ambiguous*10}});
+    const o=make(0,4),i=make(4,0),b=make(4,4);
+    assert.ok(ringModeMatches([base,o,i,b]));
+    assert.ok(!ringModeMatches([base,o,o,b]));
+    assert.ok(!ringModeMatches([base,o,i,o]));
+    assert.ok(!ringModeMatches([base,o,i,make(4,4,1)]));
+    assert.ok(!ringModeMatches([base,o,{...i,upperGeometry:['changed']},b]));
+    assert.ok(!ringModeMatches([null,o,i,b]));
+  }
+  const ringModes=['no_brim','outer_only','inner_only','outer_and_inner'];
+  const ringResults=[];
+  for(const type of ringModes){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:type,brim_width:'5',brim_object_gap:'0.2',
+      skirt_loops:'0',enable_support:'0',infill_direction:'45',ironing_type:'no ironing',
+      align_infill_direction_to_model:'0'},ringStl);
+    await writeFile(parityDir+'/ring-brim-'+type+'.gcode',gcode);
+    ringResults.push(classifyRingBrim(parseGcodeToolpaths(gcode)));
+  }
+  const ringReport={matches:ringModeMatches(ringResults),cases:ringModes.map((type,i)=>{
+    const v=ringResults[i];return {type,counts:v?.counts??null,lengths_mm:v?.lengths??null,
+      first_z_mm:v?.first_z_mm??null,wall_bounds:v?.wall_bounds??null};
+  }),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RING_BRIM_MODES '+JSON.stringify(ringReport));
+  await writeFile(parityDir+'/ring-brim-modes.json',JSON.stringify(ringReport,null,2)+'\n');
+  assert.equal(ringReport.matches,true,'Ring brim modes must select the correct inside/outside regions and preserve upper geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
