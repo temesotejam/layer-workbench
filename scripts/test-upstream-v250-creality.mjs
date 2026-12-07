@@ -642,3 +642,14 @@ for(const key of ["first_layer_flow_ratio","set_other_flow_ratios"]){
   }
 }
 console.log("PASS: pinned first-layer ratio and master switch source presence/absence");
+
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio"]){
+  const source=process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]).filter(v=>v!==undefined).at(-1);
+  if(source===undefined){
+    assert.equal(process.settings[key],undefined);assert.equal(combined.process.settings[key],undefined);
+  }else{
+    assert.equal(process.settings[key],String(Number(source)));assert.equal(combined.process.settings[key],String(Number(source)));
+    assert.ok(!process.unsupported.includes(key));
+  }
+}
+console.log("PASS: pinned role flow source presence/absence");

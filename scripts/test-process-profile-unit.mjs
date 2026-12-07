@@ -669,3 +669,14 @@ console.log("PASS: bounded scalar brim flow, independent object flow and absence
   assert.equal(parseTestProcessOverrides({[gate]:"0"})[key],undefined);
 }
 console.log("PASS: bounded first-layer ratio and independent exact master switch");
+
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio"]){
+  for(const [input,expected] of [[0.8,"0.8"],[1,"1"],["1.125","1.125"],["1.2000","1.2"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [0,0.799,1.201,1.1234,"80%",["1"],null,true,NaN,Infinity,"1e0",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  assert.equal(parseTestProcessOverrides({set_other_flow_ratios:"0"})[key],undefined);
+  assert.equal(parseTestProcessOverrides({[key]:0.8}).set_other_flow_ratios,undefined);
+}
+assert.deepEqual(parseTestProcessOverrides({outer_wall_flow_ratio:0.8,inner_wall_flow_ratio:1.2,sparse_infill_flow_ratio:1,first_layer_flow_ratio:1.2,set_other_flow_ratios:"1"}),{outer_wall_flow_ratio:"0.8",inner_wall_flow_ratio:"1.2",sparse_infill_flow_ratio:"1",first_layer_flow_ratio:"1.2",set_other_flow_ratios:"1"});
+console.log("PASS: bounded independent role flow scalars and absence");

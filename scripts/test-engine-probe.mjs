@@ -857,8 +857,8 @@ try {
       // Only the two still-unsupported mouse-ear fixture controls are injected.
       ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
-      // Still-private unity controls for the first-layer witness; never inject the new gate or factor.
-      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',overhang_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
+      // Still-private unity controls only for unsupported roles; admitted roles must pass through the adapter.
+      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -2132,6 +2132,7 @@ try {
   for(const [i,[enabled,factor]] of firstLayerCases.entries()){
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
     restrictedFirstLayerCases.push({enabled,factor,...compareLayerFlow(firstLayerResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
@@ -2174,7 +2175,7 @@ try {
     assert.ok(!expectedRoleFlow(base,wrong,c).matches);
     assert.ok(!expectedRoleFlow(base,null,c).matches);
   }
-  const roleFlowReports=[];
+  const roleFlowReports=[], roleFlowResults=[];
   for(const [i,c] of roleFlowCases.entries()){
     const gcode=await sliceSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',filament_flow_ratio:['1'],
@@ -2186,13 +2187,29 @@ try {
       skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0',
       sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
     await writeFile(parityDir+'/role-flow-'+i+'.gcode',gcode);
-    roleFlowReports.push({...c,...expectedRoleFlow(firstLayerResults[0],measureLayerFlow(parseGcodeToolpaths(gcode)),c)});
+    const measured=measureLayerFlow(parseGcodeToolpaths(gcode));
+    roleFlowResults.push(measured);
+    roleFlowReports.push({...c,...expectedRoleFlow(firstLayerResults[0],measured,c)});
   }
   const roleFlowReport={cases:roleFlowReports,native_desktop_parity:false,printer_ready:false};
   console.log('WASM_ROLE_FLOW '+JSON.stringify(roleFlowReport));
   await writeFile(parityDir+'/role-flow.json',JSON.stringify(roleFlowReport,null,2)+'\n');
   assert.ok(roleFlowReports.length===6&&roleFlowReports.every(v=>v.matches),
     'Role flow must obey master switch, isolate selected roles, compose with first-layer multiplier, and preserve geometry');
+
+  const restrictedRoleFlowCases=[];
+  for(const [i,c] of roleFlowCases.entries()){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
+      outer_wall_flow_ratio:String(c.outer),inner_wall_flow_ratio:String(c.inner),sparse_infill_flow_ratio:String(c.sparse),
+      skirt_loops:'0',enable_support:'0'},1);
+    await writeFile(parityDir+'/restricted-role-flow-'+i+'.gcode',gcode);
+    restrictedRoleFlowCases.push({...c,...compareLayerFlow(roleFlowResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
+  }
+  console.log('WASM_RESTRICTED_ROLE_FLOW '+JSON.stringify(restrictedRoleFlowCases));
+  await writeFile(parityDir+'/restricted-role-flow.json',JSON.stringify({cases:restrictedRoleFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedRoleFlowCases.length===6&&restrictedRoleFlowCases.every(v=>v.matches),
+    'Restricted role flow must match direct API geometry and E/XY for all six cases');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
