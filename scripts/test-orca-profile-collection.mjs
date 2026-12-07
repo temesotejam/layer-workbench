@@ -1831,14 +1831,12 @@ console.log("PASS: object flow inheritance, explicit neutral override and absent
   const actual=resolve(child,selection).process;
   assert.equal(actual.settings[key],"0");assert.ok(!actual.unsupported.includes(key));
   assert.equal(actual.settings.brim_object_gap,"0.2");
-  for(const k of ["brim_type"]){
-    assert.equal(actual.settings[k],undefined);assert.ok(actual.unsupported.includes(k));
-  }
+  assert.equal(actual.settings.brim_type,"auto_brim");assert.ok(!actual.unsupported.includes("brim_type"));
   assert.equal(result.process.settings[key],undefined);
   for(const bad of [-1,5.001,"5%",["5"],null,true])
     assert.throws(()=>resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
 }
-console.log("PASS: brim width inheritance and explicit zero; type stays unsupported");
+console.log("PASS: brim width inheritance and explicit zero; explicit auto type retained");
 
 {
   const key="brim_object_gap";
@@ -1852,3 +1850,20 @@ console.log("PASS: brim width inheritance and explicit zero; type stays unsuppor
     assert.throws(()=>resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
 }
 console.log("PASS: brim gap inheritance and explicit zero");
+
+{
+  const key="brim_type";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"auto_brim"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"auto_brim");
+  for(const mode of ["outer_only","no_brim"]){
+    const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:mode}:p);
+    const actual=resolve(child,selection).process;
+    assert.equal(actual.settings[key],mode);assert.ok(!actual.unsupported.includes(key));
+  }
+  for(const bad of ["inner_only","painted",["auto_brim"],null]){
+    const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p);
+    assert.throws(()=>resolve(child,selection),/Unsupported/);
+  }
+  assert.equal(result.process.settings[key],undefined);
+}
+console.log("PASS: brim type inheritance, override, absence and rejection");

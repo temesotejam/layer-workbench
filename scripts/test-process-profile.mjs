@@ -40,7 +40,7 @@ const LIMITS = {
   // only; enabling a skirt here is a localhost diagnostic, not print approval.
   skirt_loops: [0,10],
   // Native absolute brim width; bounded to witnessed 0..5 mm, localhost only.
-  // Brim type remains unsupported by this adapter.
+  // Only witnessed brim modes are admitted separately.
   brim_width: [0,5],
   // Native absolute gap: only the witnessed 0..0.6 mm interval.
   brim_object_gap: [0,0.6],
@@ -198,6 +198,8 @@ const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
+  // Exact pinned coEnum tokens witnessed in isolated Chrome; exclude holes/painted/ears.
+  brim_type: new Set(["auto_brim","outer_only","no_brim"]),
   // Native coString, not an enum: only the witnessed literal lists and
   // the explicit empty/default fallback. Reject all template metalanguage.
   solid_infill_rotate_template: new Set(["","0,30","30,0"]),

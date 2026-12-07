@@ -610,8 +610,7 @@ console.log("PASS: bounded scalar object flow ratio independent of role flow");
     assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
   for(const bad of [-1,5.001,2.1234,"5%",["5"],null,true,NaN,Infinity,"5 G28","5e0",""])
     assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
-  for(const [key,value] of [["brim_type","outer_only"]])
-    assert.throws(()=>parseTestProcessOverrides({[key]:value}),/Unsupported/);
+  assert.equal(parseTestProcessOverrides({brim_type:"outer_only"}).brim_type,"outer_only");
   assert.equal(parseTestProcessOverrides({wall_loops:2})[key],undefined);
 }
 console.log("PASS: bounded absolute brim width, no default or implicit type/gap");
@@ -626,3 +625,12 @@ console.log("PASS: bounded absolute brim width, no default or implicit type/gap"
   assert.equal(parseTestProcessOverrides({brim_width:5})[key],undefined);
 }
 console.log("PASS: bounded absolute brim-object gap independent of width");
+
+{
+  for(const mode of ["auto_brim","outer_only","no_brim"])
+    assert.deepEqual(parseTestProcessOverrides({brim_type:mode}),{brim_type:mode});
+  for(const bad of ["inner_only","outer_and_inner","painted","brim_ears","leading_edge_only","Auto"," auto_brim",0,true,null,["auto_brim"],""])
+    assert.throws(()=>parseTestProcessOverrides({brim_type:bad}),/Unsupported/);
+  assert.equal(parseTestProcessOverrides({brim_width:5}).brim_type,undefined);
+}
+console.log("PASS: three exact witnessed brim type tokens; absence and rejection preserved");
