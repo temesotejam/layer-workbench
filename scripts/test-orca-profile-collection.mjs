@@ -1897,3 +1897,18 @@ console.log("PASS: mouse-ear angle inheritance and explicit zero");
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
 }
 console.log("PASS: brim flow inheritance, explicit neutral override and rejection");
+
+{
+  const key="first_layer_flow_ratio",gate="set_other_flow_ratios";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.8",[gate]:"1"}:p);
+  const inherited=resolve(parent,selection).process.settings;
+  assert.equal(inherited[key],"0.8");assert.equal(inherited[gate],"1");
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"1",[gate]:"0"}:p);
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"1");assert.equal(actual.settings[gate],"0");
+  assert.ok(!actual.unsupported.includes(key)&&!actual.unsupported.includes(gate));
+  assert.equal(result.process.settings[key],undefined);assert.equal(result.process.settings[gate],undefined);
+  for(const [k,bad] of [[key,"80%"],[key,1.201],[gate,true],[gate,["1"]]])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[k]:bad}:p),selection),/Invalid|Unsupported/);
+}
+console.log("PASS: first-layer flow inheritance and explicit disabled/neutral override");

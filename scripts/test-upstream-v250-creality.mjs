@@ -630,3 +630,15 @@ console.log("PASS: pinned CR-10 mouse-ear angle presence/absence retained");
   assert.equal(combined.process.settings[key],undefined);
 }
 console.log("PASS: pinned CR-10 brim flow absence retained");
+
+for(const key of ["first_layer_flow_ratio","set_other_flow_ratios"]){
+  const source=process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]).filter(v=>v!==undefined).at(-1);
+  if(source===undefined){
+    assert.equal(process.settings[key],undefined);assert.equal(combined.process.settings[key],undefined);
+  }else{
+    const expected=key==="first_layer_flow_ratio"?String(Number(source)):source;
+    assert.equal(process.settings[key],expected);assert.equal(combined.process.settings[key],expected);
+    assert.ok(!process.unsupported.includes(key));
+  }
+}
+console.log("PASS: pinned first-layer ratio and master switch source presence/absence");
