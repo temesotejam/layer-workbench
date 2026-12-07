@@ -821,7 +821,7 @@ try {
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
-      ...(brimFixtureType!==null?{brim_type:brimFixtureType,brim_object_gap:'0.2'}:{}),
+      ...(brimFixtureType!==null?{brim_type:brimFixtureType,...(Object.hasOwn(directions??{},'brim_object_gap')?{}:{brim_object_gap:'0.2'})}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
@@ -1624,6 +1624,24 @@ try {
   console.log('WASM_OUTER_BRIM_GAP '+JSON.stringify(gapReport));
   await writeFile(parityDir+'/outer-brim-gap.json',JSON.stringify(gapReport,null,2)+'\n');
   assert.equal(gapReport.matches,true,'Explicit brim gap must displace inner and outer centreline margins without changing upper geometry');
+
+  // The gap and width now pass through the adapter; type stays CI-only.
+  const restrictedGapCases=[];
+  for(const [i,[gap,type]] of [[0,'outer_only'],[.2,'outer_only'],[.6,'outer_only'],[.6,'no_brim']].entries()){
+    const raw=rawGapCases[i];
+    const actual=measureBrimGap(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      brim_width:'5',brim_object_gap:String(gap),skirt_loops:'0',enable_support:'0'
+    },null,type)));
+    const matches=!!(raw&&actual&&raw.first_z_mm===actual.first_z_mm&&
+      JSON.stringify(raw.wall_bounds)===JSON.stringify(actual.wall_bounds)&&
+      JSON.stringify(raw.upperGeometry)===JSON.stringify(actual.upperGeometry)&&
+      JSON.stringify(raw.brimGeometry)===JSON.stringify(actual.brimGeometry)&&
+      Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001);
+    restrictedGapCases.push({gap,type,brim_strokes:actual?.brim_strokes??null,matches});
+  }
+  console.log('WASM_RESTRICTED_BRIM_GAP '+JSON.stringify(restrictedGapCases));
+  await writeFile(parityDir+'/restricted-brim-gap.json',JSON.stringify({cases:restrictedGapCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedGapCases.length===4&&restrictedGapCases.every(v=>v.matches),'Restricted brim gap must match raw brim and upper geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

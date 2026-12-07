@@ -1222,3 +1222,22 @@ console.log("PASS: bounded object flow reaches native-json with explicit overrid
   }
 }
 console.log("PASS: bounded brim width reaches native-json with explicit zero");
+
+
+{
+  const key="brim_object_gap";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.2",brim_width:"5"}}};
+  for(const [override,expected] of [[null,"0.2"],[{[key]:0.6},"0.6"],[{[key]:0},"0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.brim_width,"5");assert.equal(applied.value.brim_type,undefined);
+  }
+  for(const bad of [-1,0.601,"20%",["0.2"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: bounded brim gap reaches native-json with explicit zero");
