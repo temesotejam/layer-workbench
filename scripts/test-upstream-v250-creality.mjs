@@ -582,3 +582,12 @@ assert.equal(combined.process.settings.solid_infill_rotate_template,undefined);
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).sparse_infill_rotate_template),[undefined,undefined,undefined]);
 assert.equal(process.settings.sparse_infill_rotate_template,undefined);
 assert.equal(combined.process.settings.sparse_infill_rotate_template,undefined);
+
+{
+  const key="print_flow_ratio";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"1"]);
+  assert.equal(process.settings[key],"1");
+  assert.equal(combined.process.settings[key],"1");
+  assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 object flow scalar explicitly forwarded");
