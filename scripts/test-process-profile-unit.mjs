@@ -593,3 +593,13 @@ for(const value of ["","0,30","30,0","0,22.5,120","0,30,60,90"])
 for(const bad of [0,null,true,["0","30"],{}, "0","30","0,90","0,30,60","0,22.50,120","0,30,60,90,120","0, 30"," 0,30","0,30\n","+5","+5#5","0,,30","0,30,","-30,0","0,30;G28","0,30%"])
   assert.throws(()=>parseTestProcessOverrides({sparse_infill_rotate_template:bad}),/Unsupported native enum value/);
 console.log("PASS: restricted sparse rotation string lists and explicit clear");
+
+{
+  const key="print_flow_ratio";
+  for(const [input,expected] of [[0.95,"0.95"],["1.000","1"],[1.05,"1.05"],["0.975","0.975"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [0.949,1.051,0.9751,"95%",["1"],null,true,NaN,Infinity,"1 G28","1e0",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  assert.deepEqual(parseTestProcessOverrides({[key]:1,bottom_solid_infill_flow_ratio:0.9}),{[key]:"1",bottom_solid_infill_flow_ratio:"0.9"});
+}
+console.log("PASS: bounded scalar object flow ratio independent of role flow");

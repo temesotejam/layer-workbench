@@ -811,7 +811,7 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null)=>page.evaluate(async({bytes,overlap,directions})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
@@ -821,6 +821,7 @@ try {
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
+      ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -842,13 +843,13 @@ try {
       infill_wall_overlap:'30%',line_width:'0.42',inner_wall_line_width:'0.45',
       outer_wall_line_width:'0.42',seam_position:'back',enable_arc_fitting:'disabled',
       elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
-      top_bottom_infill_wall_overlap:overlap,...(directions?{infill_direction:'45',...directions}:{})});
+      top_bottom_infill_wall_overlap:overlap,...(directions?{...(printFlowFilament===null?{infill_direction:'45'}:{}),...directions}:{})});
     if(directions&&Object.entries(directions).some(([k,v])=>forwarded?.[k]!==v))
       throw new Error('Diagnostic direction setting not forwarded verbatim');
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),overlap,directions});
+  },{bytes:Array.from(cube),overlap,directions,printFlowFilament});
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -1382,16 +1383,29 @@ try {
     align_infill_direction_to_model:'0',ironing_type:'no ironing',sparse_infill_rotate_template:'',solid_infill_rotate_template:''
   })));
   const printFlowBase=await printFlowSlice(1,1);
-  const printFlowCases=[];
+  const printFlowCases=[],restrictedPrintFlowCases=[];
+  const restrictedPrintFlowSlice=async(print,filament)=>measurePrintFlow(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{print_flow_ratio:String(print)},filament)));
+  const restrictedPrintFlowBase=await restrictedPrintFlowSlice(1,1);
+  function exactPrintFlowComparison(raw,forwarded) {
+    const report=comparePrintFlow(raw,forwarded,1);
+    return {...report,matches:report.matches&&Object.values(report.reports??{}).every(v=>Math.abs(v.ratio-1)<=1e-5)};
+  }
+  restrictedPrintFlowCases.push({print:1,filament:1,...exactPrintFlowComparison(printFlowBase,restrictedPrintFlowBase)});
   for(const [print,filament] of [[.95,1],[1.05,1],[1.05,.8]]){
     const actual=await printFlowSlice(print,filament);
     printFlowCases.push({print,filament,...comparePrintFlow(printFlowBase,actual,print*filament)});
+    const forwarded=await restrictedPrintFlowSlice(print,filament);
+    restrictedPrintFlowCases.push({print,filament,...exactPrintFlowComparison(actual,forwarded)});
   }
   const printFlowReport={cases:printFlowCases,native_desktop_parity:false,printer_ready:false};
   console.log('WASM_PRINT_FLOW_RATIO '+JSON.stringify(printFlowReport));
   await writeFile(parityDir+'/print-flow-ratio.json',JSON.stringify(printFlowReport,null,2)+'\n');
   assert.ok(printFlowCases.length===3&&printFlowCases.every(v=>v.matches),
     'Object flow must multiply filament flow for each selected role without changing its planar geometry');
+  console.log('WASM_RESTRICTED_PRINT_FLOW_RATIO '+JSON.stringify(restrictedPrintFlowCases));
+  await writeFile(parityDir+'/restricted-print-flow-ratio.json',JSON.stringify({cases:restrictedPrintFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedPrintFlowCases.length===4&&restrictedPrintFlowCases.every(v=>v.matches),
+    'Restricted object flow must match raw role geometry and E/XY');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
