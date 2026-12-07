@@ -1799,6 +1799,41 @@ try {
   console.log('WASM_RING_BRIM_MODES '+JSON.stringify(ringReport));
   await writeFile(parityDir+'/ring-brim-modes.json',JSON.stringify(ringReport,null,2)+'\n');
   assert.equal(ringReport.matches,true,'Ring brim modes must select the correct inside/outside regions and preserve upper geometry');
+  // Exercise all four modes through the real restricted adapter without
+  // injecting brim_type privately. The helper also asserts the exact wire values.
+  function sameRingBrim(raw,actual){
+    if(!raw||!actual||raw.first_z_mm!==actual.first_z_mm||
+       actual.counts.ambiguous!==0||raw.brim_strokes!==actual.brim_strokes||
+       !Number.isFinite(raw.brim_length_mm)||!Number.isFinite(actual.brim_length_mm))return false;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    return same(raw.wall_bounds,actual.wall_bounds)&&same(raw.upperGeometry,actual.upperGeometry)&&
+      same(raw.brimGeometry,actual.brimGeometry)&&same(raw.counts,actual.counts)&&
+      ['inner','outer','ambiguous'].every(k=>Number.isFinite(raw.lengths[k])&&
+        Number.isFinite(actual.lengths[k])&&Math.abs(raw.lengths[k]-actual.lengths[k])<=0.001)&&
+      Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001;
+  }
+  // Negative controls ensure the comparison cannot pass on a wrong mode or geometry.
+  assert.ok(sameRingBrim(ringResults[2],ringResults[2]));
+  assert.ok(!sameRingBrim(ringResults[2],ringResults[1]));
+  assert.ok(!sameRingBrim(ringResults[2],{...ringResults[2],brimGeometry:['changed']}));
+  assert.ok(!sameRingBrim(ringResults[2],{...ringResults[2],upperGeometry:['changed']}));
+  assert.ok(!sameRingBrim(ringResults[2],null));
+  const restrictedRingResults=[];
+  for(const type of ringModes){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:type,brim_width:'5',
+      brim_object_gap:'0.2',skirt_loops:'0',enable_support:'0'},null,null,ringStl);
+    await writeFile(parityDir+'/restricted-ring-brim-'+type+'.gcode',gcode);
+    restrictedRingResults.push(classifyRingBrim(parseGcodeToolpaths(gcode)));
+  }
+  const restrictedRingReport={matches:ringModeMatches(restrictedRingResults),cases:ringModes.map((type,i)=>{
+    const actual=restrictedRingResults[i];
+    return {type,counts:actual?.counts??null,lengths_mm:actual?.lengths??null,
+      matches:sameRingBrim(ringResults[i],actual)};
+  }),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_RING_BRIM '+JSON.stringify(restrictedRingReport));
+  await writeFile(parityDir+'/restricted-ring-brim.json',JSON.stringify(restrictedRingReport,null,2)+'\n');
+  assert.ok(restrictedRingReport.matches&&restrictedRingReport.cases.every(v=>v.matches),
+    'Restricted ring brim modes must match direct API geometry and regions');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

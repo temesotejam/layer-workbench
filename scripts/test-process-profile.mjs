@@ -198,8 +198,8 @@ const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
-  // Exact pinned coEnum tokens witnessed in isolated Chrome; exclude holes/painted/ears.
-  brim_type: new Set(["auto_brim","outer_only","no_brim"]),
+  // Exact pinned coEnum tokens witnessed in isolated Chrome; exclude painted/ears/leading edge.
+  brim_type: new Set(["auto_brim","outer_only","inner_only","outer_and_inner","no_brim"]),
   // Native coString, not an enum: only the witnessed literal lists and
   // the explicit empty/default fallback. Reject all template metalanguage.
   solid_infill_rotate_template: new Set(["","0,30","30,0"]),

@@ -1855,12 +1855,12 @@ console.log("PASS: brim gap inheritance and explicit zero");
   const key="brim_type";
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"auto_brim"}:p);
   assert.equal(resolve(parent,selection).process.settings[key],"auto_brim");
-  for(const mode of ["outer_only","no_brim"]){
+  for(const mode of ["outer_only","inner_only","outer_and_inner","no_brim"]){
     const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:mode}:p);
     const actual=resolve(child,selection).process;
     assert.equal(actual.settings[key],mode);assert.ok(!actual.unsupported.includes(key));
   }
-  for(const bad of ["inner_only","painted",["auto_brim"],null]){
+  for(const bad of ["brim_ears","painted","leading_edge_only",["auto_brim"],null]){
     const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p);
     assert.throws(()=>resolve(child,selection),/Unsupported/);
   }
