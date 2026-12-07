@@ -1508,6 +1508,123 @@ try {
   await writeFile(parityDir+'/restricted-brim-width.json',JSON.stringify({cases:restrictedBrimCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedBrimCases.length===4&&restrictedBrimCases.every(v=>v.matches),'Restricted brim width must match raw brim and upper geometry');
 
+
+  // CI-only gap witness, fixed explicit outer brim width 5 mm.
+  function measureBrimGap(parsed){
+    const base=measureOuterBrim(parsed);
+    if(!base)return null;
+    if(base.brim_strokes===0)return {...base,innerMargins:null,innerCoverage:null};
+    const [xmin,ymin,xmax,ymax]=base.wall_bounds;
+    const sides=[[],[],[],[]];
+    const dx=xmax-xmin,dy=ymax-ymin;
+    if(!(dx>0&&dy>0))return null;
+    // Sample the middle half of each cube side, not one exact midpoint.
+    // A perimeter start/stop seam can leave the midpoint itself uncovered.
+    // The real 0.6 mm witness contains a 20 mm bottom stroke with 0.003 mm
+    // normal drift (127.199 -> 127.196). Treat only <=0.01 mm absolute drift
+    // as near-axis; the gap displacement tolerance and coverage gate stay fixed.
+    const add=(i,margin,a,b,lo,hi)=>{
+      const start=Math.max(Math.min(a,b),lo),end=Math.min(Math.max(a,b),hi);
+      if(margin>0&&end>start)sides[i].push({margin,start,end});
+    };
+    for(const layer of parsed.layers)for(const v of layer.segments){
+      if(v.feature!=='brim'||v.extrusion!==true)continue;
+      if(Math.abs(v.x2-v.x1)<=0.01){
+        const x=(v.x1+v.x2)/2,lo=ymin+dy/4,hi=ymax-dy/4;
+        if(x<xmin)add(0,xmin-x,v.y1,v.y2,lo,hi);
+        if(x>xmax)add(2,x-xmax,v.y1,v.y2,lo,hi);
+      }
+      if(Math.abs(v.y2-v.y1)<=0.01){
+        const y=(v.y1+v.y2)/2,lo=xmin+dx/4,hi=xmax-dx/4;
+        if(y<ymin)add(1,ymin-y,v.x1,v.x2,lo,hi);
+        if(y>ymax)add(3,y-ymax,v.x1,v.x2,lo,hi);
+      }
+    }
+    const inner=sides.map(rows=>rows.reduce((m,r)=>Math.min(m,r.margin),Infinity));
+    // Require actual continuous/fragmented straight-line evidence near the
+    // nearest observed margin; do not silently substitute a farther loop.
+    // Union of intervals prevents overlapping segments inflating coverage.
+    const coverage=sides.map((rows,i)=>{
+      const intervals=rows.filter(r=>r.margin-inner[i]<=0.02)
+        .map(r=>[r.start,r.end]).sort((a,b)=>a[0]-b[0]);
+      let sum=0,end=-Infinity;
+      for(const [a,b] of intervals){
+        if(b>end){sum+=b-Math.max(a,end);end=b;}
+      }
+      return sum/((i%2===0?dy:dx)/2);
+    });
+    if(!inner.every(Number.isFinite)||inner.some((v,i)=>v<=0||v>base.margins_mm[i])||
+       coverage.some(v=>v<0.25))return null;
+    return {...base,innerMargins:inner,innerCoverage:coverage};
+  }
+
+  function compareBrimGap(zero,small,large,disabled){
+    if([zero,small,large,disabled].some(v=>!v))return {matches:false};
+    const sameGeometry=[small,large,disabled].every(v=>v.first_z_mm===zero.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(zero.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(zero.upperGeometry));
+    const empty=disabled.brim_strokes===0&&disabled.brim_length_mm===0&&disabled.innerMargins===null;
+    const bounded=[zero,small,large].every(v=>v.brim_strokes>=4&&v.innerMargins?.length===4&&v.margins_mm?.length===4);
+    // Compare centreline displacement, not physical gap/adhesion; width remains fixed.
+    const shifts=bounded&&[[small,0.2],[large,0.6]].every(([v,d])=>
+      v.innerMargins.every((m,i)=>Math.abs(m-zero.innerMargins[i]-d)<=0.08&&
+        Math.abs(v.margins_mm[i]-zero.margins_mm[i]-d)<=0.08));
+    const summary=v=>({first_z_mm:v.first_z_mm,brim_strokes:v.brim_strokes,brim_length_mm:v.brim_length_mm,
+      inner_centerline_margins_mm:v.innerMargins,inner_central_band_coverage:v.innerCoverage,outer_centerline_margins_mm:v.margins_mm});
+    return {matches:!!(sameGeometry&&empty&&shifts),sameGeometry,empty,shifts:!!shifts,
+      zero:summary(zero),small:summary(small),large:summary(large),disabled:summary(disabled)};
+  }
+
+  function brimGapControls(){
+    const ring=(r,z,feature)=>[[-r,-r],[r,-r],[r,r],[-r,r]].map(([x,y],i,a)=>{
+      const [x2,y2]=a[(i+1)%4];return {feature,extrusion:true,sourceMotion:'G1',x1:x,y1:y,z1:z,x2,y2,z2:z,commandedPositiveEMm:1};
+    });
+    const make=(gap,disabled=false)=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:[
+      ...ring(10,.2,'outer wall'),...ring(10,.4,'outer wall'),...ring(8,.4,'sparse infill'),
+      ...(disabled?[]:[...ring(10.4+gap,.2,'brim'),...ring(15+gap,.2,'brim')])]}]});
+    const z=measureBrimGap(make(0)),a=measureBrimGap(make(.2)),b=measureBrimGap(make(.6)),off=measureBrimGap(make(.6,true));
+    const moved=make(.6);moved.layers[0].segments[4].x2+=.1;
+    const missing=make(.6);missing.layers[0].segments=missing.layers[0].segments.filter(v=>v.feature!=='brim'||v.y1!==v.y2);
+    const outerOnlyShift=make(.6);outerOnlyShift.layers[0].segments.splice(12,4,...ring(10.4,.2,'brim'));
+    // Split the innermost bottom stroke around the exact centreline.
+    const split=make(.6),stroke=split.layers[0].segments[12];
+    split.layers[0].segments.splice(12,1,{...stroke,x2:-.3},{...stroke,x1:.3});
+    // Replay the observed 3 um normal drift on the innermost bottom stroke.
+    const nearAxis=make(.6);
+    nearAxis.layers[0].segments[12].y1+=.003;
+    // An oblique near-wall crossing must not count as a parallel brim stroke.
+    const oblique=make(.6);
+    oblique.layers[0].segments.push({...stroke,x1:-5,x2:5,y1:-10.1,y2:-10.13});
+    // A tiny near-wall spur must not count as sufficient nearest-loop evidence.
+    const spur=make(.6);
+    spur.layers[0].segments.push({...stroke,x1:-.1,x2:.1,y1:-10.1,y2:-10.1});
+    return [compareBrimGap(z,a,b,off).matches,
+      compareBrimGap(z,a,measureBrimGap(split),off).matches,
+      compareBrimGap(z,a,measureBrimGap(nearAxis),off).matches,
+      compareBrimGap(z,a,measureBrimGap(oblique),off).matches,measureBrimGap(spur)===null,!compareBrimGap(z,z,b,off).matches,
+      !compareBrimGap(z,a,a,off).matches,!compareBrimGap(z,a,b,b).matches,
+      !compareBrimGap(z,a,measureBrimGap(moved),off).matches,measureBrimGap(missing)===null,
+      !compareBrimGap(z,a,measureBrimGap(outerOnlyShift),off).matches,
+      measureBrimGap({...make(.6),skippedArcs:1})===null];
+  }
+  for(const ok of brimGapControls())assert.equal(ok,true,'Outer brim gap auditor control');
+  const gapSlice=async(gap,type)=>{
+    const gcode=await sliceSolidOverlap('30%',{
+      brim_type:type,brim_width:'5',brim_object_gap:String(gap),skirt_loops:'0',infill_direction:'45',
+      enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0'
+    });
+    // Keep raw fixture G-code in CI diagnostics even if the assertion fails.
+    await writeFile(parityDir+'/outer-brim-gap-'+type+'-'+gap+'.gcode',gcode);
+    return measureBrimGap(parseGcodeToolpaths(gcode));
+  };
+  const rawGapCases=[];
+  for(const [gap,type] of [[0,'outer_only'],[.2,'outer_only'],[.6,'outer_only'],[.6,'no_brim']])
+    rawGapCases.push(await gapSlice(gap,type));
+  const gapReport={...compareBrimGap(...rawGapCases),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_OUTER_BRIM_GAP '+JSON.stringify(gapReport));
+  await writeFile(parityDir+'/outer-brim-gap.json',JSON.stringify(gapReport,null,2)+'\n');
+  assert.equal(gapReport.matches,true,'Explicit brim gap must displace inner and outer centreline margins without changing upper geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
