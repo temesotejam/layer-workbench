@@ -2041,6 +2041,89 @@ try {
     'Restricted brim flow must match direct API geometry and E/XY for all six selected roles');
 
 
+
+  // Raw CI-only first-layer flow witness. Split tagged deposition by actual Z,
+  // not layer array index; the native master switch must gate the multiplier
+  // and brim must remain exempt even when first-layer model flow changes.
+  function measureLayerFlow(parsed){
+    const brim=measureOuterBrim(parsed);
+    if(!brim||brim.brim_strokes<4)return null;
+    const first=Math.round(brim.first_z_mm*1000), roles={};
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.extrusion!==true||!['brim','outer wall','inner wall','sparse infill','top surface','bottom surface'].includes(s.feature))continue;
+      const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2], e=s.commandedPositiveEMm;
+      if(s.sourceMotion!=='G1'||![...xyz,e].every(Number.isFinite)||e<=0||Math.abs(s.z2-s.z1)>0.0005)return null;
+      const z=Math.round(s.z2*1000),len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(z<first||len<=0||(s.feature==='brim'&&z!==first))return null;
+      const key=(z===first?'first:':'upper:')+s.feature;
+      const v=roles[key]??={xy_mm:0,e_mm:0,geometry:[]};
+      v.xy_mm+=len;v.e_mm+=e;
+      v.geometry.push([xyz.slice(0,3),xyz.slice(3)].map(p=>p.map(n=>Math.round(n*1000)).join(',')).sort().join('/'));
+    }
+    const required=['first:brim','first:outer wall','first:inner wall','upper:outer wall','upper:inner wall','upper:sparse infill','upper:top surface'];
+    if(required.some(k=>!roles[k]||roles[k].geometry.length<4))return null;
+    for(const v of Object.values(roles)){
+      if(!Number.isFinite(v.xy_mm)||!Number.isFinite(v.e_mm)||v.xy_mm<=0||v.e_mm<=0)return null;
+      v.geometry.sort();
+    }
+    return {first,roles};
+  }
+  function compareLayerFlow(base,actual,firstMultiplier){
+    if(!base||!actual||base.first!==actual.first||!Number.isFinite(firstMultiplier)||firstMultiplier<=0)return {matches:false};
+    const keys=Object.keys(base.roles).sort();
+    if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual.roles).sort()))return {matches:false};
+    const reports={};
+    for(const k of keys){
+      const a=base.roles[k],b=actual.roles[k];
+      const expected=k.startsWith('first:')&&k!=='first:brim'?firstMultiplier:1;
+      const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
+      const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
+      reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
+        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=0.015};
+    }
+    return {matches:Object.values(reports).every(v=>v.matches),reports};
+  }
+  {
+    const ring=(feature,z,scale=1)=>Array.from({length:4},(_,i)=>({
+      extrusion:true,feature,sourceMotion:'G1',x1:0,y1:i,z1:z,x2:10,y2:i,z2:z,commandedPositiveEMm:scale}));
+    const make=(first=1,brim=1)=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:[
+      ...ring('brim',.2,brim),...ring('outer wall',.2,first),...ring('inner wall',.2,first),...ring('bottom surface',.2,first),
+      ...ring('outer wall',.4),...ring('inner wall',.4),...ring('sparse infill',.4),...ring('top surface',.4)]}]});
+    const base=measureLayerFlow(make()),low=measureLayerFlow(make(.8));
+    assert.ok(compareLayerFlow(base,low,.8).matches);
+    assert.ok(!compareLayerFlow(base,base,.8).matches);
+    assert.ok(!compareLayerFlow(base,measureLayerFlow(make(.8,.8)),.8).matches);
+    const upper=make(.8);upper.layers[0].segments.at(-1).commandedPositiveEMm*=2;
+    assert.ok(!compareLayerFlow(base,measureLayerFlow(upper),.8).matches);
+    const moved=make(.8);moved.layers[0].segments[4].x2+=.1;
+    assert.ok(!compareLayerFlow(base,measureLayerFlow(moved),.8).matches);
+    const missing=make(.8);missing.layers[0].segments=missing.layers[0].segments.filter(s=>s.feature!=='inner wall');
+    assert.equal(measureLayerFlow(missing),null);
+    assert.ok(!compareLayerFlow(base,null,.8).matches);
+    assert.equal(measureLayerFlow({...make(),skippedArcs:1}),null);
+  }
+  const firstLayerCases=[[true,1],[false,1.2],[true,.8],[true,1.2]];
+  const firstLayerResults=[];
+  for(const [enabled,factor] of firstLayerCases){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',filament_flow_ratio:['1'],
+      top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',overhang_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
+    await writeFile(parityDir+'/first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
+    firstLayerResults.push(measureLayerFlow(parseGcodeToolpaths(gcode)));
+  }
+  const firstLayerFlowReport={cases:firstLayerCases.map(([enabled,factor],i)=>({enabled,factor,
+    ...compareLayerFlow(firstLayerResults[0],firstLayerResults[i],enabled?factor:1)})),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_FIRST_LAYER_FLOW '+JSON.stringify(firstLayerFlowReport));
+  await writeFile(parityDir+'/first-layer-flow.json',JSON.stringify(firstLayerFlowReport,null,2)+'\n');
+  assert.ok(firstLayerFlowReport.cases.every(v=>v.matches),
+    'First-layer flow must respect master switch, preserve geometry, and exempt brim and upper selected deposition');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
