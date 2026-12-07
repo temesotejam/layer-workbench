@@ -811,7 +811,7 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
@@ -850,7 +850,7 @@ try {
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),overlap,directions,printFlowFilament,brimFixtureType});
+  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType});
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -1685,16 +1685,43 @@ try {
     await writeFile(parityDir+'/auto-brim-'+label+'-'+type+'-'+width+'.gcode',gcode);
     return measureOuterBrim(parseGcodeToolpaths(gcode),{requireSparse:false});
   };
-  const autoBrimReports=[];
+  const autoBrimReports=[],restrictedBrimTypeCases=[];
   for(const [fixture,label,requirePositive] of [[cube,'cube-20mm',false],[autoBrimColumn,'column-4x4x20mm',true]]){
     const zero=await autoBrimSlice(fixture,label,0,'auto_brim');
     const wide=await autoBrimSlice(fixture,label,5,'auto_brim');
     const disabled=await autoBrimSlice(fixture,label,5,'no_brim');
     autoBrimReports.push({fixture:label,requirePositive,...compareAutoBrim(zero,wide,disabled,requirePositive)});
+    for(const [width,type,raw] of [[0,"auto_brim",zero],[5,"auto_brim",wide],[5,"no_brim",disabled]]){
+      // No private brim-type injection: validate actual adapter forwarding.
+      const actual=measureOuterBrim(parseGcodeToolpaths(await sliceRestrictedSolidOverlap("30%",{
+        brim_type:type,brim_width:String(width),brim_object_gap:"0.2",skirt_loops:"0",enable_support:"0"
+      },null,null,fixture)),{requireSparse:false});
+      const matches=!!(raw&&actual&&raw.first_z_mm===actual.first_z_mm&&
+        JSON.stringify(raw.wall_bounds)===JSON.stringify(actual.wall_bounds)&&
+        JSON.stringify(raw.upperGeometry)===JSON.stringify(actual.upperGeometry)&&
+        JSON.stringify(raw.brimGeometry)===JSON.stringify(actual.brimGeometry)&&
+        Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001);
+      restrictedBrimTypeCases.push({fixture:label,width,type,brim_strokes:actual?.brim_strokes??null,matches});
+    }
   }
   console.log('WASM_AUTO_BRIM_WIDTH_INDEPENDENCE '+JSON.stringify(autoBrimReports));
   await writeFile(parityDir+'/auto-brim-width-independence.json',JSON.stringify({cases:autoBrimReports,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(autoBrimReports.every(v=>v.matches),'Auto brim must be independent of manual width, preserve model geometry, and produce a positive outer brim on the narrow column');
+
+  // Explicit outer-only control also uses the real adapter, not private injection.
+  const explicitOuter=measureOuterBrim(parseGcodeToolpaths(await sliceRestrictedSolidOverlap("30%",{
+    brim_type:"outer_only",brim_width:"5",brim_object_gap:"0.2",skirt_loops:"0",enable_support:"0"
+  })));
+  const rawOuter=await brimWidthSlice(5,"outer_only");
+  restrictedBrimTypeCases.push({fixture:"cube-20mm",width:5,type:"outer_only",brim_strokes:explicitOuter?.brim_strokes??null,
+    matches:!!(explicitOuter&&rawOuter&&explicitOuter.first_z_mm===rawOuter.first_z_mm&&
+      JSON.stringify(explicitOuter.wall_bounds)===JSON.stringify(rawOuter.wall_bounds)&&
+      JSON.stringify(explicitOuter.upperGeometry)===JSON.stringify(rawOuter.upperGeometry)&&
+      JSON.stringify(explicitOuter.brimGeometry)===JSON.stringify(rawOuter.brimGeometry)&&
+      Math.abs(explicitOuter.brim_length_mm-rawOuter.brim_length_mm)<=0.001)});
+  console.log("WASM_RESTRICTED_BRIM_TYPE "+JSON.stringify(restrictedBrimTypeCases));
+  await writeFile(parityDir+"/restricted-brim-type.json",JSON.stringify({cases:restrictedBrimTypeCases,native_desktop_parity:false,printer_ready:false},null,2)+"\n");
+  assert.ok(restrictedBrimTypeCases.length===7&&restrictedBrimTypeCases.every(v=>v.matches),"Restricted brim modes must match direct API geometry");
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
