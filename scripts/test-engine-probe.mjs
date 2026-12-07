@@ -858,7 +858,7 @@ try {
       ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       // Still-private unity controls only for unsupported roles; admitted roles must pass through the adapter.
-      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
+      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -2135,7 +2135,7 @@ try {
   for(const [i,[enabled,factor]] of firstLayerCases.entries()){
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
-      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',
       skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
     restrictedFirstLayerCases.push({enabled,factor,...compareLayerFlow(firstLayerResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
@@ -2205,7 +2205,7 @@ try {
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
       outer_wall_flow_ratio:String(c.outer),inner_wall_flow_ratio:String(c.inner),sparse_infill_flow_ratio:String(c.sparse),
-      skirt_loops:'0',enable_support:'0'},1);
+      internal_solid_infill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-role-flow-'+i+'.gcode',gcode);
     restrictedRoleFlowCases.push({...c,...compareLayerFlow(roleFlowResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
   }
@@ -2281,6 +2281,25 @@ try {
   await writeFile(parityDir+'/internal-solid-flow.json',JSON.stringify(internalSolidFlowReport,null,2)+'\n');
   assert.ok(internalSolidFlowReport.cases.every(v=>v.matches),
     'Internal solid flow must have a positive tagged witness, obey the gate, preserve geometry and isolate other roles');
+
+  // The admitted internal-solid factor must now pass the same restricted
+  // native-json boundary as the other admitted role multipliers.
+  const restrictedInternalSolidFlowCases=[];
+  for(const [i,c] of internalSolidCases.entries()){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',minimum_sparse_infill_area:'10000',
+      set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:String(c.solid),skirt_loops:'0',enable_support:'0'},1);
+    await writeFile(parityDir+'/restricted-internal-solid-flow-'+i+'.gcode',gcode);
+    restrictedInternalSolidFlowCases.push({...c,...compareLayerFlow(internalSolidResults[i],
+      measureLayerFlow(parseGcodeToolpaths(gcode),internalSolidMeasureOptions),1,1e-5)});
+  }
+  console.log('WASM_RESTRICTED_INTERNAL_SOLID_FLOW '+JSON.stringify(restrictedInternalSolidFlowCases));
+  await writeFile(parityDir+'/restricted-internal-solid-flow.json',JSON.stringify({
+    cases:restrictedInternalSolidFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedInternalSolidFlowCases.length===5&&restrictedInternalSolidFlowCases.every(v=>v.matches),
+    'Restricted internal solid flow must match direct API geometry and E/XY for all five cases');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
