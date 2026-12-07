@@ -1913,7 +1913,7 @@ console.log("PASS: brim flow inheritance, explicit neutral override and rejectio
 }
 console.log("PASS: first-layer flow inheritance and explicit disabled/neutral override");
 
-for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio"]){
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio","internal_solid_infill_flow_ratio"]){
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.8",set_other_flow_ratios:"1"}:p);
   assert.equal(resolve(parent,selection).process.settings[key],"0.8");
   const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"1",set_other_flow_ratios:"0"}:p);
