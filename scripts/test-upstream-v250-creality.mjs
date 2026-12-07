@@ -591,3 +591,16 @@ assert.equal(combined.process.settings.sparse_infill_rotate_template,undefined);
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 object flow scalar explicitly forwarded");
+
+{
+  const key="brim_width";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["5","5","5"]);
+  assert.equal(process.settings[key],"5");
+  assert.equal(combined.process.settings[key],"5");
+  assert.ok(!process.unsupported.includes(key));
+  for(const k of ["brim_type","brim_object_gap"]){
+    assert.equal(process.settings[k],undefined);
+    assert.ok(process.unsupported.includes(k));
+  }
+}
+console.log("PASS: pinned CR-10 brim width explicitly forwarded; auto type/gap remain unsupported");
