@@ -1508,6 +1508,80 @@ try {
   await writeFile(parityDir+'/restricted-brim-width.json',JSON.stringify({cases:restrictedBrimCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedBrimCases.length===4&&restrictedBrimCases.every(v=>v.matches),'Restricted brim width must match raw brim and upper geometry');
 
+
+  // CI-only gap witness, fixed explicit outer brim width 5 mm.
+  function measureBrimGap(parsed){
+    const base=measureOuterBrim(parsed);
+    if(!base)return null;
+    const [xmin,ymin,xmax,ymax]=base.wall_bounds;
+    const cx=(xmin+xmax)/2,cy=(ymin+ymax)/2;
+    const inner=[Infinity,Infinity,Infinity,Infinity];
+    // Straight perimeter strokes crossing the cube's centreline; exclude rounded corners.
+    for(const layer of parsed.layers)for(const v of layer.segments){
+      if(v.feature!=='brim'||v.extrusion!==true)continue;
+      if(Math.abs(v.x2-v.x1)<=0.001&&Math.min(v.y1,v.y2)<=cy&&Math.max(v.y1,v.y2)>=cy){
+        const x=(v.x1+v.x2)/2;
+        if(x<xmin)inner[0]=Math.min(inner[0],xmin-x);
+        if(x>xmax)inner[2]=Math.min(inner[2],x-xmax);
+      }
+      if(Math.abs(v.y2-v.y1)<=0.001&&Math.min(v.x1,v.x2)<=cx&&Math.max(v.x1,v.x2)>=cx){
+        const y=(v.y1+v.y2)/2;
+        if(y<ymin)inner[1]=Math.min(inner[1],ymin-y);
+        if(y>ymax)inner[3]=Math.min(inner[3],y-ymax);
+      }
+    }
+    if(base.brim_strokes===0)return {...base,innerMargins:null};
+    if(!inner.every(Number.isFinite)||inner.some((v,i)=>v<=0||v>base.margins_mm[i]))return null;
+    return {...base,innerMargins:inner};
+  }
+
+  function compareBrimGap(zero,small,large,disabled){
+    if([zero,small,large,disabled].some(v=>!v))return {matches:false};
+    const sameGeometry=[small,large,disabled].every(v=>v.first_z_mm===zero.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(zero.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(zero.upperGeometry));
+    const empty=disabled.brim_strokes===0&&disabled.brim_length_mm===0&&disabled.innerMargins===null;
+    const bounded=[zero,small,large].every(v=>v.brim_strokes>=4&&v.innerMargins?.length===4&&v.margins_mm?.length===4);
+    // Compare centreline displacement, not physical gap/adhesion; width remains fixed.
+    const shifts=bounded&&[[small,0.2],[large,0.6]].every(([v,d])=>
+      v.innerMargins.every((m,i)=>Math.abs(m-zero.innerMargins[i]-d)<=0.08&&
+        Math.abs(v.margins_mm[i]-zero.margins_mm[i]-d)<=0.08));
+    const summary=v=>({first_z_mm:v.first_z_mm,brim_strokes:v.brim_strokes,brim_length_mm:v.brim_length_mm,
+      inner_centerline_margins_mm:v.innerMargins,outer_centerline_margins_mm:v.margins_mm});
+    return {matches:!!(sameGeometry&&empty&&shifts),sameGeometry,empty,shifts:!!shifts,
+      zero:summary(zero),small:summary(small),large:summary(large),disabled:summary(disabled)};
+  }
+
+  function brimGapControls(){
+    const ring=(r,z,feature)=>[[-r,-r],[r,-r],[r,r],[-r,r]].map(([x,y],i,a)=>{
+      const [x2,y2]=a[(i+1)%4];return {feature,extrusion:true,sourceMotion:'G1',x1:x,y1:y,z1:z,x2,y2,z2:z,commandedPositiveEMm:1};
+    });
+    const make=(gap,disabled=false)=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:[
+      ...ring(10,.2,'outer wall'),...ring(10,.4,'outer wall'),...ring(8,.4,'sparse infill'),
+      ...(disabled?[]:[...ring(10.4+gap,.2,'brim'),...ring(15+gap,.2,'brim')])]}]});
+    const z=measureBrimGap(make(0)),a=measureBrimGap(make(.2)),b=measureBrimGap(make(.6)),off=measureBrimGap(make(.6,true));
+    const moved=make(.6);moved.layers[0].segments[4].x2+=.1;
+    const missing=make(.6);missing.layers[0].segments=missing.layers[0].segments.filter(v=>v.feature!=='brim'||v.y1!==v.y2);
+    const outerOnlyShift=make(.6);outerOnlyShift.layers[0].segments.splice(12,4,...ring(10.4,.2,'brim'));
+    return [compareBrimGap(z,a,b,off).matches,!compareBrimGap(z,z,b,off).matches,
+      !compareBrimGap(z,a,a,off).matches,!compareBrimGap(z,a,b,b).matches,
+      !compareBrimGap(z,a,measureBrimGap(moved),off).matches,measureBrimGap(missing)===null,
+      !compareBrimGap(z,a,measureBrimGap(outerOnlyShift),off).matches,
+      measureBrimGap({...make(.6),skippedArcs:1})===null];
+  }
+  for(const ok of brimGapControls())assert.equal(ok,true,'Outer brim gap auditor control');
+  const gapSlice=async(gap,type)=>measureBrimGap(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    brim_type:type,brim_width:'5',brim_object_gap:String(gap),skirt_loops:'0',infill_direction:'45',
+    enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0'
+  })));
+  const rawGapCases=[];
+  for(const [gap,type] of [[0,'outer_only'],[.2,'outer_only'],[.6,'outer_only'],[.6,'no_brim']])
+    rawGapCases.push(await gapSlice(gap,type));
+  const gapReport={...compareBrimGap(...rawGapCases),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_OUTER_BRIM_GAP '+JSON.stringify(gapReport));
+  await writeFile(parityDir+'/outer-brim-gap.json',JSON.stringify(gapReport,null,2)+'\n');
+  assert.equal(gapReport.matches,true,'Explicit brim gap must displace inner and outer centreline margins without changing upper geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
