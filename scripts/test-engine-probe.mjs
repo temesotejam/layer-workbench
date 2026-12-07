@@ -1835,6 +1835,67 @@ try {
   assert.ok(restrictedRingReport.matches&&restrictedRingReport.cases.every(v=>v.matches),
     'Restricted ring brim modes must match direct API geometry and regions');
 
+  // CI-only mouse-ear witness: distinguish localized sharp-corner pads from
+  // a full outer brim. The 20 mm cube separates the 6 mm corner neighborhoods.
+  function measureMouseEarBrim(parsed){
+    const base=measureOuterBrim(parsed);
+    if(!base)return null;
+    const [xmin,ymin,xmax,ymax]=base.wall_bounds;
+    if(xmax-xmin<19||xmax-xmin>21||ymax-ymin<19||ymax-ymin>21)return null;
+    const corners=[[xmin,ymin],[xmax,ymin],[xmax,ymax],[xmin,ymax]];
+    const counts=[0,0,0,0];let away=0;
+    for(const layer of parsed.layers)for(const v of layer.segments){
+      if(v.extrusion!==true||v.feature!=='brim')continue;
+      const i=corners.findIndex(([x,y])=>
+        Math.hypot(v.x1-x,v.y1-y)<=6&&Math.hypot(v.x2-x,v.y2-y)<=6);
+      if(i<0)away++;else counts[i]++;
+    }
+    return {...base,counts,away};
+  }
+  function mouseEarMatches(cases){
+    if(cases.length!==4||cases.some(v=>!v))return false;
+    const [off,outer,zero,ears]=cases;
+    const same=cases.every(v=>v.first_z_mm===off.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(off.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(off.upperGeometry)&&
+      v.counts.reduce((a,b)=>a+b,0)+v.away===v.brim_strokes);
+    return same&&off.brim_strokes===0&&zero.brim_strokes===0&&
+      outer.away>0&&outer.brim_length_mm>ears.brim_length_mm&&
+      ears.brim_length_mm>0&&ears.away===0&&ears.counts.every(n=>n>0);
+  }
+  {
+    const base={first_z_mm:.2,wall_bounds:[0,0,20,20],upperGeometry:['wall'],
+      brim_strokes:0,brim_length_mm:0,counts:[0,0,0,0],away:0};
+    const ears={...base,brim_strokes:8,brim_length_mm:24,counts:[2,2,2,2]};
+    const outer={...ears,brim_strokes:12,brim_length_mm:80,away:4};
+    assert.ok(mouseEarMatches([base,outer,base,ears]));
+    assert.ok(!mouseEarMatches([base,outer,base,base]));
+    assert.ok(!mouseEarMatches([base,outer,ears,ears]));
+    assert.ok(!mouseEarMatches([base,outer,base,outer]));
+    assert.ok(!mouseEarMatches([base,outer,base,{...ears,counts:[2,2,4,0]}]));
+    assert.ok(!mouseEarMatches([base,outer,base,{...ears,upperGeometry:['changed']}]));
+    assert.ok(!mouseEarMatches([base,outer,base,{...ears,counts:[2,2,2,3]}]));
+    assert.ok(!mouseEarMatches([base,outer,null,ears]));
+  }
+  const mouseEarCases=[['no_brim',125],['outer_only',125],['brim_ears',0],['brim_ears',125]];
+  const mouseEarResults=[];
+  for(const [type,angle] of mouseEarCases){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:type,brim_width:'5',
+      brim_object_gap:'0.2',brim_ears_max_angle:String(angle),brim_ears_detection_length:'1',
+      brim_ears_outer_only:'1',skirt_loops:'0',enable_support:'0',infill_direction:'45',
+      ironing_type:'no ironing',align_infill_direction_to_model:'0'});
+    await writeFile(parityDir+'/mouse-ear-'+type+'-'+angle+'.gcode',gcode);
+    mouseEarResults.push(measureMouseEarBrim(parseGcodeToolpaths(gcode)));
+  }
+  const mouseEarReport={matches:mouseEarMatches(mouseEarResults),cases:mouseEarCases.map(([type,angle],i)=>{
+    const v=mouseEarResults[i];return {type,angle,counts:v?.counts??null,away:v?.away??null,
+      brim_strokes:v?.brim_strokes??null,brim_length_mm:v?.brim_length_mm??null,
+      first_z_mm:v?.first_z_mm??null,wall_bounds:v?.wall_bounds??null};
+  }),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_MOUSE_EAR_BRIM '+JSON.stringify(mouseEarReport));
+  await writeFile(parityDir+'/mouse-ear-brim.json',JSON.stringify(mouseEarReport,null,2)+'\n');
+  assert.equal(mouseEarReport.matches,true,'Mouse ears must be localized to all four cube corners, vanish at zero angle, and preserve selected upper geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
