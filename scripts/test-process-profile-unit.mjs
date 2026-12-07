@@ -655,3 +655,17 @@ console.log("PASS: bounded absolute mouse-ear angle, explicit zero and absence")
   assert.deepEqual(parseTestProcessOverrides({[key]:0.8,print_flow_ratio:1.05}),{[key]:"0.8",print_flow_ratio:"1.05"});
 }
 console.log("PASS: bounded scalar brim flow, independent object flow and absence");
+
+{
+  const key="first_layer_flow_ratio", gate="set_other_flow_ratios";
+  for(const [input,expected] of [[0.8,"0.8"],[1,"1"],["1.125","1.125"],["1.2000","1.2"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [0,0.799,1.201,1.1234,"80%",["1"],null,true,NaN,Infinity,"1e0",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  for(const token of ["0","1"])assert.deepEqual(parseTestProcessOverrides({[gate]:token,[key]:1.2}),{[gate]:token,[key]:"1.2"});
+  for(const bad of [0,1,true,false,"true","false","2",["0"],null,""])
+    assert.throws(()=>parseTestProcessOverrides({[gate]:bad}),/Unsupported/);
+  assert.equal(parseTestProcessOverrides({[key]:0.8})[gate],undefined);
+  assert.equal(parseTestProcessOverrides({[gate]:"0"})[key],undefined);
+}
+console.log("PASS: bounded first-layer ratio and independent exact master switch");

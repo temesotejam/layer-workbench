@@ -116,6 +116,8 @@ const LIMITS = {
   print_flow_ratio: [0.95,1.05],
   // Native coFloat brim multiplier; only the real-witness interval.
   brim_flow_ratio: [0.8,1.2],
+  // Native first-layer scalar, restricted to isolated real-witness interval.
+  first_layer_flow_ratio: [0.8,1.2],
   // Native nullable coFloats nozzle vector; only one explicit positive slot.
   // Official CR-10 serializes that slot as a numeric string.
   top_solid_infill_flow_ratio: [0.1,2],
@@ -235,6 +237,8 @@ const ENUMS = Object.freeze({
   // Never infer "1" from a manufacturer profile or deploy this test path on Pages.
   enable_support: new Set(["0","1"]),
   role_based_wipe_speed: new Set(["0","1"]),
+  // Exact native master switch; never infer from presence of a multiplier.
+  set_other_flow_ratios: new Set(["0","1"]),
   // Pinned coBool: skip retraction for eligible internal infill travel only.
   reduce_infill_retraction: new Set(["0","1"]),
   // Pinned coBool controls: narrow solid infill and distinct external/internal bridge flow.
@@ -305,10 +309,10 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n);
       continue;
     }
-    if (key === "brim_flow_ratio") {
+    if (key === "brim_flow_ratio" || key === "first_layer_flow_ratio") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
-        throw new Error("Invalid brim flow ratio (expected scalar 0.8..1.2, at most three decimal places)");
+        throw new Error("Invalid " + key + " (expected scalar 0.8..1.2, at most three decimal places)");
       clean[key]=String(n);
       continue;
     }

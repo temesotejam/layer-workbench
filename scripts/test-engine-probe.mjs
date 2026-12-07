@@ -857,6 +857,8 @@ try {
       // Only the two still-unsupported mouse-ear fixture controls are injected.
       ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
+      // Still-private unity controls for the first-layer witness; never inject the new gate or factor.
+      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',overhang_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -2068,7 +2070,7 @@ try {
     }
     return {first,roles};
   }
-  function compareLayerFlow(base,actual,firstMultiplier){
+  function compareLayerFlow(base,actual,firstMultiplier,tolerance=0.015){
     if(!base||!actual||base.first!==actual.first||!Number.isFinite(firstMultiplier)||firstMultiplier<=0)return {matches:false};
     const keys=Object.keys(base.roles).sort();
     if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual.roles).sort()))return {matches:false};
@@ -2079,7 +2081,7 @@ try {
       const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
       const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
       reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
-        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=0.015};
+        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=tolerance};
     }
     return {matches:Object.values(reports).every(v=>v.matches),reports};
   }
@@ -2092,6 +2094,8 @@ try {
     const base=measureLayerFlow(make()),low=measureLayerFlow(make(.8));
     assert.ok(compareLayerFlow(base,low,.8).matches);
     assert.ok(!compareLayerFlow(base,base,.8).matches);
+    assert.ok(compareLayerFlow(low,low,1,1e-5).matches);
+    assert.ok(!compareLayerFlow(low,base,1,1e-5).matches);
     assert.ok(!compareLayerFlow(base,measureLayerFlow(make(.8,.8)),.8).matches);
     const upper=make(.8);upper.layers[0].segments.at(-1).commandedPositiveEMm*=2;
     assert.ok(!compareLayerFlow(base,measureLayerFlow(upper),.8).matches);
@@ -2123,6 +2127,19 @@ try {
   await writeFile(parityDir+'/first-layer-flow.json',JSON.stringify(firstLayerFlowReport,null,2)+'\n');
   assert.ok(firstLayerFlowReport.cases.every(v=>v.matches),
     'First-layer flow must respect master switch, preserve geometry, and exempt brim and upper selected deposition');
+
+  const restrictedFirstLayerCases=[];
+  for(const [i,[enabled,factor]] of firstLayerCases.entries()){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
+      skirt_loops:'0',enable_support:'0'},1);
+    await writeFile(parityDir+'/restricted-first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
+    restrictedFirstLayerCases.push({enabled,factor,...compareLayerFlow(firstLayerResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
+  }
+  console.log('WASM_RESTRICTED_FIRST_LAYER_FLOW '+JSON.stringify(restrictedFirstLayerCases));
+  await writeFile(parityDir+'/restricted-first-layer-flow.json',JSON.stringify({cases:restrictedFirstLayerCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedFirstLayerCases.length===4&&restrictedFirstLayerCases.every(v=>v.matches),
+    'Restricted first-layer flow must match direct API geometry and E/XY for all selected layer/role groups');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
