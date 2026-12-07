@@ -114,6 +114,8 @@ const LIMITS = {
   bottom_solid_infill_flow_ratio: [0.1,2],
   // Pinned coFloat object multiplier; upstream recommended interval, localhost only.
   print_flow_ratio: [0.95,1.05],
+  // Native coFloat brim multiplier; only the real-witness interval.
+  brim_flow_ratio: [0.8,1.2],
   // Native nullable coFloats nozzle vector; only one explicit positive slot.
   // Official CR-10 serializes that slot as a numeric string.
   top_solid_infill_flow_ratio: [0.1,2],
@@ -300,6 +302,13 @@ export function parseTestProcessOverrides(input) {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
         throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " mm, at most three decimal places)");
+      clean[key]=String(n);
+      continue;
+    }
+    if (key === "brim_flow_ratio") {
+      const token=String(raw).trim(), n=Number(token);
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
+        throw new Error("Invalid brim flow ratio (expected scalar 0.8..1.2, at most three decimal places)");
       clean[key]=String(n);
       continue;
     }

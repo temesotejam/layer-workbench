@@ -2012,6 +2012,35 @@ try {
   assert.ok(brimFlowReport.cases.every(v=>v.matches),
     'Brim flow must scale tagged positive E/XY without changing brim geometry or non-brim control deposition');
 
+  // Compare raw and actual adapter slices at the same factor, with a tighter E/XY gate.
+  function exactBrimFlowComparison(raw,forwarded){
+    const report=compareBrimFlow(raw,forwarded,1);
+    return {...report,matches:report.matches&&Math.abs(report.ratio-1)<=1e-5&&
+      Object.values(report.controls.reports).every(v=>Math.abs(v.ratio-1)<=1e-5)};
+  }
+  {
+    const roles=Object.fromEntries(['outer wall','inner wall','sparse infill','top surface','bottom surface']
+      .map(k=>[k,{geometry:['a','b','c','d'],xy_mm:40,e_mm:4}]));
+    const base={brim:{first_z_mm:.2,brim_strokes:4,brim_length_mm:40,brimGeometry:['a','b','c','d']},controls:roles,e:4};
+    assert.ok(exactBrimFlowComparison(base,base).matches);
+    assert.ok(!exactBrimFlowComparison(base,{...base,e:4.001}).matches);
+    assert.ok(!exactBrimFlowComparison(base,{...base,controls:{...roles,'outer wall':{...roles['outer wall'],e_mm:4.001}}}).matches);
+    assert.ok(!exactBrimFlowComparison(base,null).matches);
+  }
+  const restrictedBrimFlowCases=[];
+  for(const [i,factor] of [1,.8,1.2].entries()){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',
+      brim_object_gap:'0.2',brim_flow_ratio:String(factor),print_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
+    await writeFile(parityDir+'/restricted-brim-flow-'+factor+'.gcode',gcode);
+    const actual=measureBrimFlow(parseGcodeToolpaths(gcode));
+    restrictedBrimFlowCases.push({factor,...exactBrimFlowComparison(brimFlowCases[i],actual)});
+  }
+  console.log('WASM_RESTRICTED_BRIM_FLOW_RATIO '+JSON.stringify(restrictedBrimFlowCases));
+  await writeFile(parityDir+'/restricted-brim-flow-ratio.json',JSON.stringify({cases:restrictedBrimFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedBrimFlowCases.length===3&&restrictedBrimFlowCases.every(v=>v.matches),
+    'Restricted brim flow must match direct API geometry and E/XY for all six selected roles');
+
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',

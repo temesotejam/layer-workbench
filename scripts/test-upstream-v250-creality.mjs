@@ -620,3 +620,13 @@ console.log("PASS: pinned CR-10 brim gap explicitly forwarded");
   else {assert.equal(process.settings[key],String(Number(source)));assert.equal(combined.process.settings[key],String(Number(source)));assert.ok(!process.unsupported.includes(key));}
 }
 console.log("PASS: pinned CR-10 mouse-ear angle presence/absence retained");
+
+{
+  const key="brim_flow_ratio";
+  const source=process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]).filter(v=>v!==undefined).at(-1);
+  // The pinned selected chain omits this key. Do not synthesize the native default.
+  assert.equal(source,undefined);
+  assert.equal(process.settings[key],undefined);
+  assert.equal(combined.process.settings[key],undefined);
+}
+console.log("PASS: pinned CR-10 brim flow absence retained");

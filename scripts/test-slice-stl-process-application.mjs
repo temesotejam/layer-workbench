@@ -1277,3 +1277,21 @@ console.log("PASS: restricted native-json brim type and manual precedence");
   }
 }
 console.log("PASS: mouse-ear angle native-json precedence");
+
+{
+  const key="brim_flow_ratio";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.8",brim_type:"outer_only",print_flow_ratio:"1.05"}}};
+  for(const [override,expected] of [[null,"0.8"],[{[key]:1},"1"],[{[key]:1.2},"1.2"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.print_flow_ratio,"1.05");assert.equal(applied.value.brim_type,"outer_only");
+  }
+  for(const bad of [0,0.799,1.201,"80%",["1"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.some(c=>c.name==="applyProfile"),false);
+  }
+}
+console.log("PASS: brim flow native-json precedence and independent object factor");
