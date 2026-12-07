@@ -822,6 +822,8 @@ try {
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
       ...(brimFixtureType!==null?{brim_type:brimFixtureType,...(Object.hasOwn(directions??{},'brim_object_gap')?{}:{brim_object_gap:'0.2'})}:{}),
+      // Only the two still-unsupported mouse-ear fixture controls are injected.
+      ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
@@ -1895,6 +1897,36 @@ try {
   console.log('WASM_MOUSE_EAR_BRIM '+JSON.stringify(mouseEarReport));
   await writeFile(parityDir+'/mouse-ear-brim.json',JSON.stringify(mouseEarReport,null,2)+'\n');
   assert.equal(mouseEarReport.matches,true,'Mouse ears must be localized to all four cube corners, vanish at zero angle, and preserve selected upper geometry');
+  // Actual restricted native-json comparison: type and angle must be forwarded, not injected.
+  function sameMouseEar(raw,actual){
+    if(!raw||!actual||raw.first_z_mm!==actual.first_z_mm||raw.brim_strokes!==actual.brim_strokes||
+       raw.away!==actual.away||!Number.isFinite(raw.brim_length_mm)||!Number.isFinite(actual.brim_length_mm))return false;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    return same(raw.wall_bounds,actual.wall_bounds)&&same(raw.upperGeometry,actual.upperGeometry)&&
+      same(raw.brimGeometry,actual.brimGeometry)&&same(raw.counts,actual.counts)&&
+      Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001;
+  }
+  assert.ok(sameMouseEar(mouseEarResults[3],mouseEarResults[3]));
+  assert.ok(!sameMouseEar(mouseEarResults[3],mouseEarResults[2]));
+  assert.ok(!sameMouseEar(mouseEarResults[3],{...mouseEarResults[3],brimGeometry:['changed']}));
+  assert.ok(!sameMouseEar(mouseEarResults[3],{...mouseEarResults[3],upperGeometry:['changed']}));
+  assert.ok(!sameMouseEar(mouseEarResults[3],null));
+  const restrictedMouseEarResults=[];
+  for(const [type,angle] of mouseEarCases){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:type,brim_width:'5',
+      brim_object_gap:'0.2',brim_ears_max_angle:String(angle),skirt_loops:'0',enable_support:'0'});
+    await writeFile(parityDir+'/restricted-mouse-ear-'+type+'-'+angle+'.gcode',gcode);
+    restrictedMouseEarResults.push(measureMouseEarBrim(parseGcodeToolpaths(gcode)));
+  }
+  const restrictedMouseEarReport={matches:mouseEarMatches(restrictedMouseEarResults),cases:mouseEarCases.map(([type,angle],i)=>{
+    const v=restrictedMouseEarResults[i];return {type,angle,counts:v?.counts??null,away:v?.away??null,
+      brim_length_mm:v?.brim_length_mm??null,matches:sameMouseEar(mouseEarResults[i],v)};
+  }),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_MOUSE_EAR_BRIM '+JSON.stringify(restrictedMouseEarReport));
+  await writeFile(parityDir+'/restricted-mouse-ear-brim.json',JSON.stringify(restrictedMouseEarReport,null,2)+'\n');
+  assert.ok(restrictedMouseEarReport.matches&&restrictedMouseEarReport.cases.every(v=>v.matches),
+    'Restricted mouse-ear type and angle must match raw WASM geometry');
+
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

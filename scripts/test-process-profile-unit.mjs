@@ -627,10 +627,20 @@ console.log("PASS: bounded absolute brim width, no default or implicit type/gap"
 console.log("PASS: bounded absolute brim-object gap independent of width");
 
 {
-  for(const mode of ["auto_brim","outer_only","inner_only","outer_and_inner","no_brim"])
+  for(const mode of ["auto_brim","outer_only","inner_only","outer_and_inner","no_brim","brim_ears"])
     assert.deepEqual(parseTestProcessOverrides({brim_type:mode}),{brim_type:mode});
-  for(const bad of ["painted","brim_ears","leading_edge_only","Auto"," auto_brim",0,true,null,["auto_brim"],""])
+  for(const bad of ["painted","leading_edge_only","Auto"," auto_brim",0,true,null,["auto_brim"],""])
     assert.throws(()=>parseTestProcessOverrides({brim_type:bad}),/Unsupported/);
   assert.equal(parseTestProcessOverrides({brim_width:5}).brim_type,undefined);
 }
-console.log("PASS: five exact witnessed brim type tokens; absence and rejection preserved");
+console.log("PASS: six exact witnessed brim type tokens; absence and rejection preserved");
+
+{
+  const key="brim_ears_max_angle";
+  for(const [input,expected] of [[0,"0"],["125","125"],["90.125","90.125"],["125.0000","125"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [-1,125.001,90.1234,"125%",["125"],null,true,NaN,Infinity,"125 G28","1e2",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  assert.equal(parseTestProcessOverrides({brim_type:"brim_ears"})[key],undefined);
+}
+console.log("PASS: bounded absolute mouse-ear angle, explicit zero and absence");

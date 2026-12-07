@@ -612,3 +612,11 @@ console.log("PASS: pinned CR-10 brim width and auto type explicitly forwarded");
   assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 brim gap explicitly forwarded");
+
+{
+  const key="brim_ears_max_angle";
+  const source=process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]).filter(v=>v!==undefined).at(-1);
+  if(source===undefined){assert.equal(process.settings[key],undefined);assert.equal(combined.process.settings[key],undefined);}
+  else {assert.equal(process.settings[key],String(Number(source)));assert.equal(combined.process.settings[key],String(Number(source)));assert.ok(!process.unsupported.includes(key));}
+}
+console.log("PASS: pinned CR-10 mouse-ear angle presence/absence retained");

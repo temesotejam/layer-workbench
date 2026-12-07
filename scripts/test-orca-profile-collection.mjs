@@ -1855,15 +1855,28 @@ console.log("PASS: brim gap inheritance and explicit zero");
   const key="brim_type";
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"auto_brim"}:p);
   assert.equal(resolve(parent,selection).process.settings[key],"auto_brim");
-  for(const mode of ["outer_only","inner_only","outer_and_inner","no_brim"]){
+  for(const mode of ["outer_only","inner_only","outer_and_inner","no_brim","brim_ears"]){
     const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:mode}:p);
     const actual=resolve(child,selection).process;
     assert.equal(actual.settings[key],mode);assert.ok(!actual.unsupported.includes(key));
   }
-  for(const bad of ["brim_ears","painted","leading_edge_only",["auto_brim"],null]){
+  for(const bad of ["painted","leading_edge_only",["auto_brim"],null]){
     const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p);
     assert.throws(()=>resolve(child,selection),/Unsupported/);
   }
   assert.equal(result.process.settings[key],undefined);
 }
 console.log("PASS: brim type inheritance, override, absence and rejection");
+
+{
+  const key="brim_ears_max_angle";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"125"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"125");
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"0",brim_type:"brim_ears"}:p);
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"0");assert.equal(actual.settings.brim_type,"brim_ears");
+  assert.ok(!actual.unsupported.includes(key));assert.equal(result.process.settings[key],undefined);
+  for(const bad of [-1,126,"125%",["125"],null,true])
+    assert.throws(()=>resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
+}
+console.log("PASS: mouse-ear angle inheritance and explicit zero");
