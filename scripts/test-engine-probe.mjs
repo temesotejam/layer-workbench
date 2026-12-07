@@ -2048,7 +2048,9 @@ try {
   // not layer array index; the native master switch must gate the multiplier
   // and brim must remain exempt even when first-layer model flow changes.
   function measureLayerFlow(parsed,{extraRoles=[],replaceSparse=false}={}){
-    const brim=measureOuterBrim(parsed);
+    // A solid-only fixture still needs first/upper walls and brim, but
+    // cannot satisfy the sparse-infill prerequisite of the brim helper.
+    const brim=measureOuterBrim(parsed,{requireSparse:!replaceSparse});
     if(!brim||brim.brim_strokes<4)return null;
     const first=Math.round(brim.first_z_mm*1000), roles={};
     for(const layer of parsed.layers)for(const s of layer.segments){
@@ -2235,6 +2237,11 @@ try {
       ...ring('outer wall',.4),...ring('inner wall',.4),...ring('internal solid infill',.4),...ring('top surface',.6)]}]});
     const base=measureLayerFlow(make(),internalSolidMeasureOptions);
     assert.ok(base?.roles['upper:internal solid infill']);
+    assert.equal(measureLayerFlow(make()),null,'Default flow witness must still require sparse infill');
+    const sparseOnly=make();
+    for(const seg of sparseOnly.layers[0].segments)if(seg.feature==='internal solid infill')seg.feature='sparse infill';
+    assert.ok(measureLayerFlow(sparseOnly)?.roles['upper:sparse infill']);
+    assert.equal(measureLayerFlow(sparseOnly,internalSolidMeasureOptions),null,'Solid witness must not accept sparse infill as a substitute');
     const simulate=c=>{const p=make();for(const seg of p.layers[0].segments){
       if(c.enabled&&seg.z2===.2&&seg.feature!=='brim')seg.commandedPositiveEMm*=c.first;
       if(c.enabled&&seg.feature==='internal solid infill')seg.commandedPositiveEMm*=c.solid;
@@ -2260,7 +2267,12 @@ try {
       skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0',
       sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
     await writeFile(parityDir+'/internal-solid-flow-'+i+'.gcode',gcode);
-    internalSolidResults.push(measureLayerFlow(parseGcodeToolpaths(gcode),internalSolidMeasureOptions));
+    const parsedSolid=parseGcodeToolpaths(gcode);
+    const measuredSolid=measureLayerFlow(parsedSolid,internalSolidMeasureOptions);
+    if(!measuredSolid)console.log('WASM_INTERNAL_SOLID_MEASURE_REJECTED '+JSON.stringify({case:i,
+      features:parsedSolid.extrusionSegmentsByFeature,skippedMalformedMotion:parsedSolid.skippedMalformedMotion,
+      skippedArcs:parsedSolid.skippedArcs,renderedArcs:parsedSolid.renderedArcs}));
+    internalSolidResults.push(measuredSolid);
   }
   const internalSolidFlowReport={cases:internalSolidCases.map((c,i)=>({...c,
     ...expectedInternalSolidFlow(internalSolidResults[0],internalSolidResults[i],c)})),
