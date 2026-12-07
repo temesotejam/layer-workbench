@@ -1520,18 +1520,21 @@ try {
     if(!(dx>0&&dy>0))return null;
     // Sample the middle half of each cube side, not one exact midpoint.
     // A perimeter start/stop seam can leave the midpoint itself uncovered.
+    // The real 0.6 mm witness contains a 20 mm bottom stroke with 0.003 mm
+    // normal drift (127.199 -> 127.196). Treat only <=0.01 mm absolute drift
+    // as near-axis; the gap displacement tolerance and coverage gate stay fixed.
     const add=(i,margin,a,b,lo,hi)=>{
       const start=Math.max(Math.min(a,b),lo),end=Math.min(Math.max(a,b),hi);
       if(margin>0&&end>start)sides[i].push({margin,start,end});
     };
     for(const layer of parsed.layers)for(const v of layer.segments){
       if(v.feature!=='brim'||v.extrusion!==true)continue;
-      if(Math.abs(v.x2-v.x1)<=0.001){
+      if(Math.abs(v.x2-v.x1)<=0.01){
         const x=(v.x1+v.x2)/2,lo=ymin+dy/4,hi=ymax-dy/4;
         if(x<xmin)add(0,xmin-x,v.y1,v.y2,lo,hi);
         if(x>xmax)add(2,x-xmax,v.y1,v.y2,lo,hi);
       }
-      if(Math.abs(v.y2-v.y1)<=0.001){
+      if(Math.abs(v.y2-v.y1)<=0.01){
         const y=(v.y1+v.y2)/2,lo=xmin+dx/4,hi=xmax-dx/4;
         if(y<ymin)add(1,ymin-y,v.x1,v.x2,lo,hi);
         if(y>ymax)add(3,y-ymax,v.x1,v.x2,lo,hi);
@@ -1586,11 +1589,19 @@ try {
     // Split the innermost bottom stroke around the exact centreline.
     const split=make(.6),stroke=split.layers[0].segments[12];
     split.layers[0].segments.splice(12,1,{...stroke,x2:-.3},{...stroke,x1:.3});
+    // Replay the observed 3 um normal drift on the innermost bottom stroke.
+    const nearAxis=make(.6);
+    nearAxis.layers[0].segments[12].y1+=.003;
+    // An oblique near-wall crossing must not count as a parallel brim stroke.
+    const oblique=make(.6);
+    oblique.layers[0].segments.push({...stroke,x1:-5,x2:5,y1:-10.1,y2:-10.13});
     // A tiny near-wall spur must not count as sufficient nearest-loop evidence.
     const spur=make(.6);
     spur.layers[0].segments.push({...stroke,x1:-.1,x2:.1,y1:-10.1,y2:-10.1});
     return [compareBrimGap(z,a,b,off).matches,
-      compareBrimGap(z,a,measureBrimGap(split),off).matches,measureBrimGap(spur)===null,!compareBrimGap(z,z,b,off).matches,
+      compareBrimGap(z,a,measureBrimGap(split),off).matches,
+      compareBrimGap(z,a,measureBrimGap(nearAxis),off).matches,
+      compareBrimGap(z,a,measureBrimGap(oblique),off).matches,measureBrimGap(spur)===null,!compareBrimGap(z,z,b,off).matches,
       !compareBrimGap(z,a,a,off).matches,!compareBrimGap(z,a,b,b).matches,
       !compareBrimGap(z,a,measureBrimGap(moved),off).matches,measureBrimGap(missing)===null,
       !compareBrimGap(z,a,measureBrimGap(outerOnlyShift),off).matches,
