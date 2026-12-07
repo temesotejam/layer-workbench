@@ -644,3 +644,14 @@ console.log("PASS: six exact witnessed brim type tokens; absence and rejection p
   assert.equal(parseTestProcessOverrides({brim_type:"brim_ears"})[key],undefined);
 }
 console.log("PASS: bounded absolute mouse-ear angle, explicit zero and absence");
+
+{
+  const key="brim_flow_ratio";
+  for(const [input,expected] of [[0.8,"0.8"],["1","1"],[1.2,"1.2"],["1.125","1.125"],["1.2000","1.2"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [0,0.799,1.201,1.1234,"80%",["1"],null,true,NaN,Infinity,"1 G28","1e0",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  assert.equal(parseTestProcessOverrides({brim_type:"outer_only"})[key],undefined);
+  assert.deepEqual(parseTestProcessOverrides({[key]:0.8,print_flow_ratio:1.05}),{[key]:"0.8",print_flow_ratio:"1.05"});
+}
+console.log("PASS: bounded scalar brim flow, independent object flow and absence");

@@ -1880,3 +1880,20 @@ console.log("PASS: brim type inheritance, override, absence and rejection");
     assert.throws(()=>resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
 }
 console.log("PASS: mouse-ear angle inheritance and explicit zero");
+
+{
+  const key="brim_flow_ratio";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.8"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"0.8");
+  for(const value of ["1","1.2"]){
+    const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:value,print_flow_ratio:"1.05"}:p);
+    const actual=resolve(child,selection).process;
+    assert.equal(actual.settings[key],value);
+    assert.equal(actual.settings.print_flow_ratio,"1.05");
+    assert.ok(!actual.unsupported.includes(key));
+  }
+  assert.equal(result.process.settings[key],undefined);
+  for(const bad of [0,0.799,1.201,"80%",["1"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
+}
+console.log("PASS: brim flow inheritance, explicit neutral override and rejection");
