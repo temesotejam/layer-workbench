@@ -779,7 +779,37 @@ try {
   }
 
   for(const ok of solidOverlapControls())assert.equal(ok,true,'Solid skin overlap auditor control');
-  const sliceSolidOverlap=async (overlap,directions={},fixture=cube)=>page.evaluate(async({bytes,overlap,directions})=>{
+  // Node-side timeout: Playwright page.evaluate does not honor locator timeouts.
+  // Fail the CI case rather than silently consuming the whole job timeout.
+  async function boundedSolidSlice(label, operation, timeoutMs=90000, report=console.log) {
+    let timer;
+    report('SOLID_SLICE_BEGIN '+label);
+    try {
+      const result=await Promise.race([
+        Promise.resolve().then(operation),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('SOLID_SLICE_TIMEOUT '+label+' after '+timeoutMs+' ms')),timeoutMs);})
+      ]);
+      report('SOLID_SLICE_END '+label);
+      return result;
+    } catch(error) {
+      report('SOLID_SLICE_ERROR '+label+': '+error.message);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  {
+    const events=[], report=v=>events.push(v);
+    assert.equal(await boundedSolidSlice('control-ok',()=>42,1000,report),42);
+    await assert.rejects(boundedSolidSlice('control-error',()=>{throw new Error('synthetic failure');},1000,report),/synthetic failure/);
+    await assert.rejects(boundedSolidSlice('control-timeout',()=>new Promise(()=>{}),10,report),/SOLID_SLICE_TIMEOUT control-timeout/);
+    assert.equal(events.filter(v=>v.startsWith('SOLID_SLICE_END')).length,1);
+    assert.equal(events.filter(v=>v.startsWith('SOLID_SLICE_ERROR')).length,2);
+    console.log('PASS: solid slice watchdog success, exception and timeout controls');
+  }
+  const sliceSolidOverlap=async (overlap,directions={},fixture=cube)=>boundedSolidSlice(
+    'raw '+JSON.stringify({overlap,directions,fixtureBytes:fixture.length}),
+    ()=>page.evaluate(async({bytes,overlap,directions})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -800,7 +830,7 @@ try {
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing solid overlap diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     }finally{await session.dispose();}
-  },{bytes:Array.from(fixture),overlap,directions});
+  },{bytes:Array.from(fixture),overlap,directions}));
   const solidOverlapBase=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('0%')));
   const solidOverlap30=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%')));
   const solidOverlapReport={native_key:'top_bottom_infill_wall_overlap',baseline:'0%',candidate:'30%',
@@ -811,7 +841,9 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>boundedSolidSlice(
+    'restricted '+JSON.stringify({overlap,directions,printFlowFilament,brimFixtureType,fixtureBytes:fixture.length}),
+    ()=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
@@ -852,7 +884,7 @@ try {
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType});
+  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType}));
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
