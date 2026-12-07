@@ -1960,6 +1960,58 @@ try {
     'Restricted mouse-ear type and angle must match raw WASM geometry');
 
 
+  // CI-only brim flow witness: compare commanded positive E per XY mm at
+  // fixed geometry and independently gate five non-brim deposition roles.
+  function measureBrimFlow(parsed){
+    const brim=measureOuterBrim(parsed), controls=measurePrintFlow(parsed);
+    if(!brim||!controls||brim.brim_strokes<4||brim.brim_length_mm<=0)return null;
+    let e=0;
+    for(const layer of parsed.layers)for(const s of layer.segments)
+      if(s.extrusion===true&&s.feature==='brim')e+=s.commandedPositiveEMm;
+    if(!Number.isFinite(e)||e<=0)return null;
+    return {brim,controls,e};
+  }
+  function compareBrimFlow(base,actual,expected){
+    if(!base||!actual||!Number.isFinite(expected)||expected<=0)return {matches:false};
+    const a=base.brim,b=actual.brim;
+    const geometry_equal=JSON.stringify(a.brimGeometry)===JSON.stringify(b.brimGeometry)&&
+      a.first_z_mm===b.first_z_mm&&a.brim_strokes===b.brim_strokes&&
+      Math.abs(a.brim_length_mm-b.brim_length_mm)<=0.001;
+    const ratio=(actual.e/b.brim_length_mm)/(base.e/a.brim_length_mm);
+    const controls=comparePrintFlow(base.controls,actual.controls,1);
+    return {matches:geometry_equal&&controls.matches&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=0.015,
+      geometry_equal,expected,ratio,brim_strokes:b.brim_strokes,xy_mm:b.brim_length_mm,e_mm:actual.e,controls};
+  }
+  {
+    const roles=Object.fromEntries(['outer wall','inner wall','sparse infill','top surface','bottom surface']
+      .map(k=>[k,{geometry:['a','b','c','d'],xy_mm:40,e_mm:4}]));
+    const base={brim:{first_z_mm:.2,brim_strokes:4,brim_length_mm:40,brimGeometry:['a','b','c','d']},controls:roles,e:4};
+    const low={...base,e:3.2};
+    assert.ok(compareBrimFlow(base,low,.8).matches);
+    assert.ok(!compareBrimFlow(base,base,.8).matches);
+    assert.ok(!compareBrimFlow(base,{...low,brim:{...low.brim,brimGeometry:['changed']}},.8).matches);
+    assert.ok(!compareBrimFlow(base,{...low,controls:{...roles,'outer wall':{...roles['outer wall'],e_mm:3.2}}},.8).matches);
+    assert.ok(!compareBrimFlow(base,{...low,e:NaN},.8).matches);
+    assert.ok(!compareBrimFlow(base,null,.8).matches);
+  }
+  const brimFlowCases=[];
+  for(const factor of [1,.8,1.2]){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:String(factor),print_flow_ratio:'1',filament_flow_ratio:['1'],
+      top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',
+      align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
+    await writeFile(parityDir+'/brim-flow-'+factor+'.gcode',gcode);
+    brimFlowCases.push(measureBrimFlow(parseGcodeToolpaths(gcode)));
+  }
+  const brimFlowReport={cases:[1,.8,1.2].map((factor,i)=>({factor,
+    ...compareBrimFlow(brimFlowCases[0],brimFlowCases[i],factor)})),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_BRIM_FLOW_RATIO '+JSON.stringify(brimFlowReport));
+  await writeFile(parityDir+'/brim-flow-ratio.json',JSON.stringify(brimFlowReport,null,2)+'\n');
+  assert.ok(brimFlowReport.cases.every(v=>v.matches),
+    'Brim flow must scale tagged positive E/XY without changing brim geometry or non-brim control deposition');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
