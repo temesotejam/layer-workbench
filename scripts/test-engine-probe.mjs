@@ -1407,6 +1407,87 @@ try {
   assert.ok(restrictedPrintFlowCases.length===4&&restrictedPrintFlowCases.every(v=>v.matches),
     'Restricted object flow must match raw role geometry and E/XY');
 
+
+  // CI-only outer brim width witness; disable skirt to isolate explicit native Brim tags.
+  function measureOuterBrim(parsed){
+    if(!parsed||parsed.skippedMalformedMotion!==0||parsed.skippedArcs!==0||parsed.renderedArcs!==0||!Array.isArray(parsed.layers))return null;
+    const walls=[],brim=[],upper=[];
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.extrusion!==true||!['outer wall','sparse infill','brim'].includes(s.feature))continue;
+      const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2];
+      if(s.sourceMotion!=='G1'||![...xyz,s.commandedPositiveEMm].every(Number.isFinite)||
+         s.commandedPositiveEMm<=0||Math.abs(s.z2-s.z1)>0.0005)return null;
+      const length=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(length<=0)return null;
+      const points=[xyz.slice(0,3),xyz.slice(3)];
+      const sig=points.map(p=>p.map(v=>Math.round(v*1000)).join(',')).sort().join('/');
+      const row={z:Math.round(s.z2*1000),points,length,sig,feature:s.feature};
+      if(s.feature==='brim')brim.push(row);
+      else {upper.push(row);if(s.feature==='outer wall')walls.push(row);}
+    }
+    if(!walls.length)return null;
+    const firstZ=walls.reduce((a,v)=>Math.min(a,v.z),Infinity);
+    const firstWalls=walls.filter(v=>v.z===firstZ);
+    const bounds=rows=>{
+      const b=[Infinity,Infinity,-Infinity,-Infinity];
+      for(const {points} of rows)for(const [x,y] of points){
+        b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y);
+      }
+      return b;
+    };
+    const wallBounds=bounds(firstWalls);
+    const upperGeometry=upper.filter(v=>v.z>firstZ).map(v=>v.feature+':'+v.sig).sort();
+    if(firstWalls.length<4||upperGeometry.length<4||!upper.some(v=>v.z>firstZ&&v.feature==='sparse infill')||
+       !upper.some(v=>v.z>firstZ&&v.feature==='outer wall')||brim.some(v=>v.z!==firstZ))return null;
+    const b=brim.length?bounds(brim):null;
+    const margins=b?[wallBounds[0]-b[0],wallBounds[1]-b[1],b[2]-wallBounds[2],b[3]-wallBounds[3]]:null;
+    return {first_z_mm:firstZ/1000,wall_bounds:wallBounds,upperGeometry,brim_strokes:brim.length,
+      brim_length_mm:brim.reduce((a,v)=>a+v.length,0),margins_mm:margins};
+  }
+
+  function compareOuterBrim(base,narrow,wide,disabled){
+    if([base,narrow,wide,disabled].some(v=>!v))return {matches:false};
+    const sameGeometry=[narrow,wide,disabled].every(v=>v.first_z_mm===base.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(base.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(base.upperGeometry));
+    const empty=[base,disabled].every(v=>v.brim_strokes===0&&v.brim_length_mm===0&&v.margins_mm===null);
+    const grows=narrow.brim_strokes>=4&&wide.brim_strokes>narrow.brim_strokes&&
+      wide.brim_length_mm>narrow.brim_length_mm&&narrow.margins_mm?.length===4&&wide.margins_mm?.length===4&&
+      narrow.margins_mm.every((v,i)=>Number.isFinite(v)&&v>0&&wide.margins_mm[i]>v+1);
+    const summary=v=>({first_z_mm:v.first_z_mm,wall_bounds:v.wall_bounds,brim_strokes:v.brim_strokes,brim_length_mm:v.brim_length_mm,margins_mm:v.margins_mm});
+    return {matches:!!(sameGeometry&&empty&&grows),sameGeometry,empty,grows:!!grows,
+      zero:summary(base),narrow:summary(narrow),wide:summary(wide),disabled:summary(disabled)};
+  }
+
+  function brimWidthControls(){
+    const ring=(r,z,feature)=>[[-r,-r],[r,-r],[r,r],[-r,r]].map(([x,y],i,a)=>{
+      const [x2,y2]=a[(i+1)%4];return {feature,extrusion:true,sourceMotion:'G1',x1:x,y1:y,z1:z,x2,y2,z2:z,commandedPositiveEMm:1};
+    });
+    const make=(radii=[])=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:[
+      ...ring(10,.2,'outer wall'),...ring(10,.4,'outer wall'),...ring(8,.4,'sparse infill'),
+      ...radii.flatMap(r=>ring(r,.2,'brim'))]}]});
+    const b=measureOuterBrim(make()),n=measureOuterBrim(make([11,12])),w=measureOuterBrim(make([11,12,13,14,15]));
+    const wrongZ=make([11]);wrongZ.layers[0].segments.at(-1).z1=.4;wrongZ.layers[0].segments.at(-1).z2=.4;
+    const moved=make([11,12,13,14,15]);moved.layers[0].segments[4].x2+=.1;
+    const badE=make([11]);badE.layers[0].segments.at(-1).commandedPositiveEMm=NaN;
+    return [compareOuterBrim(b,n,w,b).matches,!compareOuterBrim(b,n,n,b).matches,
+      !compareOuterBrim(b,n,w,n).matches,!compareOuterBrim(n,n,w,b).matches,
+      !compareOuterBrim(b,n,measureOuterBrim(moved),b).matches,measureOuterBrim(wrongZ)===null,
+      measureOuterBrim(badE)===null,measureOuterBrim({...make(),renderedArcs:1})===null,
+      !compareOuterBrim(b,w,n,b).matches];
+  }
+  for(const ok of brimWidthControls())assert.equal(ok,true,'Outer brim width auditor control');
+  const brimWidthSlice=async(width,type)=>measureOuterBrim(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
+    brim_type:type,brim_width:String(width),brim_object_gap:'0.2',skirt_loops:'0',
+    enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0'
+  })));
+  const brimWidthReport={...compareOuterBrim(await brimWidthSlice(0,'outer_only'),
+    await brimWidthSlice(2,'outer_only'),await brimWidthSlice(5,'outer_only'),
+    await brimWidthSlice(5,'no_brim')),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_OUTER_BRIM_WIDTH '+JSON.stringify(brimWidthReport));
+  await writeFile(parityDir+'/outer-brim-width.json',JSON.stringify(brimWidthReport,null,2)+'\n');
+  assert.equal(brimWidthReport.matches,true,'Outer brim must grow with width on first layer only; explicit zero/no-brim suppress paths and preserve wall bounds/upper geometry');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
