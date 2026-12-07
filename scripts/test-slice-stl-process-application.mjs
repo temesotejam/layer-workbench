@@ -1316,3 +1316,23 @@ console.log("PASS: brim flow native-json precedence and independent object facto
   assert.equal(calls.find(c=>c.name==="applyProfile").value[gate],undefined);
 }
 console.log("PASS: first-layer native-json precedence without synthesizing master switch");
+
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio"]){
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.8",first_layer_flow_ratio:"1.2",set_other_flow_ratios:"1"}}};
+  for(const [override,expected,gate] of [[null,"0.8","1"],[{[key]:1},"1","1"],[{[key]:1.2,set_other_flow_ratios:"0"},"1.2","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.set_other_flow_ratios,gate);assert.equal(applied.value.first_layer_flow_ratio,"1.2");
+  }
+  for(const bad of [0,1.201,"80%",["1"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.some(c=>c.name==="applyProfile"),false);
+  }
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{[key]:0.8});
+  assert.equal(calls.find(c=>c.name==="applyProfile").value.set_other_flow_ratios,undefined);
+}
+console.log("PASS: role flow native-json precedence without synthesizing master switch");

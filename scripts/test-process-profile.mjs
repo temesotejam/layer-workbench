@@ -118,6 +118,9 @@ const LIMITS = {
   brim_flow_ratio: [0.8,1.2],
   // Native first-layer scalar, restricted to isolated real-witness interval.
   first_layer_flow_ratio: [0.8,1.2],
+  outer_wall_flow_ratio: [0.8,1.2],
+  inner_wall_flow_ratio: [0.8,1.2],
+  sparse_infill_flow_ratio: [0.8,1.2],
   // Native nullable coFloats nozzle vector; only one explicit positive slot.
   // Official CR-10 serializes that slot as a numeric string.
   top_solid_infill_flow_ratio: [0.1,2],
@@ -309,7 +312,7 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n);
       continue;
     }
-    if (key === "brim_flow_ratio" || key === "first_layer_flow_ratio") {
+    if (key === "brim_flow_ratio" || key === "first_layer_flow_ratio" || key === "outer_wall_flow_ratio" || key === "inner_wall_flow_ratio" || key === "sparse_infill_flow_ratio") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
         throw new Error("Invalid " + key + " (expected scalar 0.8..1.2, at most three decimal places)");

@@ -1912,3 +1912,15 @@ console.log("PASS: brim flow inheritance, explicit neutral override and rejectio
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[k]:bad}:p),selection),/Invalid|Unsupported/);
 }
 console.log("PASS: first-layer flow inheritance and explicit disabled/neutral override");
+
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio"]){
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.8",set_other_flow_ratios:"1"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"0.8");
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"1",set_other_flow_ratios:"0"}:p);
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"1");assert.equal(actual.settings.set_other_flow_ratios,"0");
+  assert.ok(!actual.unsupported.includes(key));assert.equal(result.process.settings[key],undefined);
+  for(const bad of [0,1.201,"80%",["1"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
+}
+console.log("PASS: role flow inheritance and explicit neutral/disabled override");
