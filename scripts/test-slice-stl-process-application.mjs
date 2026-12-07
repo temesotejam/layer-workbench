@@ -1185,3 +1185,22 @@ console.log("PASS: complete machine envelope init and rejection before session a
   for(const bad of [null,["0","30"],"+5#5","0,90","0,22.50,120","0,30\n"])
     assert.throws(()=>resolveRestrictedProcessSettings({[key]:bad},preset),/Unsupported native enum value/);
 }
+
+{
+  const key="print_flow_ratio";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.95"}}};
+  for(const [override,expected] of [[null,"0.95"],[{[key]:1.05},"1.05"],[{[key]:1},"1"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.filament_flow_ratio,undefined);
+  }
+  for(const bad of [0,1.1,"95%",["1"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: bounded object flow reaches native-json with explicit overrides");
