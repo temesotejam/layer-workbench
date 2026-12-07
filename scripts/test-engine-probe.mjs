@@ -779,7 +779,7 @@ try {
   }
 
   for(const ok of solidOverlapControls())assert.equal(ok,true,'Solid skin overlap auditor control');
-  const sliceSolidOverlap=async (overlap,directions={})=>page.evaluate(async({bytes,overlap,directions})=>{
+  const sliceSolidOverlap=async (overlap,directions={},fixture=cube)=>page.evaluate(async({bytes,overlap,directions})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -800,7 +800,7 @@ try {
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing solid overlap diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     }finally{await session.dispose();}
-  },{bytes:Array.from(cube),overlap,directions});
+  },{bytes:Array.from(fixture),overlap,directions});
   const solidOverlapBase=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('0%')));
   const solidOverlap30=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%')));
   const solidOverlapReport={native_key:'top_bottom_infill_wall_overlap',baseline:'0%',candidate:'30%',
@@ -1410,7 +1410,7 @@ try {
 
 
   // CI-only outer brim width witness; disable skirt to isolate explicit native Brim tags.
-  function measureOuterBrim(parsed){
+  function measureOuterBrim(parsed,{requireSparse=true}={}){
     if(!parsed||parsed.skippedMalformedMotion!==0||parsed.skippedArcs!==0||parsed.renderedArcs!==0||!Array.isArray(parsed.layers))return null;
     const walls=[],brim=[],upper=[];
     for(const layer of parsed.layers)for(const s of layer.segments){
@@ -1438,7 +1438,7 @@ try {
     };
     const wallBounds=bounds(firstWalls);
     const upperGeometry=upper.filter(v=>v.z>firstZ).map(v=>v.feature+':'+v.sig).sort();
-    if(firstWalls.length<4||upperGeometry.length<4||!upper.some(v=>v.z>firstZ&&v.feature==='sparse infill')||
+    if(firstWalls.length<4||upperGeometry.length<4||(requireSparse&&!upper.some(v=>v.z>firstZ&&v.feature==='sparse infill'))||
        !upper.some(v=>v.z>firstZ&&v.feature==='outer wall')||brim.some(v=>v.z!==firstZ))return null;
     const b=brim.length?bounds(brim):null;
     const margins=b?[wallBounds[0]-b[0],wallBounds[1]-b[1],b[2]-wallBounds[2],b[3]-wallBounds[3]]:null;
@@ -1642,6 +1642,59 @@ try {
   console.log('WASM_RESTRICTED_BRIM_GAP '+JSON.stringify(restrictedGapCases));
   await writeFile(parityDir+'/restricted-brim-gap.json',JSON.stringify({cases:restrictedGapCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedGapCases.length===4&&restrictedGapCases.every(v=>v.matches),'Restricted brim gap must match raw brim and upper geometry');
+
+  // CI-only auto brim: upstream derives width from footprint/height, not manual width.
+  // Keep the pinned parity cube untouched; scale a copy for a small-adhesion-area column.
+  const autoBrimColumn=Buffer.from(cube);
+  for(let i=0;i<autoBrimColumn.readUInt32LE(80);i++)for(let v=0;v<3;v++)for(let axis=0;axis<2;axis++){
+    const offset=84+i*50+12+v*12+axis*4;
+    autoBrimColumn.writeFloatLE(autoBrimColumn.readFloatLE(offset)*0.2,offset);
+  }
+  function compareAutoBrim(zero,wide,disabled,requirePositive){
+    if([zero,wide,disabled].some(v=>!v))return {matches:false};
+    const sameModel=[wide,disabled].every(v=>v.first_z_mm===zero.first_z_mm&&
+      JSON.stringify(v.wall_bounds)===JSON.stringify(zero.wall_bounds)&&
+      JSON.stringify(v.upperGeometry)===JSON.stringify(zero.upperGeometry));
+    const widthIndependent=zero.brim_strokes===wide.brim_strokes&&
+      JSON.stringify(zero.brimGeometry)===JSON.stringify(wide.brimGeometry)&&
+      Math.abs(zero.brim_length_mm-wide.brim_length_mm)<=0.001;
+    const disabledEmpty=disabled.brim_strokes===0&&disabled.brim_length_mm===0&&disabled.brimGeometry.length===0;
+    const positiveOuter=zero.brim_strokes>=4&&zero.brim_length_mm>0&&zero.margins_mm?.length===4&&
+      zero.margins_mm.every(v=>Number.isFinite(v)&&v>0);
+    const validAuto=positiveOuter||(!requirePositive&&zero.brim_strokes===0&&zero.brim_length_mm===0&&zero.brimGeometry.length===0);
+    const summary=v=>({first_z_mm:v.first_z_mm,wall_bounds:v.wall_bounds,brim_strokes:v.brim_strokes,
+      brim_length_mm:v.brim_length_mm,margins_mm:v.margins_mm});
+    return {matches:!!(sameModel&&widthIndependent&&disabledEmpty&&validAuto),sameModel,widthIndependent,disabledEmpty,
+      positiveOuter:!!positiveOuter,manual_zero:summary(zero),manual_five:summary(wide),disabled:summary(disabled)};
+  }
+  function autoBrimControls(){
+    const empty={first_z_mm:.2,wall_bounds:[-2,-2,2,2],upperGeometry:['wall'],brim_strokes:0,brim_length_mm:0,brimGeometry:[],margins_mm:null};
+    const positive={...empty,brim_strokes:4,brim_length_mm:24,brimGeometry:['a','b','c','d'],margins_mm:[1,1,1,1]};
+    return [compareAutoBrim(positive,positive,empty,true).matches,compareAutoBrim(empty,empty,empty,false).matches,
+      !compareAutoBrim(empty,empty,empty,true).matches,!compareAutoBrim(empty,positive,empty,false).matches,
+      !compareAutoBrim(positive,positive,positive,true).matches,
+      !compareAutoBrim(positive,{...positive,upperGeometry:['changed']},empty,true).matches,
+      !compareAutoBrim(positive,{...positive,brimGeometry:['a','b','c','changed']},empty,true).matches,
+      !compareAutoBrim({...positive,margins_mm:[-1,1,1,1]},positive,empty,true).matches,
+      !compareAutoBrim(null,positive,empty,true).matches];
+  }
+  for(const ok of autoBrimControls())assert.equal(ok,true,'Auto brim auditor control');
+  const autoBrimSlice=async(fixture,label,width,type)=>{
+    const gcode=await sliceSolidOverlap('30%',{brim_type:type,brim_width:String(width),brim_object_gap:'0.2',
+      skirt_loops:'0',enable_support:'0',infill_direction:'45',ironing_type:'no ironing',align_infill_direction_to_model:'0'},fixture);
+    await writeFile(parityDir+'/auto-brim-'+label+'-'+type+'-'+width+'.gcode',gcode);
+    return measureOuterBrim(parseGcodeToolpaths(gcode),{requireSparse:false});
+  };
+  const autoBrimReports=[];
+  for(const [fixture,label,requirePositive] of [[cube,'cube-20mm',false],[autoBrimColumn,'column-4x4x20mm',true]]){
+    const zero=await autoBrimSlice(fixture,label,0,'auto_brim');
+    const wide=await autoBrimSlice(fixture,label,5,'auto_brim');
+    const disabled=await autoBrimSlice(fixture,label,5,'no_brim');
+    autoBrimReports.push({fixture:label,requirePositive,...compareAutoBrim(zero,wide,disabled,requirePositive)});
+  }
+  console.log('WASM_AUTO_BRIM_WIDTH_INDEPENDENCE '+JSON.stringify(autoBrimReports));
+  await writeFile(parityDir+'/auto-brim-width-independence.json',JSON.stringify({cases:autoBrimReports,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(autoBrimReports.every(v=>v.matches),'Auto brim must be independent of manual width, preserve model geometry, and produce a positive outer brim on the narrow column');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
