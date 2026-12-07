@@ -779,7 +779,37 @@ try {
   }
 
   for(const ok of solidOverlapControls())assert.equal(ok,true,'Solid skin overlap auditor control');
-  const sliceSolidOverlap=async (overlap,directions={},fixture=cube)=>page.evaluate(async({bytes,overlap,directions})=>{
+  // Node-side timeout: Playwright page.evaluate does not honor locator timeouts.
+  // Fail the CI case rather than silently consuming the whole job timeout.
+  async function boundedSolidSlice(label, operation, timeoutMs=90000, report=console.log) {
+    let timer;
+    report('SOLID_SLICE_BEGIN '+label);
+    try {
+      const result=await Promise.race([
+        Promise.resolve().then(operation),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('SOLID_SLICE_TIMEOUT '+label+' after '+timeoutMs+' ms')),timeoutMs);})
+      ]);
+      report('SOLID_SLICE_END '+label);
+      return result;
+    } catch(error) {
+      report('SOLID_SLICE_ERROR '+label+': '+error.message);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  {
+    const events=[], report=v=>events.push(v);
+    assert.equal(await boundedSolidSlice('control-ok',()=>42,1000,report),42);
+    await assert.rejects(boundedSolidSlice('control-error',()=>{throw new Error('synthetic failure');},1000,report),/synthetic failure/);
+    await assert.rejects(boundedSolidSlice('control-timeout',()=>new Promise(()=>{}),10,report),/SOLID_SLICE_TIMEOUT control-timeout/);
+    assert.equal(events.filter(v=>v.startsWith('SOLID_SLICE_END')).length,1);
+    assert.equal(events.filter(v=>v.startsWith('SOLID_SLICE_ERROR')).length,2);
+    console.log('PASS: solid slice watchdog success, exception and timeout controls');
+  }
+  const sliceSolidOverlap=async (overlap,directions={},fixture=cube)=>boundedSolidSlice(
+    'raw '+JSON.stringify({overlap,directions,fixtureBytes:fixture.length}),
+    ()=>page.evaluate(async({bytes,overlap,directions})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -800,7 +830,7 @@ try {
       if(result?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing solid overlap diagnostic asset');
       return new TextDecoder().decode(await session.getAsset(asset.id));
     }finally{await session.dispose();}
-  },{bytes:Array.from(fixture),overlap,directions});
+  },{bytes:Array.from(fixture),overlap,directions}));
   const solidOverlapBase=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('0%')));
   const solidOverlap30=solidOverlapWitness(parseGcodeToolpaths(await sliceSolidOverlap('30%')));
   const solidOverlapReport={native_key:'top_bottom_infill_wall_overlap',baseline:'0%',candidate:'30%',
@@ -811,7 +841,9 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>boundedSolidSlice(
+    'restricted '+JSON.stringify({overlap,directions,printFlowFilament,brimFixtureType,fixtureBytes:fixture.length}),
+    ()=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
@@ -822,6 +854,8 @@ try {
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
       ...(brimFixtureType!==null?{brim_type:brimFixtureType,...(Object.hasOwn(directions??{},'brim_object_gap')?{}:{brim_object_gap:'0.2'})}:{}),
+      // Only the two still-unsupported mouse-ear fixture controls are injected.
+      ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
@@ -850,7 +884,7 @@ try {
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType});
+  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType}));
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -1895,6 +1929,36 @@ try {
   console.log('WASM_MOUSE_EAR_BRIM '+JSON.stringify(mouseEarReport));
   await writeFile(parityDir+'/mouse-ear-brim.json',JSON.stringify(mouseEarReport,null,2)+'\n');
   assert.equal(mouseEarReport.matches,true,'Mouse ears must be localized to all four cube corners, vanish at zero angle, and preserve selected upper geometry');
+  // Actual restricted native-json comparison: type and angle must be forwarded, not injected.
+  function sameMouseEar(raw,actual){
+    if(!raw||!actual||raw.first_z_mm!==actual.first_z_mm||raw.brim_strokes!==actual.brim_strokes||
+       raw.away!==actual.away||!Number.isFinite(raw.brim_length_mm)||!Number.isFinite(actual.brim_length_mm))return false;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    return same(raw.wall_bounds,actual.wall_bounds)&&same(raw.upperGeometry,actual.upperGeometry)&&
+      same(raw.brimGeometry,actual.brimGeometry)&&same(raw.counts,actual.counts)&&
+      Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001;
+  }
+  assert.ok(sameMouseEar(mouseEarResults[3],mouseEarResults[3]));
+  assert.ok(!sameMouseEar(mouseEarResults[3],mouseEarResults[2]));
+  assert.ok(!sameMouseEar(mouseEarResults[3],{...mouseEarResults[3],brimGeometry:['changed']}));
+  assert.ok(!sameMouseEar(mouseEarResults[3],{...mouseEarResults[3],upperGeometry:['changed']}));
+  assert.ok(!sameMouseEar(mouseEarResults[3],null));
+  const restrictedMouseEarResults=[];
+  for(const [type,angle] of mouseEarCases){
+    const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:type,brim_width:'5',
+      brim_object_gap:'0.2',brim_ears_max_angle:String(angle),skirt_loops:'0',enable_support:'0'});
+    await writeFile(parityDir+'/restricted-mouse-ear-'+type+'-'+angle+'.gcode',gcode);
+    restrictedMouseEarResults.push(measureMouseEarBrim(parseGcodeToolpaths(gcode)));
+  }
+  const restrictedMouseEarReport={matches:mouseEarMatches(restrictedMouseEarResults),cases:mouseEarCases.map(([type,angle],i)=>{
+    const v=restrictedMouseEarResults[i];return {type,angle,counts:v?.counts??null,away:v?.away??null,
+      brim_length_mm:v?.brim_length_mm??null,matches:sameMouseEar(mouseEarResults[i],v)};
+  }),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_MOUSE_EAR_BRIM '+JSON.stringify(restrictedMouseEarReport));
+  await writeFile(parityDir+'/restricted-mouse-ear-brim.json',JSON.stringify(restrictedMouseEarReport,null,2)+'\n');
+  assert.ok(restrictedMouseEarReport.matches&&restrictedMouseEarReport.cases.every(v=>v.matches),
+    'Restricted mouse-ear type and angle must match raw WASM geometry');
+
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({

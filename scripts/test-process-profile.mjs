@@ -44,6 +44,8 @@ const LIMITS = {
   brim_width: [0,5],
   // Native absolute gap: only the witnessed 0..0.6 mm interval.
   brim_object_gap: [0,0.6],
+  // Native degrees; local bound 0..125, endpoints witnessed on a cube.
+  brim_ears_max_angle: [0,125],
   // OrcaSlicer v2.5.0 PrintConfig.cpp: skirt_distance is a coFloat
   // with range 0..60 mm, default 2 mm. Local diagnostic only.
   skirt_distance: [0,60],
@@ -198,8 +200,8 @@ const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
-  // Exact pinned coEnum tokens witnessed in isolated Chrome; exclude painted/ears/leading edge.
-  brim_type: new Set(["auto_brim","outer_only","inner_only","outer_and_inner","no_brim"]),
+  // Exact pinned coEnum tokens witnessed in isolated Chrome; exclude painted/leading edge.
+  brim_type: new Set(["auto_brim","outer_only","inner_only","outer_and_inner","no_brim","brim_ears"]),
   // Native coString, not an enum: only the witnessed literal lists and
   // the explicit empty/default fallback. Reject all template metalanguage.
   solid_infill_rotate_template: new Set(["","0,30","30,0"]),
@@ -287,6 +289,13 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "brim_ears_max_angle") {
+      const token=String(raw).trim(), n=Number(token);
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
+        throw new Error("Invalid brim ear max angle (expected scalar 0..125 degrees, at most three decimal places)");
+      clean[key]=String(n);
+      continue;
+    }
     if (key === "brim_width" || key === "brim_object_gap") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])

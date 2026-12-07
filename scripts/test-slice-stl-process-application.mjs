@@ -1245,17 +1245,35 @@ console.log("PASS: bounded brim gap reaches native-json with explicit zero");
 {
   const key="brim_type";
   const preset={...selected,process:{settings:{...selected.process.settings,[key]:"auto_brim",brim_width:"5",brim_object_gap:"0.2"}}};
-  for(const [override,expected] of [[null,"auto_brim"],[{[key]:"outer_only"},"outer_only"],[{[key]:"inner_only"},"inner_only"],[{[key]:"outer_and_inner"},"outer_and_inner"],[{[key]:"no_brim"},"no_brim"]]){
+  for(const [override,expected] of [[null,"auto_brim"],[{[key]:"outer_only"},"outer_only"],[{[key]:"inner_only"},"inner_only"],[{[key]:"outer_and_inner"},"outer_and_inner"],[{[key]:"no_brim"},"no_brim"],[{[key]:"brim_ears"},"brim_ears"]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset);
     const applied=calls.find(c=>c.name==="applyProfile");
     assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
     assert.equal(applied.value.brim_width,"5");assert.equal(applied.value.brim_object_gap,"0.2");
   }
-  for(const bad of ["brim_ears","painted","leading_edge_only",["auto_brim"],null]){
+  for(const bad of ["painted","leading_edge_only",["auto_brim"],null]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Unsupported/);
     assert.equal(calls.some(c=>c.name==="applyProfile"),false);
   }
 }
 console.log("PASS: restricted native-json brim type and manual precedence");
+
+{
+  const key="brim_ears_max_angle";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"125",brim_type:"brim_ears"}}};
+  for(const [override,expected] of [[null,"125"],[{[key]:0},"0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.brim_type,"brim_ears");
+  }
+  for(const bad of [-1,126,"125%",["125"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.some(c=>c.name==="applyProfile"),false);
+  }
+}
+console.log("PASS: mouse-ear angle native-json precedence");
