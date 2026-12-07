@@ -2047,12 +2047,12 @@ try {
   // Raw CI-only first-layer flow witness. Split tagged deposition by actual Z,
   // not layer array index; the native master switch must gate the multiplier
   // and brim must remain exempt even when first-layer model flow changes.
-  function measureLayerFlow(parsed){
+  function measureLayerFlow(parsed,{extraRoles=[],replaceSparse=false}={}){
     const brim=measureOuterBrim(parsed);
     if(!brim||brim.brim_strokes<4)return null;
     const first=Math.round(brim.first_z_mm*1000), roles={};
     for(const layer of parsed.layers)for(const s of layer.segments){
-      if(s.extrusion!==true||!['brim','outer wall','inner wall','sparse infill','top surface','bottom surface'].includes(s.feature))continue;
+      if(s.extrusion!==true||!['brim','outer wall','inner wall','sparse infill','top surface','bottom surface',...extraRoles].includes(s.feature))continue;
       const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2], e=s.commandedPositiveEMm;
       if(s.sourceMotion!=='G1'||![...xyz,e].every(Number.isFinite)||e<=0||Math.abs(s.z2-s.z1)>0.0005)return null;
       const z=Math.round(s.z2*1000),len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
@@ -2062,7 +2062,8 @@ try {
       v.xy_mm+=len;v.e_mm+=e;
       v.geometry.push([xyz.slice(0,3),xyz.slice(3)].map(p=>p.map(n=>Math.round(n*1000)).join(',')).sort().join('/'));
     }
-    const required=['first:brim','first:outer wall','first:inner wall','upper:outer wall','upper:inner wall','upper:sparse infill','upper:top surface'];
+    const required=['first:brim','first:outer wall','first:inner wall','upper:outer wall','upper:inner wall',
+      replaceSparse?'upper:internal solid infill':'upper:sparse infill','upper:top surface'];
     if(required.some(k=>!roles[k]||roles[k].geometry.length<4))return null;
     for(const v of Object.values(roles)){
       if(!Number.isFinite(v.xy_mm)||!Number.isFinite(v.e_mm)||v.xy_mm<=0||v.e_mm<=0)return null;
@@ -2210,6 +2211,64 @@ try {
   await writeFile(parityDir+'/restricted-role-flow.json',JSON.stringify({cases:restrictedRoleFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedRoleFlowCases.length===6&&restrictedRoleFlowCases.every(v=>v.matches),
     'Restricted role flow must match direct API geometry and E/XY for all six cases');
+
+  // A high sparse-region area threshold creates a positive internal-solid
+  // witness on the cube; it is a fixture control, not a proposed default.
+  // Do not infer this role from the top/bottom surface or bridge tags.
+  const internalSolidMeasureOptions={extraRoles:['internal solid infill'],replaceSparse:true};
+  const internalSolidCases=[
+    {enabled:true,first:1,solid:1},
+    {enabled:false,first:1.2,solid:0.8},
+    {enabled:true,first:1,solid:0.8},
+    {enabled:true,first:1,solid:1.2},
+    {enabled:true,first:1.2,solid:0.8}
+  ];
+  function expectedInternalSolidFlow(base,actual,c){
+    return compareLayerFlow(base,actual,c.enabled?c.first:1,.015,
+      c.enabled?{'internal solid infill':c.solid}:{});
+  }
+  {
+    const ring=(feature,z)=>Array.from({length:4},(_,i)=>({
+      extrusion:true,feature,sourceMotion:'G1',x1:0,y1:i,z1:z,x2:10,y2:i,z2:z,commandedPositiveEMm:1}));
+    const make=()=>({skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0,layers:[{segments:[
+      ...ring('brim',.2),...ring('outer wall',.2),...ring('inner wall',.2),...ring('bottom surface',.2),
+      ...ring('outer wall',.4),...ring('inner wall',.4),...ring('internal solid infill',.4),...ring('top surface',.6)]}]});
+    const base=measureLayerFlow(make(),internalSolidMeasureOptions);
+    assert.ok(base?.roles['upper:internal solid infill']);
+    const simulate=c=>{const p=make();for(const seg of p.layers[0].segments){
+      if(c.enabled&&seg.z2===.2&&seg.feature!=='brim')seg.commandedPositiveEMm*=c.first;
+      if(c.enabled&&seg.feature==='internal solid infill')seg.commandedPositiveEMm*=c.solid;
+    }return p;};
+    assert.ok(internalSolidCases.every(c=>expectedInternalSolidFlow(base,measureLayerFlow(simulate(c),internalSolidMeasureOptions),c).matches));
+    assert.ok(!expectedInternalSolidFlow(base,base,internalSolidCases[2]).matches);
+    const wrong=simulate(internalSolidCases[4]);wrong.layers[0].segments.at(-1).commandedPositiveEMm*=.8;
+    assert.ok(!expectedInternalSolidFlow(base,measureLayerFlow(wrong,internalSolidMeasureOptions),internalSolidCases[4]).matches);
+    const missing=make();missing.layers[0].segments=missing.layers[0].segments.filter(s=>s.feature!=='internal solid infill');
+    assert.equal(measureLayerFlow(missing,internalSolidMeasureOptions),null);
+    assert.ok(!expectedInternalSolidFlow(base,null,internalSolidCases[0]).matches);
+    const moved=simulate(internalSolidCases[2]);moved.layers[0].segments.find(s=>s.feature==='internal solid infill').x2+=.1;
+    assert.ok(!expectedInternalSolidFlow(base,measureLayerFlow(moved,internalSolidMeasureOptions),internalSolidCases[2]).matches);
+  }
+  const internalSolidResults=[];
+  for(const [i,c] of internalSolidCases.entries()){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',filament_flow_ratio:['1'],
+      top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      minimum_sparse_infill_area:'10000',set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',overhang_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:String(c.solid),gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
+    await writeFile(parityDir+'/internal-solid-flow-'+i+'.gcode',gcode);
+    internalSolidResults.push(measureLayerFlow(parseGcodeToolpaths(gcode),internalSolidMeasureOptions));
+  }
+  const internalSolidFlowReport={cases:internalSolidCases.map((c,i)=>({...c,
+    ...expectedInternalSolidFlow(internalSolidResults[0],internalSolidResults[i],c)})),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_INTERNAL_SOLID_FLOW '+JSON.stringify(internalSolidFlowReport));
+  await writeFile(parityDir+'/internal-solid-flow.json',JSON.stringify(internalSolidFlowReport,null,2)+'\n');
+  assert.ok(internalSolidFlowReport.cases.every(v=>v.matches),
+    'Internal solid flow must have a positive tagged witness, obey the gate, preserve geometry and isolate other roles');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
