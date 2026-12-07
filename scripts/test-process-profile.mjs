@@ -40,8 +40,10 @@ const LIMITS = {
   // only; enabling a skirt here is a localhost diagnostic, not print approval.
   skirt_loops: [0,10],
   // Native absolute brim width; bounded to witnessed 0..5 mm, localhost only.
-  // Brim type and object gap remain unsupported by this adapter.
+  // Brim type remains unsupported by this adapter.
   brim_width: [0,5],
+  // Native absolute gap: only the witnessed 0..0.6 mm interval.
+  brim_object_gap: [0,0.6],
   // OrcaSlicer v2.5.0 PrintConfig.cpp: skirt_distance is a coFloat
   // with range 0..60 mm, default 2 mm. Local diagnostic only.
   skirt_distance: [0,60],
@@ -283,10 +285,10 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
-    if (key === "brim_width") {
+    if (key === "brim_width" || key === "brim_object_gap") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
-        throw new Error("Invalid brim width (expected scalar 0..5 mm, at most three decimal places)");
+        throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " mm, at most three decimal places)");
       clean[key]=String(n);
       continue;
     }
