@@ -2070,14 +2070,14 @@ try {
     }
     return {first,roles};
   }
-  function compareLayerFlow(base,actual,firstMultiplier,tolerance=0.015){
+  function compareLayerFlow(base,actual,firstMultiplier,tolerance=0.015,roleMultipliers={}){
     if(!base||!actual||base.first!==actual.first||!Number.isFinite(firstMultiplier)||firstMultiplier<=0)return {matches:false};
     const keys=Object.keys(base.roles).sort();
     if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual.roles).sort()))return {matches:false};
     const reports={};
     for(const k of keys){
       const a=base.roles[k],b=actual.roles[k];
-      const expected=k.startsWith('first:')&&k!=='first:brim'?firstMultiplier:1;
+      const expected=(k.startsWith('first:')&&k!=='first:brim'?firstMultiplier:1)*(roleMultipliers[k.split(':')[1]]??1);
       const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
       const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
       reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
@@ -2140,6 +2140,59 @@ try {
   await writeFile(parityDir+'/restricted-first-layer-flow.json',JSON.stringify({cases:restrictedFirstLayerCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedFirstLayerCases.length===4&&restrictedFirstLayerCases.every(v=>v.matches),
     'Restricted first-layer flow must match direct API geometry and E/XY for all selected layer/role groups');
+
+  // CI-only role flow witness: use the same cube and independent layer/role
+  // geometry accounting as the first-layer witness. No new adapter admission.
+  // Disabled master control must ignore every role factor; enabled controls
+  // must isolate the requested roles and multiply first-layer wall factors.
+  const roleFlowCases=[
+    {enabled:false,first:1,outer:.8,inner:1.2,sparse:.8},
+    {enabled:true,first:1,outer:.8,inner:1,sparse:1},
+    {enabled:true,first:1,outer:1,inner:1.2,sparse:1},
+    {enabled:true,first:1,outer:1,inner:1,sparse:.8},
+    {enabled:true,first:1.2,outer:.8,inner:1.2,sparse:1.2},
+    {enabled:true,first:.8,outer:1.2,inner:.8,sparse:1.2}
+  ];
+  function expectedRoleFlow(base,actual,c){
+    return compareLayerFlow(base,actual,c.enabled?c.first:1,.015,c.enabled?
+      {'outer wall':c.outer,'inner wall':c.inner,'sparse infill':c.sparse}:{});
+  }
+  {
+    const base=firstLayerResults[0];
+    const simulated=(c)=>({first:base.first,roles:Object.fromEntries(Object.entries(base.roles).map(([k,v])=>{
+      const role=k.split(':')[1];
+      const factor=c.enabled?(k.startsWith('first:')&&role!=='brim'?c.first:1)*
+        ({'outer wall':c.outer,'inner wall':c.inner,'sparse infill':c.sparse}[role]??1):1;
+      return [k,{...v,e_mm:v.e_mm*factor}];
+    }))});
+    assert.ok(roleFlowCases.every(c=>expectedRoleFlow(base,simulated(c),c).matches));
+    assert.ok(!expectedRoleFlow(base,base,roleFlowCases[1]).matches);
+    assert.ok(!expectedRoleFlow(base,simulated(roleFlowCases[4]),roleFlowCases[5]).matches);
+    assert.ok(!expectedRoleFlow(base,simulated({...roleFlowCases[0],enabled:true}),roleFlowCases[0]).matches);
+    const c=roleFlowCases[4],wrong=simulated(c);
+    wrong.roles['first:brim'].e_mm*=c.first;
+    assert.ok(!expectedRoleFlow(base,wrong,c).matches);
+    assert.ok(!expectedRoleFlow(base,null,c).matches);
+  }
+  const roleFlowReports=[];
+  for(const [i,c] of roleFlowCases.entries()){
+    const gcode=await sliceSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
+      brim_flow_ratio:'1',print_flow_ratio:'1',filament_flow_ratio:['1'],
+      top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
+      outer_wall_flow_ratio:String(c.outer),inner_wall_flow_ratio:String(c.inner),
+      sparse_infill_flow_ratio:String(c.sparse),overhang_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      skirt_loops:'0',enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''});
+    await writeFile(parityDir+'/role-flow-'+i+'.gcode',gcode);
+    roleFlowReports.push({...c,...expectedRoleFlow(firstLayerResults[0],measureLayerFlow(parseGcodeToolpaths(gcode)),c)});
+  }
+  const roleFlowReport={cases:roleFlowReports,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_ROLE_FLOW '+JSON.stringify(roleFlowReport));
+  await writeFile(parityDir+'/role-flow.json',JSON.stringify(roleFlowReport,null,2)+'\n');
+  assert.ok(roleFlowReports.length===6&&roleFlowReports.every(v=>v.matches),
+    'Role flow must obey master switch, isolate selected roles, compose with first-layer multiplier, and preserve geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
