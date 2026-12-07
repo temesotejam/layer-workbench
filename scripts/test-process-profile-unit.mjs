@@ -603,3 +603,15 @@ console.log("PASS: restricted sparse rotation string lists and explicit clear");
   assert.deepEqual(parseTestProcessOverrides({[key]:1,bottom_solid_infill_flow_ratio:0.9}),{[key]:"1",bottom_solid_infill_flow_ratio:"0.9"});
 }
 console.log("PASS: bounded scalar object flow ratio independent of role flow");
+
+{
+  const key="brim_width";
+  for(const [input,expected] of [[0,"0"],["2.000","2"],[5,"5"],["2.125","2.125"]])
+    assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
+  for(const bad of [-1,5.001,2.1234,"5%",["5"],null,true,NaN,Infinity,"5 G28","5e0",""])
+    assert.throws(()=>parseTestProcessOverrides({[key]:bad}),/Invalid/);
+  for(const [key,value] of [["brim_type","outer_only"],["brim_object_gap","0.2"]])
+    assert.throws(()=>parseTestProcessOverrides({[key]:value}),/Unsupported/);
+  assert.equal(parseTestProcessOverrides({wall_loops:2})[key],undefined);
+}
+console.log("PASS: bounded absolute brim width, no default or implicit type/gap");

@@ -39,6 +39,9 @@ const LIMITS = {
   // Source-pinned CR-10 0.20mm Standard uses skirt_loops=2. Integer loops
   // only; enabling a skirt here is a localhost diagnostic, not print approval.
   skirt_loops: [0,10],
+  // Native absolute brim width; bounded to witnessed 0..5 mm, localhost only.
+  // Brim type and object gap remain unsupported by this adapter.
+  brim_width: [0,5],
   // OrcaSlicer v2.5.0 PrintConfig.cpp: skirt_distance is a coFloat
   // with range 0..60 mm, default 2 mm. Local diagnostic only.
   skirt_distance: [0,60],
@@ -280,6 +283,13 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "brim_width") {
+      const token=String(raw).trim(), n=Number(token);
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
+        throw new Error("Invalid brim width (expected scalar 0..5 mm, at most three decimal places)");
+      clean[key]=String(n);
+      continue;
+    }
     if (key === "print_flow_ratio") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])

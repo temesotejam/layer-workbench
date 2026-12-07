@@ -1204,3 +1204,21 @@ console.log("PASS: complete machine envelope init and rejection before session a
   }
 }
 console.log("PASS: bounded object flow reaches native-json with explicit overrides");
+
+{
+  const key="brim_width";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"5"}}};
+  for(const [override,expected] of [[null,"5"],[{[key]:2},"2"],[{[key]:0},"0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.brim_type,undefined);assert.equal(applied.value.brim_object_gap,undefined);
+  }
+  for(const bad of [-1,6,"5%",["5"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: bounded brim width reaches native-json with explicit zero");

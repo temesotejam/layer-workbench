@@ -811,7 +811,7 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null)=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
@@ -821,6 +821,7 @@ try {
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
+      ...(brimFixtureType!==null?{brim_type:brimFixtureType,brim_object_gap:'0.2'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
@@ -849,7 +850,7 @@ try {
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(cube),overlap,directions,printFlowFilament});
+  },{bytes:Array.from(cube),overlap,directions,printFlowFilament,brimFixtureType});
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -1442,7 +1443,7 @@ try {
     const b=brim.length?bounds(brim):null;
     const margins=b?[wallBounds[0]-b[0],wallBounds[1]-b[1],b[2]-wallBounds[2],b[3]-wallBounds[3]]:null;
     return {first_z_mm:firstZ/1000,wall_bounds:wallBounds,upperGeometry,brim_strokes:brim.length,
-      brim_length_mm:brim.reduce((a,v)=>a+v.length,0),margins_mm:margins};
+      brim_length_mm:brim.reduce((a,v)=>a+v.length,0),margins_mm:margins,brimGeometry:brim.map(v=>v.sig).sort()};
   }
 
   function compareOuterBrim(base,narrow,wide,disabled){
@@ -1478,15 +1479,34 @@ try {
   }
   for(const ok of brimWidthControls())assert.equal(ok,true,'Outer brim width auditor control');
   const brimWidthSlice=async(width,type)=>measureOuterBrim(parseGcodeToolpaths(await sliceSolidOverlap('30%',{
-    brim_type:type,brim_width:String(width),brim_object_gap:'0.2',skirt_loops:'0',
+    brim_type:type,brim_width:String(width),brim_object_gap:'0.2',skirt_loops:'0',infill_direction:'45',
     enable_support:'0',ironing_type:'no ironing',align_infill_direction_to_model:'0'
   })));
-  const brimWidthReport={...compareOuterBrim(await brimWidthSlice(0,'outer_only'),
-    await brimWidthSlice(2,'outer_only'),await brimWidthSlice(5,'outer_only'),
-    await brimWidthSlice(5,'no_brim')),native_desktop_parity:false,printer_ready:false};
+  const brimWitnessCases=[[0,'outer_only'],[2,'outer_only'],[5,'outer_only'],[5,'no_brim']];
+  const rawBrimCases=[];
+  for(const [width,type] of brimWitnessCases)rawBrimCases.push(await brimWidthSlice(width,type));
+  const brimWidthReport={...compareOuterBrim(...rawBrimCases),native_desktop_parity:false,printer_ready:false};
   console.log('WASM_OUTER_BRIM_WIDTH '+JSON.stringify(brimWidthReport));
   await writeFile(parityDir+'/outer-brim-width.json',JSON.stringify(brimWidthReport,null,2)+'\n');
   assert.equal(brimWidthReport.matches,true,'Outer brim must grow with width on first layer only; explicit zero/no-brim suppress paths and preserve wall bounds/upper geometry');
+
+  // Only width passes through the new adapter path. Type/gap remain CI-only controls.
+  const restrictedBrimCases=[];
+  for(const [i,[width,type]] of brimWitnessCases.entries()){
+    const raw=rawBrimCases[i];
+    const actual=measureOuterBrim(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%',{
+      brim_width:String(width),skirt_loops:'0',enable_support:'0'
+    },null,type)));
+    const matches=!!(raw&&actual&&raw.first_z_mm===actual.first_z_mm&&
+      JSON.stringify(raw.wall_bounds)===JSON.stringify(actual.wall_bounds)&&
+      JSON.stringify(raw.upperGeometry)===JSON.stringify(actual.upperGeometry)&&
+      JSON.stringify(raw.brimGeometry)===JSON.stringify(actual.brimGeometry)&&
+      Math.abs(raw.brim_length_mm-actual.brim_length_mm)<=0.001);
+    restrictedBrimCases.push({width,type,brim_strokes:actual?.brim_strokes??null,matches});
+  }
+  console.log('WASM_RESTRICTED_BRIM_WIDTH '+JSON.stringify(restrictedBrimCases));
+  await writeFile(parityDir+'/restricted-brim-width.json',JSON.stringify({cases:restrictedBrimCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedBrimCases.length===4&&restrictedBrimCases.every(v=>v.matches),'Restricted brim width must match raw brim and upper geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
