@@ -148,7 +148,7 @@ const LIMITS = {
   support_base_pattern_spacing: [1,4],
   support_interface_spacing: [0,0.8],
   support_interface_top_layers: [0,3],
-  support_interface_bottom_layers: [0,2],
+  support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
   support_speed: [1,800],
   support_interface_speed: [1,800],
@@ -434,6 +434,12 @@ export function parseTestProcessOverrides(input) {
       if (!Number.isFinite(n) || n<range[0] || n>range[1] || Number(n.toFixed(3))!==n)
         throw new Error("Setting " + key + " is outside the safe test range or precision.");
       clean[key]=String(n);
+      continue;
+    }
+    // Pinned bottom-interface sentinel follows the final top count in the engine.
+    // Admit only literal -1 (or decimal zero suffix); other negative values remain rejected.
+    if (key === "support_interface_bottom_layers" && /^-1(?:\.0+)?$/.test(String(raw).trim())) {
+      clean[key]="-1";
       continue;
     }
     if (typeof raw === "string" && !/^\d+(?:\.\d+)?$/.test(raw.trim()))
