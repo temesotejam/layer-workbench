@@ -2482,6 +2482,61 @@ try {
   assert.ok(sphereFlowReport.cases.length===6&&sphereFlowReport.cases.every(v=>v.matches),
     'Sphere flow must isolate overhang, support body and interface, obey gate and retain actual tagged geometry');
 
+  // Raw-only native threshold witness. A larger positive angle requests
+  // support on more slopes; zero selects a different overlap mode and is excluded.
+  // Reuse the existing 70-degree unity sphere measurement, varying only angle.
+  const thresholdSummary=roles=>{
+    if(!roles||!roles['outer wall'])return null;
+    const body=roles.support,iface=roles['support interface'];
+    const supportXY=(body?.xy_mm??0)+(iface?.xy_mm??0);
+    return {outer_strokes:roles['outer wall'].geometry.length,
+      body_strokes:body?.geometry.length??0,interface_strokes:iface?.geometry.length??0,
+      support_xy_mm:supportXY};
+  };
+  const thresholdEffect=(low,high)=>!!(low&&high&&
+    low.outer_strokes>=4&&high.outer_strokes>=4&&
+    high.body_strokes>0&&high.interface_strokes>0&&
+    Number.isFinite(low.support_xy_mm)&&Number.isFinite(high.support_xy_mm)&&
+    low.support_xy_mm>=0&&high.support_xy_mm-low.support_xy_mm>0.01);
+  {
+    const low={outer_strokes:4,body_strokes:0,interface_strokes:0,support_xy_mm:0};
+    const high={outer_strokes:4,body_strokes:4,interface_strokes:4,support_xy_mm:10};
+    assert.ok(thresholdEffect(low,high));
+    assert.ok(!thresholdEffect(high,high));
+    assert.ok(!thresholdEffect(high,low));
+    assert.ok(!thresholdEffect(null,high));
+    assert.ok(!thresholdEffect(low,{...high,outer_strokes:0}));
+    assert.ok(!thresholdEffect(low,{...high,interface_strokes:0}));
+    assert.ok(!thresholdEffect(low,{...high,support_xy_mm:NaN}));
+  }
+  const thresholdCases=[];
+  for(const angle of [10,45]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:String(angle),support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
+      print_flow_ratio:'1',filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],
+      bottom_solid_infill_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0',
+      ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
+    const parsed=parseGcodeToolpaths(code);
+    const measured=thresholdSummary(measureGapFlow(parsed,['outer wall']));
+    await writeFile(parityDir+'/sphere-support-threshold-'+angle+'.gcode',code);
+    thresholdCases.push({angle,measured});
+  }
+  thresholdCases.push({angle:70,measured:thresholdSummary(sphereFlowMeasurements[0])});
+  const thresholdReport={fixture:'same raw sphere STL; normal auto support; positive angles only',
+    cases:thresholdCases,observed:thresholdCases.every(c=>c.measured!==null)&&
+      thresholdEffect(thresholdCases[0].measured,thresholdCases[2].measured),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_THRESHOLD '+JSON.stringify(thresholdReport));
+  await writeFile(parityDir+'/sphere-support-threshold.json',JSON.stringify(thresholdReport,null,2)+'\n');
+  assert.ok(thresholdReport.observed,
+    'Positive support threshold must change actual tagged support deposition on the fixed sphere');
+
   // The same sphere and six settings through the restricted profile adapter.
   // Support strategy/threshold are already fixed by enable_support in slice-stl.
   // No role multiplier is injected in the test-only native wrapper.
