@@ -1924,3 +1924,19 @@ for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid/);
 }
 console.log("PASS: role flow inheritance and explicit neutral/disabled override");
+
+
+{
+  const key="support_threshold_angle";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"30"}:p);
+  const inherited=resolve(parent,selection).process;
+  assert.equal(inherited.settings[key],"30");
+  assert.equal(inherited.settings.enable_support,undefined);
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:45}:p);
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"45");assert.ok(!actual.unsupported.includes(key));
+  assert.equal(result.process.settings[key],undefined);
+  for(const bad of [0,9,71,45.5,"45%",["45"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+}
+console.log("PASS: positive support threshold inheritance without support opt-in");
