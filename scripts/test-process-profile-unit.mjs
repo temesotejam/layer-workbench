@@ -723,3 +723,11 @@ for(const value of ["default","rectilinear","honeycomb"])
 for(const value of ["rectilinear-grid","lightning","hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"]])
   assert.throws(()=>parseTestProcessOverrides({support_base_pattern:value}),/native enum/);
 console.log("PASS: exact witnessed normal support base pattern tokens only");
+
+for(const value of ["auto","rectilinear","concentric"])
+  assert.deepEqual(parseTestProcessOverrides({support_interface_pattern:value}),{support_interface_pattern:value});
+for(const value of ["spiralinset","rectilinear_interlaced","grid","default","Auto","Rectilinear"," concentric","",0,true,null,["auto"]])
+  assert.throws(()=>parseTestProcessOverrides({support_interface_pattern:value}),/native enum/);
+assert.deepEqual(parseTestProcessOverrides({support_base_pattern:"honeycomb",support_interface_pattern:"concentric"}),
+  {support_base_pattern:"honeycomb",support_interface_pattern:"concentric"});
+console.log("PASS: exact witnessed support interface tokens, independent of base pattern");

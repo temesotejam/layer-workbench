@@ -707,3 +707,11 @@ console.log("PASS: pinned CR-10 explicitly specified bottom interface spacing; p
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 normal support base pattern retained");
+
+{
+  const key="support_interface_pattern";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"auto"]);
+  assert.equal(process.settings[key],"auto");assert.equal(combined.process.settings[key],"auto");
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+}
+console.log("PASS: pinned CR-10 explicit auto support interface pattern; parents omit it");

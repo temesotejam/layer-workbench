@@ -255,6 +255,8 @@ const ENUMS = Object.freeze({
   enable_support: new Set(["0","1"]),
   // Witnessed normal-support tokens only; tree and other patterns are excluded.
   support_base_pattern: new Set(["default","rectilinear","honeycomb"]),
+  // Positive-gap normal bottom contact witnessed; zero-gap/top contact not yet verified.
+  support_interface_pattern: new Set(["auto","rectilinear","concentric"]),
   role_based_wipe_speed: new Set(["0","1"]),
   // Exact native master switch; never infer from presence of a multiplier.
   set_other_flow_ratios: new Set(["0","1"]),

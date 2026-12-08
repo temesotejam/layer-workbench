@@ -2030,3 +2030,19 @@ console.log("PASS: independent bottom interface spacing inheritance and explicit
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:value}:p),selection),/Invalid native process enum/);
 }
 console.log("PASS: normal support base pattern inheritance, omission and rejection");
+
+{
+  const key="support_interface_pattern";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"auto",support_base_pattern:"honeycomb"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"auto");
+  for(const pattern of ["rectilinear","concentric"]){
+    const actual=resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:pattern}:p),selection).process;
+    assert.equal(actual.settings[key],pattern);assert.ok(!actual.unsupported.includes(key));
+    assert.equal(actual.settings.support_base_pattern,"honeycomb");
+    assert.equal(actual.settings.enable_support,undefined);
+  }
+  assert.equal(result.process.settings[key],undefined);
+  for(const value of ["spiralinset","rectilinear_interlaced","grid","default","Auto","Rectilinear"," concentric","",0,true,null,["auto"]])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:value}:p),selection),/Invalid native process enum/);
+}
+console.log("PASS: support interface pattern inheritance, independence, omission and rejection");
