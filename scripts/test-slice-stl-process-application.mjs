@@ -1456,3 +1456,22 @@ console.log("PASS: top and bottom interface count manual precedence and bounded 
   }
 }
 console.log("PASS: independent bottom interface spacing scalar native forwarding and manual precedence");
+
+{
+  const key="support_base_pattern";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"default"}}};
+  for(const [override,pattern,toggle] of [[null,"default",undefined],[{[key]:"honeycomb"},"honeycomb",undefined],
+    [{enable_support:"1",[key]:"rectilinear"},"rectilinear","1"],[{enable_support:"0",[key]:"honeycomb"},"honeycomb","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],pattern);
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const value of ["rectilinear-grid","lightning","hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"]]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:value}),/native enum/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: normal support base pattern forwarding and manual precedence without implicit enablement");
