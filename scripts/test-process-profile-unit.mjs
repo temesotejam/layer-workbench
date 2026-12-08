@@ -680,3 +680,11 @@ for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill
 }
 assert.deepEqual(parseTestProcessOverrides({outer_wall_flow_ratio:0.8,inner_wall_flow_ratio:1.2,sparse_infill_flow_ratio:1,first_layer_flow_ratio:1.2,set_other_flow_ratios:"1"}),{outer_wall_flow_ratio:"0.8",inner_wall_flow_ratio:"1.2",sparse_infill_flow_ratio:"1",first_layer_flow_ratio:"1.2",set_other_flow_ratios:"1"});
 console.log("PASS: bounded independent role flow scalars and absence");
+
+ 
+// Positive angle is a bounded scalar integer; never infer the support toggle.
+for(const [input,expected] of [[10,"10"],["30","30"],[45,"45"],["70","70"]])
+  assert.deepEqual(parseTestProcessOverrides({support_threshold_angle:input}),{support_threshold_angle:expected});
+for(const bad of [0,9,71,90,10.5,"45%","4e1",["45"],null,true,NaN,Infinity,""])
+  assert.throws(()=>parseTestProcessOverrides({support_threshold_angle:bad}),/Invalid|outside/);
+console.log("PASS: bounded positive support threshold; independent enable_support");

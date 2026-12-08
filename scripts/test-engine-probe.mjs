@@ -2509,8 +2509,8 @@ try {
     assert.ok(!thresholdEffect(low,{...high,interface_strokes:0}));
     assert.ok(!thresholdEffect(low,{...high,support_xy_mm:NaN}));
   }
-  const thresholdCases=[];
-  for(const angle of [10,45]){
+  const thresholdCases=[],thresholdMeasurements=[];
+  for(const angle of [10,30,45]){
     const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
@@ -2523,22 +2523,50 @@ try {
       ironing_type:'no ironing',align_infill_direction_to_model:'0',
       sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
     const parsed=parseGcodeToolpaths(code);
-    const measured=thresholdSummary(measureGapFlow(parsed,['outer wall']));
+    const roles=measureGapFlow(parsed,['outer wall']);
+    thresholdMeasurements.push(roles);
+    const measured=thresholdSummary(roles);
     await writeFile(parityDir+'/sphere-support-threshold-'+angle+'.gcode',code);
     thresholdCases.push({angle,measured});
   }
+  thresholdMeasurements.push(sphereFlowMeasurements[0]);
   thresholdCases.push({angle:70,measured:thresholdSummary(sphereFlowMeasurements[0])});
   const thresholdReport={fixture:'same raw sphere STL; normal auto support; positive angles only',
     cases:thresholdCases,observed:thresholdCases.every(c=>c.measured!==null)&&
-      thresholdEffect(thresholdCases[0].measured,thresholdCases[2].measured),
+      thresholdEffect(thresholdCases[0].measured,thresholdCases.at(-1).measured),
     native_desktop_parity:false,printer_ready:false};
   console.log('WASM_SUPPORT_THRESHOLD '+JSON.stringify(thresholdReport));
   await writeFile(parityDir+'/sphere-support-threshold.json',JSON.stringify(thresholdReport,null,2)+'\n');
   assert.ok(thresholdReport.observed,
     'Positive support threshold must change actual tagged support deposition on the fixed sphere');
 
+  // Compare each positive angle through the actual adapter. No required support
+  // role at 10 degrees: the raw result legitimately has none, but both role
+  // sets, geometry and E/XY still have to agree with the direct API.
+  const restrictedThresholdCases=[];
+  for(const [i,{angle}] of thresholdCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{
+      layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20',bridge_speed:'40',enable_support:'1',
+      support_threshold_angle:String(angle),support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
+      print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
+    await writeFile(parityDir+'/restricted-sphere-support-threshold-'+angle+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall']);
+    restrictedThresholdCases.push({angle,measured:thresholdSummary(roles),
+      ...compareRestrictedSphereFlow(thresholdMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_THRESHOLD '+JSON.stringify(restrictedThresholdCases));
+  await writeFile(parityDir+'/restricted-sphere-support-threshold.json',JSON.stringify({
+    cases:restrictedThresholdCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedThresholdCases.length===4&&restrictedThresholdCases.every(c=>c.matches),
+    'Restricted support threshold must match direct API geometry and E/XY for all four positive angles');
+
   // The same sphere and six settings through the restricted profile adapter.
-  // Support strategy/threshold are already fixed by enable_support in slice-stl.
+  // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
   const restrictedSphereFlowCases=[];
   for(const [i,c] of sphereFlowCases.entries()){

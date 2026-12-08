@@ -653,3 +653,12 @@ for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill
   }
 }
 console.log("PASS: pinned role flow source presence/absence");
+
+
+// Pinned common, vendor and CR-10 child all serialize 30 degrees with support off.
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).support_threshold_angle),["30","30","30"]);
+assert.equal(process.settings.support_threshold_angle,"30");
+assert.equal(combined.process.settings.support_threshold_angle,"30");
+assert.ok(!process.unsupported.includes("support_threshold_angle"));
+assert.equal(process.settings.enable_support,undefined,"Imported angle must not opt in to support generation");
+console.log("PASS: pinned CR-10 positive support threshold retained without implicit support toggle");
