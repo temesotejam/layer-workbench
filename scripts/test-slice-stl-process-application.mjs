@@ -1475,3 +1475,22 @@ console.log("PASS: independent bottom interface spacing scalar native forwarding
   }
 }
 console.log("PASS: normal support base pattern forwarding and manual precedence without implicit enablement");
+
+{
+  const key="support_interface_pattern";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"auto",support_base_pattern:"rectilinear"}}};
+  for(const [override,pattern,toggle] of [[null,"auto",undefined],[{[key]:"concentric"},"concentric",undefined],
+    [{enable_support:"1",[key]:"rectilinear"},"rectilinear","1"],[{enable_support:"0",[key]:"concentric"},"concentric","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],pattern);assert.equal(applied.support_base_pattern,"rectilinear");
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const value of ["spiralinset","rectilinear_interlaced","grid","default","Auto","Rectilinear"," concentric","",0,true,null,["auto"]]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:value}),/native enum/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: support interface pattern forwarding and manual precedence without implicit enablement");
