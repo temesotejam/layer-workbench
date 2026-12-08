@@ -1413,14 +1413,24 @@ console.log("PASS: support spacing manual precedence and scalar native JSON forw
   }
   const bottomPreset={...preset,process:{settings:{...preset.process.settings,[bottom]:"2"}}};
   for(const [override,count,toggle] of [[null,"2",undefined],[{[bottom]:0},"0",undefined],
-    [{enable_support:"1",[bottom]:1},"1","1"],[{enable_support:"0",[bottom]:2},"2","0"]]){
+    [{enable_support:"1",[bottom]:1},"1","1"],[{enable_support:"0",[bottom]:2},"2","0"],
+    [{[bottom]:-1},"-1",undefined],[{[bottom]:3},"3",undefined]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,bottomPreset);
     const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
     assert.equal(applied[key],"2");assert.equal(applied[bottom],count);
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const override of [{[key]:4},{[key]:1.5},{[key]:["2"]},{[bottom]:-1},{[bottom]:3},{[bottom]:1.5},{[bottom]:["2"]}]){
+  const sentinelPreset={...preset,process:{settings:{...preset.process.settings,[bottom]:"-1"}}};
+  for(const top of [0,1,2,3]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{[key]:top},sentinelPreset);
+    const applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],String(top));
+    assert.equal(applied[bottom],"-1");
+    assert.equal(applied.enable_support,undefined);
+  }
+  for(const override of [{[key]:4},{[key]:1.5},{[key]:["2"]},{[bottom]:-2},{[bottom]:4},{[bottom]:-1.5},{[bottom]:1.5},{[bottom]:["-1"]},{[bottom]:["2"]}]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,override),/Invalid|outside|Unsupported/);
     assert.equal(calls.length,0);
