@@ -717,3 +717,9 @@ for(const v of [-1,"-1","-1.0",0,"1",2,"2.0",3,"3.0"])
 for(const v of [-2,4,-1.5,1.5,"-1%","-1mm","-1e0","-01","2%","2mm","2e0",["-1"],["2"],null,true,""])
   assert.throws(()=>parseTestProcessOverrides({support_interface_bottom_layers:v}),/Invalid|outside/);
 console.log("PASS: bounded top and bottom interface counts; bottom same-as-top sentinel preserved");
+
+for(const value of ["default","rectilinear","honeycomb"])
+  assert.deepEqual(parseTestProcessOverrides({support_base_pattern:value}),{support_base_pattern:value});
+for(const value of ["rectilinear-grid","lightning","hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"]])
+  assert.throws(()=>parseTestProcessOverrides({support_base_pattern:value}),/native enum/);
+console.log("PASS: exact witnessed normal support base pattern tokens only");

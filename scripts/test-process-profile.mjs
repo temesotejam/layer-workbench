@@ -253,6 +253,8 @@ const ENUMS = Object.freeze({
   // COOP/COEP diagnostic page only. Native v2.5.0 stores this bool as "0"/"1".
   // Never infer "1" from a manufacturer profile or deploy this test path on Pages.
   enable_support: new Set(["0","1"]),
+  // Witnessed normal-support tokens only; tree and other patterns are excluded.
+  support_base_pattern: new Set(["default","rectilinear","honeycomb"]),
   role_based_wipe_speed: new Set(["0","1"]),
   // Exact native master switch; never infer from presence of a multiplier.
   set_other_flow_ratios: new Set(["0","1"]),
