@@ -2639,17 +2639,18 @@ try {
   // Raw normal-support spacing witness. Hold each other spacing constant.
   // Use actual tagged extrusion, not the serialized configuration comments.
   const spacingCases=[{base:'2.5',iface:'0.5'},{base:'1',iface:'0.5'},
-    {base:'4',iface:'0.5'},{base:'2.5',iface:'0.2'},{base:'2.5',iface:'0.8'}];
+    {base:'4',iface:'0.5'},{base:'2.5',iface:'0.2'},{base:'2.5',iface:'0.8'},{base:'2.5',iface:'0'}];
   const spacingEffect=(measurements)=>{
     if(measurements.length!==spacingCases.length||measurements.some(m=>!m||
       ['outer wall','support','support interface'].some(k=>!m[k]||
         m[k].geometry.length<4||!Number.isFinite(m[k].xy_mm)||m[k].xy_mm<=0||
         !Number.isFinite(m[k].e_mm)||m[k].e_mm<=0)))return false;
-    const [baseline,denseBase,sparseBase,denseInterface,sparseInterface]=measurements;
+    const [baseline,denseBase,sparseBase,denseInterface,sparseInterface,solidInterface]=measurements;
     const outer=m=>({'outer wall':m['outer wall']});
     return measurements.every(m=>compareRestrictedSphereFlow(outer(baseline),outer(m)).matches)&&
       denseBase.support.xy_mm-sparseBase.support.xy_mm>0.01&&
-      denseInterface['support interface'].xy_mm-sparseInterface['support interface'].xy_mm>0.01;
+      denseInterface['support interface'].xy_mm-sparseInterface['support interface'].xy_mm>0.01&&
+      solidInterface['support interface'].xy_mm-sparseInterface['support interface'].xy_mm>0.01;
   };
   {
     const synthetic=(body,iface,outer=10)=>{
@@ -2657,11 +2658,12 @@ try {
       return {'outer wall':role(outer),support:role(body),'support interface':role(iface)};
     };
     const valid=[synthetic(10,10),synthetic(20,10),synthetic(5,10),
-      synthetic(10,20),synthetic(10,5)];
+      synthetic(10,20),synthetic(10,5),synthetic(10,25)];
     assert.ok(spacingEffect(valid));
     assert.ok(!spacingEffect(valid.slice(0,4)));
     assert.ok(!spacingEffect(valid.map((m,i)=>i===2?valid[1]:m)));
     assert.ok(!spacingEffect(valid.map((m,i)=>i===4?valid[3]:m)));
+    assert.ok(!spacingEffect(valid.map((m,i)=>i===5?valid[4]:m)));
     assert.ok(!spacingEffect(valid.map((m,i)=>i===1?{...m,support:undefined}:m)));
     assert.ok(!spacingEffect(valid.map((m,i)=>i===1?{...m,support:{...m.support,xy_mm:NaN}}:m)));
     assert.ok(!spacingEffect(valid.map((m,i)=>i===2?{...m,'outer wall':{...m['outer wall'],geometry:['a','b','c','e']}}:m)));
@@ -2691,6 +2693,26 @@ try {
   await writeFile(parityDir+'/sphere-support-spacing.json',JSON.stringify(supportSpacingReport,null,2)+'\n');
   assert.ok(supportSpacingReport.observed,
     'Normal support base and interface spacing must change respective tagged paths while outer walls stay unchanged');
+
+  // Six direct/restricted pairs, including explicit solid interface zero.
+  const restrictedSupportSpacingCases=[];
+  for(const [i,c] of spacingCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
+      enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      support_base_pattern_spacing:c.base,support_interface_spacing:c.iface,
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
+    await writeFile(parityDir+'/restricted-sphere-support-spacing-'+i+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']);
+    restrictedSupportSpacingCases.push({...c,...compareRestrictedSphereFlow(supportSpacingMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_SPACING '+JSON.stringify(restrictedSupportSpacingCases));
+  await writeFile(parityDir+'/restricted-sphere-support-spacing.json',JSON.stringify({cases:restrictedSupportSpacingCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSupportSpacingCases.length===6&&restrictedSupportSpacingCases.every(c=>c.matches),
+    'Restricted support spacing must match raw API role set, geometry and E/XY in all six cases');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

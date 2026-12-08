@@ -1380,3 +1380,22 @@ console.log("PASS: explicit support threshold overrides and independent support 
   }
 }
 console.log("PASS: zero-angle overlap uses resolved explicit percent and no inferred support toggle");
+
+{
+  const base="support_base_pattern_spacing",iface="support_interface_spacing";
+  const preset={...selected,process:{settings:{...selected.process.settings,[base]:"2",[iface]:"0"}}};
+  for(const [override,b,i,toggle] of [[null,"2","0",undefined],[{[base]:4,[iface]:0.8},"4","0.8",undefined],
+    [{enable_support:"1",[iface]:0.5},"2","0.5","1"],[{enable_support:"0",[base]:1},"1","0","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[base],b);assert.equal(applied[iface],i);
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const override of [{[base]:0},{[iface]:0.1},{[iface]:"50%"},{[base]:["2.5"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,override),/Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: support spacing manual precedence and scalar native JSON forwarding");

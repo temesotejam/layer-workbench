@@ -696,3 +696,13 @@ for(const bad of [50,"50","0.2","0.2mm","9%","91%","50.1234%","1e1%",["50%"],nul
   assert.throws(()=>parseTestProcessOverrides({support_threshold_overlap:bad}),/Invalid|outside/);
 assert.deepEqual(parseTestProcessOverrides({support_threshold_angle:0,support_threshold_overlap:"50%"}),{support_threshold_angle:"0",support_threshold_overlap:"50%"});
 console.log("PASS: zero angle and bounded explicit support overlap percent");
+
+for(const [key,good,bad] of [
+  ["support_base_pattern_spacing",[1,"2.5",4,"2.125"],[0,0.99,4.01,"2.1234","2%"]],
+  ["support_interface_spacing",[0,"0.2",0.5,"0.8","0.325"],[0.1,0.81,"0.2345","50%"]]
+]){
+  for(const v of good)assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
+  for(const v of [...bad,-1,"1mm",["0.5"],null,true,"","1e-1"])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
+}
+console.log("PASS: bounded scalar support spacing and explicit solid interface zero");

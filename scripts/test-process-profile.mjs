@@ -145,6 +145,8 @@ const LIMITS = {
   // Restricted intervals witnessed on the fixed sphere, not print recommendations.
   support_threshold_angle: [0,70],
   support_threshold_overlap: [10,90],
+  support_base_pattern_spacing: [1,4],
+  support_interface_spacing: [0,0.8],
   support_line_width: [0.1,2],
   support_speed: [1,800],
   support_interface_speed: [1,800],
@@ -359,6 +361,16 @@ export function parseTestProcessOverrides(input) {
       if (!Number.isFinite(n) || n<range[0] || n>(percent?50:range[1]) || Number(n.toFixed(3))!==n)
         throw new Error("Setting " + key + " is outside the safe test range or precision.");
       clean[key]=String(n)+(percent?"%":"");
+      continue;
+    }
+    // Absolute scalar mm only. Zero interface is a distinct solid-interface witness.
+    if (key === "support_base_pattern_spacing" || key === "support_interface_spacing") {
+      const token=String(raw).trim(), n=Number(token);
+      if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||
+        n<range[0]||n>range[1]||Number(n.toFixed(3))!==n||
+        (key==="support_interface_spacing"&&n!==0&&n<0.2))
+        throw new Error("Invalid bounded support spacing (mm): "+key);
+      clean[key]=String(n);
       continue;
     }
     if (key === "support_threshold_overlap") {

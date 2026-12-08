@@ -668,3 +668,15 @@ assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).suppor
 assert.equal(process.settings.support_threshold_overlap,undefined);
 assert.equal(combined.process.settings.support_threshold_overlap,undefined);
 console.log("PASS: pinned CR-10 omitted support overlap remains absent");
+
+for(const [key,chain] of [
+  ["support_base_pattern_spacing",["2","2.5","2.5"]],
+  ["support_interface_spacing",["0","0.5","0.5"]]
+]){
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chain);
+  assert.equal(process.settings[key],chain.at(-1));
+  assert.equal(combined.process.settings[key],chain.at(-1));
+  assert.ok(!process.unsupported.includes(key));
+}
+assert.equal(process.settings.enable_support,undefined);
+console.log("PASS: pinned CR-10 support spacing chain including common solid interface zero");
