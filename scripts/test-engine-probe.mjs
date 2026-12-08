@@ -2872,14 +2872,14 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
       support_interface_spacing:'0.5',support_interface_top_layers:String(top),
-      support_interface_bottom_layers:String(bottom),support_bottom_z_distance:'0.2',
+      support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),support_bottom_z_distance:'0.2',
       support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
@@ -2990,6 +2990,52 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedSameAsTopCases.length===5&&restrictedSameAsTopCases.every(c=>c.matches),
     'Restricted bottom -1 and explicit three must match the raw native API');
+
+  // Raw-only bottom spacing witness. Keep top disabled to isolate bottom
+  // contact deposition; do not admit the key into the restricted adapter yet.
+  function bottomSpacingEffect(cases){
+    if(cases.length!==4||cases.some(m=>!m||!m['outer wall']||!m.support||
+      bottomInterfaceNearFloor(m)<4))return false;
+    const [solid,dense,baseline,sparse]=cases;
+    const iface=m=>m['support interface'];
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(baseline),outer(m)).matches)&&
+      iface(solid).xy_mm>iface(sparse).xy_mm+0.01&&
+      iface(dense).xy_mm>iface(sparse).xy_mm+0.01&&
+      JSON.stringify(iface(solid).geometry)!==JSON.stringify(iface(sparse).geometry)&&
+      JSON.stringify(iface(dense).geometry)!==JSON.stringify(iface(sparse).geometry);
+  }
+  {
+    const role=(n=4,z=4500)=>({xy_mm:n*10,e_mm:n,geometry:Array.from({length:n},(_,i)=>
+      '0,'+i+','+z+'/10000,'+i+','+z)});
+    const base={'outer wall':role(),support:role()};
+    const withInterface=(n,z)=>({...base,'support interface':role(n,z)});
+    const solid=withInterface(12),dense=withInterface(9),baseline=withInterface(6),sparse=withInterface(4);
+    assert.ok(bottomSpacingEffect([solid,dense,baseline,sparse]));
+    assert.ok(!bottomSpacingEffect([sparse,dense,baseline,sparse]));
+    assert.ok(!bottomSpacingEffect([solid,sparse,baseline,sparse]));
+    assert.ok(!bottomSpacingEffect([solid,dense,base,sparse]));
+    assert.ok(!bottomSpacingEffect([solid,dense,baseline,withInterface(4,15000)]));
+    assert.ok(!bottomSpacingEffect([solid,dense,baseline,{...sparse,'outer wall':role(4,5000)}]));
+    assert.ok(!bottomSpacingEffect([solid,dense,baseline,{...sparse,'outer wall':{...role(),e_mm:8}}]));
+    assert.ok(!bottomSpacingEffect([solid,dense,baseline,{...sparse,'support interface':{...role(),xy_mm:NaN}}]));
+  }
+  const bottomSpacingValues=[0,0.2,0.5,0.8],bottomSpacingMeasurements=[];
+  for(const spacing of bottomSpacingValues){
+    const code=await sliceBottomInterfaceFixture(0,2,spacing);
+    await writeFile(parityDir+'/on-model-bottom-spacing-'+spacing+'.gcode',code);
+    bottomSpacingMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']));
+  }
+  const bottomSpacingReport={top_layers:0,bottom_layers:2,top_spacing_mm:0.5,
+    cases:bottomSpacingValues.map((spacing,i)=>{
+      const m=bottomSpacingMeasurements[i];
+      return {spacing_mm:spacing,near_floor_strokes:bottomInterfaceNearFloor(m),roles:m?
+        Object.fromEntries(Object.entries(m).map(([k,v])=>[k,{strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null};
+    }),observed:bottomSpacingEffect(bottomSpacingMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_BOTTOM_INTERFACE_SPACING '+JSON.stringify(bottomSpacingReport));
+  await writeFile(parityDir+'/on-model-bottom-spacing.json',JSON.stringify(bottomSpacingReport,null,2)+'\n');
+  assert.ok(bottomSpacingReport.observed,
+    'With top disabled, smaller bottom interface spacing must change actual interface deposition above the floor and preserve outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
