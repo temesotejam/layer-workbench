@@ -1317,7 +1317,7 @@ console.log("PASS: brim flow native-json precedence and independent object facto
 }
 console.log("PASS: first-layer native-json precedence without synthesizing master switch");
 
-for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio","internal_solid_infill_flow_ratio"]){
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio","internal_solid_infill_flow_ratio","gap_fill_flow_ratio"]){
   const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.8",first_layer_flow_ratio:"1.2",set_other_flow_ratios:"1"}}};
   for(const [override,expected,gate] of [[null,"0.8","1"],[{[key]:1},"1","1"],[{[key]:1.2,set_other_flow_ratios:"0"},"1.2","0"]]){
     const {engine,calls}=mockedEngine();

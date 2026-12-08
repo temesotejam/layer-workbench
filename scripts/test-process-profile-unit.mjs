@@ -670,7 +670,7 @@ console.log("PASS: bounded scalar brim flow, independent object flow and absence
 }
 console.log("PASS: bounded first-layer ratio and independent exact master switch");
 
-for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio","internal_solid_infill_flow_ratio"]){
+for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill_flow_ratio","internal_solid_infill_flow_ratio","gap_fill_flow_ratio"]){
   for(const [input,expected] of [[0.8,"0.8"],[1,"1"],["1.125","1.125"],["1.2000","1.2"]])
     assert.deepEqual(parseTestProcessOverrides({[key]:input}),{[key]:expected});
   for(const bad of [0,0.799,1.201,1.1234,"80%",["1"],null,true,NaN,Infinity,"1e0",""])

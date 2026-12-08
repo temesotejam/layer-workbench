@@ -858,7 +858,7 @@ try {
       ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
       // Still-private unity controls only for unsupported roles; admitted roles must pass through the adapter.
-      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',gap_fill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
+      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -2135,7 +2135,7 @@ try {
   for(const [i,[enabled,factor]] of firstLayerCases.entries()){
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
-      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
       skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
     restrictedFirstLayerCases.push({enabled,factor,...compareLayerFlow(firstLayerResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
@@ -2205,7 +2205,7 @@ try {
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
       outer_wall_flow_ratio:String(c.outer),inner_wall_flow_ratio:String(c.inner),sparse_infill_flow_ratio:String(c.sparse),
-      internal_solid_infill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-role-flow-'+i+'.gcode',gcode);
     restrictedRoleFlowCases.push({...c,...compareLayerFlow(roleFlowResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
   }
@@ -2290,7 +2290,7 @@ try {
       brim_flow_ratio:'1',print_flow_ratio:'1',minimum_sparse_infill_area:'10000',
       set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
       outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
-      internal_solid_infill_flow_ratio:String(c.solid),skirt_loops:'0',enable_support:'0'},1);
+      internal_solid_infill_flow_ratio:String(c.solid),gap_fill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-internal-solid-flow-'+i+'.gcode',gcode);
     restrictedInternalSolidFlowCases.push({...c,...compareLayerFlow(internalSolidResults[i],
       measureLayerFlow(parseGcodeToolpaths(gcode),internalSolidMeasureOptions),1,1e-5)});
@@ -2325,7 +2325,7 @@ try {
     }
     return roles;
   }
-  function compareGapFlow(base,actual,enabled,factor){
+  function compareGapFlow(base,actual,enabled,factor,tolerance=.015){
     if(!base||!actual||!Number.isFinite(factor)||factor<=0)return {matches:false};
     const keys=Object.keys(base).sort();
     if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual).sort()))return {matches:false};
@@ -2335,7 +2335,7 @@ try {
       const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
       const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
       reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
-        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=.015};
+        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=tolerance};
     }
     return {matches:Object.values(reports).every(v=>v.matches),reports};
   }
@@ -2383,6 +2383,29 @@ try {
   await writeFile(parityDir+'/gap-flow.json',JSON.stringify(gapFlowReport,null,2)+'\n');
   assert.ok(gapFlowReport.cases.length===4&&gapFlowReport.cases.every(v=>v.matches),
     'Gap flow must have positive tagged deposition, obey the master switch, preserve geometry and isolate other roles');
+
+  // Compare the same narrow ring through the restricted adapter. Only still
+  // unsupported fixture controls may be injected; gap flow must be forwarded.
+  const restrictedGapFlowCases=[];
+  for(const [i,c] of gapFlowCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{
+      layer_height:'0.3',wall_generator:'classic',gap_fill_target:'everywhere',
+      wall_loops:'2',outer_wall_speed:'5',inner_wall_speed:'8',travel_speed:'20',
+      sparse_infill_density:'35',set_other_flow_ratios:c.enabled?'1':'0',
+      gap_fill_flow_ratio:String(c.factor),first_layer_flow_ratio:'1',
+      outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',print_flow_ratio:'1',brim_type:'no_brim',
+      skirt_loops:'0',enable_support:'0'},1,null,ringStl);
+    await writeFile(parityDir+'/restricted-gap-flow-'+i+'.gcode',code);
+    restrictedGapFlowCases.push({...c,...compareGapFlow(gapFlowMeasurements[i],
+      measureGapFlow(parseGcodeToolpaths(code)),false,1,1e-5)});
+  }
+  console.log('WASM_RESTRICTED_GAP_FLOW '+JSON.stringify(restrictedGapFlowCases));
+  await writeFile(parityDir+'/restricted-gap-flow.json',JSON.stringify({
+    cases:restrictedGapFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedGapFlowCases.length===4&&restrictedGapFlowCases.every(v=>v.matches),
+    'Restricted gap flow must match direct API geometry and E/XY for all four cases');
+
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
