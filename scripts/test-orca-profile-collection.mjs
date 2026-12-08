@@ -1984,7 +1984,15 @@ console.log("PASS: support spacing inheritance, explicit zero and independent su
   const zeroBottom=resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[bottom]:0}:p),selection).process;
   assert.equal(zeroBottom.settings[bottom],"0");
   assert.equal(result.process.settings[bottom],undefined);
-  for(const bad of [-1,3,1.5,["2"],null,true])
+  const sentinelParent=parent.map(p=>p.name==="fdm_process_common"?{...p,[bottom]:"-1"}:p);
+  const sentinelChild=resolve(sentinelParent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:1}:p),selection).process;
+  assert.equal(sentinelChild.settings[key],"1");
+  assert.equal(sentinelChild.settings[bottom],"-1");
+  assert.equal(sentinelChild.settings.enable_support,undefined);
+  assert.ok(!sentinelChild.unsupported.includes(bottom));
+  const explicitThree=resolve(sentinelParent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[bottom]:3}:p),selection).process;
+  assert.equal(explicitThree.settings[bottom],"3");
+  for(const bad of [-2,4,-1.5,1.5,["-1"],["2"],null,true])
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[bottom]:bad}:p),selection),/Invalid|outside/);
   assert.ok(!actual.unsupported.includes(key));
   assert.equal(actual.settings.enable_support,undefined);
