@@ -2301,6 +2301,89 @@ try {
   assert.ok(restrictedInternalSolidFlowCases.length===5&&restrictedInternalSolidFlowCases.every(v=>v.matches),
     'Restricted internal solid flow must match direct API geometry and E/XY for all five cases');
 
+  // Raw CI-only gap flow witness on the existing watertight narrow ring.
+  // Require positive tagged gap deposition and unchanged non-gap controls.
+  function measureGapFlow(parsed){
+    if(parsed.skippedMalformedMotion||parsed.skippedArcs||parsed.renderedArcs)return null;
+    const roles=Object.create(null);
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.extrusion!==true)continue;
+      const role=['gap fill','gap infill'].includes(s.feature)?'gap fill':s.feature;
+      const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2],e=s.commandedPositiveEMm;
+      const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(typeof role!=='string'||!role||s.sourceMotion!=='G1'||![...xyz,e,len].every(Number.isFinite)||
+        e<=0||len<=0||Math.abs(s.z2-s.z1)>0.0005)return null;
+      const v=roles[role]??={geometry:[],xy_mm:0,e_mm:0};
+      v.geometry.push([xyz.slice(0,3),xyz.slice(3)].map(p=>p.map(n=>Math.round(n*1000)).join(',')).sort().join('/'));
+      v.xy_mm+=len;v.e_mm+=e;
+    }
+    if(!roles['gap fill']||roles['gap fill'].geometry.length<4||
+      !roles['outer wall']||roles['outer wall'].geometry.length<4)return null;
+    for(const v of Object.values(roles)){
+      if(!Number.isFinite(v.xy_mm)||!Number.isFinite(v.e_mm)||v.xy_mm<=0||v.e_mm<=0)return null;
+      v.geometry.sort();
+    }
+    return roles;
+  }
+  function compareGapFlow(base,actual,enabled,factor){
+    if(!base||!actual||!Number.isFinite(factor)||factor<=0)return {matches:false};
+    const keys=Object.keys(base).sort();
+    if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual).sort()))return {matches:false};
+    const reports=Object.create(null);
+    for(const k of keys){
+      const a=base[k],b=actual[k],expected=enabled&&k==='gap fill'?factor:1;
+      const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
+      const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
+      reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
+        matches:geometry_equal&&Number.isFinite(ratio)&&Math.abs(ratio-expected)<=.015};
+    }
+    return {matches:Object.values(reports).every(v=>v.matches),reports};
+  }
+  {
+    const make=(gap=1,wall=1)=>({layers:[{segments:['gap infill','outer wall'].flatMap(feature=>
+      Array.from({length:4},(_,i)=>({extrusion:true,feature,sourceMotion:'G1',x1:0,y1:i,z1:.2,
+        x2:10,y2:i,z2:.2,commandedPositiveEMm:feature==='gap infill'?gap:wall})))}]});
+    const base=measureGapFlow(make());
+    assert.ok(compareGapFlow(base,measureGapFlow(make(.8)),true,.8).matches);
+    assert.ok(compareGapFlow(base,measureGapFlow(make()),false,.8).matches);
+    assert.ok(!compareGapFlow(base,measureGapFlow(make()),true,.8).matches);
+    assert.ok(!compareGapFlow(base,measureGapFlow(make(.8)),false,.8).matches);
+    assert.ok(!compareGapFlow(base,measureGapFlow(make(.8,.8)),true,.8).matches);
+    const absent=make();absent.layers[0].segments=absent.layers[0].segments.filter(s=>s.feature==='outer wall');
+    assert.equal(measureGapFlow(absent),null);
+    const moved=make(.8);moved.layers[0].segments[0].x2+=.1;
+    assert.ok(!compareGapFlow(base,measureGapFlow(moved),true,.8).matches);
+    assert.equal(measureGapFlow({...make(),skippedArcs:1}),null);
+  }
+  const gapFlowCases=[{enabled:true,factor:1},{enabled:false,factor:.8},
+    {enabled:true,factor:.8},{enabled:true,factor:1.2}];
+  const gapFlowMeasurements=[];
+  for(const [i,c] of gapFlowCases.entries()){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.3',wall_generator:'classic',
+      gap_fill_target:'everywhere',wall_loops:'2',outer_wall_speed:'5',inner_wall_speed:'8',
+      travel_speed:'20',sparse_infill_density:'35%',set_other_flow_ratios:c.enabled?'1':'0',
+      gap_fill_flow_ratio:String(c.factor),first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',
+      inner_wall_flow_ratio:'1',overhang_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      print_flow_ratio:'1',filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],
+      bottom_solid_infill_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0',enable_support:'0',
+      ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''},ringStl);
+    await writeFile(parityDir+'/gap-flow-'+i+'.gcode',code);
+    const parsed=parseGcodeToolpaths(code),measured=measureGapFlow(parsed);
+    if(!measured)console.log('WASM_GAP_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
+      features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
+      skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
+    gapFlowMeasurements.push(measured);
+  }
+  const gapFlowReport={cases:gapFlowCases.map((c,i)=>({...c,
+    ...compareGapFlow(gapFlowMeasurements[0],gapFlowMeasurements[i],c.enabled,c.factor)})),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_GAP_FLOW '+JSON.stringify(gapFlowReport));
+  await writeFile(parityDir+'/gap-flow.json',JSON.stringify(gapFlowReport,null,2)+'\n');
+  assert.ok(gapFlowReport.cases.length===4&&gapFlowReport.cases.every(v=>v.matches),
+    'Gap flow must have positive tagged deposition, obey the master switch, preserve geometry and isolate other roles');
+
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
     engine:'OrcaSlicer WASM candidate', version:'2.5.0', api:'0.7.0',
