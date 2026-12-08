@@ -319,7 +319,7 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
           settings[key]=[token];
         }else if(type==="process" && (isTestAccelerationKey(key)||isTestJerkKey(key))) {
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
-        }else if(type==="process" && (key==="infill_wall_overlap" || key==="top_bottom_infill_wall_overlap" || key==="bridge_density" || key==="bridge_angle" || key==="support_threshold_angle" || key==="solid_infill_direction" || key==="solid_infill_rotate_template" || key==="sparse_infill_rotate_template" || key==="top_layer_direction" || key==="bottom_layer_direction")) {
+        }else if(type==="process" && (key==="infill_wall_overlap" || key==="top_bottom_infill_wall_overlap" || key==="bridge_density" || key==="bridge_angle" || key==="support_threshold_angle" || key==="support_threshold_overlap" || key==="solid_infill_direction" || key==="solid_infill_rotate_template" || key==="sparse_infill_rotate_template" || key==="top_layer_direction" || key==="bottom_layer_direction")) {
           // Native bridge/skin angles and percentage settings are scalars, not nozzle vectors.
           // Share the final native-json validation, preserving the % token.
           settings[key]=parseTestProcessOverrides({[key]:value})[key];
