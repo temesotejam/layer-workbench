@@ -686,7 +686,8 @@ console.log("PASS: pinned CR-10 support spacing chain including common solid int
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["2","2","2"]);
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[bottom]),[undefined,"2","2"]);
   assert.equal(process.settings[key],"2");assert.equal(combined.process.settings[key],"2");
-  assert.ok(!process.unsupported.includes(key));assert.ok(process.unsupported.includes(bottom));
-  assert.equal(process.settings[bottom],undefined);assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.ok(!process.unsupported.includes(bottom));
+  assert.equal(process.settings[bottom],"2");assert.equal(combined.process.settings[bottom],"2");
+  assert.equal(process.settings.enable_support,undefined);
 }
-console.log("PASS: pinned CR-10 top interface count 2; bottom count 2 explicitly still unforwarded");
+console.log("PASS: pinned CR-10 top and bottom interface counts 2");

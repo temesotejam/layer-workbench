@@ -841,15 +841,18 @@ try {
   assert.equal(solidOverlapReport.matches,true,'Solid overlap must change top and bottom deposition, not outer wall or mid-height sparse geometry');
 
   // Same raw fixture through restricted adapter; CI-only controls stay private.
-  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube)=>boundedSolidSlice(
-    'restricted '+JSON.stringify({overlap,directions,printFlowFilament,brimFixtureType,fixtureBytes:fixture.length}),
-    ()=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType})=>{
+  const sliceRestrictedSolidOverlap=async (overlap,directions=null,printFlowFilament=null,brimFixtureType=null,fixture=cube,onModelSupport=false)=>boundedSolidSlice(
+    'restricted '+JSON.stringify({overlap,directions,printFlowFilament,brimFixtureType,fixtureBytes:fixture.length,onModelSupport}),
+    ()=>page.evaluate(async({bytes,overlap,directions,printFlowFilament,brimFixtureType,onModelSupport})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
     const native=globalThis.__layerDiagnosticEngine?.engine;
     let forwarded=null;
     const sparseRotation=!!directions&&Object.hasOwn(directions,'sparse_infill_rotate_template');
     const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
+      // Fixed CI-only controls for supports starting on the elevated floor. Never inject the tested layer counts.
+      ...(onModelSupport?{support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
+        bridge_no_support:'0',support_bottom_z_distance:'0.2',support_top_z_distance:'0.2'}:{}),
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
@@ -884,7 +887,7 @@ try {
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
     return new TextDecoder().decode(result.gcode);
-  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType}));
+  },{bytes:Array.from(fixture),overlap,directions,printFlowFilament,brimFixtureType,onModelSupport}));
   const restrictedSolidBase=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('0%')));
   const restrictedSolid30=solidOverlapWitness(parseGcodeToolpaths(await sliceRestrictedSolidOverlap('30%')));
   const restrictedSolidReport={...compareSolidOverlap(restrictedSolidBase,restrictedSolid30),
@@ -2771,9 +2774,8 @@ try {
     'Zero top and bottom interface layers must remove interface deposition; positive top counts must change real interface paths with unchanged outer walls');
 
 
-  // The restricted adapter does not admit bottom interface layers. Compare
-  // to explicit bottom=0 raw references; the pinned profile's bottom=2
-  // remains unsupported and this test does not claim its equivalence.
+  // Preserve the existing top-only comparison with the bottom count omitted
+  // in the restricted adapter and explicit zero in the raw reference.
   const restrictedTopInterfaceCases=[];
   for(const [i,layers] of topInterfaceForwardCases.entries()){
     const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
@@ -2880,7 +2882,11 @@ try {
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
       support_interface_spacing:'0.5',support_interface_top_layers:'0',
       support_interface_bottom_layers:String(layers),support_bottom_z_distance:'0.2',
-      support_top_z_distance:'0.2',brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
+      support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
+      filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
       align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},bottomFixture);
     await writeFile(parityDir+'/on-model-bottom-interface-'+layers+'.gcode',code);
     bottomInterfaceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
@@ -2895,6 +2901,32 @@ try {
   await writeFile(parityDir+'/on-model-bottom-interface-layers.json',JSON.stringify(bottomInterfaceReport,null,2)+'\n');
   assert.ok(bottomInterfaceReport.observed,
     'With top disabled, bottom counts must change real interface paths above the elevated floor and preserve outer walls');
+
+  // Same C-solid through the actual restricted adapter. Only the fixed
+  // unadmitted fixture controls above are injected in CI; both counts must
+  // come from validated process settings, never from the fixture injection.
+  const restrictedBottomInterfaceCases=[];
+  for(const layers of [0,1,2]){
+    const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
+      enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:'0',
+      support_interface_bottom_layers:String(layers),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
+      brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
+    await writeFile(parityDir+'/restricted-on-model-bottom-interface-'+layers+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),layers===0?['outer wall','support']:['outer wall','support','support interface']);
+    const raw=bottomInterfaceMeasurements[layers];
+    assert.ok(raw&&roles&&(layers===0?!Object.hasOwn(raw,'support interface')&&!Object.hasOwn(roles,'support interface'):
+      bottomInterfaceNearFloor(raw)>=4&&bottomInterfaceNearFloor(roles)>=4),'Expected actual bottom interface presence/absence for count '+layers);
+    restrictedBottomInterfaceCases.push({layers,...compareRestrictedSphereFlow(raw,roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_BOTTOM_INTERFACE_LAYERS '+JSON.stringify(restrictedBottomInterfaceCases));
+  await writeFile(parityDir+'/restricted-on-model-bottom-interface-layers.json',JSON.stringify({cases:restrictedBottomInterfaceCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedBottomInterfaceCases.length===3&&restrictedBottomInterfaceCases.every(c=>c.matches),
+    'Restricted bottom interface count must match raw API role set, geometry and E/XY in all three cases');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

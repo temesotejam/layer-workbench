@@ -1411,10 +1411,19 @@ console.log("PASS: support spacing manual precedence and scalar native JSON forw
     assert.equal(applied[key],count);assert.equal(applied[bottom],undefined);
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const override of [{[key]:4},{[key]:1.5},{[key]:["2"]},{[bottom]:0}]){
+  const bottomPreset={...preset,process:{settings:{...preset.process.settings,[bottom]:"2"}}};
+  for(const [override,count,toggle] of [[null,"2",undefined],[{[bottom]:0},"0",undefined],
+    [{enable_support:"1",[bottom]:1},"1","1"],[{enable_support:"0",[bottom]:2},"2","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,bottomPreset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],"2");assert.equal(applied[bottom],count);
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const override of [{[key]:4},{[key]:1.5},{[key]:["2"]},{[bottom]:-1},{[bottom]:3},{[bottom]:1.5},{[bottom]:["2"]}]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,override),/Invalid|outside|Unsupported/);
     assert.equal(calls.length,0);
   }
 }
-console.log("PASS: top interface count manual precedence and bounded native JSON forwarding");
+console.log("PASS: top and bottom interface count manual precedence and bounded native JSON forwarding");

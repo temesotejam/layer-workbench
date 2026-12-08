@@ -1979,12 +1979,17 @@ console.log("PASS: support spacing inheritance, explicit zero and independent su
   assert.equal(resolve(parent,selection).process.settings[key],"3");
   const actual=resolve(child,selection).process;
   assert.equal(actual.settings[key],"0");
-  assert.equal(actual.settings[bottom],undefined);
-  assert.ok(actual.unsupported.includes(bottom));
+  assert.equal(actual.settings[bottom],"2");
+  assert.ok(!actual.unsupported.includes(bottom));
+  const zeroBottom=resolve(child.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[bottom]:0}:p),selection).process;
+  assert.equal(zeroBottom.settings[bottom],"0");
+  assert.equal(result.process.settings[bottom],undefined);
+  for(const bad of [-1,3,1.5,["2"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[bottom]:bad}:p),selection),/Invalid|outside/);
   assert.ok(!actual.unsupported.includes(key));
   assert.equal(actual.settings.enable_support,undefined);
   assert.equal(result.process.settings[key],undefined);
   for(const bad of [4,-1,"1.5",["2"],null,true])
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
-console.log("PASS: top interface count inheritance and zero; bottom remains unforwarded");
+console.log("PASS: top and bottom interface count inheritance and independent zero");
