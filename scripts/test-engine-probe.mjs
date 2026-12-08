@@ -2908,12 +2908,13 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
-      ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
+      ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
@@ -3112,7 +3113,7 @@ try {
   assert.ok(restrictedBasePatternCases.length===3&&restrictedBasePatternCases.every(c=>c.matches),
     'Restricted normal support patterns must match raw native API role set, geometry and E/XY');
 
-  // Raw interface-pattern witness, independent of the base-pattern adapter.
+  // Independent raw interface-pattern reference for restricted forwarding.
   // Positive bottom Z gap and top=0 isolate the non-soluble on-model contact.
   function interfacePatternEffect(cases){
     if(cases.length!==3||cases.some(m=>!m||!m['outer wall']||!m.support||
@@ -3157,6 +3158,23 @@ try {
   await writeFile(parityDir+'/normal-support-interface-pattern.json',JSON.stringify(interfacePatternReport,null,2)+'\n');
   assert.ok(interfacePatternReport.observed,
     'Positive-gap auto must match rectilinear contact; concentric must change real on-model interface paths while preserving outer walls');
+
+  const restrictedInterfacePatternCases=[],restrictedInterfacePatternMeasurements=[];
+  for(const [i,pattern] of interfacePatternValues.entries()){
+    const code=await sliceRestrictedBottomFixture(0,2,0.5,'rectilinear',pattern);
+    await writeFile(parityDir+'/restricted-normal-support-interface-pattern-'+pattern+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']);
+    assert.ok(roles&&bottomInterfaceNearFloor(roles)>=4,'Expected actual on-model contact for '+pattern);
+    restrictedInterfacePatternMeasurements.push(roles);
+    restrictedInterfacePatternCases.push({pattern,near_floor_strokes:bottomInterfaceNearFloor(roles),
+      ...compareRestrictedSphereFlow(interfacePatternMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_INTERFACE_PATTERN '+JSON.stringify(restrictedInterfacePatternCases));
+  await writeFile(parityDir+'/restricted-normal-support-interface-pattern.json',JSON.stringify({cases:restrictedInterfacePatternCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedInterfacePatternCases.length===3&&restrictedInterfacePatternCases.every(c=>c.matches)&&
+    interfacePatternEffect(restrictedInterfacePatternMeasurements),
+    'Restricted interface tokens must match independent raw native roles, geometry and E/XY and preserve the observed pattern effect');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
