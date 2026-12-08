@@ -662,3 +662,9 @@ assert.equal(combined.process.settings.support_threshold_angle,"30");
 assert.ok(!process.unsupported.includes("support_threshold_angle"));
 assert.equal(process.settings.enable_support,undefined,"Imported angle must not opt in to support generation");
 console.log("PASS: pinned CR-10 positive support threshold retained without implicit support toggle");
+
+// None of these pinned records serializes overlap; never synthesize a default.
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).support_threshold_overlap),[undefined,undefined,undefined]);
+assert.equal(process.settings.support_threshold_overlap,undefined);
+assert.equal(combined.process.settings.support_threshold_overlap,undefined);
+console.log("PASS: pinned CR-10 omitted support overlap remains absent");
