@@ -706,3 +706,10 @@ for(const [key,good,bad] of [
     assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
 }
 console.log("PASS: bounded scalar support spacing and explicit solid interface zero");
+
+for(const v of [0,"1",2,"3","2.0"])
+  assert.deepEqual(parseTestProcessOverrides({support_interface_top_layers:v}),{support_interface_top_layers:String(Number(v))});
+for(const v of [-1,4,1.5,"2%","2mm","2e0",["2"],null,true,""])
+  assert.throws(()=>parseTestProcessOverrides({support_interface_top_layers:v}),/Invalid|outside/);
+assert.throws(()=>parseTestProcessOverrides({support_interface_bottom_layers:0}),/Unsupported/);
+console.log("PASS: bounded top interface count only; bottom count remains unsupported");

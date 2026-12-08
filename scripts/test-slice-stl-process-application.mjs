@@ -1399,3 +1399,22 @@ console.log("PASS: zero-angle overlap uses resolved explicit percent and no infe
   }
 }
 console.log("PASS: support spacing manual precedence and scalar native JSON forwarding");
+
+{
+  const key="support_interface_top_layers",bottom="support_interface_bottom_layers";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"2"}}};
+  for(const [override,count,toggle] of [[null,"2",undefined],[{[key]:0},"0",undefined],
+    [{enable_support:"1",[key]:3},"3","1"],[{enable_support:"0",[key]:1},"1","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],count);assert.equal(applied[bottom],undefined);
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const override of [{[key]:4},{[key]:1.5},{[key]:["2"]},{[bottom]:0}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,override),/Invalid|outside|Unsupported/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: top interface count manual precedence and bounded native JSON forwarding");

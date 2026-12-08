@@ -2742,8 +2742,9 @@ try {
     assert.ok(!topInterfaceEffect([zero,one,{...three,'support interface':role(NaN)}]));
     assert.ok(!topInterfaceEffect([zero,one,{...three,'outer wall':role(10,['a','b','c','e'])}]));
   }
+  const topInterfaceForwardCases=[...topInterfaceCases,2];
   const topInterfaceMeasurements=[];
-  for(const [i,layers] of topInterfaceCases.entries()){
+  for(const [i,layers] of topInterfaceForwardCases.entries()){
     const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
@@ -2760,14 +2761,40 @@ try {
     topInterfaceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
   }
   const topInterfaceReport={fixture:'raw sphere STL; normal auto support at 70 degrees; bottom interface layers 0',
-    cases:topInterfaceCases.map((layers,i)=>({layers,roles:topInterfaceMeasurements[i]?
+    cases:topInterfaceForwardCases.map((layers,i)=>({layers,roles:topInterfaceMeasurements[i]?
       Object.fromEntries(Object.entries(topInterfaceMeasurements[i]).map(([k,v])=>[k,
         {strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null})),
-    observed:topInterfaceEffect(topInterfaceMeasurements),native_desktop_parity:false,printer_ready:false};
+    observed:topInterfaceEffect(topInterfaceMeasurements.slice(0,topInterfaceCases.length)),native_desktop_parity:false,printer_ready:false};
   console.log('WASM_SUPPORT_TOP_INTERFACE_LAYERS '+JSON.stringify(topInterfaceReport));
   await writeFile(parityDir+'/sphere-top-interface-layers.json',JSON.stringify(topInterfaceReport,null,2)+'\n');
   assert.ok(topInterfaceReport.observed,
     'Zero top and bottom interface layers must remove interface deposition; positive top counts must change real interface paths with unchanged outer walls');
+
+
+  // The restricted adapter does not admit bottom interface layers. Compare
+  // to explicit bottom=0 raw references; the pinned profile's bottom=2
+  // remains unsupported and this test does not claim its equivalence.
+  const restrictedTopInterfaceCases=[];
+  for(const [i,layers] of topInterfaceForwardCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
+      enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(layers),
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
+    await writeFile(parityDir+'/restricted-sphere-top-interface-layers-'+i+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),layers===0?['outer wall','support']:['outer wall','support','support interface']);
+    const raw=topInterfaceMeasurements[i];
+    assert.ok(raw&&roles&&(layers===0?!Object.hasOwn(raw,'support interface')&&!Object.hasOwn(roles,'support interface'):
+      !!raw['support interface']&&!!roles['support interface']),'Expected actual interface presence/absence for top count '+layers);
+    restrictedTopInterfaceCases.push({layers,...compareRestrictedSphereFlow(raw,roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_TOP_INTERFACE_LAYERS '+JSON.stringify(restrictedTopInterfaceCases));
+  await writeFile(parityDir+'/restricted-sphere-top-interface-layers.json',JSON.stringify({cases:restrictedTopInterfaceCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedTopInterfaceCases.length===4&&restrictedTopInterfaceCases.every(c=>c.matches),
+    'Restricted top interface count must match raw API role set, geometry and E/XY in all four cases');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
