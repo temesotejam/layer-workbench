@@ -1971,3 +1971,20 @@ console.log("PASS: support overlap inheritance and independent zero-angle overri
   }
 }
 console.log("PASS: support spacing inheritance, explicit zero and independent support toggle");
+
+{
+  const key="support_interface_top_layers",bottom="support_interface_bottom_layers";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"3",[bottom]:"2"}:p);
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:0}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"3");
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"0");
+  assert.equal(actual.settings[bottom],undefined);
+  assert.ok(actual.unsupported.includes(bottom));
+  assert.ok(!actual.unsupported.includes(key));
+  assert.equal(actual.settings.enable_support,undefined);
+  assert.equal(result.process.settings[key],undefined);
+  for(const bad of [4,-1,"1.5",["2"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+}
+console.log("PASS: top interface count inheritance and zero; bottom remains unforwarded");
