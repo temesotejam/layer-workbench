@@ -1954,3 +1954,20 @@ console.log("PASS: positive support threshold inheritance without support opt-in
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
 console.log("PASS: support overlap inheritance and independent zero-angle override");
+
+{
+  const base="support_base_pattern_spacing",iface="support_interface_spacing";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[base]:"2",[iface]:"0"}:p);
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[base]:2.5,[iface]:"0.5"}:p);
+  assert.equal(resolve(parent,selection).process.settings[iface],"0");
+  assert.equal(resolve(parent,selection).process.settings[base],"2");
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[base],"2.5");assert.equal(actual.settings[iface],"0.5");
+  assert.equal(actual.settings.enable_support,undefined);
+  for(const key of [base,iface]){
+    assert.ok(!actual.unsupported.includes(key));assert.equal(result.process.settings[key],undefined);
+    for(const bad of ["50%",["0.5"],null,true])
+      assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+  }
+}
+console.log("PASS: support spacing inheritance, explicit zero and independent support toggle");
