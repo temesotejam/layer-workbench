@@ -682,9 +682,17 @@ assert.deepEqual(parseTestProcessOverrides({outer_wall_flow_ratio:0.8,inner_wall
 console.log("PASS: bounded independent role flow scalars and absence");
 
  
-// Positive angle is a bounded scalar integer; never infer the support toggle.
-for(const [input,expected] of [[10,"10"],["30","30"],[45,"45"],["70","70"]])
+// Zero or a bounded positive scalar integer; never infer the support toggle.
+for(const [input,expected] of [[0,"0"],["0","0"],[10,"10"],["30","30"],[45,"45"],["70","70"]])
   assert.deepEqual(parseTestProcessOverrides({support_threshold_angle:input}),{support_threshold_angle:expected});
-for(const bad of [0,9,71,90,10.5,"45%","4e1",["45"],null,true,NaN,Infinity,""])
+for(const bad of [1,9,71,90,10.5,"45%","4e1",["45"],null,true,NaN,Infinity,""])
   assert.throws(()=>parseTestProcessOverrides({support_threshold_angle:bad}),/Invalid|outside/);
 console.log("PASS: bounded positive support threshold; independent enable_support");
+
+// The bounded overlap setting is a percentage, never an absolute mm value.
+for(const [input,expected] of [["10%","10%"],["50%","50%"],["90%","90%"],["50.125%","50.125%"]])
+  assert.deepEqual(parseTestProcessOverrides({support_threshold_overlap:input}),{support_threshold_overlap:expected});
+for(const bad of [50,"50","0.2","0.2mm","9%","91%","50.1234%","1e1%",["50%"],null,true,""])
+  assert.throws(()=>parseTestProcessOverrides({support_threshold_overlap:bad}),/Invalid|outside/);
+assert.deepEqual(parseTestProcessOverrides({support_threshold_angle:0,support_threshold_overlap:"50%"}),{support_threshold_angle:"0",support_threshold_overlap:"50%"});
+console.log("PASS: zero angle and bounded explicit support overlap percent");

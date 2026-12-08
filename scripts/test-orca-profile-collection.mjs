@@ -1936,7 +1936,21 @@ console.log("PASS: role flow inheritance and explicit neutral/disabled override"
   const actual=resolve(child,selection).process;
   assert.equal(actual.settings[key],"45");assert.ok(!actual.unsupported.includes(key));
   assert.equal(result.process.settings[key],undefined);
-  for(const bad of [0,9,71,45.5,"45%",["45"],null,true])
+  for(const bad of [1,9,71,45.5,"45%",["45"],null,true])
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
 console.log("PASS: positive support threshold inheritance without support opt-in");
+
+{
+  const key="support_threshold_overlap";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"50%"}:p);
+  const child=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,support_threshold_angle:"0",[key]:"90%"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"50%");
+  const actual=resolve(child,selection).process;
+  assert.equal(actual.settings[key],"90%");assert.equal(actual.settings.support_threshold_angle,"0");
+  assert.equal(actual.settings.enable_support,undefined);assert.ok(!actual.unsupported.includes(key));
+  assert.equal(result.process.settings[key],undefined);
+  for(const bad of [50,"0.2","9%","91%",["50%"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+}
+console.log("PASS: support overlap inheritance and independent zero-angle override");
