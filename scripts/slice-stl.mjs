@@ -64,8 +64,13 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     : parseTestProcessOverrides(processOverrides);
   // Explicit user overrides take precedence, retaining the remaining inherited
   // process fields. Each source is independently allow-listed and bounded.
-  return fromCollection && manual ? {...fromCollection, ...manual}
+  const effective=fromCollection && manual ? {...fromCollection, ...manual}
     : fromCollection ?? manual;
+  // Zero selects a different algorithm. Require an explicit resolved percent
+  // rather than silently relying on an unwitnessed native default or mm unit.
+  if(effective?.support_threshold_angle==="0" && !Object.hasOwn(effective,"support_threshold_overlap"))
+    throw new Error("Invalid zero support threshold angle: explicit support_threshold_overlap percent required");
+  return effective;
 }
 
 // Guard the session.init side of the restricted local bridge as strictly as
