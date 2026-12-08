@@ -699,7 +699,8 @@ console.log("PASS: zero angle and bounded explicit support overlap percent");
 
 for(const [key,good,bad] of [
   ["support_base_pattern_spacing",[1,"2.5",4,"2.125"],[0,0.99,4.01,"2.1234","2%"]],
-  ["support_interface_spacing",[0,"0.2",0.5,"0.8","0.325"],[0.1,0.81,"0.2345","50%"]]
+  ["support_interface_spacing",[0,"0.2",0.5,"0.8","0.325"],[0.1,0.81,"0.2345","50%"]],
+  ["support_bottom_interface_spacing",[0,"0.2",0.5,"0.8","0.325"],[0.1,0.81,"0.2345","50%"]]
 ]){
   for(const v of good)assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
   for(const v of [...bad,-1,"1mm",["0.5"],null,true,"","1e-1"])
