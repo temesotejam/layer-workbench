@@ -2872,7 +2872,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2880,6 +2880,7 @@ try {
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
       support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),support_bottom_z_distance:'0.2',
+      ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
@@ -3051,6 +3052,48 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedBottomSpacingCases.length===4&&restrictedBottomSpacingCases.every(c=>c.matches),
     'Restricted bottom spacing must match raw native API role set, geometry and E/XY in all four cases');
+
+  // Raw normal-support base-pattern witness. No restricted admission yet.
+  // Disable both interfaces so only the base pattern is under test.
+  function basePatternEffect(cases){
+    if(cases.length!==3||cases.some(m=>!m||!m['outer wall']||!m.support||
+      Object.hasOwn(m,'support interface')||
+      !Number.isFinite(m.support.xy_mm)||m.support.xy_mm<=0||
+      !Number.isFinite(m.support.e_mm)||m.support.e_mm<=0||m.support.geometry.length<4))return false;
+    const [automatic,rectilinear,honeycomb]=cases;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(automatic),outer(m)).matches)&&
+      compareRestrictedSphereFlow({support:automatic.support},{support:rectilinear.support}).matches&&
+      JSON.stringify(rectilinear.support.geometry)!==JSON.stringify(honeycomb.support.geometry);
+  }
+  {
+    const role=(z=4500)=>({xy_mm:10,e_mm:1,geometry:Array.from({length:4},(_,i)=>
+      '0,'+i+','+z+'/10000,'+i+','+z)});
+    const a={'outer wall':role(),support:role()},b={...a,support:role(4750)};
+    assert.ok(basePatternEffect([a,a,b]));
+    assert.ok(!basePatternEffect([a,a,a]));
+    assert.ok(!basePatternEffect([a,b,b]));
+    assert.ok(!basePatternEffect([a,a,{...b,'outer wall':role(5000)}]));
+    assert.ok(!basePatternEffect([a,a,{...b,'support interface':role()}]));
+    assert.ok(!basePatternEffect([a,a,{...b,support:{...b.support,e_mm:0}}]));
+    assert.ok(!basePatternEffect([a,a,null]));
+  }
+  const basePatternValues=['default','rectilinear','honeycomb'],basePatternMeasurements=[];
+  for(const pattern of basePatternValues){
+    const code=await sliceBottomInterfaceFixture(0,0,undefined,pattern);
+    await writeFile(parityDir+'/normal-support-base-pattern-'+pattern+'.gcode',code);
+    basePatternMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const basePatternReport={fixture:'elevated C-solid; normal(auto); both interfaces zero',
+    cases:basePatternValues.map((pattern,i)=>{
+      const m=basePatternMeasurements[i];
+      return {pattern,roles:m?Object.fromEntries(Object.entries(m).map(([k,v])=>
+        [k,{strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null};
+    }),observed:basePatternEffect(basePatternMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_BASE_PATTERN '+JSON.stringify(basePatternReport));
+  await writeFile(parityDir+'/normal-support-base-pattern.json',JSON.stringify(basePatternReport,null,2)+'\n');
+  assert.ok(basePatternReport.observed,
+    'Normal support default must match rectilinear; honeycomb must change real base paths while preserving outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
