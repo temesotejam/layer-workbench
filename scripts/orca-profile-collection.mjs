@@ -139,6 +139,7 @@ const PROCESS_ENUMS=Object.freeze({
   // Pinned v2.5.0 Creality common uses crosshatch; its CR-10 0.20mm child
   // overrides this to grid. Other enum tokens require separate verification.
   sparse_infill_pattern:new Set(["grid","crosshatch"]),
+  support_base_pattern:new Set(["default","rectilinear","honeycomb"]),
   // CR-10 0.20mm Standard pins monotonic. PrintConfig.cpp in source-pinned
   // v2.5.0 also explicitly lists rectilinear for the same coEnum via
   // def_top_fill_pattern. Limit this localhost test bridge to these two
