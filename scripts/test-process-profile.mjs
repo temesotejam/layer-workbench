@@ -147,6 +147,7 @@ const LIMITS = {
   support_threshold_overlap: [10,90],
   support_base_pattern_spacing: [1,4],
   support_interface_spacing: [0,0.8],
+  support_interface_top_layers: [0,3],
   support_line_width: [0.1,2],
   support_speed: [1,800],
   support_interface_speed: [1,800],
@@ -214,7 +215,7 @@ function parseSmallPerimeter(key,input) {
     throw new Error("Setting "+key+" is outside the safe test range or precision.");
   return [String(n)+match[2]];
 }
-const INTEGERS = new Set(["support_threshold_angle","elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
+const INTEGERS = new Set(["support_interface_top_layers","support_threshold_angle","elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
