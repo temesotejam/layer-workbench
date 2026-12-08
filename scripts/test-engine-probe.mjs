@@ -2303,7 +2303,7 @@ try {
 
   // Raw CI-only gap flow witness on the existing watertight narrow ring.
   // Require positive tagged gap deposition and unchanged non-gap controls.
-  function measureGapFlow(parsed){
+  function measureGapFlow(parsed,requiredRoles=['gap fill','outer wall']){
     if(parsed.skippedMalformedMotion||parsed.skippedArcs||parsed.renderedArcs)return null;
     const roles=Object.create(null);
     for(const layer of parsed.layers)for(const s of layer.segments){
@@ -2317,21 +2317,21 @@ try {
       v.geometry.push([xyz.slice(0,3),xyz.slice(3)].map(p=>p.map(n=>Math.round(n*1000)).join(',')).sort().join('/'));
       v.xy_mm+=len;v.e_mm+=e;
     }
-    if(!roles['gap fill']||roles['gap fill'].geometry.length<4||
-      !roles['outer wall']||roles['outer wall'].geometry.length<4)return null;
+    if(requiredRoles.some(k=>!roles[k]||roles[k].geometry.length<4))return null;
     for(const v of Object.values(roles)){
       if(!Number.isFinite(v.xy_mm)||!Number.isFinite(v.e_mm)||v.xy_mm<=0||v.e_mm<=0)return null;
       v.geometry.sort();
     }
     return roles;
   }
-  function compareGapFlow(base,actual,enabled,factor,tolerance=.015){
-    if(!base||!actual||!Number.isFinite(factor)||factor<=0)return {matches:false};
+  function compareGapFlow(base,actual,enabled,factor,tolerance=.015,roleFactors={'gap fill':factor}){
+    if(!base||!actual||!Number.isFinite(factor)||factor<=0||
+      Object.entries(roleFactors).some(([k,v])=>!Object.hasOwn(base,k)||!Number.isFinite(v)||v<=0))return {matches:false};
     const keys=Object.keys(base).sort();
     if(!keys.length||JSON.stringify(keys)!==JSON.stringify(Object.keys(actual).sort()))return {matches:false};
     const reports=Object.create(null);
     for(const k of keys){
-      const a=base[k],b=actual[k],expected=enabled&&k==='gap fill'?factor:1;
+      const a=base[k],b=actual[k],expected=enabled&&Object.hasOwn(roleFactors,k)?roleFactors[k]:1;
       const ratio=(b.e_mm/b.xy_mm)/(a.e_mm/a.xy_mm);
       const geometry_equal=JSON.stringify(a.geometry)===JSON.stringify(b.geometry);
       reports[k]={expected,ratio,geometry_equal,strokes:b.geometry.length,xy_mm:b.xy_mm,e_mm:b.e_mm,
@@ -2406,6 +2406,68 @@ try {
   assert.ok(restrictedGapFlowCases.length===4&&restrictedGapFlowCases.every(v=>v.matches),
     'Restricted gap flow must match direct API geometry and E/XY for all four cases');
 
+
+  // Raw native-json only: use the previously witnessed sphere geometry,
+  // not the adapter, to isolate the remaining three gated flow options.
+  const sphereFlowRoles=['overhang wall','support','support interface','outer wall'];
+  const measureSphereFlow=parsed=>measureGapFlow(parsed,sphereFlowRoles);
+  const compareSphereFlow=(a,b,c)=>compareGapFlow(a,b,c.enabled,1,.015,{
+    'overhang wall':c.overhang,'support':c.support,'support interface':c.interface});
+  {
+    const synthetic=(overhang=1,support=1,iface=1,outer=1)=>({layers:[{segments:
+      sphereFlowRoles.flatMap((feature,j)=>Array.from({length:4},(_,i)=>({
+        extrusion:true,feature,sourceMotion:'G1',x1:0,y1:i+j*4,z1:.2,x2:10,y2:i+j*4,z2:.2,
+        commandedPositiveEMm:[overhang,support,iface,outer][j]})))}]});
+    const base=measureSphereFlow(synthetic());
+    const c={enabled:true,overhang:.8,support:1.2,interface:.8};
+    const good=measureSphereFlow(synthetic(.8,1.2,.8));
+    assert.ok(compareSphereFlow(base,good,c).matches);
+    assert.ok(compareSphereFlow(base,base,{...c,enabled:false}).matches);
+    assert.ok(!compareSphereFlow(base,good,{...c,enabled:false}).matches);
+    assert.ok(!compareSphereFlow(base,measureSphereFlow(synthetic(.8,.8,1.2)),c).matches);
+    assert.ok(!compareSphereFlow(base,measureSphereFlow(synthetic(.8,1.2,.8,.8)),c).matches);
+    const absent=synthetic();absent.layers[0].segments=absent.layers[0].segments.filter(s=>s.feature!=='support interface');
+    assert.equal(measureSphereFlow(absent),null);
+    const moved=synthetic(.8,1.2,.8);moved.layers[0].segments[0].x2+=.01;
+    assert.ok(!compareSphereFlow(base,measureSphereFlow(moved),c).matches);
+    assert.equal(measureSphereFlow({...synthetic(),skippedArcs:1}),null);
+  }
+  const sphereFlowStl=objToBinaryStl(makeSupportSphereObj());
+  const sphereFlowCases=[
+    {enabled:true,overhang:1,support:1,interface:1},
+    {enabled:false,overhang:.8,support:.8,interface:.8},
+    {enabled:true,overhang:.8,support:1,interface:1},
+    {enabled:true,overhang:1,support:.8,interface:1},
+    {enabled:true,overhang:1,support:1,interface:.8},
+    {enabled:true,overhang:1.2,support:1.2,interface:1.2},
+  ];
+  const sphereFlowMeasurements=[];
+  for(const [i,c] of sphereFlowCases.entries()){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:c.enabled?'1':'0',overhang_flow_ratio:String(c.overhang),
+      support_flow_ratio:String(c.support),support_interface_flow_ratio:String(c.interface),
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
+      print_flow_ratio:'1',filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],
+      bottom_solid_infill_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0',
+      ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
+    const parsed=parseGcodeToolpaths(code),measured=measureSphereFlow(parsed);
+    if(!measured)console.log('WASM_SPHERE_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
+      features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
+      skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
+    sphereFlowMeasurements.push(measured);
+  }
+  const sphereFlowReport={fixture:'same synthetic support sphere converted to STL; raw isolated native-json',
+    cases:sphereFlowCases.map((c,i)=>({...c,...compareSphereFlow(sphereFlowMeasurements[0],sphereFlowMeasurements[i],c)})),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SPHERE_ROLE_FLOW '+JSON.stringify(sphereFlowReport));
+  await writeFile(parityDir+'/sphere-role-flow.json',JSON.stringify(sphereFlowReport,null,2)+'\n');
+  assert.ok(sphereFlowReport.cases.length===6&&sphereFlowReport.cases.every(v=>v.matches),
+    'Sphere flow must isolate overhang, support body and interface, obey gate and retain actual tagged geometry');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
