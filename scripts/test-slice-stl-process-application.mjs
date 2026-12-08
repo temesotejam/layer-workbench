@@ -1336,3 +1336,26 @@ for(const key of ["outer_wall_flow_ratio","inner_wall_flow_ratio","sparse_infill
   assert.equal(calls.find(c=>c.name==="applyProfile").value.set_other_flow_ratios,undefined);
 }
 console.log("PASS: role flow native-json precedence without synthesizing master switch");
+
+
+{
+  const key="support_threshold_angle";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"30"}}};
+  for(const [override,expected,toggle] of [[null,"30",undefined],[{[key]:45},"45",undefined],
+    [{enable_support:"1"},"30","1"],[{enable_support:"0",[key]:10},"10","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],expected);
+    assert.equal(applied.enable_support,toggle);
+    assert.equal(init.enable_support,toggle);
+    assert.equal(init[key],toggle===undefined?undefined:Number(expected));
+    assert.equal(applied.support_type,toggle===undefined?undefined:"normal(auto)");
+  }
+  for(const bad of [0,9,71,45.5,"45%",["45"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: explicit support threshold overrides and independent support toggle at native boundary");
