@@ -2411,6 +2411,9 @@ try {
   const measureSphereFlow=parsed=>measureGapFlow(parsed,sphereFlowRoles);
   const compareSphereFlow=(a,b,c)=>compareGapFlow(a,b,c.enabled,1,.015,{
     'overhang wall':c.overhang,'support':c.support,'support interface':c.interface});
+  // Raw-vs-adapter equality is independent of the gap-fill fixture's default
+  // role map. Sphere geometry need not contain a gap-fill role at all.
+  const compareRestrictedSphereFlow=(raw,restricted)=>compareGapFlow(raw,restricted,false,1,1e-5,{});
   {
     const synthetic=(overhang=1,support=1,iface=1,outer=1)=>({layers:[{segments:
       sphereFlowRoles.flatMap((feature,j)=>Array.from({length:4},(_,i)=>({
@@ -2429,6 +2432,17 @@ try {
     const moved=synthetic(.8,1.2,.8);moved.layers[0].segments[0].x2+=.01;
     assert.ok(!compareSphereFlow(base,measureSphereFlow(moved),c).matches);
     assert.equal(measureSphereFlow({...synthetic(),skippedArcs:1}),null);
+    // Regression for PR #525: the previous call inherited a mandatory gap
+    // role even with the flow switch disabled and rejected all sphere cases.
+    assert.ok(!Object.hasOwn(base,'gap fill'));
+    assert.ok(!compareGapFlow(base,base,false,1,1e-5).matches);
+    assert.ok(compareRestrictedSphereFlow(base,base).matches);
+    assert.ok(compareRestrictedSphereFlow(good,good).matches);
+    assert.ok(!compareRestrictedSphereFlow(base,good).matches);
+    assert.ok(!compareRestrictedSphereFlow(good,measureSphereFlow(moved)).matches);
+    assert.ok(!compareRestrictedSphereFlow(base,measureSphereFlow(absent)).matches);
+    const missingExtraRole={...base};delete missingExtraRole['outer wall'];
+    assert.ok(!compareRestrictedSphereFlow(base,missingExtraRole).matches);
   }
   const sphereFlowStl=objToBinaryStl(makeSupportSphereObj());
   const sphereFlowCases=[
@@ -2454,6 +2468,7 @@ try {
       ironing_type:'no ironing',align_infill_direction_to_model:'0',
       sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
     const parsed=parseGcodeToolpaths(code),measured=measureSphereFlow(parsed);
+    await writeFile(parityDir+'/sphere-flow-'+i+'.gcode',code);
     if(!measured)console.log('WASM_SPHERE_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
       features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
       skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
@@ -2482,8 +2497,12 @@ try {
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
       print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
-    const measured=measureSphereFlow(parseGcodeToolpaths(code));
-    restrictedSphereFlowCases.push({...c,...compareGapFlow(sphereFlowMeasurements[i],measured,false,1,1e-5)});
+    const parsed=parseGcodeToolpaths(code),measured=measureSphereFlow(parsed);
+    await writeFile(parityDir+'/restricted-sphere-flow-'+i+'.gcode',code);
+    if(!measured)console.log('WASM_RESTRICTED_SPHERE_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
+      features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
+      skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
+    restrictedSphereFlowCases.push({...c,...compareRestrictedSphereFlow(sphereFlowMeasurements[i],measured)});
   }
   console.log('WASM_RESTRICTED_SPHERE_ROLE_FLOW '+JSON.stringify(restrictedSphereFlowCases));
   await writeFile(parityDir+'/restricted-sphere-role-flow.json',JSON.stringify({
