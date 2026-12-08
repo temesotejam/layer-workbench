@@ -2906,11 +2906,11 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
-      support_interface_bottom_layers:String(bottom),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
@@ -2991,8 +2991,8 @@ try {
   assert.ok(restrictedSameAsTopCases.length===5&&restrictedSameAsTopCases.every(c=>c.matches),
     'Restricted bottom -1 and explicit three must match the raw native API');
 
-  // Raw-only bottom spacing witness. Keep top disabled to isolate bottom
-  // contact deposition; do not admit the key into the restricted adapter yet.
+  // Raw bottom spacing witness and independent restricted adapter comparison.
+  // Keep top disabled to isolate bottom contact deposition.
   function bottomSpacingEffect(cases){
     if(cases.length!==4||cases.some(m=>!m||!m['outer wall']||!m.support||
       bottomInterfaceNearFloor(m)<4))return false;
@@ -3036,6 +3036,21 @@ try {
   await writeFile(parityDir+'/on-model-bottom-spacing.json',JSON.stringify(bottomSpacingReport,null,2)+'\n');
   assert.ok(bottomSpacingReport.observed,
     'With top disabled, smaller bottom interface spacing must change actual interface deposition above the floor and preserve outer walls');
+
+  const restrictedBottomSpacingCases=[];
+  for(const [i,spacing] of bottomSpacingValues.entries()){
+    const code=await sliceRestrictedBottomFixture(0,2,spacing);
+    await writeFile(parityDir+'/restricted-on-model-bottom-spacing-'+spacing+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']);
+    assert.ok(roles&&bottomInterfaceNearFloor(roles)>=4,'Expected actual on-model interface for spacing '+spacing);
+    restrictedBottomSpacingCases.push({spacing_mm:spacing,near_floor_strokes:bottomInterfaceNearFloor(roles),
+      ...compareRestrictedSphereFlow(bottomSpacingMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_BOTTOM_INTERFACE_SPACING '+JSON.stringify(restrictedBottomSpacingCases));
+  await writeFile(parityDir+'/restricted-on-model-bottom-spacing.json',JSON.stringify({cases:restrictedBottomSpacingCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedBottomSpacingCases.length===4&&restrictedBottomSpacingCases.every(c=>c.matches),
+    'Restricted bottom spacing must match raw native API role set, geometry and E/XY in all four cases');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
