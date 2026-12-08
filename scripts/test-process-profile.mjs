@@ -147,6 +147,7 @@ const LIMITS = {
   support_threshold_overlap: [10,90],
   support_base_pattern_spacing: [1,4],
   support_interface_spacing: [0,0.8],
+  support_bottom_interface_spacing: [0,0.8],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -366,11 +367,11 @@ export function parseTestProcessOverrides(input) {
       continue;
     }
     // Absolute scalar mm only. Zero interface is a distinct solid-interface witness.
-    if (key === "support_base_pattern_spacing" || key === "support_interface_spacing") {
+    if (key === "support_base_pattern_spacing" || key === "support_interface_spacing" || key === "support_bottom_interface_spacing") {
       const token=String(raw).trim(), n=Number(token);
       if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||
         n<range[0]||n>range[1]||Number(n.toFixed(3))!==n||
-        (key==="support_interface_spacing"&&n!==0&&n<0.2))
+        (key!=="support_base_pattern_spacing"&&n!==0&&n<0.2))
         throw new Error("Invalid bounded support spacing (mm): "+key);
       clean[key]=String(n);
       continue;
