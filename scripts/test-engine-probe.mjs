@@ -857,8 +857,6 @@ try {
       // Only the two still-unsupported mouse-ear fixture controls are injected.
       ...(Object.hasOwn(directions??{},'brim_ears_max_angle')?{brim_ears_detection_length:'1',brim_ears_outer_only:'1'}:{}),
       ...(printFlowFilament!==null?{filament_flow_ratio:[String(printFlowFilament)],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',sparse_infill_rotate_template:'',solid_infill_rotate_template:''}:{}),
-      // Still-private unity controls only for unsupported roles; admitted roles must pass through the adapter.
-      ...(Object.hasOwn(directions??{},'first_layer_flow_ratio')?{overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1'}:{}),
       ...(directions&&Object.hasOwn(directions,'solid_infill_direction')&&!Object.hasOwn(directions,'solid_infill_rotate_template')?{solid_infill_rotate_template:''}:{})};
     const testEngine={createSession:async()=>{
       const session=await native.createSession();
@@ -2136,7 +2134,7 @@ try {
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:enabled?'1':'0',first_layer_flow_ratio:String(factor),
       outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
-      skirt_loops:'0',enable_support:'0'},1);
+      overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-first-layer-flow-'+Number(enabled)+'-'+factor+'.gcode',gcode);
     restrictedFirstLayerCases.push({enabled,factor,...compareLayerFlow(firstLayerResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
   }
@@ -2205,7 +2203,7 @@ try {
     const gcode=await sliceRestrictedSolidOverlap('30%',{brim_type:'outer_only',brim_width:'5',brim_object_gap:'0.2',
       brim_flow_ratio:'1',print_flow_ratio:'1',set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
       outer_wall_flow_ratio:String(c.outer),inner_wall_flow_ratio:String(c.inner),sparse_infill_flow_ratio:String(c.sparse),
-      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-role-flow-'+i+'.gcode',gcode);
     restrictedRoleFlowCases.push({...c,...compareLayerFlow(roleFlowResults[i],measureLayerFlow(parseGcodeToolpaths(gcode)),1,1e-5)});
   }
@@ -2290,7 +2288,7 @@ try {
       brim_flow_ratio:'1',print_flow_ratio:'1',minimum_sparse_infill_area:'10000',
       set_other_flow_ratios:c.enabled?'1':'0',first_layer_flow_ratio:String(c.first),
       outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
-      internal_solid_infill_flow_ratio:String(c.solid),gap_fill_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
+      internal_solid_infill_flow_ratio:String(c.solid),gap_fill_flow_ratio:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1);
     await writeFile(parityDir+'/restricted-internal-solid-flow-'+i+'.gcode',gcode);
     restrictedInternalSolidFlowCases.push({...c,...compareLayerFlow(internalSolidResults[i],
       measureLayerFlow(parseGcodeToolpaths(gcode),internalSolidMeasureOptions),1,1e-5)});
@@ -2395,7 +2393,7 @@ try {
       gap_fill_flow_ratio:String(c.factor),first_layer_flow_ratio:'1',
       outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',print_flow_ratio:'1',brim_type:'no_brim',
-      skirt_loops:'0',enable_support:'0'},1,null,ringStl);
+      overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',skirt_loops:'0',enable_support:'0'},1,null,ringStl);
     await writeFile(parityDir+'/restricted-gap-flow-'+i+'.gcode',code);
     restrictedGapFlowCases.push({...c,...compareGapFlow(gapFlowMeasurements[i],
       measureGapFlow(parseGcodeToolpaths(code)),false,1,1e-5)});
@@ -2413,6 +2411,9 @@ try {
   const measureSphereFlow=parsed=>measureGapFlow(parsed,sphereFlowRoles);
   const compareSphereFlow=(a,b,c)=>compareGapFlow(a,b,c.enabled,1,.015,{
     'overhang wall':c.overhang,'support':c.support,'support interface':c.interface});
+  // Raw-vs-adapter equality is independent of the gap-fill fixture's default
+  // role map. Sphere geometry need not contain a gap-fill role at all.
+  const compareRestrictedSphereFlow=(raw,restricted)=>compareGapFlow(raw,restricted,false,1,1e-5,{});
   {
     const synthetic=(overhang=1,support=1,iface=1,outer=1)=>({layers:[{segments:
       sphereFlowRoles.flatMap((feature,j)=>Array.from({length:4},(_,i)=>({
@@ -2431,6 +2432,17 @@ try {
     const moved=synthetic(.8,1.2,.8);moved.layers[0].segments[0].x2+=.01;
     assert.ok(!compareSphereFlow(base,measureSphereFlow(moved),c).matches);
     assert.equal(measureSphereFlow({...synthetic(),skippedArcs:1}),null);
+    // Regression for PR #525: the previous call inherited a mandatory gap
+    // role even with the flow switch disabled and rejected all sphere cases.
+    assert.ok(!Object.hasOwn(base,'gap fill'));
+    assert.ok(!compareGapFlow(base,base,false,1,1e-5).matches);
+    assert.ok(compareRestrictedSphereFlow(base,base).matches);
+    assert.ok(compareRestrictedSphereFlow(good,good).matches);
+    assert.ok(!compareRestrictedSphereFlow(base,good).matches);
+    assert.ok(!compareRestrictedSphereFlow(good,measureSphereFlow(moved)).matches);
+    assert.ok(!compareRestrictedSphereFlow(base,measureSphereFlow(absent)).matches);
+    const missingExtraRole={...base};delete missingExtraRole['outer wall'];
+    assert.ok(!compareRestrictedSphereFlow(base,missingExtraRole).matches);
   }
   const sphereFlowStl=objToBinaryStl(makeSupportSphereObj());
   const sphereFlowCases=[
@@ -2456,6 +2468,7 @@ try {
       ironing_type:'no ironing',align_infill_direction_to_model:'0',
       sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
     const parsed=parseGcodeToolpaths(code),measured=measureSphereFlow(parsed);
+    await writeFile(parityDir+'/sphere-flow-'+i+'.gcode',code);
     if(!measured)console.log('WASM_SPHERE_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
       features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
       skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
@@ -2468,6 +2481,34 @@ try {
   await writeFile(parityDir+'/sphere-role-flow.json',JSON.stringify(sphereFlowReport,null,2)+'\n');
   assert.ok(sphereFlowReport.cases.length===6&&sphereFlowReport.cases.every(v=>v.matches),
     'Sphere flow must isolate overhang, support body and interface, obey gate and retain actual tagged geometry');
+
+  // The same sphere and six settings through the restricted profile adapter.
+  // Support strategy/threshold are already fixed by enable_support in slice-stl.
+  // No role multiplier is injected in the test-only native wrapper.
+  const restrictedSphereFlowCases=[];
+  for(const [i,c] of sphereFlowCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{
+      layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20',bridge_speed:'40',enable_support:'1',
+      support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:c.enabled?'1':'0',overhang_flow_ratio:String(c.overhang),
+      support_flow_ratio:String(c.support),support_interface_flow_ratio:String(c.interface),
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
+      print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
+    const parsed=parseGcodeToolpaths(code),measured=measureSphereFlow(parsed);
+    await writeFile(parityDir+'/restricted-sphere-flow-'+i+'.gcode',code);
+    if(!measured)console.log('WASM_RESTRICTED_SPHERE_FLOW_MEASURE_REJECTED '+JSON.stringify({case:i,
+      features:parsed.extrusionSegmentsByFeature,skippedMalformedMotion:parsed.skippedMalformedMotion,
+      skippedArcs:parsed.skippedArcs,renderedArcs:parsed.renderedArcs}));
+    restrictedSphereFlowCases.push({...c,...compareRestrictedSphereFlow(sphereFlowMeasurements[i],measured)});
+  }
+  console.log('WASM_RESTRICTED_SPHERE_ROLE_FLOW '+JSON.stringify(restrictedSphereFlowCases));
+  await writeFile(parityDir+'/restricted-sphere-role-flow.json',JSON.stringify({
+    cases:restrictedSphereFlowCases,native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSphereFlowCases.length===6&&restrictedSphereFlowCases.every(v=>v.matches),
+    'Restricted sphere role flow must match direct API geometry and E/XY for all six cases');
 
   await writeFile(parityDir + '/wasm.gcode', wasmGcode, 'utf8');
   await writeFile(parityDir + '/wasm-gcode-summary.json', JSON.stringify({
