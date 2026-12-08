@@ -699,3 +699,11 @@ console.log("PASS: pinned CR-10 top and bottom interface counts 2");
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 explicitly specified bottom interface spacing; parents omit it");
+
+{
+  const key="support_base_pattern";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["rectilinear","rectilinear","rectilinear"]);
+  assert.equal(process.settings[key],"rectilinear");assert.equal(combined.process.settings[key],"rectilinear");
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+}
+console.log("PASS: pinned CR-10 normal support base pattern retained");
