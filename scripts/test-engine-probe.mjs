@@ -2565,6 +2565,55 @@ try {
   assert.ok(restrictedThresholdCases.length===4&&restrictedThresholdCases.every(c=>c.matches),
     'Restricted support threshold must match direct API geometry and E/XY for all four positive angles');
 
+  // Zero angle switches normal(auto) to overlap-based support detection.
+  // Keep the positive angle controls separate: changing overlap must not
+  // silently change the result when angle-based detection is selected.
+  const supportOverlapCases=[];
+  for(const [angle,overlap] of [[0,'10%'],[0,'50%'],[0,'90%'],[45,'10%'],[45,'90%']]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:String(angle),support_threshold_overlap:overlap,
+      support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
+      sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',
+      print_flow_ratio:'1',filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],
+      bottom_solid_infill_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0',
+      ironing_type:'no ironing',align_infill_direction_to_model:'0',
+      sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
+    await writeFile(parityDir+'/sphere-support-overlap-'+angle+'-'+parseInt(overlap,10)+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall']);
+    const measured=thresholdSummary(roles);
+    supportOverlapCases.push({angle,overlap,measured,
+      positiveAngleControl:angle===45?compareRestrictedSphereFlow(thresholdMeasurements[2],roles):null});
+  }
+  const overlapEffect=cases=>cases.length===5&&cases.every(c=>c.measured&&
+    c.measured.outer_strokes>=4&&Number.isFinite(c.measured.support_xy_mm)&&c.measured.support_xy_mm>=0)&&
+    cases.slice(0,3).every((c,i)=>c.angle===0&&c.overlap===['10%','50%','90%'][i])&&
+    thresholdEffect(cases[0].measured,cases[2].measured)&&
+    cases.slice(3).every((c,i)=>c.angle===45&&c.overlap===['10%','90%'][i]&&c.positiveAngleControl?.matches===true);
+  {
+    const low={outer_strokes:4,body_strokes:0,interface_strokes:0,support_xy_mm:0};
+    const high={outer_strokes:4,body_strokes:4,interface_strokes:4,support_xy_mm:10};
+    const good=[[0,'10%',low],[0,'50%',high],[0,'90%',high],
+      [45,'10%',high],[45,'90%',high]].map(([angle,overlap,measured])=>({
+        angle,overlap,measured,positiveAngleControl:{matches:true}}));
+    assert.ok(overlapEffect(good));
+    assert.ok(!overlapEffect(good.slice(0,4)));
+    assert.ok(!overlapEffect(good.map((c,i)=>i===2?{...c,measured:low}:c)));
+    assert.ok(!overlapEffect(good.map((c,i)=>i===1?{...c,measured:null}:c)));
+    assert.ok(!overlapEffect(good.map((c,i)=>i===3?{...c,positiveAngleControl:{matches:false}}:c)));
+    assert.ok(!overlapEffect(good.map((c,i)=>i===4?{...c,angle:0}:c)));
+  }
+  const supportOverlapReport={fixture:'same raw sphere STL; normal auto support; zero angle overlap and positive angle controls',
+    cases:supportOverlapCases,observed:overlapEffect(supportOverlapCases),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_THRESHOLD_OVERLAP '+JSON.stringify(supportOverlapReport));
+  await writeFile(parityDir+'/sphere-support-threshold-overlap.json',JSON.stringify(supportOverlapReport,null,2)+'\n');
+  assert.ok(supportOverlapReport.observed,
+    'Zero-angle overlap must affect real tagged support paths while positive angle ignores overlap');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
