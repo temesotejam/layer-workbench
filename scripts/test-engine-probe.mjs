@@ -2906,16 +2906,17 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const restrictedBottomInterfaceCases=[];
-  for(const layers of [0,1,2]){
-    const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
-      support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:'0',
-      support_interface_bottom_layers:String(layers),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
+      support_interface_bottom_layers:String(bottom),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
+  const restrictedBottomInterfaceCases=[];
+  for(const layers of [0,1,2]){
+    const code=await sliceRestrictedBottomFixture(0,layers);
     await writeFile(parityDir+'/restricted-on-model-bottom-interface-'+layers+'.gcode',code);
     const roles=measureGapFlow(parseGcodeToolpaths(code),layers===0?['outer wall','support']:['outer wall','support','support interface']);
     const raw=bottomInterfaceMeasurements[layers];
@@ -2930,8 +2931,7 @@ try {
     'Restricted bottom interface count must match raw API role set, geometry and E/XY in all three cases');
 
   // The upstream -1 sentinel resolves to the current top count, not a
-  // constant. Compare raw native JSON only; the restricted adapter must
-  // continue rejecting -1 until this witness passes.
+  // constant. Keep the raw native JSON witness as an independent oracle.
   function sameAsTopBottomEffect(top,explicit,sentinel){
     if(!explicit||!sentinel||!explicit.support||!sentinel.support||
       !explicit['outer wall']||!sentinel['outer wall'])return false;
@@ -2952,7 +2952,7 @@ try {
     assert.ok(!sameAsTopBottomEffect(2,positive,{...positive,'support interface':role(4600)}));
     assert.ok(!sameAsTopBottomEffect(2,positive,{...positive,'support interface':{...role(),e_mm:2}}));
   }
-  const sameAsTopCases=[];
+  const sameAsTopCases=[], restrictedSameAsTopCases=[];
   for(const top of [0,1,2,3]){
     const measurements=[];
     for(const bottom of [top,-1]){
@@ -2968,12 +2968,28 @@ try {
       sentinel_near_floor:bottomInterfaceNearFloor(sentinel),
       comparison:explicit&&sentinel?compareRestrictedSphereFlow(explicit,sentinel):null,
       matches:sameAsTopBottomEffect(top,explicit,sentinel)});
+    // Compare the actual restricted adapter against the raw sentinel, not just
+    // against itself; explicit three gets its own comparison.
+    for(const bottom of top===3?[-1,3]:[-1]){
+      const code=await sliceRestrictedBottomFixture(top,bottom);
+      await writeFile(parityDir+'/restricted-on-model-bottom-same-as-top-'+top+'-'+bottom+'.gcode',code);
+      const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+      const raw=bottom===-1?sentinel:explicit;
+      restrictedSameAsTopCases.push({top_layers:top,bottom_layers:bottom,
+        near_floor:bottomInterfaceNearFloor(roles),comparison:compareRestrictedSphereFlow(raw,roles),
+        matches:sameAsTopBottomEffect(top,raw,roles)});
+    }
   }
   const sameAsTopReport={cases:sameAsTopCases,native_desktop_parity:false,printer_ready:false};
   console.log('WASM_SUPPORT_BOTTOM_SAME_AS_TOP '+JSON.stringify(sameAsTopReport));
   await writeFile(parityDir+'/on-model-bottom-same-as-top.json',JSON.stringify(sameAsTopReport,null,2)+'\n');
   assert.ok(sameAsTopCases.length===4&&sameAsTopCases.every(c=>c.matches),
     'Raw bottom -1 must match explicit current top count, including zero and real on-model interfaces');
+  console.log('WASM_RESTRICTED_SUPPORT_BOTTOM_SAME_AS_TOP '+JSON.stringify(restrictedSameAsTopCases));
+  await writeFile(parityDir+'/restricted-on-model-bottom-same-as-top.json',JSON.stringify({cases:restrictedSameAsTopCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSameAsTopCases.length===5&&restrictedSameAsTopCases.every(c=>c.matches),
+    'Restricted bottom -1 and explicit three must match the raw native API');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

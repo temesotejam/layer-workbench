@@ -711,8 +711,8 @@ for(const v of [0,"1",2,"3","2.0"])
   assert.deepEqual(parseTestProcessOverrides({support_interface_top_layers:v}),{support_interface_top_layers:String(Number(v))});
 for(const v of [-1,4,1.5,"2%","2mm","2e0",["2"],null,true,""])
   assert.throws(()=>parseTestProcessOverrides({support_interface_top_layers:v}),/Invalid|outside/);
-for(const v of [0,"1",2,"2.0"])
+for(const v of [-1,"-1","-1.0",0,"1",2,"2.0",3,"3.0"])
   assert.deepEqual(parseTestProcessOverrides({support_interface_bottom_layers:v}),{support_interface_bottom_layers:String(Number(v))});
-for(const v of [-1,3,1.5,"2%","2mm","2e0",["2"],null,true,""])
+for(const v of [-2,4,-1.5,1.5,"-1%","-1mm","-1e0","-01","2%","2mm","2e0",["-1"],["2"],null,true,""])
   assert.throws(()=>parseTestProcessOverrides({support_interface_bottom_layers:v}),/Invalid|outside/);
-console.log("PASS: bounded top and bottom interface counts; bottom same-as-top sentinel not admitted");
+console.log("PASS: bounded top and bottom interface counts; bottom same-as-top sentinel preserved");
