@@ -1352,10 +1352,31 @@ console.log("PASS: role flow native-json precedence without synthesizing master 
     assert.equal(init[key],toggle===undefined?undefined:Number(expected));
     assert.equal(applied.support_type,toggle===undefined?undefined:"normal(auto)");
   }
-  for(const bad of [0,9,71,45.5,"45%",["45"],null,true]){
+  for(const bad of [1,9,71,45.5,"45%",["45"],null,true]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
     assert.equal(calls.length,0);
   }
 }
 console.log("PASS: explicit support threshold overrides and independent support toggle at native boundary");
+
+{
+  const key="support_threshold_overlap";
+  const preset={...selected,process:{settings:{...selected.process.settings,support_threshold_angle:"0",[key]:"50%"}}};
+  for(const [override,expected,toggle] of [[null,"50%",undefined],[{[key]:"90%"},"90%",undefined],
+    [{enable_support:"1"},"50%","1"],[{enable_support:"0",[key]:"10%"},"10%","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],expected);assert.equal(applied.support_threshold_angle,"0");
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+    assert.equal(init.support_threshold_angle,toggle===undefined?undefined:0);
+    assert.equal(applied.support_type,toggle===undefined?undefined:"normal(auto)");
+  }
+  for(const override of [{support_threshold_angle:0},{support_threshold_angle:0,[key]:"0.2"},{[key]:50}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,override),/Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: zero-angle overlap uses resolved explicit percent and no inferred support toggle");
