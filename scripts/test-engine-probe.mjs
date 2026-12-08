@@ -2872,22 +2872,23 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const bottomInterfaceMeasurements=[];
-  for(const layers of [0,1,2]){
-    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
-      support_interface_spacing:'0.5',support_interface_top_layers:'0',
-      support_interface_bottom_layers:String(layers),support_bottom_z_distance:'0.2',
+      support_interface_spacing:'0.5',support_interface_top_layers:String(top),
+      support_interface_bottom_layers:String(bottom),support_bottom_z_distance:'0.2',
       support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
       align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},bottomFixture);
+  const bottomInterfaceMeasurements=[];
+  for(const layers of [0,1,2]){
+    const code=await sliceBottomInterfaceFixture(0,layers);
     await writeFile(parityDir+'/on-model-bottom-interface-'+layers+'.gcode',code);
     bottomInterfaceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
   }
@@ -2927,6 +2928,52 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedBottomInterfaceCases.length===3&&restrictedBottomInterfaceCases.every(c=>c.matches),
     'Restricted bottom interface count must match raw API role set, geometry and E/XY in all three cases');
+
+  // The upstream -1 sentinel resolves to the current top count, not a
+  // constant. Compare raw native JSON only; the restricted adapter must
+  // continue rejecting -1 until this witness passes.
+  function sameAsTopBottomEffect(top,explicit,sentinel){
+    if(!explicit||!sentinel||!explicit.support||!sentinel.support||
+      !explicit['outer wall']||!sentinel['outer wall'])return false;
+    const haveExpectedInterface=m=>top===0?!Object.hasOwn(m,'support interface'):
+      bottomInterfaceNearFloor(m)>=4;
+    return haveExpectedInterface(explicit)&&haveExpectedInterface(sentinel)&&
+      compareRestrictedSphereFlow(explicit,sentinel).matches;
+  }
+  {
+    const role=(z=4500,n=4)=>({xy_mm:10,e_mm:1,geometry:Array.from({length:n},(_,i)=>'0,'+i+','+z+'/1000,'+i+','+z)});
+    const zero={'outer wall':role(),support:role()};
+    const positive={...zero,'support interface':role()};
+    assert.ok(sameAsTopBottomEffect(0,zero,zero));
+    assert.ok(sameAsTopBottomEffect(2,positive,positive));
+    assert.ok(!sameAsTopBottomEffect(0,positive,positive));
+    assert.ok(!sameAsTopBottomEffect(2,zero,zero));
+    assert.ok(!sameAsTopBottomEffect(2,positive,zero));
+    assert.ok(!sameAsTopBottomEffect(2,positive,{...positive,'support interface':role(4600)}));
+    assert.ok(!sameAsTopBottomEffect(2,positive,{...positive,'support interface':{...role(),e_mm:2}}));
+  }
+  const sameAsTopCases=[];
+  for(const top of [0,1,2,3]){
+    const measurements=[];
+    for(const bottom of [top,-1]){
+      // Reuse the already measured explicit zero/zero fixture.
+      if(top===0&&bottom===0){measurements.push(bottomInterfaceMeasurements[0]);continue;}
+      const code=await sliceBottomInterfaceFixture(top,bottom);
+      await writeFile(parityDir+'/on-model-bottom-same-as-top-'+top+'-'+bottom+'.gcode',code);
+      measurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+    }
+    const [explicit,sentinel]=measurements;
+    sameAsTopCases.push({top_layers:top,explicit_bottom:top,sentinel_bottom:-1,
+      explicit_near_floor:bottomInterfaceNearFloor(explicit),
+      sentinel_near_floor:bottomInterfaceNearFloor(sentinel),
+      comparison:explicit&&sentinel?compareRestrictedSphereFlow(explicit,sentinel):null,
+      matches:sameAsTopBottomEffect(top,explicit,sentinel)});
+  }
+  const sameAsTopReport={cases:sameAsTopCases,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_BOTTOM_SAME_AS_TOP '+JSON.stringify(sameAsTopReport));
+  await writeFile(parityDir+'/on-model-bottom-same-as-top.json',JSON.stringify(sameAsTopReport,null,2)+'\n');
+  assert.ok(sameAsTopCases.length===4&&sameAsTopCases.every(c=>c.matches),
+    'Raw bottom -1 must match explicit current top count, including zero and real on-model interfaces');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
