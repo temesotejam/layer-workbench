@@ -1437,3 +1437,22 @@ console.log("PASS: support spacing manual precedence and scalar native JSON forw
   }
 }
 console.log("PASS: top and bottom interface count manual precedence and bounded native JSON forwarding");
+
+{
+  const key="support_bottom_interface_spacing",top="support_interface_spacing";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0",[top]:"0.5"}}};
+  for(const [override,spacing,toggle] of [[null,"0",undefined],[{[key]:0.8},"0.8",undefined],
+    [{enable_support:"1",[key]:0.2},"0.2","1"],[{enable_support:"0",[key]:0.5},"0.5","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],spacing);assert.equal(applied[top],"0.5");
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const bad of [-1,0.1,0.81,"0.2345","50%",["0.5"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: independent bottom interface spacing scalar native forwarding and manual precedence");
