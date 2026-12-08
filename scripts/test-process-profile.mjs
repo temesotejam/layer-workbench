@@ -141,6 +141,9 @@ const LIMITS = {
   // Native scalar FloatOrPercent, relative to travel_speed. Local caps only.
   wipe_speed: [0,1500],
   // Validated absolute native settings; support generation remains unverified.
+  // Positive normal-auto support threshold; zero is a distinct overlap mode.
+  // Restricted interval witnessed on the fixed sphere, not a print recommendation.
+  support_threshold_angle: [10,70],
   support_line_width: [0.1,2],
   support_speed: [1,800],
   support_interface_speed: [1,800],
@@ -208,7 +211,7 @@ function parseSmallPerimeter(key,input) {
     throw new Error("Setting "+key+" is outside the safe test range or precision.");
   return [String(n)+match[2]];
 }
-const INTEGERS = new Set(["elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
+const INTEGERS = new Set(["support_threshold_angle","elefant_foot_compensation_layers","wall_loops","skirt_loops","skirt_height","top_shell_layers","bottom_shell_layers"]);
 // Exact native v2.5.0 process enum tokens; do not accept labels, numeric
 // stand-ins, lists or guessed defaults. This is localhost-only.
 const ENUMS = Object.freeze({
