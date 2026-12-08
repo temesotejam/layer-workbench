@@ -2872,7 +2872,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2881,6 +2881,7 @@ try {
       support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),support_bottom_z_distance:'0.2',
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
+      ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
       support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
@@ -3110,6 +3111,52 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   assert.ok(restrictedBasePatternCases.length===3&&restrictedBasePatternCases.every(c=>c.matches),
     'Restricted normal support patterns must match raw native API role set, geometry and E/XY');
+
+  // Raw interface-pattern witness, independent of the base-pattern adapter.
+  // Positive bottom Z gap and top=0 isolate the non-soluble on-model contact.
+  function interfacePatternEffect(cases){
+    if(cases.length!==3||cases.some(m=>!m||!m['outer wall']||!m.support||
+      !Number.isFinite(m.support.xy_mm)||m.support.xy_mm<=0||
+      !Number.isFinite(m.support.e_mm)||m.support.e_mm<=0||
+      m.support.geometry.length<4||bottomInterfaceNearFloor(m)<4))return false;
+    const [automatic,rectilinear,concentric]=cases;
+    const outer=m=>({'outer wall':m['outer wall']});
+    const contact=m=>({'support interface':m['support interface']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(automatic),outer(m)).matches)&&
+      compareRestrictedSphereFlow(contact(automatic),contact(rectilinear)).matches&&
+      JSON.stringify(rectilinear['support interface'].geometry)!==JSON.stringify(concentric['support interface'].geometry);
+  }
+  {
+    const role=(z=4500)=>({xy_mm:10,e_mm:1,geometry:Array.from({length:4},(_,i)=>
+      '0,'+i+','+z+'/10000,'+i+','+z)});
+    const a={'outer wall':role(),support:role(),'support interface':role()};
+    const c={...a,'support interface':role(4750)};
+    assert.ok(interfacePatternEffect([a,a,c]));
+    assert.ok(!interfacePatternEffect([a,a,a]));
+    assert.ok(!interfacePatternEffect([a,c,c]));
+    assert.ok(!interfacePatternEffect([a,a,{...c,'outer wall':role(5000)}]));
+    assert.ok(!interfacePatternEffect([a,a,{'outer wall':role(),support:role()}]));
+    assert.ok(!interfacePatternEffect([a,a,{...c,'support interface':role(15000)}]));
+    assert.ok(!interfacePatternEffect([a,a,{...c,'support interface':{...role(4750),e_mm:0}}]));
+    assert.ok(!interfacePatternEffect([a,{...a,'support interface':{...role(),e_mm:2}},c]));
+    assert.ok(!interfacePatternEffect([a,a,null]));
+  }
+  const interfacePatternValues=['auto','rectilinear','concentric'],interfacePatternMeasurements=[];
+  for(const pattern of interfacePatternValues){
+    const code=await sliceBottomInterfaceFixture(0,2,0.5,'rectilinear',pattern);
+    await writeFile(parityDir+'/normal-support-interface-pattern-'+pattern+'.gcode',code);
+    interfacePatternMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']));
+  }
+  const interfacePatternReport={fixture:'elevated C-solid; normal(auto); top=0, bottom=2; bottom Z gap=0.2 mm; base rectilinear',
+    cases:interfacePatternValues.map((pattern,i)=>{
+      const m=interfacePatternMeasurements[i];
+      return {pattern,near_floor_strokes:bottomInterfaceNearFloor(m),roles:m?Object.fromEntries(Object.entries(m).map(([k,v])=>
+        [k,{strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null};
+    }),observed:interfacePatternEffect(interfacePatternMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_INTERFACE_PATTERN '+JSON.stringify(interfacePatternReport));
+  await writeFile(parityDir+'/normal-support-interface-pattern.json',JSON.stringify(interfacePatternReport,null,2)+'\n');
+  assert.ok(interfacePatternReport.observed,
+    'Positive-gap auto must match rectilinear contact; concentric must change real on-model interface paths while preserving outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
