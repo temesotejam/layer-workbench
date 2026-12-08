@@ -2714,6 +2714,61 @@ try {
   assert.ok(restrictedSupportSpacingCases.length===6&&restrictedSupportSpacingCases.every(c=>c.matches),
     'Restricted support spacing must match raw API role set, geometry and E/XY in all six cases');
 
+  // Raw top-interface layer witness. Explicitly disable bottom interfaces
+  // so that a zero top count must remove interface deposition, not just its label.
+  const topInterfaceCases=[0,1,3];
+  function topInterfaceEffect(measurements){
+    if(measurements.length!==topInterfaceCases.length||measurements.some(m=>!m||
+      ['outer wall','support'].some(k=>!m[k]||m[k].geometry.length<4||
+        !Number.isFinite(m[k].xy_mm)||m[k].xy_mm<=0||!Number.isFinite(m[k].e_mm)||m[k].e_mm<=0)))return false;
+    const [zero,one,three]=measurements,role='support interface';
+    if(Object.hasOwn(zero,role)||[one,three].some(m=>!m[role]||m[role].geometry.length<4||
+      !Number.isFinite(m[role].xy_mm)||m[role].xy_mm<=0||!Number.isFinite(m[role].e_mm)||m[role].e_mm<=0))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return measurements.every(m=>compareRestrictedSphereFlow(outer(zero),outer(m)).matches)&&
+      JSON.stringify(one[role].geometry)!==JSON.stringify(three[role].geometry)&&
+      Math.abs(one[role].xy_mm-three[role].xy_mm)>0.01;
+  }
+  {
+    const role=(xy_mm,geometry=['a','b','c','d'])=>({xy_mm,e_mm:xy_mm/10,geometry});
+    const zero={'outer wall':role(10),support:role(20)};
+    const one={...zero,'support interface':role(5)};
+    const three={...zero,'support interface':role(12,['a','b','c','e'])};
+    assert.ok(topInterfaceEffect([zero,one,three]));
+    assert.ok(!topInterfaceEffect([zero,one]));
+    assert.ok(!topInterfaceEffect([one,one,three]));
+    assert.ok(!topInterfaceEffect([zero,zero,three]));
+    assert.ok(!topInterfaceEffect([zero,one,one]));
+    assert.ok(!topInterfaceEffect([zero,one,{...three,'support interface':role(NaN)}]));
+    assert.ok(!topInterfaceEffect([zero,one,{...three,'outer wall':role(10,['a','b','c','e'])}]));
+  }
+  const topInterfaceMeasurements=[];
+  for(const [i,layers] of topInterfaceCases.entries()){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',
+      support_interface_top_layers:String(layers),support_interface_bottom_layers:'0',
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
+      filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
+      brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
+      align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},sphereFlowStl);
+    await writeFile(parityDir+'/sphere-top-interface-layers-'+i+'.gcode',code);
+    topInterfaceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const topInterfaceReport={fixture:'raw sphere STL; normal auto support at 70 degrees; bottom interface layers 0',
+    cases:topInterfaceCases.map((layers,i)=>({layers,roles:topInterfaceMeasurements[i]?
+      Object.fromEntries(Object.entries(topInterfaceMeasurements[i]).map(([k,v])=>[k,
+        {strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null})),
+    observed:topInterfaceEffect(topInterfaceMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_TOP_INTERFACE_LAYERS '+JSON.stringify(topInterfaceReport));
+  await writeFile(parityDir+'/sphere-top-interface-layers.json',JSON.stringify(topInterfaceReport,null,2)+'\n');
+  assert.ok(topInterfaceReport.observed,
+    'Zero top and bottom interface layers must remove interface deposition; positive top counts must change real interface paths with unchanged outer walls');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
