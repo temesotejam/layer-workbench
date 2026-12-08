@@ -141,9 +141,10 @@ const LIMITS = {
   // Native scalar FloatOrPercent, relative to travel_speed. Local caps only.
   wipe_speed: [0,1500],
   // Validated absolute native settings; support generation remains unverified.
-  // Positive normal-auto support threshold; zero is a distinct overlap mode.
-  // Restricted interval witnessed on the fixed sphere, not a print recommendation.
-  support_threshold_angle: [10,70],
+  // Normal-auto angle: 0 selects overlap mode; otherwise 10..70 only.
+  // Restricted intervals witnessed on the fixed sphere, not print recommendations.
+  support_threshold_angle: [0,70],
+  support_threshold_overlap: [10,90],
   support_line_width: [0.1,2],
   support_speed: [1,800],
   support_interface_speed: [1,800],
@@ -360,6 +361,14 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n)+(percent?"%":"");
       continue;
     }
+    if (key === "support_threshold_overlap") {
+      const match=typeof raw==="string" && /^(\d+(?:\.\d{1,3})?)%$/.exec(raw.trim());
+      const n=match?Number(match[1]):NaN;
+      if(!Number.isFinite(n)||n<range[0]||n>range[1])
+        throw new Error("Invalid support threshold overlap (expected 10..90%, at most three decimal places)");
+      clean[key]=String(n)+"%";
+      continue;
+    }
     if (key === "infill_wall_overlap" || key === "top_bottom_infill_wall_overlap" || key === "bridge_density") {
       const percent = typeof raw === "string" && /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
       if (!percent) throw new Error("Invalid percentage for " + key);
@@ -417,7 +426,8 @@ export function parseTestProcessOverrides(input) {
       throw new Error("Invalid numeric value for " + key);
     const value = Number(raw);
     if (!Number.isFinite(value) || value < range[0] || value > range[1] ||
-       (INTEGERS.has(key) && !Number.isInteger(value)))
+       (INTEGERS.has(key) && !Number.isInteger(value)) ||
+       (key==="support_threshold_angle" && value!==0 && value<10))
       throw new Error("Setting " + key + " is outside the safe test range.");
     clean[key] = topFlowVector ? [String(value)] : String(value);
   }
