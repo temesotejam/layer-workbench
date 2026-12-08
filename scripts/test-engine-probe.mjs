@@ -2796,6 +2796,106 @@ try {
   assert.ok(restrictedTopInterfaceCases.length===4&&restrictedTopInterfaceCases.every(c=>c.matches),
     'Restricted top interface count must match raw API role set, geometry and E/XY in all four cases');
 
+  // Bottom interface witness: a connected C-shaped solid has a broad
+  // elevated floor directly below its cantilever. A sphere on the bed
+  // cannot establish that supports start on printed material.
+  function makeBottomInterfaceFixture(){
+    const axes=[[0,6,34],[0,20],[0,4,16,20]];
+    const occupied=([x,y,z])=>x>=0&&x<2&&y===0&&z>=0&&z<3&&(x===0||z!==1);
+    const vertices=[],faces=[],ids=new Map();
+    const id=p=>{
+      const key=p.join(',');
+      if(!ids.has(key)){vertices.push(p);ids.set(key,vertices.length);}
+      return ids.get(key);
+    };
+    for(let x=0;x<2;x++)for(let z=0;z<3;z++){
+      const cell=[x,0,z];
+      if(!occupied(cell))continue;
+      for(let a=0;a<3;a++)for(const sign of [-1,1]){
+        const neighbor=[...cell];neighbor[a]+=sign;
+        if(occupied(neighbor))continue;
+        const b=(a+1)%3,c=(a+2)%3;
+        const quad=[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>{
+          const p=[...cell];p[a]+=sign>0?1:0;p[b]+=u;p[c]+=v;
+          return id(p.map((n,i)=>axes[i][n]));
+        });
+        if(sign<0)quad.reverse();
+        faces.push([quad[0],quad[1],quad[2]],[quad[0],quad[2],quad[3]]);
+      }
+    }
+    // Each undirected edge occurs twice with opposite orientation. Verify
+    // positive signed volume independently from the five occupied cells.
+    const edges=new Map();let volume=0;
+    for(const face of faces){
+      for(let i=0;i<3;i++){
+        const a=face[i],b=face[(i+1)%3],key=[a,b].sort((x,y)=>x-y).join(',');
+        const edge=edges.get(key)??{n:0,balance:0};edge.n++;edge.balance+=a<b?1:-1;edges.set(key,edge);
+      }
+      const [a,b,c]=face.map(n=>vertices[n-1]);
+      volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;
+    }
+    assert.ok([...edges.values()].every(e=>e.n===2&&e.balance===0),'Bottom witness mesh must be closed and oriented');
+    assert.ok(Math.abs(volume-6880)<1e-6,'Bottom witness mesh volume must equal the analytic C-solid volume');
+    return [...vertices.map(v=>'v '+v.join(' ')),...faces.map(f=>'f '+f.join(' '))].join('\n')+'\n';
+  }
+  const bottomFixture=objToBinaryStl(makeBottomInterfaceFixture());
+  // Top count is zero in every case, so only a bottom interface can appear.
+  // Additionally require actual tagged deposition near the elevated floor
+  // (Z=4 mm), rather than relying on an interface label anywhere on the part.
+  function bottomInterfaceNearFloor(roles){
+    const iface=roles?.['support interface'];
+    if(!iface||!Number.isFinite(iface.xy_mm)||iface.xy_mm<=0||
+      !Number.isFinite(iface.e_mm)||iface.e_mm<=0)return 0;
+    return iface.geometry.filter(g=>{
+      const points=g.split('/').map(p=>p.split(',').map(Number));
+      return points.length===2&&points.every(p=>p.length===3&&p.every(Number.isFinite)&&p[2]>4000&&p[2]<=7000);
+    }).length;
+  }
+  function bottomInterfaceEffect(cases){
+    if(cases.length!==3||cases.some(m=>!m||!m['outer wall']||!m.support))return false;
+    const [zero,one,two]=cases;
+    if(Object.hasOwn(zero,'support interface')||bottomInterfaceNearFloor(one)<4||bottomInterfaceNearFloor(two)<4)return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(zero),outer(m)).matches)&&
+      JSON.stringify(one['support interface'].geometry)!==JSON.stringify(two['support interface'].geometry);
+  }
+  {
+    const role=(z=4500,n=4)=>({xy_mm:10,e_mm:1,geometry:Array.from({length:n},(_,i)=>'0,'+i+','+z+'/1000,'+i+','+z)});
+    const zero={'outer wall':role(),support:role()},one={...zero,'support interface':role()};
+    const two={...zero,'support interface':role(4750,5)};
+    assert.ok(bottomInterfaceEffect([zero,one,two]));
+    assert.ok(!bottomInterfaceEffect([one,one,two]));
+    assert.ok(!bottomInterfaceEffect([zero,zero,two]));
+    assert.ok(!bottomInterfaceEffect([zero,one,one]));
+    assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
+    assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
+  }
+  const bottomInterfaceMeasurements=[];
+  for(const layers of [0,1,2]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
+      bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
+      support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
+      support_interface_spacing:'0.5',support_interface_top_layers:'0',
+      support_interface_bottom_layers:String(layers),support_bottom_z_distance:'0.2',
+      support_top_z_distance:'0.2',brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
+      align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},bottomFixture);
+    await writeFile(parityDir+'/on-model-bottom-interface-'+layers+'.gcode',code);
+    bottomInterfaceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const bottomInterfaceReport={fixture:'connected C-solid 34x20x20 mm; elevated floor Z4; roof underside Z16',
+    top_layers:0,cases:[0,1,2].map((layers,i)=>{
+      const m=bottomInterfaceMeasurements[i];
+      return {layers,near_floor_strokes:bottomInterfaceNearFloor(m),roles:m?
+        Object.fromEntries(Object.entries(m).map(([k,v])=>[k,{strokes:v.geometry.length,xy_mm:v.xy_mm,e_mm:v.e_mm}])):null};
+    }),observed:bottomInterfaceEffect(bottomInterfaceMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_SUPPORT_BOTTOM_INTERFACE_LAYERS '+JSON.stringify(bottomInterfaceReport));
+  await writeFile(parityDir+'/on-model-bottom-interface-layers.json',JSON.stringify(bottomInterfaceReport,null,2)+'\n');
+  assert.ok(bottomInterfaceReport.observed,
+    'With top disabled, bottom counts must change real interface paths above the elevated floor and preserve outer walls');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
