@@ -2568,7 +2568,7 @@ try {
   // Zero angle switches normal(auto) to overlap-based support detection.
   // Keep the positive angle controls separate: changing overlap must not
   // silently change the result when angle-based detection is selected.
-  const supportOverlapCases=[];
+  const supportOverlapCases=[],supportOverlapMeasurements=[];
   for(const [angle,overlap] of [[0,'10%'],[0,'50%'],[0,'90%'],[45,'10%'],[45,'90%']]){
     const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
@@ -2585,6 +2585,7 @@ try {
     await writeFile(parityDir+'/sphere-support-overlap-'+angle+'-'+parseInt(overlap,10)+'.gcode',code);
     const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall']);
     const measured=thresholdSummary(roles);
+    supportOverlapMeasurements.push(roles);
     supportOverlapCases.push({angle,overlap,measured,
       positiveAngleControl:angle===45?compareRestrictedSphereFlow(thresholdMeasurements[2],roles):null});
   }
@@ -2613,6 +2614,27 @@ try {
   await writeFile(parityDir+'/sphere-support-threshold-overlap.json',JSON.stringify(supportOverlapReport,null,2)+'\n');
   assert.ok(supportOverlapReport.observed,
     'Zero-angle overlap must affect real tagged support paths while positive angle ignores overlap');
+
+  // Compare the same five overlap cases through the real bounded adapter.
+  const restrictedSupportOverlapCases=[];
+  for(const [i,{angle,overlap}] of supportOverlapCases.entries()){
+    const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
+      enable_support:'1',support_threshold_angle:String(angle),support_threshold_overlap:overlap,
+      support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
+      internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',brim_type:'no_brim',skirt_loops:'0'},1,null,sphereFlowStl);
+    await writeFile(parityDir+'/restricted-sphere-support-overlap-'+angle+'-'+parseInt(overlap,10)+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall']);
+    restrictedSupportOverlapCases.push({angle,overlap,measured:thresholdSummary(roles),
+      ...compareRestrictedSphereFlow(supportOverlapMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_SUPPORT_THRESHOLD_OVERLAP '+JSON.stringify(restrictedSupportOverlapCases));
+  await writeFile(parityDir+'/restricted-sphere-support-overlap.json',JSON.stringify({cases:restrictedSupportOverlapCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedSupportOverlapCases.length===5&&restrictedSupportOverlapCases.every(c=>c.matches),
+    'Restricted support overlap must match direct API role set, geometry and E/XY in all five cases');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
