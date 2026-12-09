@@ -2872,7 +2872,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2882,7 +2882,7 @@ try {
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),support_bottom_z_distance:String(bottomZGap),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
-      support_top_z_distance:'0.2',set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      support_top_z_distance:String(topZGap),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
@@ -3246,6 +3246,60 @@ try {
   assert.ok(restrictedBottomZGapCases.length===3&&restrictedBottomZGapCases.every(c=>c.matches)&&
     bottomZGapEffect(restrictedBottomZGapMeasurements),
     'Restricted bottom Z gaps must match independent raw native role geometry/E per XY and preserve the contact Z response');
+
+  // Raw-only positive top Z gap witness: isolate roof contact by disabling
+  // the bottom interface. The roof underside of the closed C-solid is Z16.
+  function topContactZ(roles){
+    const iface=roles?.['support interface'];
+    if(!iface||!Array.isArray(iface.geometry)||!Number.isFinite(iface.xy_mm)||iface.xy_mm<=0||
+      !Number.isFinite(iface.e_mm)||iface.e_mm<=0)return null;
+    const z=[];
+    for(const g of iface.geometry){
+      const p=g.split('/').map(v=>v.split(',').map(Number));
+      if(p.length!==2||p.some(v=>v.length!==3||!v.every(Number.isFinite)))return null;
+      if(p[0][2]===p[1][2]&&p[0][2]>=12000&&p[0][2]<16000&&
+        (p[0][0]!==p[1][0]||p[0][1]!==p[1][1]))z.push(p[0][2]);
+    }
+    return z.length>=4?{first_z_um:Math.min(...z),last_z_um:Math.max(...z),strokes:z.length}:null;
+  }
+  function topZGapEffect(cases){
+    if(cases.length!==3||cases.some(m=>!m||!m['outer wall']||!m.support||
+      !(m.support.xy_mm>0)||!(m.support.e_mm>0)))return false;
+    const contacts=cases.map(topContactZ);
+    if(contacts.some(c=>!c))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[0]),outer(m)).matches)&&
+      contacts[0].last_z_um>contacts[1].last_z_um+50&&
+      contacts[1].last_z_um>contacts[2].last_z_um+50;
+  }
+  {
+    const role=z=>({xy_mm:10,e_mm:1,geometry:Array.from({length:4},(_,i)=>
+      '0,'+i+','+z+'/10000,'+i+','+z)});
+    const model=z=>({'outer wall':role(16000),support:role(8000),'support interface':role(z)});
+    const a=model(15800),b=model(15500),c=model(15200);
+    assert.ok(topZGapEffect([a,b,c]));
+    assert.ok(!topZGapEffect([a,a,c]));
+    assert.ok(!topZGapEffect([a,c,b]));
+    assert.ok(!topZGapEffect([a,b,model(4500)]));
+    assert.ok(!topZGapEffect([a,b,{...c,'outer wall':role(16250)}]));
+    assert.ok(!topZGapEffect([a,b,{...c,'support interface':{...role(15200),e_mm:0}}]));
+    assert.ok(!topZGapEffect([a,b,null]));
+    assert.equal(topContactZ(model(16000)),null);
+    assert.equal(topContactZ({...a,'support interface':{...role(15800),geometry:[...role(15800).geometry,'bad']}}),null);
+  }
+  const topZGapValues=[0.2,0.5,0.8],topZGapMeasurements=[];
+  for(const gap of topZGapValues){
+    const code=await sliceBottomInterfaceFixture(2,0,0.5,'rectilinear','rectilinear',0.2,gap);
+    await writeFile(parityDir+'/normal-support-top-z-gap-'+gap+'.gcode',code);
+    topZGapMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']));
+  }
+  const topZGapReport={fixture:'elevated C-solid; normal(auto); top=2, bottom=0; bottom Z gap=0.2 mm; fixed rectilinear contact',
+    cases:topZGapValues.map((gap,i)=>({requested_gap_mm:gap,contact:topContactZ(topZGapMeasurements[i])})),
+    observed:topZGapEffect(topZGapMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_TOP_Z_GAP '+JSON.stringify(topZGapReport));
+  await writeFile(parityDir+'/normal-support-top-z-gap.json',JSON.stringify(topZGapReport,null,2)+'\n');
+  assert.ok(topZGapReport.observed,
+    'Increasing positive top Z distance must lower actual near-roof interface deposition while preserving outer wall geometry/E per XY');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
