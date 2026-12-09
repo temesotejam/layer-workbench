@@ -301,9 +301,15 @@ export function parseGcodeToolpaths(source, options={}) {
       key in words && key!==plane.offsetU && key!==plane.offsetV);
     if(isArc && (unhandledWords||unexpectedCenter)){skippedArcs++;continue;}
     if(!isArc){
-      if(Math.abs(state.x-start.x)>EPS||Math.abs(state.y-start.y)>EPS||Math.abs(state.z-start.z)>EPS)
-        append(start.x,start.y,state.x,state.y,start.z,state.z,extrusion,
-          state.z,extrusion?deltaE:0,cmd);
+      const movedXY=Math.abs(state.x-start.x)>EPS||Math.abs(state.y-start.y)>EPS;
+      // Pinned Orca v2.5.0 GCodeProcessor::process_G1 classifies a
+      // Z-only move with positive E as Travel, not Extrude. Keep the
+      // modal E update above, but exclude it from deposited-path counts
+      // and the linear deposition witness. Sloped XY moves still qualify.
+      const depositedXY=extrusion&&movedXY;
+      if(movedXY||Math.abs(state.z-start.z)>EPS)
+        append(start.x,start.y,state.x,state.y,start.z,state.z,depositedXY,
+          state.z,depositedXY?deltaE:0,cmd);
       continue;
     }
     // R is signed: positive selects the minor arc, negative the major arc.
