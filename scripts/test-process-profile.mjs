@@ -154,6 +154,8 @@ const LIMITS = {
   support_object_xy_distance: [0.2,1.2],
   // Independent first-layer clearance, witnessed on the inverted-L fixture.
   support_object_first_layer_gap: [0.2,1.2],
+  // Flat-bed normal support base expansion witness; not a raft or tree parity claim.
+  raft_first_layer_expansion: [0,4],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -329,7 +331,7 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n);
       continue;
     }
-    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap") {
+    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap" || key === "raft_first_layer_expansion") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
         throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " mm, at most three decimal places)");

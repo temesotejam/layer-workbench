@@ -770,3 +770,14 @@ assert.deepEqual(parseTestProcessOverrides({support_top_z_distance:0,support_bot
   assert.deepEqual(parseTestProcessOverrides({[key]:0.35,[first]:0.6}),{[key]:"0.35",[first]:"0.6"});
 }
 console.log("PASS: bounded normal support XY scalar; independent bounded first-layer gap");
+
+{
+  const key="raft_first_layer_expansion";
+  for(const v of [0,"0.000",0.125,2,"2.500",4])
+    assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
+  for(const v of [-0.001,4.001,"0.1234","50%","2mm","2e0",["2"],null,true,{}, "",NaN,Infinity])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
+  assert.deepEqual(parseTestProcessOverrides({[key]:0,support_object_first_layer_gap:0.6}),
+    {[key]:"0",support_object_first_layer_gap:"0.6"});
+}
+console.log("PASS: bounded scalar first-layer support expansion including explicit zero");
