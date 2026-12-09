@@ -751,3 +751,11 @@ console.log("PASS: pinned CR-10 effective normal support XY clearance .35; no fi
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 explicit first-layer expansion 2 mm; no support inference");
+
+{
+  const key="support_expansion";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"0"]);
+  assert.equal(process.settings[key],"0");assert.equal(combined.process.settings[key],"0");
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+}
+console.log("PASS: pinned CR-10 explicit zero normal support expansion; no support inference");
