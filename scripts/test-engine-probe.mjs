@@ -3387,6 +3387,61 @@ try {
     'Restricted zero-contact cases must match each direct raw case and preserve the asymmetric bottom-contact response');
 
 
+  // With no top interface layers, upstream chooses the contact pattern from
+  // zero_gap_interface_bottom. A zero top gap with positive bottom gap is
+  // sufficient. Reuse the independently sliced rectilinear zero-top control.
+  function zeroContactPatternEffect(automatic,rectilinear,concentric){
+    const cases=[automatic,rectilinear,concentric];
+    if(cases.some(m=>!bottomContactZ(m)||!m['outer wall']||!m.support||
+      !Number.isFinite(m.support.xy_mm)||m.support.xy_mm<=0||
+      !Number.isFinite(m.support.e_mm)||m.support.e_mm<=0||
+      !Array.isArray(m.support.geometry)||m.support.geometry.length<4))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(automatic),outer(m)).matches)&&
+      compareRestrictedSphereFlow(automatic,concentric).matches&&
+      JSON.stringify(rectilinear['support interface'].geometry)!==JSON.stringify(concentric['support interface'].geometry);
+  }
+  {
+    const role=(z=4200,dx=10000)=>({xy_mm:10,e_mm:1,geometry:Array.from({length:4},(_,i)=>
+      '0,'+i+','+z+'/'+dx+','+i+','+z)});
+    const a={'outer wall':role(4000),support:role(8000),'support interface':role()};
+    const r={...a,'support interface':role(4200,9000)};
+    assert.ok(zeroContactPatternEffect(a,r,a));
+    assert.ok(!zeroContactPatternEffect(a,a,a));
+    assert.ok(!zeroContactPatternEffect(a,a,r));
+    assert.ok(!zeroContactPatternEffect(a,r,{...a,'support interface':role(15000)}));
+    assert.ok(!zeroContactPatternEffect(a,r,{...a,'support interface':{...role(),e_mm:0}}));
+    assert.ok(!zeroContactPatternEffect(a,r,{...a,'outer wall':role(4000,9000)}));
+    assert.ok(!zeroContactPatternEffect(a,r,{...a,support:role(8000,9000)}));
+    assert.ok(!zeroContactPatternEffect(a,r,{...a,'support interface':{...role(),e_mm:2}}));
+    assert.ok(!zeroContactPatternEffect(a,r,null));
+  }
+  const zeroPatternValues=['auto','concentric'],zeroPatternRaw=[],zeroPatternRestricted=[];
+  for(const pattern of zeroPatternValues){
+    const raw=await sliceBottomInterfaceFixture(0,2,0.5,'rectilinear',pattern,0.2,0);
+    const restricted=await sliceRestrictedBottomFixture(0,2,0.5,'rectilinear',pattern,0.2,0);
+    await writeFile(parityDir+'/normal-support-zero-contact-pattern-'+pattern+'.gcode',raw);
+    await writeFile(parityDir+'/restricted-normal-support-zero-contact-pattern-'+pattern+'.gcode',restricted);
+    zeroPatternRaw.push(measureGapFlow(parseGcodeToolpaths(raw),['outer wall','support','support interface']));
+    zeroPatternRestricted.push(measureGapFlow(parseGcodeToolpaths(restricted),['outer wall','support','support interface']));
+  }
+  const zeroPatternCases=zeroPatternValues.map((pattern,i)=>({pattern,
+    raw_contact:bottomContactZ(zeroPatternRaw[i]),restricted_contact:bottomContactZ(zeroPatternRestricted[i]),
+    ...compareRestrictedSphereFlow(zeroPatternRaw[i],zeroPatternRestricted[i])}));
+  const zeroPatternReport={
+    fixture:'elevated C-solid; normal(auto); top layers=0, bottom layers=2; top Z gap=0, bottom Z gap=0.2 mm',
+    rectilinear_control:bottomContactZ(zeroBottomMeasurements[1]),
+    cases:zeroPatternCases,
+    raw_observed:zeroContactPatternEffect(zeroPatternRaw[0],zeroBottomMeasurements[1],zeroPatternRaw[1]),
+    restricted_observed:zeroContactPatternEffect(zeroPatternRestricted[0],restrictedZeroBottomMeasurements[1],zeroPatternRestricted[1]),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_ZERO_CONTACT_PATTERN '+JSON.stringify(zeroPatternReport));
+  await writeFile(parityDir+'/normal-support-zero-contact-pattern.json',JSON.stringify(zeroPatternReport,null,2)+'\n');
+  assert.ok(zeroPatternCases.every(c=>c.raw_contact&&c.restricted_contact&&c.matches)&&
+    zeroPatternReport.raw_observed&&zeroPatternReport.restricted_observed,
+    'At zero bottom contact, auto must match concentric, differ from rectilinear and survive restricted forwarding');
+
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
