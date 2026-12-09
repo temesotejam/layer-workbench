@@ -216,6 +216,28 @@ export function parseGcodeToolpaths(source, options={}) {
       skippedMalformedMotion++;
       continue;
     }
+    // Firmware retract commands are dialect-dependent (G10 can also set
+    // tool/work offsets). Accept only bare commands with explicit opt-in.
+    // Pinned Orca v2.5.0 handles G10/G11 via profile-based E/F emulation
+    // and G22/G23 as point events. Without that profile, record intent
+    // only: do not invent filament distance, feedrate, or XYZ movement.
+    if(options.firmwareRetractionCommands===true &&
+       ["G10","G11","G22","G23"].includes(cmd) && movementArgs.trim()===""){
+      if(!wiping && knownXYZ.x && knownXYZ.y && knownXYZ.z){
+        if(![state.x,state.y,state.z].every(Number.isFinite) ||
+           Math.max(Math.abs(state.x),Math.abs(state.y),Math.abs(state.z))>100_000)
+          throw new Error("Toolpath coordinate exceeds preview limits");
+        if(count+retractionEvents.length>=maxSegments)
+          throw new Error("Toolpath too complex for this preview");
+        retractionEvents.push({type:cmd==="G10"||cmd==="G22"?"retract":"unretract",
+          x:state.x,y:state.y,z:state.z,commandedDeltaEMm:null,
+          toolId:activeTool,sourceMotion:cmd,
+          ...(options.includeSourceLine===true?{sourceLine}:{})});
+      }
+      // Non-modal metadata only; the explicit G-code E register and
+      // commanded linear feedrate remain untouched.
+      continue;
+    }
     if(!isArc && !["G0","G1","G92"].includes(cmd)){
       if(cmd.startsWith("G")){
         modalLinear=null;
