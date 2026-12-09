@@ -691,3 +691,39 @@ assert.throws(()=>parseGcodeToolpaths("M83\nG1 X10\nG1 E-1",{maxSegments:1}),/co
 assert.throws(()=>parseGcodeToolpaths("M83\nG1 E-1\nG1 X10",{maxSegments:1}),/complex/);
 assert.equal(parseGcodeToolpaths("M83\nG1 E-1\nG1 X10",{maxSegments:2}).segments,1);
 console.log("PASS: bounded stationary retract/unretract point events preserve geometry and E state");
+
+
+// Firmware retract intent is only available for an explicitly selected
+// dialect, and never infers profile-dependent E length or feedrate.
+for(const [mode,e] of [["M82","E2"],["M83","E1"]]){
+  const firmware=parseGcodeToolpaths([
+    "G90",mode,"T0","G1 X10 Z0.2 E1 F1200",
+    "G10","G11","N12 G22","G23 ; recover","X20 "+e
+  ].join("\n"),{firmwareRetractionCommands:true,includeSourceLine:true});
+  assert.deepEqual(firmware.retractionEvents,[
+    {type:"retract",x:10,y:0,z:0.2,commandedDeltaEMm:null,toolId:0,sourceMotion:"G10",sourceLine:5},
+    {type:"unretract",x:10,y:0,z:0.2,commandedDeltaEMm:null,toolId:0,sourceMotion:"G11",sourceLine:6},
+    {type:"retract",x:10,y:0,z:0.2,commandedDeltaEMm:null,toolId:0,sourceMotion:"G22",sourceLine:7},
+    {type:"unretract",x:10,y:0,z:0.2,commandedDeltaEMm:null,toolId:0,sourceMotion:"G23",sourceLine:8}
+  ]);
+  assert.equal(firmware.segments,2);
+  assert.equal(firmware.extrusions,2);
+  assert.deepEqual(firmware.layers[0].segments.map(s=>[s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+    [[10,1,1200],[20,1,1200]]);
+}
+const firmwareDefault=parseGcodeToolpaths("G1 X10\nG10\nG11\nG22\nG23");
+assert.deepEqual(firmwareDefault.retractionEvents,[]);
+const firmwareGuard=parseGcodeToolpaths([
+  "G1 X10","G10 P1","G11 S1","G22 Q1","G23 X30",
+  "G10","G92 X10 Y0 Z0.2",";WIPE_START","G10","G11",";WIPE_END",
+  "G28","G22","G23","G92 X1 Y2 Z3","G10"
+].join("\n"),{firmwareRetractionCommands:true});
+assert.deepEqual(firmwareGuard.retractionEvents.map(e=>[e.type,e.x,e.y,e.z,e.commandedDeltaEMm]),
+  [["retract",1,2,3,null]]);
+assert.equal(firmwareGuard.segments,1);
+assert.throws(()=>parseGcodeToolpaths("G10",{firmwareRetractionCommands:true,maxSegments:0}),/complex/);
+assert.throws(()=>parseGcodeToolpaths("G1 X1\nG10",{firmwareRetractionCommands:true,maxSegments:1}),/complex/);
+assert.throws(()=>parseGcodeToolpaths("G10\nG1 X1",{firmwareRetractionCommands:true,maxSegments:1}),/complex/);
+assert.throws(()=>parseGcodeToolpaths("G92 X100001\nG10",{firmwareRetractionCommands:true}),/coordinate exceeds/);
+assert.equal(parseGcodeToolpaths("G10\nG1 X1",{firmwareRetractionCommands:true,maxSegments:2}).segments,1);
+console.log("PASS: opt-in bare firmware retract commands record bounded intent without invented E or modal speed");
