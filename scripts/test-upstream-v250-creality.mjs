@@ -731,3 +731,12 @@ console.log("PASS: pinned CR-10 positive bottom Z distance retained; parents omi
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 effective top Z distance .2 shadows common .15");
+
+{
+  const key="support_object_xy_distance";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["0.5","0.35","0.35"]);
+  assert.equal(process.settings[key],"0.35");assert.equal(combined.process.settings[key],"0.35");
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.equal(process.settings.support_object_first_layer_gap,undefined);
+}
+console.log("PASS: pinned CR-10 effective normal support XY clearance .35; no first-layer inference");

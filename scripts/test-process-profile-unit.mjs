@@ -753,3 +753,15 @@ console.log("PASS: bounded positive or explicit zero bottom Z gap scalar");
 console.log("PASS: bounded positive or explicit zero top Z gap scalar; independent bottom gap");
 
 assert.deepEqual(parseTestProcessOverrides({support_top_z_distance:0,support_bottom_z_distance:0.8}),{support_top_z_distance:"0",support_bottom_z_distance:"0.8"});
+
+{
+  const key="support_object_xy_distance";
+  for(const v of [0.2,"0.35",0.6,1.2,"0.350","0.625"])
+    assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
+  for(const v of [-1,0,0.199,1.201,"0.2345","50%","0.6mm","6e-1",["0.6"],null,true,"",Infinity,NaN])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
+  assert.deepEqual(parseTestProcessOverrides({[key]:0.6,support_top_z_distance:0.2,support_bottom_z_distance:0.5}),
+    {[key]:"0.6",support_top_z_distance:"0.2",support_bottom_z_distance:"0.5"});
+  assert.throws(()=>parseTestProcessOverrides({support_object_first_layer_gap:0.6}),/Unsupported/);
+}
+console.log("PASS: bounded normal support XY scalar; first-layer gap remains unadmitted");
