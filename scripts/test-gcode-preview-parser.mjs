@@ -651,3 +651,43 @@ const notWipe=parseGcodeToolpaths([
 assert.equal(notWipe.extrusions,4);
 assert.ok(notWipe.layers.flatMap(l=>l.segments).every(s=>s.wipe!==true));
 console.log("PASS: standalone wipe markers suppress deposition counts while retaining geometry and modal E");
+
+
+// Stationary E changes are points, not invented zero-length line segments.
+// Wipe takes precedence; moving negative E stays travel, and G92 is not a move.
+for(const [mode,commands] of [
+  ["M82",["G1 E0.5","G1 E1","G1 X20 E0.75","G1 E0.25","G1 E0.75","G1 X30 E1.75"]],
+  ["M83",["G1 E-0.5","G1 E0.5","G1 X20 E-0.25","G1 E-0.5","G1 E0.5","G1 X30 E1"]],
+]){
+  const result=parseGcodeToolpaths([
+    "G90",mode,"T0","G1 X10 Z0.2 E1",commands[0],commands[1],
+    commands[2],";WIPE_START",commands[3],commands[4],";WIPE_END",commands[5]
+  ].join("\n"),{includeSourceLine:true});
+  assert.deepEqual(result.retractionEvents,[
+    {type:"retract",x:10,y:0,z:0.2,commandedDeltaEMm:-0.5,toolId:0,sourceMotion:"G1",sourceLine:5},
+    {type:"unretract",x:10,y:0,z:0.2,commandedDeltaEMm:0.5,toolId:0,sourceMotion:"G1",sourceLine:6}
+  ]);
+  assert.equal(result.segments,3);
+  assert.equal(result.extrusions,2);
+  assert.equal(result.travels,1);
+  assert.equal(result.layers[0].segments.at(-1).commandedPositiveEMm,1);
+}
+const pointsOnly=parseGcodeToolpaths("M83\nG92 E12\nG1 E-1\nG1 E1\nG1 E0\nG1 F1200");
+assert.equal(pointsOnly.segments,0);
+assert.deepEqual(pointsOnly.layers,[]);
+assert.deepEqual(pointsOnly.retractionEvents.map(e=>[e.type,e.commandedDeltaEMm]),
+  [["retract",-1],["unretract",1]]);
+assert.ok(pointsOnly.retractionEvents.every(e=>!("sourceLine" in e)));
+const unknownPoint=parseGcodeToolpaths([
+  "M82","T0","G1 X10 Z0.2 E1","T1","G1 E5","G1 E4",
+  "G28","G1 E3","G92 X0 Y0 Z0.2 E3","G1 E4"
+].join("\n"));
+assert.deepEqual(unknownPoint.retractionEvents.map(e=>[e.type,e.x,e.commandedDeltaEMm,e.toolId]),
+  [["retract",10,-1,1],["unretract",0,1,1]]);
+const inchPoint=parseGcodeToolpaths("G20\nM83\nG1 E-0.01");
+assert.ok(Math.abs(inchPoint.retractionEvents[0].commandedDeltaEMm+0.254)<1e-12);
+assert.throws(()=>parseGcodeToolpaths("M83\nG1 E-1",{maxSegments:0}),/complex/);
+assert.throws(()=>parseGcodeToolpaths("M83\nG1 X10\nG1 E-1",{maxSegments:1}),/complex/);
+assert.throws(()=>parseGcodeToolpaths("M83\nG1 E-1\nG1 X10",{maxSegments:1}),/complex/);
+assert.equal(parseGcodeToolpaths("M83\nG1 E-1\nG1 X10",{maxSegments:2}).segments,1);
+console.log("PASS: bounded stationary retract/unretract point events preserve geometry and E state");
