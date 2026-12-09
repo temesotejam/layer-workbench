@@ -3363,6 +3363,30 @@ try {
   assert.ok(zeroBottomReport.observed,
     'Zero bottom or zero top gap must lower on-model deposition; zero top must mask positive bottom gap with interface layers');
 
+  // Explicit zero must survive the actual restricted adapter without fixture
+  // injection or rewriting the other gap. Compare each raw case separately:
+  // explicit bottom-zero and zero-top need not share identical deposition Z.
+  const restrictedZeroBottomCases=[],restrictedZeroBottomMeasurements=[];
+  for(const [i,c] of zeroBottomCases.entries()){
+    const code=await sliceRestrictedBottomFixture(0,2,0.5,'rectilinear','rectilinear',c.bottom,c.top);
+    await writeFile(parityDir+'/restricted-normal-support-zero-contact-'+c.top+'-'+c.bottom+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']);
+    const contact=bottomContactZ(roles),rawContact=bottomContactZ(zeroBottomMeasurements[i]);
+    assert.ok(contact&&rawContact,'Expected actual on-model deposition in both zero-contact paths');
+    restrictedZeroBottomMeasurements.push(roles);
+    restrictedZeroBottomCases.push({...c,contact,raw_contact:rawContact,
+      contact_matches:contact.first_z_um===rawContact.first_z_um&&contact.last_z_um===rawContact.last_z_um&&contact.strokes===rawContact.strokes,
+      ...compareRestrictedSphereFlow(zeroBottomMeasurements[i],roles)});
+  }
+  const restrictedZeroBottomReport={cases:restrictedZeroBottomCases,
+    observed:zeroBottomContactEffect(restrictedBottomZGapMeasurements[0],...restrictedZeroBottomMeasurements),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_ZERO_BOTTOM_CONTACT '+JSON.stringify(restrictedZeroBottomReport));
+  await writeFile(parityDir+'/restricted-normal-support-zero-bottom-contact.json',JSON.stringify(restrictedZeroBottomReport,null,2)+'\n');
+  assert.ok(restrictedZeroBottomCases.length===3&&restrictedZeroBottomCases.every(c=>c.matches&&c.contact_matches)&&restrictedZeroBottomReport.observed,
+    'Restricted zero-contact cases must match each direct raw case and preserve the asymmetric bottom-contact response');
+
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.

@@ -2055,7 +2055,10 @@ console.log("PASS: support interface pattern inheritance, independence, omission
   assert.equal(actual.settings[key],"0.8");assert.equal(actual.settings[spacing],"0.5");
   assert.equal(actual.settings.enable_support,undefined);assert.equal(result.process.settings[key],undefined);
   assert.ok(!actual.unsupported.includes(key));
-  for(const bad of [0,-1,0.199,0.801,"0.2345","50%",["0.5"],null,true])
+  const zero=resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:0}:p),selection).process;
+  assert.equal(zero.settings[key],"0");assert.equal(zero.settings[spacing],"0.5");
+  assert.equal(zero.settings.enable_support,undefined);
+  for(const bad of [-1,0.001,0.199,0.801,"0.2345","50%",["0.5"],null,true])
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
 console.log("PASS: positive bottom Z gap inheritance, omission and independent interface spacing");
@@ -2069,7 +2072,10 @@ console.log("PASS: positive bottom Z gap inheritance, omission and independent i
   assert.equal(effective.settings[key],"0.2");assert.equal(effective.settings[other],"0.2");
   assert.equal(effective.settings.enable_support,undefined);assert.equal(result.process.settings[key],undefined);
   assert.ok(!effective.unsupported.includes(key));
-  for(const bad of [0,-1,0.15,0.199,0.801,"0.2345","50%",["0.5"],null,true])
+  const zero=resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:0}:p),selection).process;
+  assert.equal(zero.settings[key],"0");assert.equal(zero.settings[other],"0.2");
+  assert.equal(zero.settings.enable_support,undefined);
+  for(const bad of [-1,0.001,0.15,0.199,0.801,"0.2345","50%",["0.5"],null,true])
     assert.throws(()=>resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
   const changed=resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:0.8}:p),selection).process;
   assert.equal(changed.settings[key],"0.8");assert.equal(changed.settings[other],"0.2");

@@ -1498,7 +1498,7 @@ console.log("PASS: support interface pattern forwarding and manual precedence wi
 {
   const key="support_bottom_z_distance",spacing="support_bottom_interface_spacing";
   const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.2",[spacing]:"0.5"}}};
-  for(const [override,gap,toggle] of [[null,"0.2",undefined],[{[key]:0.8},"0.8",undefined],
+  for(const [override,gap,toggle] of [[null,"0.2",undefined],[{[key]:0.8},"0.8",undefined],[{[key]:0},"0",undefined],
     [{enable_support:"1",[key]:0.5},"0.5","1"],[{enable_support:"0",[key]:0.2},"0.2","0"]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset);
@@ -1506,7 +1506,7 @@ console.log("PASS: support interface pattern forwarding and manual precedence wi
     assert.equal(applied[key],gap);assert.equal(applied[spacing],"0.5");
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const bad of [0,-1,0.199,0.801,"0.2345","50%",["0.5"],null,true]){
+  for(const bad of [-1,0.001,0.199,0.801,"0.2345","50%",["0.5"],null,true]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
     assert.equal(calls.length,0);
@@ -1517,7 +1517,7 @@ console.log("PASS: bounded positive bottom Z distance native forwarding and manu
 {
   const key="support_top_z_distance",other="support_bottom_z_distance";
   const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.2",[other]:"0.5"}}};
-  for(const [override,gap,toggle] of [[null,"0.2",undefined],[{[key]:0.8},"0.8",undefined],
+  for(const [override,gap,toggle] of [[null,"0.2",undefined],[{[key]:0.8},"0.8",undefined],[{[key]:0},"0",undefined],
     [{enable_support:"1",[key]:0.5},"0.5","1"],[{enable_support:"0",[key]:0.2},"0.2","0"]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset);
@@ -1525,7 +1525,7 @@ console.log("PASS: bounded positive bottom Z distance native forwarding and manu
     assert.equal(applied[key],gap);assert.equal(applied[other],"0.5");
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const bad of [0,-1,0.15,0.199,0.801,"0.2345","50%",["0.5"],null,true]){
+  for(const bad of [-1,0.001,0.15,0.199,0.801,"0.2345","50%",["0.5"],null,true]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
     assert.equal(calls.length,0);
