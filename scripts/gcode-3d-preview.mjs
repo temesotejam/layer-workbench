@@ -3,7 +3,7 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices} from "./gcode-3d-vertices.mjs";
-import {ALL_GCODE_PATHS,visibleGcodeSegment} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR} from "./gcode-feature-filter.mjs";
 
 // Experimental G-code-derived 3D line preview in the *local isolated lab*.
 // Coordinates are native G-code millimeters, not reconstructed STL geometry.
@@ -20,7 +20,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
     <div id="lab-3d-canvas" aria-label="3D G-code toolpath preview" role="img"></div>
-    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Blue-gray: travel. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
+    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
   `;
   container.appendChild(section);
   const host=section.querySelector("#lab-3d-canvas");
@@ -44,6 +44,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   scene.add(geometryGroup);
   const materialExtrusion=new THREE.LineBasicMaterial({color:0xffad61});
   const materialTravel=new THREE.LineBasicMaterial({color:0x7e98b1,transparent:true,opacity:0.35});
+  const materialWipe=new THREE.LineBasicMaterial({color:GCODE_WIPE_COLOR});
   const materialByTool=new Map();
   const materialBySpeed=new Map();
   function speedMaterial(id) {
@@ -130,21 +131,23 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const multi=Array.isArray(data.selectedToolIds)&&data.selectedToolIds.length>1;
       const selectors=speedMode?COMMANDED_SPEED_BANDS.map(b=>b.id)
         :(multi?[null,...data.selectedToolIds]:[null]);
-      let visibleSegmentCount=0;
+      let visibleSegmentCount=0,wipeSegmentCount=0;
       const activeColorClasses=new Set();
       for(const layer of layers) {
         const group=new THREE.Group();
         let layerCount=0;
-        for (const extrusion of [true,false]) {
+        for (const kind of ["extrusion","travel","wipe"]) {
+          const extrusion=kind==="extrusion";
           for(const toolId of extrusion?selectors:[null]){
             const points=[];
             for (const segment of layer.segments) {
               if(!visibleGcodeSegment(segment,featureFilter) ||
-                 segment.extrusion!==extrusion)continue;
+                 gcodePathKind(segment)!==kind)continue;
               if(extrusion && (speedMode
                   ? commandedSpeedBand(segment.feedrateMmMin).id!==toolId
                   : (multi&&segment.toolId!==toolId)))continue;
               visibleSegmentCount++;layerCount++;
+              if(kind==="wipe")wipeSegmentCount++;
               if(extrusion)activeColorClasses.add(speedMode?toolId:(segment.toolId??"unselected"));
               // Keep actual endpoint heights (including Z-only travel).
               // Three.js Z-up matches the Prepare viewport.
@@ -158,7 +161,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               geo.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
               const material=extrusion
                 ?(speedMode?speedMaterial(toolId):(multi?toolMaterial(toolId):materialExtrusion))
-                :materialTravel;
+                :kind==="wipe"?materialWipe:materialTravel;
               group.add(new THREE.LineSegments(geo,material));
             }
           }
@@ -182,6 +185,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       section.hidden=false;resize();through(Number(slider.value));
       startPaint();
       host.dataset.segmentCount=String(visibleSegmentCount);
+      host.dataset.wipeSegmentCount=String(wipeSegmentCount);
       host.dataset.featureFilter=featureFilter;
       host.dataset.colorMode=speedMode?"speed":"tool";
       host.dataset.activeColorClasses=String(activeColorClasses.size);
@@ -196,7 +200,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.value=String(index);
       through(index);
     },
-    clear() {cleanup();layers=[];layerSegmentCounts=[];lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {cleanup();layers=[];layerSegmentCounts=[];lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
