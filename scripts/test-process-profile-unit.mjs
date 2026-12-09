@@ -734,20 +734,22 @@ console.log("PASS: exact witnessed support interface tokens, independent of base
 
 {
   const key="support_bottom_z_distance";
-  for(const v of [0.2,"0.5",0.8,"0.325","0.200"])
+  for(const v of [0,"0","0.000",0.2,"0.5",0.8,"0.325","0.200"])
     assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
-  for(const v of [0,-1,0.199,0.801,"0.2345","50%","0.5mm","5e-1",["0.5"],null,true,"",Infinity,NaN])
+  for(const v of [-1,0.001,0.199,0.801,"0.2345","50%","0.5mm","5e-1",["0.5"],null,true,"",Infinity,NaN])
     assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
   assert.deepEqual(parseTestProcessOverrides({[key]:0.5,support_bottom_interface_spacing:0.2}),{[key]:"0.5",support_bottom_interface_spacing:"0.2"});
 }
-console.log("PASS: bounded positive bottom Z gap scalar; no zero contact admission");
+console.log("PASS: bounded positive or explicit zero bottom Z gap scalar");
 
 {
   const key="support_top_z_distance";
-  for(const v of [0.2,"0.5",0.8,"0.325","0.200"])
+  for(const v of [0,"0","0.000",0.2,"0.5",0.8,"0.325","0.200"])
     assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
-  for(const v of [0,-1,0.15,0.199,0.801,"0.2345","50%","0.5mm","5e-1",["0.5"],null,true,"",Infinity,NaN])
+  for(const v of [-1,0.001,0.15,0.199,0.801,"0.2345","50%","0.5mm","5e-1",["0.5"],null,true,"",Infinity,NaN])
     assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
   assert.deepEqual(parseTestProcessOverrides({[key]:0.5,support_bottom_z_distance:0.2}),{[key]:"0.5",support_bottom_z_distance:"0.2"});
 }
-console.log("PASS: bounded positive top Z gap scalar; independent bottom gap");
+console.log("PASS: bounded positive or explicit zero top Z gap scalar; independent bottom gap");
+
+assert.deepEqual(parseTestProcessOverrides({support_top_z_distance:0,support_bottom_z_distance:0.8}),{support_top_z_distance:"0",support_bottom_z_distance:"0.8"});

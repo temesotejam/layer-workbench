@@ -372,10 +372,10 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n)+(percent?"%":"");
       continue;
     }
-    // Only bounded positive top/bottom gaps witnessed; zero-contact semantics are not admitted.
+    // Bounded positive gaps and explicit zero-contact witness; never normalize the paired setting.
     if (key === "support_bottom_z_distance" || key === "support_top_z_distance") {
       const token=String(raw).trim(), n=Number(token);
-      if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||n<range[0]||n>range[1]||Number(n.toFixed(3))!==n)
+      if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||(n!==0&&n<range[0])||n>range[1]||Number(n.toFixed(3))!==n)
         throw new Error("Invalid bounded support Z distance (mm): "+key);
       clean[key]=String(n);
       continue;
