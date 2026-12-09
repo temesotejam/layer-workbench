@@ -611,3 +611,43 @@ for(const [mode,commands] of [
     [[0,10,0,0.2,true,1],[10,10,0.2,0.6,false,0],[10,20,0.6,0.8,true,1]]);
 }
 console.log("PASS: Z-only positive E is travel; E-only and Z-only preserve the next XY extrusion delta");
+
+// Pinned desktop gives explicit wipe tags precedence over E-sign classification.
+// Keep wipe paths in the non-deposition bucket and preserve the modal E register.
+for(const [mode,commands] of [
+  ["M82",["G1 X20 E1.5","G1 X30 E1","G1 X40 E2"]],
+  ["M83",["G1 X20 E0.5","G1 X30 E-0.5","G1 X40 E1"]],
+]){
+  const wipe=parseGcodeToolpaths([
+    "G90",mode,"T0","; FEATURE: Outer wall","G1 X10 Z0.2 E1",
+    "; WIPE_START",commands[0],commands[1],";WIPE_END",commands[2]
+  ].join("\n"));
+  const paths=wipe.layers.flatMap(l=>l.segments);
+  assert.deepEqual(paths.map(s=>[s.x2,s.extrusion,s.wipe===true,s.commandedPositiveEMm]),
+    [[10,true,false,1],[20,false,true,0],[30,false,true,0],[40,true,false,1]]);
+  assert.equal(wipe.extrusions,2);
+  assert.equal(wipe.travels,2);
+  assert.deepEqual(wipe.extrusionSegmentsByFeature,{"outer wall":2});
+  assert.deepEqual(wipe.extrusionSegmentsByTool,{"0":2});
+}
+const wipeArc=parseGcodeToolpaths([
+  "M83","G1 X10 Z0.2 E1",";WIPE_START","G3 X0 Y10 I-10 J0 E1",
+  "; WIPE_END","G1 X0 Y20 E1"
+].join("\n"));
+const wipeArcPaths=wipeArc.layers.flatMap(l=>l.segments);
+const wipeArcSegments=wipeArcPaths.filter(s=>s.sourceMotion==="G3");
+assert.equal(wipeArc.renderedArcs,1);
+assert.ok(wipeArcSegments.length>1);
+assert.ok(wipeArcSegments.every(s=>!s.extrusion&&s.wipe===true));
+assert.deepEqual([wipeArcSegments.at(-1).x2,wipeArcSegments.at(-1).y2],[0,10]);
+assert.equal(wipeArcPaths.at(-1).commandedPositiveEMm,1);
+assert.equal(wipeArc.extrusions,2);
+
+const notWipe=parseGcodeToolpaths([
+  "M83","G1 X10 E1 ; WIPE_START","; WIPE_TOWER_START",
+  "G1 X20 E1","; WIPE_START unrelated","G1 X30 E1",";WIPE_TOWER_END",
+  "G1 X40 E1"
+].join("\n"));
+assert.equal(notWipe.extrusions,4);
+assert.ok(notWipe.layers.flatMap(l=>l.segments).every(s=>s.wipe!==true));
+console.log("PASS: standalone wipe markers suppress deposition counts while retaining geometry and modal E");
