@@ -283,10 +283,13 @@ export function parseGcodeToolpaths(source, options={}) {
     const start={...state};
     const wasLocated=knownXYZ.x&&knownXYZ.y&&knownXYZ.z;
     const wasEKnown=knownE;
+    // Pinned Orca v2.5.0 combines global G91 with local M83 for E.
+    // G90 restores the local E mode; a relative move must not re-anchor E.
+    const absoluteE=state.absoluteXYZ&&state.absoluteE;
     for(const axis of ["X","Y","Z","E"]){
       if(!(axis in words))continue;
       const lower=axis.toLowerCase();
-      const absolute=axis==="E"?state.absoluteE:state.absoluteXYZ;
+      const absolute=axis==="E"?absoluteE:state.absoluteXYZ;
       state[lower]=absolute?words[axis]:state[lower]+words[axis];
       if(axis==="E" && absolute)knownE=true;
       if(axis!=="E" && absolute)knownXYZ[lower]=true;
@@ -300,7 +303,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // absolute registers can round a valid relative increment to zero.
     // Absolute deltas can overflow even when both endpoint registers are
     // finite; refuse that diagnostic rather than publishing infinite E.
-    const deltaE=!("E" in words)?0:state.absoluteE
+    const deltaE=!("E" in words)?0:absoluteE
       ? (wasEKnown?state.e-start.e:0) : words.E;
     if(!Number.isFinite(deltaE))
       throw new Error("Extrusion delta exceeds preview limits");
@@ -316,7 +319,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // The first absolute-E command after an opaque machine-space extrusion
     // re-establishes the value, but its signed delta is unknowable. Do not
     // misclassify that stroke as travel or extrusion.
-    if("E" in words && !wasEKnown && state.absoluteE){
+    if("E" in words && !wasEKnown && absoluteE){
       skippedUnlocatedMotions++;
       continue;
     }
