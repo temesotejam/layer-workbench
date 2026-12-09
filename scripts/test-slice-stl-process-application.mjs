@@ -1571,3 +1571,22 @@ console.log("PASS: bounded normal support XY distance forwarding and manual prec
   }
 }
 console.log("PASS: bounded first-layer support gap forwarding, independent normal gap and manual precedence");
+
+{
+  const key="raft_first_layer_expansion",gap="support_object_first_layer_gap";
+  const preset={...selected,process:{settings:{...selected.process.settings,[key]:"2",[gap]:"0.6"}}};
+  for(const [override,expected,toggle] of [[null,"2",undefined],[{[key]:0},"0",undefined],
+    [{enable_support:"1",[key]:4},"4","1"],[{enable_support:"0",[key]:0},"0","0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset);
+    const init=calls.find(c=>c.name==="init").value,applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied[key],expected);assert.equal(applied[gap],"0.6");
+    assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
+  }
+  for(const bad of [-1,4.001,"0.1234","50%",["2"],null,true]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: bounded first-layer expansion forwarding and manual zero precedence");
