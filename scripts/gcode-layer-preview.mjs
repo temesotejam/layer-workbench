@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -18,7 +18,7 @@ export function createLayerPreview(container) {
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths (also selectable on their own). Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -33,7 +33,7 @@ export function createLayerPreview(container) {
   const stats=section.querySelector("#lab-preview-stats");
   const featureSelect=section.querySelector("#lab-feature-filter");
   const ctx=canvas.getContext("2d");
-  let parsed=null;
+  let parsed=null,eventGroups=null;
   let selectedFeature=ALL_GCODE_PATHS;
   function render(index) {
     if(!parsed)return;
@@ -44,9 +44,11 @@ export function createLayerPreview(container) {
     ctx.fillRect(0,0,w,h);
     const eligible=layer.segments.filter(segment=>visibleGcodeSegment(segment,selectedFeature));
     const visible=eligible.filter(segment=>isPlanarLayerSegment(segment,layer.z));
+    const points=(eventGroups.byZ.get(layer.z)??[]).filter(e=>visibleRetractionEvent(e,selectedFeature));
+    canvas.dataset.retractionEventCount=String(points.length);
     const nonPlanarCount=eligible.length-visible.length;
     const omittedInfo=nonPlanarCount?` · ${nonPlanarCount} nonplanar paths in 3D only`:"";
-    if(visible.length===0){
+    if(visible.length===0&&points.length===0){
       info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · no matching planar paths${omittedInfo}`;
       canvas.dataset.segmentCount="0";
       canvas.dataset.wipeSegmentCount="0";
@@ -58,6 +60,10 @@ export function createLayerPreview(container) {
       bounds.minY=Math.min(bounds.minY,segment.y1,segment.y2);
       bounds.maxX=Math.max(bounds.maxX,segment.x1,segment.x2);
       bounds.maxY=Math.max(bounds.maxY,segment.y1,segment.y2);
+    }
+    for(const point of points){
+      bounds.minX=Math.min(bounds.minX,point.x);bounds.maxX=Math.max(bounds.maxX,point.x);
+      bounds.minY=Math.min(bounds.minY,point.y);bounds.maxY=Math.max(bounds.maxY,point.y);
     }
     const dx=Math.max(bounds.maxX-bounds.minX,1);
     const dy=Math.max(bounds.maxY-bounds.minY,1);
@@ -99,6 +105,10 @@ export function createLayerPreview(container) {
     }
     ctx.stroke();
     canvas.dataset.wipeSegmentCount=String(visible.filter(s=>gcodePathKind(s)==="wipe").length);
+    for(const point of points){
+      ctx.beginPath();ctx.fillStyle=RETRACTION_COLORS[point.type];
+      ctx.arc(mapX(point.x),mapY(point.y),3,0,Math.PI*2);ctx.fill();
+    }
     // F is the commanded modal G-code feedrate. Acceleration, cooling,
     // firmware limits and real elapsed speed cannot be inferred here.
     // Avoid spreading an untrusted large layer into Math.min/Math.max:
@@ -114,7 +124,7 @@ export function createLayerPreview(container) {
     const feedInfo=Number.isFinite(minFeed)
       ? ` · commanded F ${minFeed.toFixed(1)}–${maxFeed.toFixed(1)} mm/s`
       : " · commanded F unavailable";
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments${feedInfo}${omittedInfo}`;
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
@@ -140,6 +150,7 @@ export function createLayerPreview(container) {
         section.hidden=true;
         throw new Error("No drawable linear extrusion toolpaths in G-code");
       }
+      eventGroups=groupRetractionEvents(parsed);
       selectedFeature=ALL_GCODE_PATHS;
       featureSelect.replaceChildren();
       for(const choice of gcodeFeatureOptions(parsed)){
@@ -153,12 +164,12 @@ export function createLayerPreview(container) {
       slider.max=String(parsed.layers.length-1);
       slider.value=String(parsed.layers.length-1);
       const selectors=parsed.selectedToolIds.length>1?` · T selectors: ${parsed.selectedToolIds.map(id=>"T"+id).join(", ")}`:"";
-      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travels} travel segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted${selectors}`;
+      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travels} travel segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted · ${eventGroups.omitted} point events without matching Z omitted${selectors}`;
       section.hidden=false;
       render(Number(slider.value));
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
+    clear() {parsed=null;eventGroups=null;canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }
