@@ -727,3 +727,36 @@ assert.throws(()=>parseGcodeToolpaths("G10\nG1 X1",{firmwareRetractionCommands:t
 assert.throws(()=>parseGcodeToolpaths("G92 X100001\nG10",{firmwareRetractionCommands:true}),/coordinate exceeds/);
 assert.equal(parseGcodeToolpaths("G10\nG1 X1",{firmwareRetractionCommands:true,maxSegments:2}).segments,1);
 console.log("PASS: opt-in bare firmware retract commands record bounded intent without invented E or modal speed");
+
+
+// Desktop Orca's preview treats E as relative if either G91 or M83 is active.
+// G90 restores the independent local E mode; it does not reset M83.
+const globalRelative=parseGcodeToolpaths([
+  "G90","M82","G1 X10 E4","G91","G1 X5 E1",
+  "G1 E-1","G1 E1","G90","G1 X20 E6",
+  "M83","G91","G1 X5 E2","G90","G1 X30 E3"
+].join("\n"));
+assert.deepEqual(globalRelative.layers[0].segments.map(s=>[s.x2,s.extrusion,s.commandedPositiveEMm]),
+  [[10,true,4],[15,true,1],[20,true,1],[25,true,2],[30,true,3]]);
+assert.deepEqual(globalRelative.retractionEvents.map(e=>[e.type,e.x,e.commandedDeltaEMm]),
+  [["retract",15,-1],["unretract",15,1]]);
+
+const globalRelativeArc=parseGcodeToolpaths([
+  "G90","M82","G1 X10 E5","G91","G3 X-10 Y10 I-10 J0 E1",
+  "G90","G1 X0 Y20 E7"
+].join("\n"));
+const relativeArcPaths=globalRelativeArc.layers[0].segments;
+assert.equal(globalRelativeArc.renderedArcs,1);
+assert.ok(relativeArcPaths.filter(s=>s.sourceMotion==="G3").every(s=>s.extrusion));
+assert.equal(relativeArcPaths.at(-1).commandedPositiveEMm,1);
+
+// G91 with M82 still carries a known relative E delta after a tool change,
+// but it cannot establish the unknown absolute E register for later G90.
+const globalRelativeTool=parseGcodeToolpaths([
+  "G90","M82","T0","G1 X10 E4","T1","G91","G1 X5 E1",
+  "G90","G1 X20 E20","G1 X30 E21"
+].join("\n"));
+assert.equal(globalRelativeTool.skippedUnlocatedMotions,1);
+assert.deepEqual(globalRelativeTool.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.toolId]),
+  [[0,10,4,0],[10,15,1,1],[20,30,1,1]]);
+console.log("PASS: global G91 and local M83 combine for E, including arcs, point events and unknown tool origin");
