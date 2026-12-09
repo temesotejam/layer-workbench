@@ -61,6 +61,8 @@ export function parseGcodeToolpaths(source, options={}) {
   const knownXYZ={x:true,y:true,z:true};
   // G92 changes the logical origin, not the located physical XYZ point.
   const xyzOrigin={x:0,y:0,z:0};
+  // Bare G92 also sets the native preview's E origin.
+  let eOrigin=0;
   // An unsupported machine-space move can also change E; do not infer
   // extrusion until G92 E or the first absolute-E command re-anchors it.
   let knownE=true;
@@ -274,9 +276,20 @@ export function parseGcodeToolpaths(source, options={}) {
     const unhandledWords=Object.keys(words).some(key=>!allowedWords.includes(key));
     if(unhandledWords && !isArc){modalLinear=null;skippedMalformedMotion++;continue;}
     if(cmd==="G92"){
+      if(Object.keys(words).length===0){
+        // Pinned desktop G92 without any axis names sets each origin to
+        // the current position. Do not promote unknown axes to located.
+        for(const axis of ["x","y","z"])if(knownXYZ[axis])xyzOrigin[axis]=state[axis];
+        if(knownE)eOrigin=state.e;
+        continue;
+      }
       for(const axis of ["X","Y","Z","E"])if(axis in words){
         const lower=axis.toLowerCase();
         if(axis==="E"){
+          if(!Number.isFinite(words.E))throw new Error("Extrusion coordinate exceeds preview limits");
+          // Preserve the known native origin on explicit E resets; an
+          // unknown tool/register instead starts a new diagnostic frame.
+          if(!knownE)eOrigin=0;
           state.e=words.E;
           knownE=true;
         }else{
@@ -307,8 +320,9 @@ export function parseGcodeToolpaths(source, options={}) {
       const lower=axis.toLowerCase();
       const absolute=axis==="E"?absoluteE:state.absoluteXYZ;
       if(axis!=="E" && absolute && !knownXYZ[lower])xyzOrigin[lower]=0;
+      if(axis==="E" && absolute && !knownE)eOrigin=0;
       state[lower]=absolute
-        ? words[axis]+(axis==="E"?0:xyzOrigin[lower])
+        ? words[axis]+(axis==="E"?eOrigin:xyzOrigin[lower])
         : state[lower]+words[axis];
       if(axis==="E" && absolute)knownE=true;
       if(axis!=="E" && absolute)knownXYZ[lower]=true;
