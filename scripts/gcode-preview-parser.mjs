@@ -52,6 +52,8 @@ export function parseGcodeToolpaths(source, options={}) {
   if(!Number.isSafeInteger(maxSegments)||maxSegments<0||maxSegments>1_000_000)
     throw new Error("Invalid preview segment budget");
   const byZ=new Map();
+  // Stationary commanded E changes are point events, not geometric strokes.
+  const retractionEvents=[];
   const state={x:0,y:0,z:0,e:0,absoluteXYZ:true,absoluteE:true,units:1,plane:"G17",absoluteArcCenters:false,feedrateMmMin:null};
   // Homing does not establish a portable XYZ coordinate: firmware-specific
   // home offsets are unknown to this renderer. Re-anchor only through G92
@@ -84,7 +86,7 @@ export function parseGcodeToolpaths(source, options={}) {
     if(![x1,y1,x2,y2,z1,z2].every(Number.isFinite) ||
        Math.max(Math.abs(x1),Math.abs(y1),Math.abs(x2),Math.abs(y2),Math.abs(z1),Math.abs(z2))>100_000)
       throw new Error("Toolpath coordinate exceeds preview limits");
-    if(++count>maxSegments)throw new Error("Toolpath too complex for this preview");
+    if(++count+retractionEvents.length>maxSegments)throw new Error("Toolpath too complex for this preview");
     // 2D layers are grouped by destination Z, but 3D must retain both
     // endpoints. Pure Z travel and sloped moves are not horizontal lines.
     const layerZ=Math.round(groupZ*1000)/1000;
@@ -317,6 +319,17 @@ export function parseGcodeToolpaths(source, options={}) {
       if(movedXY||Math.abs(state.z-start.z)>EPS)
         append(start.x,start.y,state.x,state.y,start.z,state.z,depositedXY,
           state.z,depositedXY?deltaE:0,cmd);
+      else if(!wiping && Math.abs(deltaE)>1e-7){
+        // Only located linear moves with a known signed E delta reach here.
+        // Share the geometry budget so E-only commands cannot allocate an
+        // unbounded separate event list. Do not create empty preview layers.
+        if(count+retractionEvents.length>=maxSegments)
+          throw new Error("Toolpath too complex for this preview");
+        retractionEvents.push({type:deltaE<0?"retract":"unretract",
+          x:state.x,y:state.y,z:state.z,commandedDeltaEMm:deltaE,
+          toolId:activeTool,sourceMotion:cmd,
+          ...(options.includeSourceLine===true?{sourceLine}:{})});
+      }
       continue;
     }
     // R is signed: positive selects the minor arc, negative the major arc.
@@ -381,7 +394,7 @@ export function parseGcodeToolpaths(source, options={}) {
     renderedArcs++;
   }
   const layers=[...byZ.values()].sort((a,b)=>a.z-b.z);
-  return {layers,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
+  return {layers,retractionEvents,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
     selectedToolIds:[...selectedTools].sort((a,b)=>a-b),
     extrusionSegmentsByTool:Object.fromEntries([...extrusionsByTool].map(([id,n])=>[id===null?"unselected":String(id),n])),
     extrusionSegmentsByFeature:Object.fromEntries([...extrusionsByFeature].map(([name,n])=>[name===null?"unclassified":name,n]))};
