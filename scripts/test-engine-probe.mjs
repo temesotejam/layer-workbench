@@ -3734,12 +3734,16 @@ try {
       {min_x_um:minX,max_x_um:maxX,min_y_um:minY,max_y_um:maxY,strokes,z_levels:levels.size}:null;
   }
   function normalSupportExpansionEffect(cases){
-    if(cases.length!==3)return false;
+    // Grid-based support can quantize a small offset into the same cell.
+    // Order is [-4,-1,0,+1]; require a real shrink at -4 and growth at +1,
+    // while allowing a plateau at -1 without asserting exact offsets.
+    if(cases.length!==4)return false;
     const env=cases.map(midSupportEnvelope);
     if(env.some(m=>!m)||cases.some(m=>!m?.['outer wall']))return false;
     const outer=m=>({'outer wall':m['outer wall']});
-    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[1]),outer(m)).matches)&&
-      env[1].max_x_um>env[0].max_x_um+200&&env[2].max_x_um>env[1].max_x_um+200;
+    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[2]),outer(m)).matches)&&
+      env[0].max_x_um<=env[1].max_x_um&&env[1].max_x_um<=env[2].max_x_um&&
+      env[2].max_x_um>env[0].max_x_um+200&&env[3].max_x_um>env[2].max_x_um+200;
   }
   {
     const role=geometry=>({geometry,xy_mm:10,e_mm:1});
@@ -3749,16 +3753,19 @@ try {
     const a=model(29000),b=model(30000),c=model(31000);
     assert.equal(midSupportEnvelope(a).max_x_um,29000);
     assert.equal(midSupportEnvelope({...a,support:role([...a.support.geometry,'0,0,250/99999,99999,250'])}).max_x_um,29000);
-    assert.ok(normalSupportExpansionEffect([a,b,c]));
-    assert.ok(!normalSupportExpansionEffect([a,a,c]));
-    assert.ok(!normalSupportExpansionEffect([a,c,b]));
-    assert.ok(!normalSupportExpansionEffect([a,b,model(30100)]));
+    assert.ok(normalSupportExpansionEffect([a,b,b,c]));
+    assert.ok(normalSupportExpansionEffect([a,a,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,b,c]));
+    assert.ok(!normalSupportExpansionEffect([b,b,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,c,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,b,b,model(30100)]));
+    assert.ok(!normalSupportExpansionEffect([model(29900),b,b,c]));
     assert.equal(midSupportEnvelope({...a,support:{...a.support,e_mm:0}}),null);
     assert.equal(midSupportEnvelope({...a,support:role(a.support.geometry.slice(0,4))}),null);
     assert.equal(midSupportEnvelope({...a,support:role([...a.support.geometry,'1,,8000/2,3,8000'])}),null);
-    assert.ok(!normalSupportExpansionEffect([a,b,{...c,'outer wall':role(wall.geometry.map(g=>g.replace('6000','5999')))}]));
+    assert.ok(!normalSupportExpansionEffect([a,b,b,{...c,'outer wall':role(wall.geometry.map(g=>g.replace('6000','5999')))}]));
   }
-  const normalExpansionValues=[-1,0,1],normalExpansionMeasurements=[];
+  const normalExpansionValues=[-4,-1,0,1],normalExpansionMeasurements=[];
   for(const expansion of normalExpansionValues){
     // Explicit zero control, not an assumption about the engine default.
     const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,expansion);
@@ -3774,7 +3781,7 @@ try {
   console.log('WASM_NORMAL_SUPPORT_SIGNED_EXPANSION '+JSON.stringify(normalExpansionReport));
   await writeFile(parityDir+'/normal-support-signed-expansion.json',JSON.stringify(normalExpansionReport,null,2)+'\n');
   assert.ok(normalExpansionReport.observed,
-    'Signed normal support expansion must change the mid-web support envelope in order and preserve outer walls');
+    'Signed normal support expansion must shrink at -4 mm and grow at +1 mm versus zero (allowing a -1 mm grid plateau), while preserving outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
