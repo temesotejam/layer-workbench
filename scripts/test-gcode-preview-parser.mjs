@@ -590,3 +590,24 @@ assert.ok(Math.abs(preciseInches.layers[0].segments[0].commandedPositiveEMm-0.25
 assert.throws(()=>parseGcodeToolpaths("M82\nG92 E-1E+308\nG1 X10 E1E+308"),/Extrusion delta exceeds preview limits/);
 assert.throws(()=>parseGcodeToolpaths("M82\nG92 E1E+308\nG1 X10 E-1E+308"),/Extrusion delta exceeds preview limits/);
 console.log("PASS: relative E witness avoids register cancellation; nonfinite absolute deltas refused");
+
+
+// Pinned desktop process_G1 treats Z-only positive E as Travel; an E-only
+// unretract has no path, but both still update the modal extrusion register.
+for(const [mode,commands] of [
+  ["M82",["G1 Z0.6 E2","G1 E3","G1 X20 Z0.8 E4"]],
+  ["M83",["G1 Z0.6 E1","G1 E1","G1 X20 Z0.8 E1"]],
+]){
+  const zExtrude=parseGcodeToolpaths([
+    "G90",mode,";TYPE:Outer wall","G1 X10 Z0.2 E1",
+    ...commands
+  ].join("\n"));
+  const paths=zExtrude.layers.flatMap(l=>l.segments);
+  assert.equal(paths.length,3);
+  assert.equal(zExtrude.extrusions,2);
+  assert.equal(zExtrude.travels,1);
+  assert.deepEqual(zExtrude.extrusionSegmentsByFeature,{"outer wall":2});
+  assert.deepEqual(paths.map(s=>[s.x1,s.x2,s.z1,s.z2,s.extrusion,s.commandedPositiveEMm]),
+    [[0,10,0,0.2,true,1],[10,10,0.2,0.6,false,0],[10,20,0.6,0.8,true,1]]);
+}
+console.log("PASS: Z-only positive E is travel; E-only and Z-only preserve the next XY extrusion delta");
