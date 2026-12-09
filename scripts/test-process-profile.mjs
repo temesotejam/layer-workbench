@@ -149,6 +149,7 @@ const LIMITS = {
   support_interface_spacing: [0,0.8],
   support_bottom_interface_spacing: [0,0.8],
   support_bottom_z_distance: [0.2,0.8],
+  support_top_z_distance: [0.2,0.8],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -371,11 +372,11 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n)+(percent?"%":"");
       continue;
     }
-    // Only positive bottom gaps witnessed; zero-contact semantics are not admitted.
-    if (key === "support_bottom_z_distance") {
+    // Only bounded positive top/bottom gaps witnessed; zero-contact semantics are not admitted.
+    if (key === "support_bottom_z_distance" || key === "support_top_z_distance") {
       const token=String(raw).trim(), n=Number(token);
       if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||n<range[0]||n>range[1]||Number(n.toFixed(3))!==n)
-        throw new Error("Invalid bounded bottom Z distance (mm): "+key);
+        throw new Error("Invalid bounded support Z distance (mm): "+key);
       clean[key]=String(n);
       continue;
     }

@@ -852,7 +852,7 @@ try {
     const fixtureOnly={solid_infill_line_width:'0.42',raft_layers:'0',spiral_mode:'0',seam_slope_type:'none',
       // Fixed CI-only controls for supports starting on the elevated floor. Never inject the tested layer counts.
       ...(onModelSupport?{support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
-        bridge_no_support:'0',...(Object.hasOwn(directions??{},'support_bottom_z_distance')?{}:{support_bottom_z_distance:'0.2'}),support_top_z_distance:'0.2'}:{}),
+        bridge_no_support:'0',...(Object.hasOwn(directions??{},'support_bottom_z_distance')?{}:{support_bottom_z_distance:'0.2'}),...(Object.hasOwn(directions??{},'support_top_z_distance')?{}:{support_top_z_distance:'0.2'})}:{}),
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
@@ -2908,14 +2908,15 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
-      ...(bottomZGap===undefined?{}:{support_bottom_z_distance:String(bottomZGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      ...(bottomZGap===undefined?{}:{support_bottom_z_distance:String(bottomZGap)}),
+      ...(topZGap===undefined?{}:{support_top_z_distance:String(topZGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
@@ -3247,7 +3248,7 @@ try {
     bottomZGapEffect(restrictedBottomZGapMeasurements),
     'Restricted bottom Z gaps must match independent raw native role geometry/E per XY and preserve the contact Z response');
 
-  // Raw-only positive top Z gap witness: isolate roof contact by disabling
+  // Independent raw positive top Z gap witness: isolate roof contact by disabling
   // the bottom interface. The roof underside of the closed C-solid is Z16.
   function topContactZ(roles){
     const iface=roles?.['support interface'];
@@ -3300,6 +3301,23 @@ try {
   await writeFile(parityDir+'/normal-support-top-z-gap.json',JSON.stringify(topZGapReport,null,2)+'\n');
   assert.ok(topZGapReport.observed,
     'Increasing positive top Z distance must lower actual near-roof interface deposition while preserving outer wall geometry/E per XY');
+
+  const restrictedTopZGapCases=[],restrictedTopZGapMeasurements=[];
+  for(const [i,gap] of topZGapValues.entries()){
+    const code=await sliceRestrictedBottomFixture(2,0,0.5,'rectilinear','rectilinear',0.2,gap);
+    await writeFile(parityDir+'/restricted-normal-support-top-z-gap-'+gap+'.gcode',code);
+    const roles=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']);
+    assert.ok(roles&&topContactZ(roles),'Expected actual roof contact for top gap '+gap);
+    restrictedTopZGapMeasurements.push(roles);
+    restrictedTopZGapCases.push({gap_mm:gap,contact:topContactZ(roles),
+      ...compareRestrictedSphereFlow(topZGapMeasurements[i],roles)});
+  }
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_TOP_Z_GAP '+JSON.stringify(restrictedTopZGapCases));
+  await writeFile(parityDir+'/restricted-normal-support-top-z-gap.json',JSON.stringify({cases:restrictedTopZGapCases,
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  assert.ok(restrictedTopZGapCases.length===3&&restrictedTopZGapCases.every(c=>c.matches)&&
+    topZGapEffect(restrictedTopZGapMeasurements),
+    'Restricted top Z gaps must match independent raw native role geometry/E per XY and preserve the roof Z response');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

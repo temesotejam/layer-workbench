@@ -2059,3 +2059,19 @@ console.log("PASS: support interface pattern inheritance, independence, omission
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
 console.log("PASS: positive bottom Z gap inheritance, omission and independent interface spacing");
+
+{
+  const key="support_top_z_distance",other="support_bottom_z_distance";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.15",[other]:"0.2"}:p);
+  assert.throws(()=>resolve(parent,selection),/Invalid|outside/);
+  const leaf=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"0.2"}:p);
+  const effective=resolve(leaf,selection).process;
+  assert.equal(effective.settings[key],"0.2");assert.equal(effective.settings[other],"0.2");
+  assert.equal(effective.settings.enable_support,undefined);assert.equal(result.process.settings[key],undefined);
+  assert.ok(!effective.unsupported.includes(key));
+  for(const bad of [0,-1,0.15,0.199,0.801,"0.2345","50%",["0.5"],null,true])
+    assert.throws(()=>resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+  const changed=resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:0.8}:p),selection).process;
+  assert.equal(changed.settings[key],"0.8");assert.equal(changed.settings[other],"0.2");
+}
+console.log("PASS: effective top Z gap inheritance, shadowed common .15, omission and independent bottom gap");
