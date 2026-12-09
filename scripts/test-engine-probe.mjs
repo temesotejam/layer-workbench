@@ -2801,9 +2801,9 @@ try {
   // Bottom interface witness: a connected C-shaped solid has a broad
   // elevated floor directly below its cantilever. A sphere on the bed
   // cannot establish that supports start on printed material.
-  function makeBottomInterfaceFixture(){
+  function makeBottomInterfaceFixture(includeFloor=true){
     const axes=[[0,6,34],[0,20],[0,4,16,20]];
-    const occupied=([x,y,z])=>x>=0&&x<2&&y===0&&z>=0&&z<3&&(x===0||z!==1);
+    const occupied=([x,y,z])=>x>=0&&x<2&&y===0&&z>=0&&z<3&&(x===0||z===2||(includeFloor&&z===0));
     const vertices=[],faces=[],ids=new Map();
     const id=p=>{
       const key=p.join(',');
@@ -2826,7 +2826,7 @@ try {
       }
     }
     // Each undirected edge occurs twice with opposite orientation. Verify
-    // positive signed volume independently from the five occupied cells.
+    // positive signed volume independently from the occupied cells.
     const edges=new Map();let volume=0;
     for(const face of faces){
       for(let i=0;i<3;i++){
@@ -2837,10 +2837,11 @@ try {
       volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;
     }
     assert.ok([...edges.values()].every(e=>e.n===2&&e.balance===0),'Bottom witness mesh must be closed and oriented');
-    assert.ok(Math.abs(volume-6880)<1e-6,'Bottom witness mesh volume must equal the analytic C-solid volume');
+    assert.ok(Math.abs(volume-(includeFloor?6880:4640))<1e-6,'Support witness mesh volume must equal the analytic solid volume');
     return [...vertices.map(v=>'v '+v.join(' ')),...faces.map(f=>'f '+f.join(' '))].join('\n')+'\n';
   }
   const bottomFixture=objToBinaryStl(makeBottomInterfaceFixture());
+  const firstLayerSupportFixture=objToBinaryStl(makeBottomInterfaceFixture(false));
   // Top count is zero in every case, so only a bottom interface can appear.
   // Additionally require actual tagged deposition near the elevated floor
   // (Z=4 mm), rather than relying on an interface label anywhere on the part.
@@ -2872,7 +2873,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2882,12 +2883,13 @@ try {
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),support_bottom_z_distance:String(bottomZGap),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
-      support_top_z_distance:String(topZGap),...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+      support_top_z_distance:String(topZGap),...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),
+       ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25',raft_first_layer_expansion:'2'}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0',ironing_type:'no ironing',
-      align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},bottomFixture);
+      align_infill_direction_to_model:'0',sparse_infill_rotate_template:'',solid_infill_rotate_template:''},firstGap===undefined?bottomFixture:firstLayerSupportFixture);
   const bottomInterfaceMeasurements=[];
   for(const layers of [0,1,2]){
     const code=await sliceBottomInterfaceFixture(0,layers);
@@ -3447,7 +3449,7 @@ try {
   // vertical web at mid-height (Z7–13 mm). Measure the facing outer-wall
   // and support centerline envelope within the central half of the web Y
   // span; clip segments to that strip instead of dropping crossing strokes.
-  function midWebSupportClearance(roles){
+  function midWebSupportClearance(roles,{zMin=7000,zMax=13000,minLevels=2}={}){
     const collect=role=>{
       if(!role||!Array.isArray(role.geometry)||!(role.xy_mm>0)||!(role.e_mm>0)||
         !Number.isFinite(role.xy_mm)||!Number.isFinite(role.e_mm))return null;
@@ -3455,7 +3457,7 @@ try {
       for(const g of role.geometry){
         const p=g.split('/').map(v=>v.split(',').map(Number));
         if(p.length!==2||p.some(v=>v.length!==3||!v.every(Number.isFinite)))return null;
-        if(p[0][2]===p[1][2]&&p[0][2]>=7000&&p[0][2]<=13000&&
+        if(p[0][2]===p[1][2]&&p[0][2]>=zMin&&p[0][2]<=zMax&&
           (p[0][0]!==p[1][0]||p[0][1]!==p[1][1]))segments.push(p);
       }
       return segments.length>=4?segments:null;
@@ -3481,7 +3483,7 @@ try {
       left=Math.min(left,x1+(x2-x1)*t0,x1+(x2-x1)*t1);
       strokes++;zLevels.add(z);
     }
-    if(strokes<4||zLevels.size<2||!Number.isFinite(left)||left<right)return null;
+    if(strokes<4||zLevels.size<minLevels||!Number.isFinite(left)||left<right)return null;
     return {wall_right_x_um:right,support_left_x_um:Math.round(left),
       centerline_clearance_um:Math.round(left-right),support_strokes:strokes,support_z_levels:zLevels.size};
   }
@@ -3547,6 +3549,51 @@ try {
   await writeFile(parityDir+'/restricted-normal-support-object-xy-gap.json',JSON.stringify(restrictedXYGapReport,null,2)+'\n');
   assert.ok(restrictedXYGapCases.length===3&&restrictedXYGapCases.every(c=>c.matches&&c.clearance_matches)&&restrictedXYGapReport.observed,
     'Restricted XY gap must preserve the raw facing clearance, all observed role geometry/E per XY, and increasing clearance');
+
+  // The C-solid has an elevated floor that prevents a meaningful bed-contact
+  // measurement. Remove that floor; the inverted L keeps the upright and roof.
+  // Fixed normal gap and base expansion isolate the first-layer trimming key.
+  const firstLayerClearance=m=>midWebSupportClearance(m,{zMin:250,zMax:250,minLevels:1});
+  function firstLayerSupportGapEffect(cases){
+    if(cases.length!==3)return false;
+    const first=cases.map(firstLayerClearance),upper=cases.map(m=>midWebSupportClearance(m));
+    if(first.some(m=>!m)||upper.some(m=>!m))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[0]),outer(m)).matches)&&
+      upper.every(m=>m.centerline_clearance_um===upper[0].centerline_clearance_um)&&
+      first[1].centerline_clearance_um>first[0].centerline_clearance_um+50&&
+      first[2].centerline_clearance_um>first[1].centerline_clearance_um+50;
+  }
+  {
+    const role=geometry=>({geometry,xy_mm:10,e_mm:1});
+    const wall=role([250,7000,8000].flatMap(z=>[
+      '0,0,'+z+'/6000,0,'+z,'6000,0,'+z+'/6000,20000,'+z,
+      '6000,20000,'+z+'/0,20000,'+z,'0,20000,'+z+'/0,0,'+z]));
+    const model=(x,upper=6500)=>({'outer wall':wall,support:role([250,7000,8000].flatMap(z=>
+      Array.from({length:4},(_,i)=>{const a=(z===250?x:upper)+1000*i;return a+',0,'+z+'/'+a+',20000,'+z;})))});
+    const a=model(6500),b=model(6900),c=model(7500);
+    assert.equal(firstLayerClearance(a).centerline_clearance_um,500);
+    assert.ok(firstLayerSupportGapEffect([a,b,c]));
+    assert.ok(!firstLayerSupportGapEffect([a,a,c]));
+    assert.ok(!firstLayerSupportGapEffect([a,c,b]));
+    assert.ok(!firstLayerSupportGapEffect([a,b,model(7500,6600)]));
+    assert.equal(firstLayerClearance({...a,support:role(a.support.geometry.filter(g=>!g.includes(',250/')))}),null);
+    assert.equal(firstLayerClearance(model(5900)),null);
+    assert.ok(!firstLayerSupportGapEffect([a,b,{...c,'outer wall':role(wall.geometry.map(g=>g.replace('6000','5999')))}]));
+  }
+  const firstLayerGapValues=[0.2,0.6,1.2],firstLayerGapMeasurements=[];
+  for(const gap of firstLayerGapValues){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,gap);
+    await writeFile(parityDir+'/normal-support-first-layer-gap-'+gap+'.gcode',code);
+    firstLayerGapMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const firstLayerGapReport={fixture:'inverted L; normal(auto); no interfaces/raft/brim; first Z .25 mm; normal gap .2 mm; base expansion 2 mm',
+    cases:firstLayerGapValues.map((gap,i)=>({requested_gap_mm:gap,first_layer:firstLayerClearance(firstLayerGapMeasurements[i]),
+      mid_web:midWebSupportClearance(firstLayerGapMeasurements[i])})),
+    observed:firstLayerSupportGapEffect(firstLayerGapMeasurements),physical_clearance_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_FIRST_LAYER_GAP '+JSON.stringify(firstLayerGapReport));
+  await writeFile(parityDir+'/normal-support-first-layer-gap.json',JSON.stringify(firstLayerGapReport,null,2)+'\n');
+  assert.ok(firstLayerGapReport.observed,'Increasing support/object first-layer gap must increase bed-plane facing centerline clearance while preserving mid-web clearance and outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
