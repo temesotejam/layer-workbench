@@ -781,3 +781,14 @@ console.log("PASS: bounded normal support XY scalar; independent bounded first-l
     {[key]:"0",support_object_first_layer_gap:"0.6"});
 }
 console.log("PASS: bounded scalar first-layer support expansion including explicit zero");
+
+{
+  const key="support_expansion";
+  for(const v of [0,"0.000",0.125,"0.500",1])
+    assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
+  for(const v of [-4,-1,-0.001,1.001,"0.1234","50%","1mm","1e0",["1"],null,true,{},"",NaN,Infinity])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
+  assert.deepEqual(parseTestProcessOverrides({[key]:0,raft_first_layer_expansion:2,support_object_xy_distance:0.2}),
+    {[key]:"0",raft_first_layer_expansion:"2",support_object_xy_distance:"0.2"});
+}
+console.log("PASS: bounded nonnegative normal support expansion; negative values withheld");

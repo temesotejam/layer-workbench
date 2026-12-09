@@ -2912,7 +2912,7 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
@@ -2923,7 +2923,8 @@ try {
       ...(topZGap===undefined?{}:{support_top_z_distance:String(topZGap)}),
       ...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),
        ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25'}),
-       ...(firstExpansion===undefined?{}:{raft_first_layer_expansion:String(firstExpansion)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+       ...(firstExpansion===undefined?{}:{raft_first_layer_expansion:String(firstExpansion)}),
+       ...(normalExpansion===undefined?{}:{support_expansion:String(normalExpansion)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,firstGap===undefined?bottomFixture:firstLayerSupportFixture,true);
@@ -3782,6 +3783,30 @@ try {
   await writeFile(parityDir+'/normal-support-signed-expansion.json',JSON.stringify(normalExpansionReport,null,2)+'\n');
   assert.ok(normalExpansionReport.observed,
     'Signed normal support expansion must shrink at -4 mm and grow at +1 mm versus zero (allowing a -1 mm grid plateau), while preserving outer walls');
+
+  // Only nonnegative settings are admitted: upstream expand() asserts positive delta.
+  // Use independent raw zero/+1 references, never inject the setting in the CI wrapper.
+  const restrictedNormalExpansionCases=[];
+  for(const expansion of [0,1]){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,expansion);
+    await writeFile(parityDir+'/restricted-normal-support-expansion-'+expansion+'.gcode',code);
+    const restricted=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+    const raw=normalExpansionMeasurements[normalExpansionValues.indexOf(expansion)];
+    const rawEnvelope=midSupportEnvelope(raw),restrictedEnvelope=midSupportEnvelope(restricted);
+    const rawClearance=midWebSupportClearance(raw),restrictedClearance=midWebSupportClearance(restricted);
+    restrictedNormalExpansionCases.push({requested_expansion_mm:expansion,raw_envelope:rawEnvelope,restricted_envelope:restrictedEnvelope,
+      raw_clearance:rawClearance,restricted_clearance:restrictedClearance,
+      envelope_matches:!!rawEnvelope&&!!restrictedEnvelope&&JSON.stringify(rawEnvelope)===JSON.stringify(restrictedEnvelope),
+      clearance_matches:!!rawClearance&&!!restrictedClearance&&JSON.stringify(rawClearance)===JSON.stringify(restrictedClearance),
+      ...compareRestrictedSphereFlow(raw,restricted)});
+  }
+  const restrictedNormalExpansionReport={fixture:normalExpansionReport.fixture,cases:restrictedNormalExpansionCases,
+    observed:restrictedNormalExpansionCases.every(c=>c.matches&&c.envelope_matches&&c.clearance_matches)&&
+      (restrictedNormalExpansionCases[1].restricted_envelope?.max_x_um??0)>(restrictedNormalExpansionCases[0].restricted_envelope?.max_x_um??Infinity)+200,
+    negative_values_admitted:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_EXPANSION '+JSON.stringify(restrictedNormalExpansionReport));
+  await writeFile(parityDir+'/restricted-normal-support-expansion.json',JSON.stringify(restrictedNormalExpansionReport,null,2)+'\n');
+  assert.ok(restrictedNormalExpansionReport.observed,'Restricted normal expansion must preserve raw envelope, clearance, role geometry/E per XY and positive expansion effect');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
