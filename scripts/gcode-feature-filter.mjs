@@ -2,13 +2,22 @@
 // Only explicit comment tags recognized by the bounded parser are used.
 // A filter never invents filament colors or printer/slicer feature semantics.
 export const ALL_GCODE_PATHS = "all";
+export const WIPE_GCODE_PATHS = "wipe";
+export const GCODE_WIPE_COLOR = "#e879f9";
+
+// Wipe has precedence over deposition/travel, independently of TYPE tags.
+export function gcodePathKind(segment) {
+  return segment.wipe===true ? "wipe" : segment.extrusion ? "extrusion" : "travel";
+}
 
 export function gcodeFeatureOptions(parsed) {
   const counts = new Map();
-  let deposition = 0;
+  let deposition = 0, wipes = 0;
   for (const layer of parsed.layers ?? []) {
     for (const segment of layer.segments ?? []) {
-      if (!segment.extrusion) continue;
+      const kind=gcodePathKind(segment);
+      if(kind==="wipe"){wipes++;continue;}
+      if(kind!=="extrusion")continue;
       deposition++;
       const feature = typeof segment.feature === "string" && segment.feature.length
         ? segment.feature : null;
@@ -28,12 +37,15 @@ export function gcodeFeatureOptions(parsed) {
       count,
     });
   }
+  if(wipes)options.push({value:WIPE_GCODE_PATHS,label:"Wipe paths",count:wipes});
   return options;
 }
 
 export function visibleGcodeSegment(segment, selection = ALL_GCODE_PATHS) {
   if(selection === ALL_GCODE_PATHS) return true;
-  if(!segment.extrusion) return false;
+  const kind=gcodePathKind(segment);
+  if(selection===WIPE_GCODE_PATHS)return kind==="wipe";
+  if(kind!=="extrusion")return false;
   if(selection === "unclassified") return !segment.feature;
   if(typeof selection === "string" && selection.startsWith("feature:"))
     return segment.feature === selection.slice("feature:".length);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
 // The header comment must not be interpreted as a feature label.
@@ -44,3 +44,24 @@ assert.deepEqual(untaggedSegments.filter(s=>visibleGcodeSegment(s,"feature:uncla
 assert.deepEqual(gcodeFeatureOptions(parseGcodeToolpaths("G0 X10")),[{value:"all",label:"All paths",count:0}]);
 
 console.log("PASS: feature choices and read-only 2D/3D filtering separate explicit tags, unclassified extrusion and travel");
+
+// Explicit wipe tags override inherited TYPE, with no collision with a
+// literal deposition feature named "wipe". Ordinary travel stays separate.
+const wipeFixture=parseGcodeToolpaths([
+  "M83","G1 Z0.2",";TYPE:wipe","G1 X10 E1",";WIPE_START",
+  "G1 X12 E-0.2","G1 X14 E0.1",";WIPE_END","G0 X16","G1 X20 E1"
+].join("\n"));
+const wipePaths=wipeFixture.layers.flatMap(layer=>layer.segments);
+assert.deepEqual(gcodeFeatureOptions(wipeFixture),[
+  {value:"all",label:"All paths",count:2},
+  {value:"feature:wipe",label:"wipe",count:2},
+  {value:WIPE_GCODE_PATHS,label:"Wipe paths",count:2}
+]);
+assert.deepEqual(wipePaths.filter(s=>visibleGcodeSegment(s,WIPE_GCODE_PATHS)).map(s=>s.x2),[12,14]);
+assert.deepEqual(wipePaths.filter(s=>visibleGcodeSegment(s,"feature:wipe")).map(s=>s.x2),[10,20]);
+assert.deepEqual(wipePaths.filter(s=>gcodePathKind(s)==="travel").map(s=>s.x2),[0,16]);
+assert.equal(wipePaths.filter(s=>visibleGcodeSegment(s,"all")).length,wipePaths.length);
+assert.equal(gcodePathKind({wipe:true,extrusion:true}),"wipe");
+assert.equal(visibleGcodeSegment({wipe:true,extrusion:true,feature:"wipe"},"feature:wipe"),false);
+assert.equal(gcodeFeatureOptions(parsed).some(o=>o.value===WIPE_GCODE_PATHS),false);
+console.log("PASS: distinct wipe-only path choice with precedence and no feature-name collision");

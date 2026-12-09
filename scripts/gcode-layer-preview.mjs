@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -14,11 +14,11 @@ export function createLayerPreview(container) {
     <div class="gcode-layer-controls">
       <label>Layer <input type="range" min="0" max="0" step="1" value="0" id="lab-layer-range"></label>
       <output id="lab-layer-info"></output>
-      <label>Deposition type <select id="lab-feature-filter" aria-label="G-code deposition type"></select></label>
+      <label>Path type <select id="lab-feature-filter" aria-label="G-code path type"></select></label>
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths (also selectable on their own). Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -49,6 +49,7 @@ export function createLayerPreview(container) {
     if(visible.length===0){
       info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · no matching planar paths${omittedInfo}`;
       canvas.dataset.segmentCount="0";
+      canvas.dataset.wipeSegmentCount="0";
       return;
     }
     const bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
@@ -72,7 +73,7 @@ export function createLayerPreview(container) {
     ctx.strokeStyle="#718399";
     ctx.setLineDash([3,3]);
     for(const segment of visible){
-      if(segment.extrusion)continue;
+      if(gcodePathKind(segment)!=="travel")continue;
       ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
       ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
     }
@@ -82,13 +83,22 @@ export function createLayerPreview(container) {
       ctx.beginPath();
       ctx.strokeStyle=gcodeSelectorColor(toolId,multi);
       for(const segment of visible){
-        if(!segment.extrusion || (multi&&segment.toolId!==toolId))continue;
+        if(gcodePathKind(segment)!=="extrusion" || (multi&&segment.toolId!==toolId))continue;
         ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
         ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
       }
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.strokeStyle=GCODE_WIPE_COLOR;
+    for(const segment of visible){
+      if(gcodePathKind(segment)!=="wipe")continue;
+      ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
+      ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
+    }
+    ctx.stroke();
+    canvas.dataset.wipeSegmentCount=String(visible.filter(s=>gcodePathKind(s)==="wipe").length);
     // F is the commanded modal G-code feedrate. Acceleration, cooling,
     // firmware limits and real elapsed speed cannot be inferred here.
     // Avoid spreading an untrusted large layer into Math.min/Math.max:
@@ -149,6 +159,6 @@ export function createLayerPreview(container) {
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";threeD.clear();},
+    clear() {parsed=null;selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }
