@@ -76,6 +76,9 @@ export function parseGcodeToolpaths(source, options={}) {
   // Feature attribution uses only explicit slicer comment tags, never free-text
   // mentions such as configuration headers containing 'gap infill'.
   let activeFeature=null;
+  // Pinned Orca v2.5.0 gives Wipe precedence over extrusion/travel.
+  // Keep wipe geometry in the existing non-deposition preview bucket.
+  let wiping=false;
   let count=0,deposited=0,travels=0,skippedArcs=0,renderedArcs=0,skippedMalformedMotion=0,skippedUnlocatedMotions=0,skippedWorkspaceCommands=0;
   function append(x1,y1,x2,y2,z1,z2,extrusion,groupZ=z2,commandedPositiveEMm=null,sourceMotion="G1"){
     if(![x1,y1,x2,y2,z1,z2].every(Number.isFinite) ||
@@ -94,7 +97,7 @@ export function parseGcodeToolpaths(source, options={}) {
       // Positive commanded filament-axis E for this LINEAR stroke only.
       // Not melted volume, extrusion width, or physical deposition; arcs
       // deliberately remain null (no invented per-tessellation E split).
-      commandedPositiveEMm,...(options.includeSourceLine===true?{sourceLine}:{})});
+      commandedPositiveEMm,...(wiping?{wipe:true}:{}),...(options.includeSourceLine===true?{sourceLine}:{})});
     if(extrusion){
       deposited++;
       extrusionsByTool.set(activeTool,(extrusionsByTool.get(activeTool)??0)+1);
@@ -108,6 +111,10 @@ export function parseGcodeToolpaths(source, options={}) {
     // ; FEATURE:... . Never classify an inline or arbitrary comment as a
     // confirmed feature. A feature label alone is not proof of extrusion.
     const comment=input.trim();
+    // Accept only standalone Orca/compatible wipe delimiters, not
+    // inline prose or WIPE_TOWER_START/END (different semantics).
+    const wipeTag=/^;\s*WIPE_(START|END)\s*$/.exec(comment);
+    if(wipeTag){wiping=wipeTag[1]==="START";continue;}
     // A malformed explicit feature directive is not an ordinary comment.
     // Fail closed by clearing the previous classification: otherwise an
     // overlong, empty or semicolon-suffixed TYPE/FEATURE line can incorrectly
@@ -273,7 +280,7 @@ export function parseGcodeToolpaths(source, options={}) {
       ? (wasEKnown?state.e-start.e:0) : words.E;
     if(!Number.isFinite(deltaE))
       throw new Error("Extrusion delta exceeds preview limits");
-    const extrusion=deltaE>1e-7;
+    const extrusion=!wiping&&deltaE>1e-7;
     // After homing, even a numerically finite prior coordinate is stale.
     // The first absolute re-anchor has an unknown starting point: do not
     // invent travel/deposition geometry across that discontinuity.
