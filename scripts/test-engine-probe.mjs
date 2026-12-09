@@ -3319,6 +3319,50 @@ try {
     topZGapEffect(restrictedTopZGapMeasurements),
     'Restricted top Z gaps must match independent raw native role geometry/E per XY and preserve the roof Z response');
 
+  // Raw-only zero-gap witness: Slicing.cpp makes a positive bottom
+  // distance ineffective when top Z is zero and bottom interface exists.
+  // Keep top interface count zero to isolate the elevated-floor contact.
+  function zeroBottomContactEffect(positive,explicitZero,zeroTopA,zeroTopB){
+    const contacts=[positive,explicitZero,zeroTopA,zeroTopB].map(bottomContactZ);
+    if(contacts.some(c=>!c))return false;
+    const [p,z,a,b]=contacts;
+    if(!(p.first_z_um>z.first_z_um+50&&p.first_z_um>a.first_z_um+50&&
+      a.first_z_um===b.first_z_um&&a.last_z_um===b.last_z_um&&a.strokes===b.strokes))return false;
+    // Compare complete measured roles only within the same zero-top regime;
+    // zero contact may intentionally change object extrusion/bridge roles.
+    return compareRestrictedSphereFlow(zeroTopA,zeroTopB).matches;
+  }
+  {
+    const role=z=>({xy_mm:10,e_mm:1,geometry:Array.from({length:4},(_,i)=>
+      '0,'+i+','+z+'/10000,'+i+','+z)});
+    const model=z=>({'outer wall':role(4000),support:role(8000),'support interface':role(z)});
+    const p=model(4800),z=model(4200),a=model(4250),b=model(4250);
+    assert.ok(zeroBottomContactEffect(p,z,a,b));
+    assert.ok(!zeroBottomContactEffect(p,p,a,b));
+    assert.ok(!zeroBottomContactEffect(p,z,p,p));
+    assert.ok(!zeroBottomContactEffect(p,z,a,model(4350)));
+    assert.ok(!zeroBottomContactEffect(p,z,a,{...b,'outer wall':role(4250)}));
+    assert.ok(!zeroBottomContactEffect(p,z,a,{'outer wall':role(4000),support:role(8000)}));
+    assert.ok(!zeroBottomContactEffect(p,z,a,{...b,'support interface':{...role(4250),e_mm:0}}));
+  }
+  const zeroBottomCases=[{top:0.2,bottom:0},{top:0,bottom:0.2},{top:0,bottom:0.8}];
+  const zeroBottomMeasurements=[];
+  for(const c of zeroBottomCases){
+    const code=await sliceBottomInterfaceFixture(0,2,0.5,'rectilinear','rectilinear',c.bottom,c.top);
+    await writeFile(parityDir+'/normal-support-zero-contact-'+c.top+'-'+c.bottom+'.gcode',code);
+    zeroBottomMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support','support interface']));
+  }
+  const zeroBottomReport={
+    fixture:'elevated C-solid; normal(auto); top layers=0, bottom layers=2; rectilinear contact',
+    positive_control:{top:0.2,bottom:0.2,contact:bottomContactZ(bottomZGapMeasurements[0])},
+    cases:zeroBottomCases.map((c,i)=>({...c,contact:bottomContactZ(zeroBottomMeasurements[i])})),
+    observed:zeroBottomContactEffect(bottomZGapMeasurements[0],...zeroBottomMeasurements),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_ZERO_BOTTOM_CONTACT '+JSON.stringify(zeroBottomReport));
+  await writeFile(parityDir+'/normal-support-zero-bottom-contact.json',JSON.stringify(zeroBottomReport,null,2)+'\n');
+  assert.ok(zeroBottomReport.observed,
+    'Zero bottom or zero top gap must lower on-model deposition; zero top must mask positive bottom gap with interface layers');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
