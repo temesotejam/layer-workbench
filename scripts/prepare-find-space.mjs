@@ -1,7 +1,15 @@
 // Independent viewer-only XY AABB placement; not native Orca arrangement.
 const EPS = 1e-8;
+// Array.prototype.every skips holes. Missing coordinates/objects must not
+// turn into a successful partial arrangement or a non-finite hull.
+const denseEvery = (values, predicate) => {
+  for (let i=0; i<values.length; i++) {
+    if (!Object.hasOwn(values,i) || !predicate(values[i])) return false;
+  }
+  return true;
+};
 const valid = b => Array.isArray(b) && b.length === 4 &&
-  b.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7) &&
+  denseEvery(b, v => Number.isFinite(v) && Math.abs(v) <= 1e7) &&
   b[2] > b[0] && b[3] > b[1];
 
 // Search the boundary coordinates of the free configuration space. A closest
@@ -9,7 +17,7 @@ const valid = b => Array.isArray(b) && b.length === 4 &&
 // All obstacles stay fixed, and neither rotation nor Z is changed.
 export function findViewerSpace(own, obstacles, plate, gap = 5) {
   if (!valid(own) || !valid(plate) || !Array.isArray(obstacles) ||
-      obstacles.length > 63 || !obstacles.every(valid) ||
+      obstacles.length > 63 || !denseEvery(obstacles, valid) ||
       !Number.isFinite(gap) || gap < 0 || gap > 1000) {
     throw new RangeError("Invalid viewer placement bounds");
   }
@@ -52,7 +60,7 @@ export function findViewerSpace(own, obstacles, plate, gap = 5) {
 // original order, with bounded alternative orders on failure. Not a complete packing search.
 export function arrangeViewerSpaces(boxes, plate, gap = 5) {
   if (!Array.isArray(boxes) || boxes.length < 1 || boxes.length > 64 ||
-      !boxes.every(valid) || !valid(plate) ||
+      !denseEvery(boxes, valid) || !valid(plate) ||
       !Number.isFinite(gap) || gap < 0 || gap > 1000)
     throw new RangeError("Invalid viewer arrangement bounds");
   // An already-clear layout should never be unnecessarily rearranged.
@@ -113,7 +121,7 @@ export function arrangeViewerSpaces(boxes, plate, gap = 5) {
 export function findViewerSpaceWithQuarterTurn(own, obstacles, plate, pivot, gap = 5) {
   const direct = findViewerSpace(own, obstacles, plate, gap);
   if (!Array.isArray(pivot) || pivot.length !== 2 ||
-      !pivot.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7))
+      !denseEvery(pivot, v => Number.isFinite(v) && Math.abs(v) <= 1e7))
     throw new RangeError("Invalid viewer rotation pivot");
   if (direct) return {...direct, quarterTurn: false};
   const [px, py] = pivot;
@@ -132,8 +140,8 @@ export function findViewerSpaceWithQuarterTurn(own, obstacles, plate, pivot, gap
 export function arrangeViewerSpacesWithQuarterTurns(boxes, plate, pivots, gap = 5) {
   if (!Array.isArray(boxes) || boxes.length < 2 || boxes.length > 6 ||
       !Array.isArray(pivots) || pivots.length !== boxes.length ||
-      !pivots.every(p => Array.isArray(p) && p.length === 2 &&
-        p.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7)))
+      !denseEvery(pivots, p => Array.isArray(p) && p.length === 2 &&
+        denseEvery(p, v => Number.isFinite(v) && Math.abs(v) <= 1e7)))
     throw new RangeError("Invalid bounded viewer rotation arrangement");
   const direct = arrangeViewerSpaces(boxes, plate, gap);
   if (direct) return direct.map(move => ({...move, quarterTurn:false}));
@@ -158,8 +166,8 @@ export function arrangeViewerSpacesWithQuarterTurns(boxes, plate, pivots, gap = 
 // intersecting hulls do not prove mesh collision (concavities, holes, Z).
 export function viewerProjectedHull(points) {
   if (!Array.isArray(points) || points.length < 3 || points.length > 50000 ||
-      !points.every(p => Array.isArray(p) && p.length === 2 &&
-        p.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7))) return null;
+      !denseEvery(points, p => Array.isArray(p) && p.length === 2 &&
+        denseEvery(p, v => Number.isFinite(v) && Math.abs(v) <= 1e7))) return null;
   const sorted = [...points].sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
   const unique = sorted.filter((p,i)=>!i || p[0]!==sorted[i-1][0] || p[1]!==sorted[i-1][1]);
   const cross = (a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -248,7 +256,7 @@ export function arrangeViewerHullSpaces(hulls, plate, gap = 5) {
   if (!Array.isArray(hulls) || hulls.length < 2 || hulls.length > 6 ||
       !valid(plate) || !Number.isFinite(gap) || gap < 0 || gap > 1000) return null;
   const shapes = hulls.map(h => Array.isArray(h) && h.length <= 32 ? viewerProjectedHull(h) : null);
-  if (shapes.some(h=>!h)) return null;
+  if (!denseEvery(shapes, h=>!!h)) return null;
   const boxes = shapes.map(h => {
     const xs=h.map(p=>p[0]), ys=h.map(p=>p[1]);
     return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
@@ -293,7 +301,7 @@ export function arrangeViewerHullSpaces(hulls, plate, gap = 5) {
 // unchanged. Preserve a translation-only hull solution when available.
 export function findViewerHullSpaceWithQuarterTurn(own, obstacles, plate, pivot, gap = 5) {
   if (!Array.isArray(pivot) || pivot.length !== 2 ||
-      !pivot.every(v=>Number.isFinite(v) && Math.abs(v)<=1e7) ||
+      !denseEvery(pivot, v=>Number.isFinite(v) && Math.abs(v)<=1e7) ||
       !Array.isArray(own) || own.length > 32) return null;
   const shape=viewerProjectedHull(own);
   if (!shape) return null;
@@ -313,10 +321,10 @@ export function findViewerHullSpaceWithQuarterTurn(own, obstacles, plate, pivot,
 export function arrangeViewerHullSpacesWithQuarterTurns(hulls, plate, pivots, gap = 5) {
   if (!Array.isArray(hulls) || hulls.length < 2 || hulls.length > 6 ||
       !Array.isArray(pivots) || pivots.length !== hulls.length ||
-      !pivots.every(p=>Array.isArray(p) && p.length===2 &&
-        p.every(v=>Number.isFinite(v) && Math.abs(v)<=1e7))) return null;
+      !denseEvery(pivots, p=>Array.isArray(p) && p.length===2 &&
+        denseEvery(p, v=>Number.isFinite(v) && Math.abs(v)<=1e7))) return null;
   const shapes=hulls.map(h=>Array.isArray(h) && h.length<=32 ? viewerProjectedHull(h) : null);
-  if (shapes.some(h=>!h)) return null;
+  if (!denseEvery(shapes, h=>!!h)) return null;
   const direct=arrangeViewerHullSpaces(shapes,plate,gap);
   if (direct) return direct.map(move=>({...move,quarterTurn:false}));
   if (shapes.length>4 || !valid(plate) || !Number.isFinite(gap) || gap<0 || gap>1000) return null;
