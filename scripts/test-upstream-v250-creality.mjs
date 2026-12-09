@@ -740,3 +740,10 @@ console.log("PASS: pinned CR-10 effective top Z distance .2 shadows common .15")
   assert.equal(process.settings.support_object_first_layer_gap,undefined);
 }
 console.log("PASS: pinned CR-10 effective normal support XY clearance .35; no first-layer inference");
+
+{
+  const key="support_object_first_layer_gap";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,undefined]);
+  assert.equal(process.settings[key],undefined);assert.equal(combined.process.settings[key],undefined);
+}
+console.log("PASS: pinned CR-10 omits first-layer XY gap; no synthesized default");
