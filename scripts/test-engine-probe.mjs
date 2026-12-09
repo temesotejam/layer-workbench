@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2885,6 +2885,7 @@ try {
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
       support_top_z_distance:String(topZGap),...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),
+      ...(normalExpansion===undefined?{}:{support_expansion:String(normalExpansion)}),
        ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25',raft_first_layer_expansion:String(firstExpansion)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
@@ -3708,6 +3709,79 @@ try {
   await writeFile(parityDir+'/restricted-normal-support-first-layer-expansion.json',JSON.stringify(restrictedSupportExpansionReport,null,2)+'\n');
   assert.ok(restrictedSupportExpansionCases.length===3&&restrictedSupportExpansionCases.every(c=>c.matches&&c.envelope_matches)&&restrictedSupportExpansionReport.observed,
     'Restricted expansion must preserve raw envelope, mid-web clearance and measured role geometry/E per XY');
+
+
+  // Normal support expansion is signed and changes overhang polygons, not
+  // just the first-layer footprint. Observe middle layers of the C-solid,
+  // with unchanged normal XY clearance setting and no support interfaces.
+  function midSupportEnvelope(roles){
+    const role=roles?.support;
+    if(!Array.isArray(role?.geometry)||!Number.isFinite(role.xy_mm)||role.xy_mm<=0||
+      !Number.isFinite(role.e_mm)||role.e_mm<=0)return null;
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,strokes=0;
+    const levels=new Set();
+    for(const g of role.geometry){
+      if(typeof g!=='string'||! /^-?\d+,-?\d+,-?\d+\/-?\d+,-?\d+,-?\d+$/.test(g))return null;
+      const p=g.split('/').map(v=>v.split(',').map(Number));
+      if(p.some(v=>!v.every(Number.isSafeInteger)))return null;
+      const [[x1,y1,z1],[x2,y2,z2]]=p;
+      if(z1!==z2||z1<7000||z1>13000||(x1===x2&&y1===y2))continue;
+      minX=Math.min(minX,x1,x2);maxX=Math.max(maxX,x1,x2);
+      minY=Math.min(minY,y1,y2);maxY=Math.max(maxY,y1,y2);
+      strokes++;levels.add(z1);
+    }
+    return strokes>=4&&levels.size>=2&&maxX>minX&&maxY>minY?
+      {min_x_um:minX,max_x_um:maxX,min_y_um:minY,max_y_um:maxY,strokes,z_levels:levels.size}:null;
+  }
+  function normalSupportExpansionEffect(cases){
+    // Grid-based support can quantize a small offset into the same cell.
+    // Order is [-4,-1,0,+1]; require a real shrink at -4 and growth at +1,
+    // while allowing a plateau at -1 without asserting exact offsets.
+    if(cases.length!==4)return false;
+    const env=cases.map(midSupportEnvelope);
+    if(env.some(m=>!m)||cases.some(m=>!m?.['outer wall']))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[2]),outer(m)).matches)&&
+      env[0].max_x_um<=env[1].max_x_um&&env[1].max_x_um<=env[2].max_x_um&&
+      env[2].max_x_um>env[0].max_x_um+200&&env[3].max_x_um>env[2].max_x_um+200;
+  }
+  {
+    const role=geometry=>({geometry,xy_mm:10,e_mm:1});
+    const wall=role([7000,8000].flatMap(z=>['0,0,'+z+'/6000,0,'+z,'6000,0,'+z+'/6000,20000,'+z]));
+    const model=right=>({'outer wall':wall,support:role([7000,8000].flatMap(z=>
+      Array.from({length:4},(_,i)=>{const x=right-i*1000;return x+',0,'+z+'/'+x+',20000,'+z;})))});
+    const a=model(29000),b=model(30000),c=model(31000);
+    assert.equal(midSupportEnvelope(a).max_x_um,29000);
+    assert.equal(midSupportEnvelope({...a,support:role([...a.support.geometry,'0,0,250/99999,99999,250'])}).max_x_um,29000);
+    assert.ok(normalSupportExpansionEffect([a,b,b,c]));
+    assert.ok(normalSupportExpansionEffect([a,a,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,b,c]));
+    assert.ok(!normalSupportExpansionEffect([b,b,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,c,b,c]));
+    assert.ok(!normalSupportExpansionEffect([a,b,b,model(30100)]));
+    assert.ok(!normalSupportExpansionEffect([model(29900),b,b,c]));
+    assert.equal(midSupportEnvelope({...a,support:{...a.support,e_mm:0}}),null);
+    assert.equal(midSupportEnvelope({...a,support:role(a.support.geometry.slice(0,4))}),null);
+    assert.equal(midSupportEnvelope({...a,support:role([...a.support.geometry,'1,,8000/2,3,8000'])}),null);
+    assert.ok(!normalSupportExpansionEffect([a,b,b,{...c,'outer wall':role(wall.geometry.map(g=>g.replace('6000','5999')))}]));
+  }
+  const normalExpansionValues=[-4,-1,0,1],normalExpansionMeasurements=[];
+  for(const expansion of normalExpansionValues){
+    // Explicit zero control, not an assumption about the engine default.
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,expansion);
+    await writeFile(parityDir+'/normal-support-signed-expansion-'+expansion+'.gcode',code);
+    normalExpansionMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const normalExpansionReport={
+    fixture:'elevated C-solid; normal(auto); no interfaces; XY gap .2 mm; mid-web Z7–13 mm',
+    cases:normalExpansionValues.map((expansion,i)=>({requested_expansion_mm:expansion,
+      mid_web_envelope:midSupportEnvelope(normalExpansionMeasurements[i]),
+      facing_clearance:midWebSupportClearance(normalExpansionMeasurements[i])})),
+    observed:normalSupportExpansionEffect(normalExpansionMeasurements),native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_SIGNED_EXPANSION '+JSON.stringify(normalExpansionReport));
+  await writeFile(parityDir+'/normal-support-signed-expansion.json',JSON.stringify(normalExpansionReport,null,2)+'\n');
+  assert.ok(normalExpansionReport.observed,
+    'Signed normal support expansion must shrink at -4 mm and grow at +1 mm versus zero (allowing a -1 mm grid plateau), while preserving outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
