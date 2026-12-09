@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
@@ -2885,7 +2885,7 @@ try {
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
       support_top_z_distance:String(topZGap),...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),
-       ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25',raft_first_layer_expansion:'2'}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
+       ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25',raft_first_layer_expansion:String(firstExpansion)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',support_interface_flow_ratio:'1',
       first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',sparse_infill_flow_ratio:'1',
       internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       filament_flow_ratio:['1'],top_solid_infill_flow_ratio:['1'],bottom_solid_infill_flow_ratio:'1',
@@ -3618,6 +3618,71 @@ try {
   await writeFile(parityDir+'/restricted-normal-support-first-layer-gap.json',JSON.stringify(restrictedFirstLayerGapReport,null,2)+'\n');
   assert.ok(restrictedFirstLayerGapCases.length===3&&restrictedFirstLayerGapCases.every(c=>c.matches&&c.clearance_matches)&&restrictedFirstLayerGapReport.observed,
     'Restricted first-layer gap must preserve raw bed and mid-web clearance, observed role geometry/E per XY and independent first-layer effect');
+
+  // Vary only support base expansion, reusing the 2 mm raw baseline.
+  // Measure emitted centerline envelope, not the polygon or physical bead edge.
+  function firstSupportEnvelope(roles){
+    const role=roles?.support;
+    if(!Array.isArray(role?.geometry)||!Number.isFinite(role.xy_mm)||role.xy_mm<=0||
+      !Number.isFinite(role.e_mm)||role.e_mm<=0)return null;
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,strokes=0;
+    for(const g of role.geometry){
+      if(typeof g!=='string')return null;
+      const p=g.split('/').map(v=>v.split(',').map(Number));
+      if(p.length!==2||p.some(v=>v.length!==3||!v.every(Number.isFinite)))return null;
+      if(p.some(v=>v[2]!==250)||(p[0][0]===p[1][0]&&p[0][1]===p[1][1]))continue;
+      for(const [x,y] of p){
+        minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+        minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+      }
+      strokes++;
+    }
+    return strokes>=4&&maxX>minX&&maxY>minY?
+      {min_x_um:minX,max_x_um:maxX,min_y_um:minY,max_y_um:maxY,strokes}:null;
+  }
+  function firstSupportExpansionEffect(cases){
+    if(cases.length!==3)return false;
+    const env=cases.map(firstSupportEnvelope),mid=cases.map(m=>midWebSupportClearance(m));
+    if(env.some(m=>!m)||mid.some(m=>!m))return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    return cases.every(m=>compareRestrictedSphereFlow(outer(cases[0]),outer(m)).matches)&&
+      mid.every(m=>m.centerline_clearance_um===mid[0].centerline_clearance_um)&&
+      env[1].max_x_um>env[0].max_x_um+500&&env[2].max_x_um>env[1].max_x_um+500;
+  }
+  {
+    const role=geometry=>({geometry,xy_mm:10,e_mm:1});
+    const wall=role([7000,8000].flatMap(z=>['0,0,'+z+'/6000,0,'+z,'6000,0,'+z+'/6000,20000,'+z]));
+    const model=(right,upper=6500)=>({'outer wall':wall,support:role([
+      ...[250,7000,8000].flatMap(z=>Array.from({length:4},(_,i)=>{
+        const x=z===250?right-i*1000:upper+i*1000;
+        return x+',0,'+z+'/'+x+',20000,'+z;
+      }))])});
+    const a=model(30000),b=model(32000),c=model(34000);
+    assert.equal(firstSupportEnvelope(a).max_x_um,30000);
+    assert.ok(firstSupportExpansionEffect([a,b,c]));
+    assert.ok(!firstSupportExpansionEffect([a,a,c]));
+    assert.ok(!firstSupportExpansionEffect([a,c,b]));
+    assert.ok(!firstSupportExpansionEffect([a,b,model(34000,6600)]));
+    assert.equal(firstSupportEnvelope({...a,support:{...a.support,e_mm:0}}),null);
+    assert.equal(firstSupportEnvelope({...a,support:role(a.support.geometry.filter(g=>!g.includes(',250/')))}),null);
+    assert.equal(firstSupportEnvelope({...a,support:role([...a.support.geometry,'bad'])}),null);
+    assert.ok(!firstSupportExpansionEffect([a,b,{...c,'outer wall':role(wall.geometry.map(g=>g.replace('6000','5999')))}]));
+  }
+  const supportExpansionValues=[0,2,4],supportExpansionMeasurements=[];
+  for(const expansion of supportExpansionValues){
+    if(expansion===2){supportExpansionMeasurements.push(firstLayerGapMeasurements[0]);continue;}
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,0.2,expansion);
+    await writeFile(parityDir+'/normal-support-first-layer-expansion-'+expansion+'.gcode',code);
+    supportExpansionMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const supportExpansionReport={fixture:'inverted L; normal(auto); no interfaces/raft/brim; first Z .25 mm; both XY gaps .2 mm',
+    cases:supportExpansionValues.map((expansion,i)=>({requested_expansion_mm:expansion,
+      first_layer_envelope:firstSupportEnvelope(supportExpansionMeasurements[i]),
+      mid_web:midWebSupportClearance(supportExpansionMeasurements[i])})),
+    observed:firstSupportExpansionEffect(supportExpansionMeasurements),physical_adhesion_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_NORMAL_SUPPORT_FIRST_LAYER_EXPANSION '+JSON.stringify(supportExpansionReport));
+  await writeFile(parityDir+'/normal-support-first-layer-expansion.json',JSON.stringify(supportExpansionReport,null,2)+'\n');
+  assert.ok(supportExpansionReport.observed,'Increasing first-layer expansion must extend the bed-plane support centerline envelope away from the web while preserving mid-web clearance and outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
