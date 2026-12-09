@@ -788,3 +788,33 @@ const originHome=parseGcodeToolpaths([
 assert.deepEqual(originHome.layers[0].segments.map(s=>[s.x1,s.x2]),[[0,20],[5,10]]);
 assert.equal(originHome.skippedUnlocatedMotions,1);
 console.log("PASS: located G92 XYZ offsets preserve position, arc centers and home re-anchor");
+
+
+// Bare G92 sets origins for all located axes without changing position.
+// Test native preview semantics, not every firmware dialect.
+const bareReset=parseGcodeToolpaths([
+  "G90","M82","G1 X20 Y10 Z0.25 E4","G92",
+  "G1 X5 Y2 Z0.25 E1","G91","G1 X2 E0.5",
+  "G90","G1 X10 E2","G92","G1 X3 E1"
+].join("\n"));
+assert.deepEqual(bareReset.layers.flatMap(l=>l.segments).map(s=>[s.x1,s.x2,s.y2,s.z2,s.commandedPositiveEMm]),
+  [[0,20,10,.25,4],[20,25,12,.5,1],[25,27,12,.5,.5],[27,30,12,.5,.5],[30,33,12,.5,1]]);
+assert.deepEqual(bareReset.retractionEvents,[]);
+const barePoint=parseGcodeToolpaths("M82\nG1 X10 E4\nG92\nG1 E-1\nG1 E0\nG1 X15 E1");
+assert.deepEqual(barePoint.retractionEvents.map(e=>[e.type,e.x,e.commandedDeltaEMm]),
+  [["retract",10,-1],["unretract",10,1]]);
+assert.equal(barePoint.layers[0].segments.at(-1).commandedPositiveEMm,1);
+// Explicit E assignment after a bare reset retains the origin in the
+// pinned upstream processor, even though other firmware may differ.
+const bareExplicit=parseGcodeToolpaths("M82\nG1 X10 E4\nG92\nG92 E0\nG1 X5 E1");
+assert.equal(bareExplicit.layers[0].segments.at(-1).commandedPositiveEMm,5);
+const bareUnknown=parseGcodeToolpaths("T0\nG1 X20 E4\nG92\nT1\nG28 X\nG92\nG1 X5 E10\nG1 X10 E11");
+assert.equal(bareUnknown.skippedUnlocatedMotions,1);
+assert.deepEqual(bareUnknown.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm]),[[0,20,4],[5,10,1]]);
+const bareArc=parseGcodeToolpaths("M82\nG1 X20 Y10 E4\nG92\nG90.1\nG3 X-10 Y10 I-10 J0 E1");
+assert.equal(bareArc.renderedArcs,1);
+assert.ok(bareArc.layers[0].segments.filter(s=>s.sourceMotion==="G3").every(s=>s.extrusion));
+const bareUnknownAxis=parseGcodeToolpaths("M82\nG1 X10 E4\nG92 A0 B0\nG1 X20 E5");
+assert.deepEqual(bareUnknownAxis.layers[0].segments.map(s=>[s.x2,s.commandedPositiveEMm]),[[10,4],[20,1]]);
+assert.throws(()=>parseGcodeToolpaths("G20\nG92 E1E+308"),/Extrusion coordinate exceeds/);
+console.log("PASS: bare G92 origins, point events, arc centers, unknown axes and explicit E reset");
