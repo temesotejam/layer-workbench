@@ -148,6 +148,7 @@ const LIMITS = {
   support_base_pattern_spacing: [1,4],
   support_interface_spacing: [0,0.8],
   support_bottom_interface_spacing: [0,0.8],
+  support_bottom_z_distance: [0.2,0.8],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -368,6 +369,14 @@ export function parseTestProcessOverrides(input) {
       if (!Number.isFinite(n) || n<range[0] || n>(percent?50:range[1]) || Number(n.toFixed(3))!==n)
         throw new Error("Setting " + key + " is outside the safe test range or precision.");
       clean[key]=String(n)+(percent?"%":"");
+      continue;
+    }
+    // Only positive bottom gaps witnessed; zero-contact semantics are not admitted.
+    if (key === "support_bottom_z_distance") {
+      const token=String(raw).trim(), n=Number(token);
+      if(!/^\d+(?:\.\d+)?$/.test(token)||!Number.isFinite(n)||n<range[0]||n>range[1]||Number(n.toFixed(3))!==n)
+        throw new Error("Invalid bounded bottom Z distance (mm): "+key);
+      clean[key]=String(n);
       continue;
     }
     // Absolute scalar mm only. Zero interface is a distinct solid-interface witness.
