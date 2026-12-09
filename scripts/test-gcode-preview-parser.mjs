@@ -760,3 +760,31 @@ assert.equal(globalRelativeTool.skippedUnlocatedMotions,1);
 assert.deepEqual(globalRelativeTool.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.toolId]),
   [[0,10,4,0],[10,15,1,1],[20,30,1,1]]);
 console.log("PASS: global G91 and local M83 combine for E, including arcs, point events and unknown tool origin");
+
+
+// G92 on a located XYZ axis changes the logical origin, not tool position.
+// A following relative move is independent of the offset; absolute arc
+// centers and endpoints share the new coordinate frame.
+const originReset=parseGcodeToolpaths([
+  "G90","M82","G1 X20 Y10 Z0.4 E1","G92 X0 Y5 Z0 E0",
+  "G1 E-0.5","G1 X5 Y10 Z0.2 E1","G91","G1 X2 E1",
+  "G90","G1 X10 E3"
+].join("\n"));
+assert.deepEqual(originReset.layers.flatMap(l=>l.segments).map(s=>[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2]),
+  [[0,0,0,20,10,0.4],[20,10,0.4,25,15,0.6000000000000001],
+   [25,15,0.6000000000000001,27,15,0.6000000000000001],
+   [27,15,0.6000000000000001,30,15,0.6000000000000001]]);
+assert.deepEqual(originReset.retractionEvents.map(e=>[e.x,e.y,e.z,e.commandedDeltaEMm]),[[20,10,0.4,-0.5]]);
+const originArc=parseGcodeToolpaths([
+  "G90","G1 X20 Y10 Z0.2","G92 X10 Y0","G90.1",
+  "G3 X0 Y10 I0 J0 E1","G91.1","G3 X-10 Y0 I0 J-10 E2"
+].join("\n"));
+assert.equal(originArc.renderedArcs,2);
+assert.deepEqual(originArc.layers[0].segments.filter(s=>s.sourceMotion==="G3").at(-1).x2,0);
+assert.deepEqual(originArc.layers[0].segments.filter(s=>s.sourceMotion==="G3").at(-1).y2,10);
+const originHome=parseGcodeToolpaths([
+  "G1 X20 Y10 Z0.2","G92 X0","G28 X","G1 X5","G1 X10"
+].join("\n"));
+assert.deepEqual(originHome.layers[0].segments.map(s=>[s.x1,s.x2]),[[0,20],[5,10]]);
+assert.equal(originHome.skippedUnlocatedMotions,1);
+console.log("PASS: located G92 XYZ offsets preserve position, arc centers and home re-anchor");
