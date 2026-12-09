@@ -68,15 +68,23 @@ console.log("PASS: distinct wipe-only path choice with precedence and no feature
 
 
 // Keep retraction points separate from segment counts and feature names.
-// G92 moves the logical coordinate without adding an actual path layer.
+// G92 resets the logical coordinate without moving the located physical point.
 const pointFixture=parseGcodeToolpaths(["M83","G1 Z0.2",";TYPE:Outer wall","G1 X10 E1","G1 E-1","G0 X12","G1 E1","G1 Z0.4","G1 X20 E1","G1 E-1","G92 Z5","G1 E1"].join("\n"));
 const grouped=groupRetractionEvents(pointFixture);
 assert.deepEqual(grouped.byZ.get(.2).map(e=>[e.type,e.x]),[["retract",10],["unretract",12]]);
-assert.deepEqual(grouped.byZ.get(.4).map(e=>e.type),["retract"]);
-assert.equal(grouped.omitted,1);
+assert.deepEqual(grouped.byZ.get(.4).map(e=>[e.type,e.x,e.z]),[["retract",20,.4],["unretract",20,.4]]);
+assert.equal(grouped.byZ.has(5),false);
+assert.equal(grouped.omitted,0);
+// Independently exercise missing-layer handling without relying on a false
+// physical move at G92. The filter must not invent a layer or count this point.
+const unmatched={...pointFixture,retractionEvents:[...pointFixture.retractionEvents,{type:"unretract",x:20,y:0,z:5}]};
+const unmatchedGrouped=groupRetractionEvents(unmatched);
+assert.equal(unmatchedGrouped.omitted,1);
+assert.equal(unmatchedGrouped.byZ.has(5),false);
+assert.deepEqual(gcodeFeatureOptions(unmatched),gcodeFeatureOptions(pointFixture));
 assert.deepEqual(gcodeFeatureOptions(pointFixture).slice(-2),[
   {value:"event:retract",label:"Retraction points",count:2},
-  {value:"event:unretract",label:"Unretraction points",count:1}
+  {value:"event:unretract",label:"Unretraction points",count:2}
 ]);
 assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[0],"event:retract"),true);
 assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[1],"event:retract"),false);

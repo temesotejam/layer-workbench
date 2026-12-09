@@ -59,6 +59,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // home offsets are unknown to this renderer. Re-anchor only through G92
   // or a subsequent absolute command that names the affected axis.
   const knownXYZ={x:true,y:true,z:true};
+  // G92 changes the logical origin, not the located physical XYZ point.
+  const xyzOrigin={x:0,y:0,z:0};
   // An unsupported machine-space move can also change E; do not infer
   // extrusion until G92 E or the first absolute-E command re-anchors it.
   let knownE=true;
@@ -273,9 +275,23 @@ export function parseGcodeToolpaths(source, options={}) {
     if(unhandledWords && !isArc){modalLinear=null;skippedMalformedMotion++;continue;}
     if(cmd==="G92"){
       for(const axis of ["X","Y","Z","E"])if(axis in words){
-        state[axis.toLowerCase()]=words[axis];
-        if(axis==="E")knownE=true;
-        else knownXYZ[axis.toLowerCase()]=true;
+        const lower=axis.toLowerCase();
+        if(axis==="E"){
+          state.e=words.E;
+          knownE=true;
+        }else{
+          if(!Number.isFinite(words[axis])||Math.abs(words[axis])>100_000)
+            throw new Error("Toolpath coordinate exceeds preview limits");
+          if(knownXYZ[lower]){
+            xyzOrigin[lower]=state[lower]-words[axis];
+          }else{
+            // Retain the existing diagnostic re-anchor policy when the
+            // prior point is unknown; no physical offset can be inferred.
+            state[lower]=words[axis];
+            xyzOrigin[lower]=0;
+            knownXYZ[lower]=true;
+          }
+        }
       }
       continue;
     }
@@ -290,7 +306,10 @@ export function parseGcodeToolpaths(source, options={}) {
       if(!(axis in words))continue;
       const lower=axis.toLowerCase();
       const absolute=axis==="E"?absoluteE:state.absoluteXYZ;
-      state[lower]=absolute?words[axis]:state[lower]+words[axis];
+      if(axis!=="E" && absolute && !knownXYZ[lower])xyzOrigin[lower]=0;
+      state[lower]=absolute
+        ? words[axis]+(axis==="E"?0:xyzOrigin[lower])
+        : state[lower]+words[axis];
       if(axis==="E" && absolute)knownE=true;
       if(axis!=="E" && absolute)knownXYZ[lower]=true;
     }
@@ -388,8 +407,8 @@ export function parseGcodeToolpaths(source, options={}) {
       if(!selected){skippedArcs++;continue;}
       cu=selected.a;cv=selected.b;
     }else{
-      cu=state.absoluteArcCenters?(words[offsetU]??u0):u0+(words[offsetU]??0);
-      cv=state.absoluteArcCenters?(words[offsetV]??v0):v0+(words[offsetV]??0);
+      cu=state.absoluteArcCenters?(offsetU in words?words[offsetU]+xyzOrigin[u]:u0):u0+(words[offsetU]??0);
+      cv=state.absoluteArcCenters?(offsetV in words?words[offsetV]+xyzOrigin[v]:v0):v0+(words[offsetV]??0);
     }
     const r0=Math.hypot(u0-cu,v0-cv),r1=Math.hypot(u1-cu,v1-cv);
     if(!Number.isFinite(r0)||!Number.isFinite(r1)||r0<EPS||
