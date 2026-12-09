@@ -2090,8 +2090,22 @@ console.log("PASS: effective top Z gap inheritance, shadowed common .15, omissio
   const actual=resolve(leaf,selection).process;
   assert.equal(actual.settings[key],"0.35");assert.equal(actual.settings[other],"0.2");
   assert.equal(actual.settings.enable_support,undefined);assert.equal(result.process.settings[key],undefined);
-  assert.ok(!actual.unsupported.includes(key));assert.ok(actual.unsupported.includes("support_object_first_layer_gap"));
+  assert.ok(!actual.unsupported.includes(key));assert.ok(!actual.unsupported.includes("support_object_first_layer_gap"));assert.equal(actual.settings.support_object_first_layer_gap,"0.7");
   for(const bad of [0,0.199,1.201,"0.2345","50%",["0.6"],null,true])
     assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
-console.log("PASS: bounded support XY gap inheritance, omission and independent first-layer gap rejection");
+console.log("PASS: bounded support XY gap inheritance, omission and independent first-layer gap");
+
+{
+  const key="support_object_first_layer_gap",other="support_object_xy_distance";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0.6",[other]:"0.2"}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"0.6");
+  const leaf=parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:"1.2"}:p);
+  const actual=resolve(leaf,selection).process;
+  assert.equal(actual.settings[key],"1.2");assert.equal(actual.settings[other],"0.2");
+  assert.equal(actual.settings.enable_support,undefined);assert.equal(result.process.settings[key],undefined);
+  assert.ok(!actual.unsupported.includes(key));
+  for(const bad of [0,0.199,1.201,"0.2345","50%",["0.6"],null,true])
+    assert.throws(()=>resolve(parent.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
+}
+console.log("PASS: first-layer XY gap inheritance, omission and independent normal gap");
