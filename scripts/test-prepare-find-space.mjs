@@ -296,3 +296,29 @@ test("batch hull turns preserve translation-only plans and reject unsupported in
   assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,a],plate,[[NaN,0],[0,0]]),null);
   assert.equal(arrangeViewerHullSpacesWithQuarterTurns(Array(5).fill(a),plate,Array(5).fill([50,50])),null);
 });
+
+
+test("sparse arrangement inputs never imply an empty obstacle or missing object", () => {
+  const box=[10,10,20,20], pivot=[10,10];
+  const sparseBox=[10,,20,20];
+  assert.throws(()=>findViewerSpace(sparseBox,[],plate,gap),RangeError);
+  assert.throws(()=>findViewerSpace(box,Array(1),plate,gap),RangeError);
+  assert.throws(()=>arrangeViewerSpaces([box,,box],plate,gap),RangeError);
+  assert.throws(()=>findViewerSpaceWithQuarterTurn(box,[],plate,[10,,],gap),RangeError);
+  assert.throws(()=>arrangeViewerSpacesWithQuarterTurns([box,box],plate,[pivot,,],gap),RangeError);
+  assert.throws(()=>arrangeViewerSpacesWithQuarterTurns([box,box],plate,[pivot,[10,,]],gap),RangeError);
+  assert.deepEqual(findViewerSpace(box,[],plate,gap),{dx:0,dy:0});
+});
+
+test("sparse convex hulls and pivots fail closed without throwing or partial plans", () => {
+  const a=[[10,10],[20,10],[10,20]], b=[[50,50],[60,50],[50,60]];
+  assert.equal(viewerProjectedHull([[10,10],,[10,20]]),null);
+  assert.equal(viewerProjectedHull([[10,10],[20,,],[10,20]]),null);
+  assert.equal(findViewerHullSpace(a,Array(1),plate,gap),null);
+  assert.equal(arrangeViewerHullSpaces([a,,b],plate,gap),null);
+  assert.equal(findViewerHullSpaceWithQuarterTurn(a,[],plate,[10,,],gap),null);
+  assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,b],plate,[[10,10],,],gap),null);
+  assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,b],plate,[[10,10],[50,,]],gap),null);
+  assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,,b],plate,[[10,10],[30,30],[50,50]],gap),null);
+  assert.deepEqual(arrangeViewerHullSpaces([a,b],plate,gap),[{dx:0,dy:0},{dx:0,dy:0}]);
+});
