@@ -2908,7 +2908,7 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
@@ -2916,7 +2916,8 @@ try {
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
       ...(bottomZGap===undefined?{}:{support_bottom_z_distance:String(bottomZGap)}),
-      ...(topZGap===undefined?{}:{support_top_z_distance:String(topZGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      ...(topZGap===undefined?{}:{support_top_z_distance:String(topZGap)}),
+      ...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
       brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
@@ -3526,6 +3527,26 @@ try {
   await writeFile(parityDir+'/normal-support-object-xy-gap.json',JSON.stringify(supportXYGapReport,null,2)+'\n');
   assert.ok(supportXYGapReport.observed,
     'Increasing support/object XY distance must increase the measured mid-web facing centerline envelope clearance while preserving outer walls');
+
+  // Same independent raw references versus the real restricted profile path.
+  // The tested XY gap is never supplied by the CI-only fixture wrapper.
+  const restrictedXYGapMeasurements=[];
+  for(const gap of supportXYGapValues){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,gap);
+    await writeFile(parityDir+'/restricted-normal-support-object-xy-gap-'+gap+'.gcode',code);
+    restrictedXYGapMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedXYGapCases=supportXYGapValues.map((gap,i)=>{
+    const raw=midWebSupportClearance(supportXYGapMeasurements[i]),restricted=midWebSupportClearance(restrictedXYGapMeasurements[i]);
+    return {requested_gap_mm:gap,raw,restricted,clearance_matches:!!raw&&!!restricted&&JSON.stringify(raw)===JSON.stringify(restricted),
+      ...compareRestrictedSphereFlow(supportXYGapMeasurements[i],restrictedXYGapMeasurements[i])};
+  });
+  const restrictedXYGapReport={fixture:supportXYGapReport.fixture,cases:restrictedXYGapCases,
+    observed:supportXYGapEffect(restrictedXYGapMeasurements),physical_clearance_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_OBJECT_XY_GAP '+JSON.stringify(restrictedXYGapReport));
+  await writeFile(parityDir+'/restricted-normal-support-object-xy-gap.json',JSON.stringify(restrictedXYGapReport,null,2)+'\n');
+  assert.ok(restrictedXYGapCases.length===3&&restrictedXYGapCases.every(c=>c.matches&&c.clearance_matches)&&restrictedXYGapReport.observed,
+    'Restricted XY gap must preserve the raw facing clearance, all observed role geometry/E per XY, and increasing clearance');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
