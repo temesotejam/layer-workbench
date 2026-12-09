@@ -38,6 +38,11 @@ export function gcodeFeatureOptions(parsed) {
     });
   }
   if(wipes)options.push({value:WIPE_GCODE_PATHS,label:"Wipe paths",count:wipes});
+  const events={retract:0,unretract:0};
+  for(const list of groupRetractionEvents(parsed).byZ.values())
+    for(const event of list)events[event.type]++;
+  for(const [type,label] of [["retract","Retraction points"],["unretract","Unretraction points"]])
+    if(events[type])options.push({value:"event:"+type,label,count:events[type]});
   return options;
 }
 
@@ -50,4 +55,26 @@ export function visibleGcodeSegment(segment, selection = ALL_GCODE_PATHS) {
   if(typeof selection === "string" && selection.startsWith("feature:"))
     return segment.feature === selection.slice("feature:".length);
   return false; // fail closed on unknown filter keys
+}
+
+
+// Point events share existing rounded destination-Z layers; do not invent
+// layers or snap events to a different height (e.g. a stationary G92).
+export const RETRACTION_COLORS = Object.freeze({retract:"#ef4444",unretract:"#60a5fa"});
+export function groupRetractionEvents(parsed) {
+  const byZ=new Map((parsed.layers??[]).map(layer=>[layer.z,[]]));
+  let omitted=0;
+  for(const event of parsed.retractionEvents??[]){
+    if(!Object.hasOwn(RETRACTION_COLORS,event.type)||
+       ![event.x,event.y,event.z].every(Number.isFinite)){
+      omitted++;continue;
+    }
+    const layer=byZ.get(Math.round(event.z*1000)/1000);
+    if(layer)layer.push(event);else omitted++;
+  }
+  return {byZ,omitted};
+}
+export function visibleRetractionEvent(event,selection=ALL_GCODE_PATHS){
+  return Object.hasOwn(RETRACTION_COLORS,event.type)&&
+    (selection===ALL_GCODE_PATHS||selection==="event:"+event.type);
 }

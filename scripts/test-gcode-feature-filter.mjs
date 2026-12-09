@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
 // The header comment must not be interpreted as a feature label.
@@ -65,3 +65,22 @@ assert.equal(gcodePathKind({wipe:true,extrusion:true}),"wipe");
 assert.equal(visibleGcodeSegment({wipe:true,extrusion:true,feature:"wipe"},"feature:wipe"),false);
 assert.equal(gcodeFeatureOptions(parsed).some(o=>o.value===WIPE_GCODE_PATHS),false);
 console.log("PASS: distinct wipe-only path choice with precedence and no feature-name collision");
+
+
+// Keep retraction points separate from segment counts and feature names.
+// G92 moves the logical coordinate without adding an actual path layer.
+const pointFixture=parseGcodeToolpaths(["M83","G1 Z0.2",";TYPE:Outer wall","G1 X10 E1","G1 E-1","G0 X12","G1 E1","G1 Z0.4","G1 X20 E1","G1 E-1","G92 Z5","G1 E1"].join("\n"));
+const grouped=groupRetractionEvents(pointFixture);
+assert.deepEqual(grouped.byZ.get(.2).map(e=>[e.type,e.x]),[["retract",10],["unretract",12]]);
+assert.deepEqual(grouped.byZ.get(.4).map(e=>e.type),["retract"]);
+assert.equal(grouped.omitted,1);
+assert.deepEqual(gcodeFeatureOptions(pointFixture).slice(-2),[
+  {value:"event:retract",label:"Retraction points",count:2},
+  {value:"event:unretract",label:"Unretraction points",count:1}
+]);
+assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[0],"event:retract"),true);
+assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[1],"event:retract"),false);
+assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[0],"feature:outer wall"),false);
+assert.equal(visibleGcodeSegment(pointFixture.layers[0].segments[0],"event:retract"),false);
+assert.equal(groupRetractionEvents(parsed).omitted,0);
+console.log("PASS: retraction points grouped without fabricated layers or segment counts");
