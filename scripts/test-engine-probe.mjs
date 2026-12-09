@@ -853,6 +853,7 @@ try {
       // Fixed CI-only controls for supports starting on the elevated floor. Never inject the tested layer counts.
       ...(onModelSupport?{support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
         bridge_no_support:'0',...(Object.hasOwn(directions??{},'support_bottom_z_distance')?{}:{support_bottom_z_distance:'0.2'}),...(Object.hasOwn(directions??{},'support_top_z_distance')?{}:{support_top_z_distance:'0.2'})}:{}),
+      ...(Object.hasOwn(directions??{},'support_object_first_layer_gap')?{raft_first_layer_expansion:'2'}:{}),
       // Rectilinear is not admitted by the restricted pattern adapter; keep this exact witness fixture private.
       ...(sparseRotation?{sparse_infill_pattern:'rectilinear',sparse_infill_density:'25%',infill_combination:'0',fill_multiline:'1',infill_anchor:'0',infill_anchor_max:'0'}:{}),
       ...(directions?{align_infill_direction_to_model:'0',ironing_type:'no ironing'}:{}),
@@ -2910,7 +2911,7 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
       enable_support:'1',support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
@@ -2919,10 +2920,11 @@ try {
       ...(interfacePattern===undefined?{}:{support_interface_pattern:interfacePattern}),
       ...(bottomZGap===undefined?{}:{support_bottom_z_distance:String(bottomZGap)}),
       ...(topZGap===undefined?{}:{support_top_z_distance:String(topZGap)}),
-      ...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
+      ...(xyGap===undefined?{}:{support_object_xy_distance:String(xyGap)}),
+      ...(firstGap===undefined?{}:{support_object_first_layer_gap:String(firstGap),initial_layer_print_height:'0.25'}),set_other_flow_ratios:'1',overhang_flow_ratio:'1',support_flow_ratio:'1',
       support_interface_flow_ratio:'1',first_layer_flow_ratio:'1',outer_wall_flow_ratio:'1',inner_wall_flow_ratio:'1',
       sparse_infill_flow_ratio:'1',internal_solid_infill_flow_ratio:'1',gap_fill_flow_ratio:'1',print_flow_ratio:'1',
-      brim_type:'no_brim',skirt_loops:'0'},1,null,bottomFixture,true);
+      brim_type:'no_brim',skirt_loops:'0'},1,null,firstGap===undefined?bottomFixture:firstLayerSupportFixture,true);
   const restrictedBottomInterfaceCases=[];
   for(const layers of [0,1,2]){
     const code=await sliceRestrictedBottomFixture(0,layers);
@@ -3594,6 +3596,27 @@ try {
   console.log('WASM_NORMAL_SUPPORT_FIRST_LAYER_GAP '+JSON.stringify(firstLayerGapReport));
   await writeFile(parityDir+'/normal-support-first-layer-gap.json',JSON.stringify(firstLayerGapReport,null,2)+'\n');
   assert.ok(firstLayerGapReport.observed,'Increasing support/object first-layer gap must increase bed-plane facing centerline clearance while preserving mid-web clearance and outer walls');
+
+  // The tested first-layer gap goes through the restricted adapter; only fixed base expansion is injected.
+  const restrictedFirstLayerGapMeasurements=[];
+  for(const gap of firstLayerGapValues){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,gap);
+    await writeFile(parityDir+'/restricted-normal-support-first-layer-gap-'+gap+'.gcode',code);
+    restrictedFirstLayerGapMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedFirstLayerGapCases=firstLayerGapValues.map((gap,i)=>{
+    const raw=firstLayerClearance(firstLayerGapMeasurements[i]),restricted=firstLayerClearance(restrictedFirstLayerGapMeasurements[i]);
+    const rawMid=midWebSupportClearance(firstLayerGapMeasurements[i]),restrictedMid=midWebSupportClearance(restrictedFirstLayerGapMeasurements[i]);
+    return {requested_gap_mm:gap,raw,restricted,raw_mid:rawMid,restricted_mid:restrictedMid,
+      clearance_matches:!!raw&&!!restricted&&!!rawMid&&!!restrictedMid&&JSON.stringify(raw)===JSON.stringify(restricted)&&JSON.stringify(rawMid)===JSON.stringify(restrictedMid),
+      ...compareRestrictedSphereFlow(firstLayerGapMeasurements[i],restrictedFirstLayerGapMeasurements[i])};
+  });
+  const restrictedFirstLayerGapReport={fixture:firstLayerGapReport.fixture,cases:restrictedFirstLayerGapCases,
+    observed:firstLayerSupportGapEffect(restrictedFirstLayerGapMeasurements),physical_clearance_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_NORMAL_SUPPORT_FIRST_LAYER_GAP '+JSON.stringify(restrictedFirstLayerGapReport));
+  await writeFile(parityDir+'/restricted-normal-support-first-layer-gap.json',JSON.stringify(restrictedFirstLayerGapReport,null,2)+'\n');
+  assert.ok(restrictedFirstLayerGapCases.length===3&&restrictedFirstLayerGapCases.every(c=>c.matches&&c.clearance_matches)&&restrictedFirstLayerGapReport.observed,
+    'Restricted first-layer support gap must preserve raw bed and mid-web clearance and all observed role geometry/E per XY');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
