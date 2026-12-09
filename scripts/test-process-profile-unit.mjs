@@ -741,3 +741,13 @@ console.log("PASS: exact witnessed support interface tokens, independent of base
   assert.deepEqual(parseTestProcessOverrides({[key]:0.5,support_bottom_interface_spacing:0.2}),{[key]:"0.5",support_bottom_interface_spacing:"0.2"});
 }
 console.log("PASS: bounded positive bottom Z gap scalar; no zero contact admission");
+
+{
+  const key="support_top_z_distance";
+  for(const v of [0.2,"0.5",0.8,"0.325","0.200"])
+    assert.deepEqual(parseTestProcessOverrides({[key]:v}),{[key]:String(Number(v))});
+  for(const v of [0,-1,0.15,0.199,0.801,"0.2345","50%","0.5mm","5e-1",["0.5"],null,true,"",Infinity,NaN])
+    assert.throws(()=>parseTestProcessOverrides({[key]:v}),/Invalid|outside/);
+  assert.deepEqual(parseTestProcessOverrides({[key]:0.5,support_bottom_z_distance:0.2}),{[key]:"0.5",support_bottom_z_distance:"0.2"});
+}
+console.log("PASS: bounded positive top Z gap scalar; independent bottom gap");

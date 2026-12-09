@@ -353,6 +353,13 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         }else if(!META.has(key))unsupported.add(key);
       }
     }
+    // Validate only the effective top gap. Pinned CR-10 shadows the common
+    // 0.15 mm value with 0.2 mm; do not admit 0.15 as an effective override.
+    if(type==="process"){
+      const key="support_top_z_distance";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source){settings[key]=parseTestProcessOverrides({[key]:source[key]})[key];unsupported.delete(key);}
+    }
     // Native OrcaSlicer exposes first-layer nozzle temperature as a
     // per-filament vector. Resolve it independently of steady nozzle temp;
     // forwarding a scalar or silently using the steady temperature would

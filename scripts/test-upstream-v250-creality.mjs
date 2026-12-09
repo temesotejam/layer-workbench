@@ -723,3 +723,11 @@ console.log("PASS: pinned CR-10 explicit auto support interface pattern; parents
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 positive bottom Z distance retained; parents omit it");
+
+{
+  const key="support_top_z_distance";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["0.15","0.2","0.2"]);
+  assert.equal(process.settings[key],"0.2");assert.equal(combined.process.settings[key],"0.2");
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+}
+console.log("PASS: pinned CR-10 effective top Z distance .2 shadows common .15");
