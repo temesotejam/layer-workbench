@@ -2874,10 +2874,11 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
       ...(supportStyle===undefined?{}:{support_style:supportStyle}),
+      ...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -3969,6 +3970,28 @@ try {
   console.log('WASM_RESTRICTED_TREE_HYBRID_STYLE '+JSON.stringify(restrictedHybridReport));
   await writeFile(parityDir+'/restricted-tree-hybrid-style.json',JSON.stringify(restrictedHybridReport,null,2)+'\n');
   assert.ok(restrictedHybridReport.observed,'Restricted tree_hybrid must match raw role geometry and E/XY and change mid-web support paths versus restricted default');
+
+
+  // Raw non-Organic branch diameter witness: use the strong style, not the
+  // Organic-specific diameter key. Both cases set the diameter explicitly.
+  // All other fixture settings, including base pattern, remain identical.
+  const rawTreeDiameters=[2,8],rawTreeDiameterMeasurements=[];
+  for(const diameter of rawTreeDiameters){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',diameter);
+    rawTreeDiameterMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const rawTreeDiameterReport={fixture:rawHybridTreeReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    varied_key:'tree_support_branch_diameter',
+    cases:rawTreeDiameters.map((diameter,i)=>({
+      requested_diameter_mm:diameter,mid_web_envelope:midSupportEnvelope(rawTreeDiameterMeasurements[i]),
+      support_xy_mm:rawTreeDiameterMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:rawTreeDiameterMeasurements[i]?.support?.e_mm??null
+    })),
+    observed:rawTreeTypeEffect(...rawTreeDiameterMeasurements),
+    restricted_admission:false,branch_diameter_measured:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_TREE_BRANCH_DIAMETER '+JSON.stringify(rawTreeDiameterReport));
+  await writeFile(parityDir+'/raw-tree-branch-diameter.json',JSON.stringify(rawTreeDiameterReport,null,2)+'\n');
+  assert.ok(rawTreeDiameterReport.observed,'Raw non-Organic branch diameter must change actual mid-web support paths with outer walls preserved');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
