@@ -4234,6 +4234,27 @@ try {
   await writeFile(parityDir+'/raw-strong-tree-base-pattern.json',JSON.stringify(rawTreeFillReport,null,2)+'\n');
   assert.ok(rawTreeFillReport.observed,'Raw strong-tree hollow and default must change positive mid-web support paths versus rectilinear, with model outer walls preserved');
 
+  // Compare the newly admitted hollow and existing default tokens through
+  // independent restricted adapter sessions, preserving raw oracles per token.
+  const restrictedTreeFillMeasurements=[restrictedTreeAutoMeasurement];
+  for(const pattern of rawTreeFillPatterns.slice(1)){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,pattern,'rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,40,5,5,0);
+    restrictedTreeFillMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedTreeFillCases=rawTreeFillPatterns.map((pattern,i)=>({
+    requested_base_pattern:pattern,mid_web_envelope:midSupportEnvelope(restrictedTreeFillMeasurements[i]),
+    ...compareRestrictedSphereFlow(rawTreeFillMeasurements[i],restrictedTreeFillMeasurements[i])
+  }));
+  const restrictedTreeFillReport={fixture:rawTreeFillReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    varied_key:'support_base_pattern',fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,fixed_wall_count:0,
+    cases:restrictedTreeFillCases,
+    observed:restrictedTreeFillCases.every((c,i)=>c.matches&&!!c.mid_web_envelope&&JSON.stringify(c.mid_web_envelope)===JSON.stringify(midSupportEnvelope(rawTreeFillMeasurements[i])))&&
+      rawTreeTypeEffect(restrictedTreeFillMeasurements[0],restrictedTreeFillMeasurements[1])&&rawTreeTypeEffect(restrictedTreeFillMeasurements[0],restrictedTreeFillMeasurements[2]),
+    internal_infill_geometry_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_STRONG_TREE_BASE_PATTERN '+JSON.stringify(restrictedTreeFillReport));
+  await writeFile(parityDir+'/restricted-strong-tree-base-pattern.json',JSON.stringify(restrictedTreeFillReport,null,2)+'\n');
+  assert.ok(restrictedTreeFillReport.observed,'Restricted strong-tree patterns must match their raw role paths and preserve distinct support effects');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
