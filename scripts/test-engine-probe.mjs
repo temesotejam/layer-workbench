@@ -3872,6 +3872,26 @@ try {
   await writeFile(parityDir+'/restricted-auto-tree-support-type.json',JSON.stringify(restrictedTreeReport,null,2)+'\n');
   assert.ok(restrictedTreeReport.observed,'Restricted automatic strategy must preserve raw role geometry and E/XY and change mid-web support paths');
 
+  // Raw-only style witness. The default tree result above is reused rather
+  // than slicing it again. No new style is admitted through the adapter.
+  const strongTreeCode=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong');
+  const strongTreeMeasurement=measureGapFlow(parseGcodeToolpaths(strongTreeCode),['outer wall','support']);
+  const rawTreeStyleMeasurements=[rawSupportTypeMeasurements[1],strongTreeMeasurement];
+  const rawTreeStyleReport={
+    fixture:rawSupportTypeReport.fixture,
+    cases:['default','tree_strong'].map((style,i)=>({
+      requested_type:'tree(auto)',requested_style:style,
+      mid_web_envelope:midSupportEnvelope(rawTreeStyleMeasurements[i]),
+      support_xy_mm:rawTreeStyleMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:rawTreeStyleMeasurements[i]?.support?.e_mm??null
+    })),
+    observed:rawTreeTypeEffect(...rawTreeStyleMeasurements),
+    restricted_admission:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false
+  };
+  console.log('WASM_RAW_TREE_STRONG_STYLE '+JSON.stringify(rawTreeStyleReport));
+  await writeFile(parityDir+'/raw-tree-strong-style.json',JSON.stringify(rawTreeStyleReport,null,2)+'\n');
+  assert.ok(rawTreeStyleReport.observed,'Raw tree_strong must change actual mid-web support paths versus default tree style, with outer walls preserved');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
