@@ -4255,6 +4255,26 @@ try {
   await writeFile(parityDir+'/restricted-strong-tree-base-pattern.json',JSON.stringify(restrictedTreeFillReport,null,2)+'\n');
   assert.ok(restrictedTreeFillReport.observed,'Restricted strong-tree patterns must match their raw role paths and preserve distinct support effects');
 
+  // Lightning is a separate generator in non-Organic tree support. Do
+  // not admit it through the restricted adapter until its raw path effect
+  // has been witnessed independently of the hollow and rectilinear oracles.
+  const rawTreeLightningCode=await sliceBottomInterfaceFixture(0,0,0.5,'lightning','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,0);
+  const treeLightning=measureGapFlow(parseGcodeToolpaths(rawTreeLightningCode),['outer wall','support']);
+  const lightningVsHollow=rawTreeTypeEffect(treeHollow,treeLightning);
+  const lightningVsRectilinear=rawTreeTypeEffect(treeFilled,treeLightning);
+  const rawTreeLightningReport={fixture:rawTreeFillReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,fixed_wall_count:0,
+    varied_key:'support_base_pattern',cases:[['rectilinear',treeFilled],['hollow',treeHollow],['lightning',treeLightning]].map(([pattern,m])=>({
+      requested_base_pattern:pattern,mid_web_envelope:midSupportEnvelope(m),
+      support_strokes:m?.support?.geometry.length??null,support_xy_mm:m?.support?.xy_mm??null,support_e_mm:m?.support?.e_mm??null
+    })),
+    distinct_from_hollow:lightningVsHollow,distinct_from_rectilinear:lightningVsRectilinear,
+    observed:lightningVsHollow&&lightningVsRectilinear,
+    lightning_topology_verified:false,restricted_admission:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_STRONG_TREE_LIGHTNING '+JSON.stringify(rawTreeLightningReport));
+  await writeFile(parityDir+'/raw-strong-tree-lightning.json',JSON.stringify(rawTreeLightningReport,null,2)+'\n');
+  assert.ok(rawTreeLightningReport.observed,'Raw strong-tree lightning must produce positive multi-level mid-web paths distinct from hollow and rectilinear with unchanged model outer walls');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
