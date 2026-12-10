@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
       ...(supportStyle===undefined?{}:{support_style:supportStyle}),
@@ -2882,6 +2882,7 @@ try {
       ...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),
       ...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),
       ...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),
+      ...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -4129,6 +4130,26 @@ try {
   console.log('WASM_RESTRICTED_TREE_BRANCH_DISTANCE '+JSON.stringify(restrictedBranchDistanceReport));
   await writeFile(parityDir+'/restricted-tree-branch-distance.json',JSON.stringify(restrictedBranchDistanceReport,null,2)+'\n');
   assert.ok(restrictedBranchDistanceReport.observed,'Restricted branch distance must match independent raw role geometry and E/XY at both endpoints and change mid-web paths');
+
+  // Explicit non-Organic support wall count. Zero is auto, not zero walls.
+  // Hold all branch geometry controls fixed; count can also change node motion.
+  const rawTreeWallCounts=[1,2],rawTreeWallCountMeasurements=[];
+  for(const count of rawTreeWallCounts){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,count);
+    rawTreeWallCountMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const rawTreeWallCountReport={fixture:rawTreeAngleReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,varied_key:'tree_support_wall_count',
+    cases:rawTreeWallCounts.map((count,i)=>({
+      requested_wall_count:count,mid_web_envelope:midSupportEnvelope(rawTreeWallCountMeasurements[i]),
+      support_xy_mm:rawTreeWallCountMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:rawTreeWallCountMeasurements[i]?.support?.e_mm??null
+    })),
+    observed:rawTreeTypeEffect(...rawTreeWallCountMeasurements),
+    restricted_admission:false,wall_count_measured:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_TREE_WALL_COUNT '+JSON.stringify(rawTreeWallCountReport));
+  await writeFile(parityDir+'/raw-tree-wall-count.json',JSON.stringify(rawTreeWallCountReport,null,2)+'\n');
+  assert.ok(rawTreeWallCountReport.observed,'Raw strong-tree wall count must change actual mid-web support paths with outer walls preserved');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
