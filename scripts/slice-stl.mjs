@@ -70,8 +70,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       throw new Error("tree_support_branch_distance is an explicit localhost override only");
     if (Object.hasOwn(source,"support_style"))
       throw new Error("support_style is an explicit localhost override only");
-    if (source.support_base_pattern==="hollow")
-      throw new Error("support_base_pattern=hollow is an explicit localhost override only");
+    if (["hollow","lightning"].includes(source.support_base_pattern))
+      throw new Error(`support_base_pattern=${source.support_base_pattern} is an explicit localhost override only`);
     fromCollection = parseTestProcessOverrides(source);
   }
   const manual = processOverrides === null ? null
@@ -108,10 +108,14 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_wall_count") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40" || manual.tree_support_branch_diameter_angle!=="5" || manual.tree_support_branch_distance!=="5"))
     throw new Error("Explicit tree_support_wall_count requires enable_support=1, support_type=tree(auto), support_style=tree_strong, tree_support_branch_diameter=5, tree_support_branch_angle=40, tree_support_branch_diameter_angle=5 and tree_support_branch_distance=5");
-  // Hollow is newly witnessed only on the strong-tree auto-wall fixture, without interfaces.
-  if (manual?.support_base_pattern==="hollow" &&
+  // Hollow and Lightning are witnessed only on the strong-tree auto-wall fixture, without interfaces.
+  if (["hollow","lightning"].includes(manual?.support_base_pattern) &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40" || manual.tree_support_branch_diameter_angle!=="5" || manual.tree_support_branch_distance!=="5" || manual.tree_support_wall_count!=="0" || manual.support_interface_top_layers!=="0" || manual.support_interface_bottom_layers!=="0"))
-    throw new Error("Explicit support_base_pattern=hollow requires witnessed strong-tree auto walls, fixed branch controls and zero top/bottom interfaces");
+    throw new Error(`Explicit support_base_pattern=${manual.support_base_pattern} requires witnessed strong-tree auto walls, fixed branch controls and zero top/bottom interfaces`);
+  // Lightning density depends on base spacing and extrusion width; keep both at the witnessed values.
+  if (manual?.support_base_pattern==="lightning" &&
+      (manual.support_base_pattern_spacing!=="2.5" || manual.support_line_width!=="0.42"))
+    throw new Error("Explicit support_base_pattern=lightning requires explicit support_base_pattern_spacing=2.5 and support_line_width=0.42");
   // Strategy selection is explicit and only admitted with support enabled.
   // No automatic selection from a vendor profile or a manual/enforcer mode.
   if (effective && Object.hasOwn(effective,"support_type")) {
