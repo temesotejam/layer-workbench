@@ -793,10 +793,12 @@ console.log("PASS: bounded scalar first-layer support expansion including explic
 }
 console.log("PASS: bounded nonnegative normal support expansion; negative values withheld");
 
-// Exact automatic strategy tokens; style selection remains withheld.
+// Exact automatic strategy tokens; only witnessed strong style is admitted.
 for (const value of ["normal(auto)","tree(auto)"])
   assert.deepEqual(parseTestProcessOverrides({support_type:value}),{support_type:value});
 for (const value of ["normal(manual)","tree(manual)","Tree (auto)","tree","default",["tree(auto)"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_type:value}),/native enum/);
-assert.throws(()=>parseTestProcessOverrides({support_style:"organic"}),/Unsupported process setting/);
+assert.deepEqual(parseTestProcessOverrides({support_style:"tree_strong"}),{support_style:"tree_strong"});
+for(const value of ["default","organic","grid","snug","tree_slim","tree_hybrid","TREE_STRONG",["tree_strong"],null,true,{}])
+  assert.throws(()=>parseTestProcessOverrides({support_style:value}),/native enum/);
 console.log("PASS: exact automatic support strategy override tokens only");
