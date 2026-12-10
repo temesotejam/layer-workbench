@@ -1631,7 +1631,7 @@ for (const overrides of [{support_type:"tree(auto)"},{enable_support:"0",support
 console.log("PASS: explicit automatic support strategy forwarded; unsupported combinations rejected before session creation");
 
 // Each witnessed tree style must reach both boundaries; no implicit enabling or preset admission.
-for (const style of ["tree_strong","tree_slim"]) {
+for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
   {
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,{enable_support:"1",support_type:"tree(auto)",support_style:style,support_expansion:0});
