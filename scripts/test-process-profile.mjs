@@ -162,6 +162,8 @@ const LIMITS = {
   tree_support_branch_diameter: [2,8],
   // Local strong-tree angle interval witnessed at its endpoints.
   tree_support_branch_angle: [10,55],
+  // Non-Organic strong-tree taper, witnessed with diameter 5 and movement angle 40.
+  tree_support_branch_diameter_angle: [0,15],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -334,10 +336,10 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
-    if (key === "tree_support_branch_angle") {
+    if (key === "tree_support_branch_angle" || key === "tree_support_branch_diameter_angle") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
-        throw new Error("Invalid " + key + " (expected scalar 10..55 degrees, at most three decimal places)");
+        throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " degrees, at most three decimal places)");
       clean[key]=String(n);
       continue;
     }
