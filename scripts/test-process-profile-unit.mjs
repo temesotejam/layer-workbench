@@ -811,3 +811,11 @@ for(const value of [1,1.999,8.001,10,"5%","0x4","4.1251","4e0",["4"],null,true,{
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter:value}),/Invalid|outside/);
 assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:"4"}),/Unsupported/);
 console.log("PASS: bounded non-Organic branch diameter scalar only");
+
+// Bounded non-Organic angle in degrees; no percent, vectors or Organic alias.
+for(const [value,expected] of [[10,"10"],["55.000","55"],["32.125","32.125"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_angle:value}),{tree_support_branch_angle:expected});
+for(const value of [0,9.999,55.001,60,"40%","0x28","32.1251","4e1",["40"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle:value}),/Invalid|outside/);
+assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle_organic:"40"}),/Unsupported/);
+console.log("PASS: bounded non-Organic branch angle scalar only");

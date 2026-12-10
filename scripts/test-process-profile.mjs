@@ -160,6 +160,8 @@ const LIMITS = {
   support_expansion: [0,1],
   // Non-Organic strong-tree witness only; local interval, not native 1..10 mm.
   tree_support_branch_diameter: [2,8],
+  // Local strong-tree angle interval witnessed at its endpoints.
+  tree_support_branch_angle: [10,55],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -332,6 +334,13 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "tree_support_branch_angle") {
+      const token=String(raw).trim(), n=Number(token);
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
+        throw new Error("Invalid " + key + " (expected scalar 10..55 degrees, at most three decimal places)");
+      clean[key]=String(n);
+      continue;
+    }
     if (key === "brim_ears_max_angle") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
