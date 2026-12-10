@@ -1609,3 +1609,23 @@ console.log("PASS: bounded first-layer expansion forwarding and manual zero prec
   }
 }
 console.log("PASS: bounded normal expansion forwarding and manual zero precedence");
+
+// Explicit strategy is forwarded across both API boundaries, without enabling support implicitly.
+for (const support_type of ["normal(auto)","tree(auto)"]) {
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{enable_support:"1",support_type,support_expansion:0});
+  for (const name of ["init","applyProfile"]) {
+    const v=calls.find(c=>c.name===name).value;
+    assert.equal(v.enable_support,"1");
+    assert.equal(v.support_type,support_type);
+    assert.equal(v.support_style,"default");
+  }
+}
+for (const overrides of [{support_type:"tree(auto)"},{enable_support:"0",support_type:"tree(auto)"},
+  {enable_support:"1",support_type:"tree(manual)"},{enable_support:"1",support_type:"tree(auto)",support_expansion:1},
+  {enable_support:"1",support_type:"tree(auto)",support_style:"organic"}]) {
+  const {engine,calls}=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_type|native enum|support_expansion|Unsupported process setting/);
+  assert.equal(calls.length,0);
+}
+console.log("PASS: explicit automatic support strategy forwarded; unsupported combinations rejected before session creation");
