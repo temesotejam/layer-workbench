@@ -4210,6 +4210,30 @@ try {
   await writeFile(parityDir+'/restricted-tree-auto-wall-count.json',JSON.stringify(restrictedTreeAutoReport,null,2)+'\n');
   assert.ok(restrictedTreeAutoReport.observed,'Restricted explicit auto wall count must match both raw auto and omitted role geometry/E per XY and positive mid-web support');
 
+  // Non-Organic tree infill is selected by the base pattern, not by
+  // tree_support_with_infill. Reuse the independent raw auto-wall
+  // rectilinear oracle above; explicitly slice hollow and default.
+  const rawTreeFillPatterns=['rectilinear','hollow','default'];
+  const rawTreeFillMeasurements=[autoTreeWalls];
+  for(const pattern of rawTreeFillPatterns.slice(1)){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,pattern,'rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,0);
+    rawTreeFillMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const [treeFilled,treeHollow,treeDefault]=rawTreeFillMeasurements;
+  const rawTreeFillReport={fixture:rawTreeAutoWallReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,fixed_wall_count:0,
+    varied_key:'support_base_pattern',cases:rawTreeFillPatterns.map((pattern,i)=>({
+      requested_base_pattern:pattern,mid_web_envelope:midSupportEnvelope(rawTreeFillMeasurements[i]),
+      support_xy_mm:rawTreeFillMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:rawTreeFillMeasurements[i]?.support?.e_mm??null
+    })),
+    hollow_vs_default:compareRestrictedSphereFlow(treeHollow,treeDefault),
+    observed:rawTreeTypeEffect(treeFilled,treeHollow)&&rawTreeTypeEffect(treeFilled,treeDefault),
+    internal_infill_geometry_verified:false,restricted_admission:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_STRONG_TREE_BASE_PATTERN '+JSON.stringify(rawTreeFillReport));
+  await writeFile(parityDir+'/raw-strong-tree-base-pattern.json',JSON.stringify(rawTreeFillReport,null,2)+'\n');
+  assert.ok(rawTreeFillReport.observed,'Raw strong-tree hollow and default must change positive mid-web support paths versus rectilinear, with model outer walls preserved');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
