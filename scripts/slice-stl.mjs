@@ -70,6 +70,15 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   // rather than silently relying on an unwitnessed native default or mm unit.
   if(effective?.support_threshold_angle==="0" && !Object.hasOwn(effective,"support_threshold_overlap"))
     throw new Error("Invalid zero support threshold angle: explicit support_threshold_overlap percent required");
+  // Strategy selection is explicit and only admitted with support enabled.
+  // No automatic selection from a vendor profile or a manual/enforcer mode.
+  if (effective && Object.hasOwn(effective,"support_type")) {
+    if (effective.enable_support!=="1")
+      throw new Error("Explicit support_type requires enable_support=1");
+    if (effective.support_type==="tree(auto)" &&
+        Object.hasOwn(effective,"support_expansion") && effective.support_expansion!=="0")
+      throw new Error("Nonzero normal support_expansion is not verified for tree(auto)");
+  }
   return effective;
 }
 
@@ -277,12 +286,16 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   // caller explicitly toggles support without specifying an angle. An
   // inherited/manual angle alone must never enable support or choose a type.
   const threshold = effectiveProcess?.support_threshold_angle;
+  const explicitStrategy = effectiveProcess && Object.hasOwn(effectiveProcess,"support_type");
+  const supportType = explicitStrategy ? effectiveProcess.support_type : "normal(auto)";
   const initConfig = hasSupportToggle
     ? {...base,enable_support:effectiveProcess.enable_support,
-        support_type:"normal(auto)",support_threshold_angle:threshold===undefined?70:Number(threshold)} : base;
+        support_type:supportType,support_threshold_angle:threshold===undefined?70:Number(threshold),
+        ...(explicitStrategy?{support_style:"default"}:{})} : base;
   const appliedProcess = effectiveProcess===null ? null : {...effectiveProcess};
   if (hasSupportToggle) {
-    appliedProcess.support_type="normal(auto)";
+    appliedProcess.support_type=supportType;
+    if (explicitStrategy) appliedProcess.support_style="default";
     if (threshold===undefined) appliedProcess.support_threshold_angle=70;
   }
   const session = await engine.createSession();
