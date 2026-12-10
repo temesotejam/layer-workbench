@@ -4289,6 +4289,30 @@ try {
   await writeFile(parityDir+'/restricted-strong-tree-lightning.json',JSON.stringify(restrictedLightningReport,null,2)+'\n');
   assert.ok(restrictedLightningReport.observed,'Restricted strong-tree Lightning must match independent raw role paths and preserve distinct support effects');
 
+  // Grid and rectilinear share the non-Organic base filler selection in
+  // SupportParameters; honeycomb has its own filler. Test both hypotheses
+  // in independent raw sessions before broadening adapter admission.
+  const rawTreeGridCode=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear-grid','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,0);
+  const rawTreeHoneycombCode=await sliceBottomInterfaceFixture(0,0,0.5,'honeycomb','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,0);
+  const treeGrid=measureGapFlow(parseGcodeToolpaths(rawTreeGridCode),['outer wall','support']);
+  const treeHoneycomb=measureGapFlow(parseGcodeToolpaths(rawTreeHoneycombCode),['outer wall','support']);
+  const gridComparison=compareRestrictedSphereFlow(treeFilled,treeGrid);
+  const gridEnvelope=midSupportEnvelope(treeGrid);
+  const gridMatches=gridComparison.matches&&!!gridEnvelope&&JSON.stringify(gridEnvelope)===JSON.stringify(midSupportEnvelope(treeFilled));
+  const honeycombDistinct=rawTreeTypeEffect(treeFilled,treeHoneycomb);
+  const rawTreeGridHoneycombReport={fixture:rawTreeFillReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,fixed_wall_count:0,
+    fixed_base_spacing_mm:2.5,fixed_support_line_width_mm:0.42,varied_key:'support_base_pattern',
+    cases:[['rectilinear',treeFilled],['rectilinear-grid',treeGrid],['honeycomb',treeHoneycomb]].map(([pattern,m])=>({
+      requested_base_pattern:pattern,mid_web_envelope:midSupportEnvelope(m),
+      support_strokes:m?.support?.geometry.length??null,support_xy_mm:m?.support?.xy_mm??null,support_e_mm:m?.support?.e_mm??null
+    })),grid_matches_rectilinear:gridMatches,grid_comparison:gridComparison,honeycomb_distinct_from_rectilinear:honeycombDistinct,
+    observed:gridMatches&&honeycombDistinct,internal_infill_geometry_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_STRONG_TREE_GRID_HONEYCOMB '+JSON.stringify(rawTreeGridHoneycombReport));
+  await writeFile(parityDir+'/raw-strong-tree-grid-honeycomb.json',JSON.stringify(rawTreeGridHoneycombReport,null,2)+'\n');
+  assert.ok(gridMatches,'Raw strong-tree grid must match the rectilinear role paths and positive mid-web envelope in this fixture');
+  assert.ok(honeycombDistinct,'Raw strong-tree honeycomb must produce distinct positive multi-level mid-web paths with unchanged model outer walls');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
