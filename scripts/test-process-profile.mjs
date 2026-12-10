@@ -166,8 +166,8 @@ const LIMITS = {
   tree_support_branch_diameter_angle: [0,15],
   // Non-Organic strong-tree contact sampling distance, witnessed at endpoints.
   tree_support_branch_distance: [2,8],
-  // Explicit strong-tree support wall counts; zero means auto and is not witnessed.
-  tree_support_wall_count: [1,2],
+  // Strong-tree support wall counts; zero is the witnessed automatic mode.
+  tree_support_wall_count: [0,2],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -342,7 +342,7 @@ export function parseTestProcessOverrides(input) {
       throw new Error("Invalid value for " + key);
     if (key === "tree_support_wall_count") {
       const token=String(raw).trim();
-      if (!/^[12](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_wall_count (expected explicit integer 1 or 2)");
+      if (!/^[012](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_wall_count (expected integer 0, 1 or 2; 0 is auto)");
       clean[key]=String(Number(token));
       continue;
     }
