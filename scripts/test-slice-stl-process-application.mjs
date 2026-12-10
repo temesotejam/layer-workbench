@@ -1689,3 +1689,36 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
   }
   console.log("PASS: explicit strong-tree diameter native-json forwarding; invalid and inherited values rejected before session creation");
 }
+
+// Angle reaches native-json only with the independently witnessed fixed diameter.
+{
+  const key="tree_support_branch_angle";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5"};
+  for(const [value,expected] of [[10,"10"],["55.000","55"],["32.125","32.125"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:value});
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(Object.hasOwn(init,key),false);
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.tree_support_branch_diameter,"5");
+  }
+  const {tree_support_branch_diameter: omitted,...withoutDiameter}=strong;
+  for(const overrides of [{[key]:40},{...withoutDiameter,[key]:40},
+    {...strong,tree_support_branch_diameter:"2",[key]:40},
+    {...strong,enable_support:"0",[key]:40},{...strong,support_type:"normal(auto)",[key]:40},
+    {...strong,support_style:"tree_slim",[key]:40},{...strong,support_style:"tree_hybrid",[key]:40},
+    {...strong,[key]:9},{...strong,[key]:"40%"},{...strong,[key]:["40"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/tree_support_branch_angle|tree_support_branch_diameter|support_style|Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+  {
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"40"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:40},preset),/tree_support_branch_angle.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: explicit strong-tree angle native-json forwarding; invalid and inherited values rejected before session creation");
+}
