@@ -834,3 +834,10 @@ for(const value of [1,1.999,8.001,10,"5%","0x5","5.1251","5e0",["5"],null,true,{
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance:value}),/Invalid|outside/);
 assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance_organic:"5"}),/Unsupported/);
 console.log("PASS: bounded non-Organic branch distance scalar only");
+
+// Explicit integer wall count: auto (0) is not yet witnessed.
+for(const [value,expected] of [[1,"1"],[2,"2"],["2.000","2"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_wall_count:value}),{tree_support_wall_count:expected});
+for(const value of [0,3,-1,1.5,"1.5","2%","0x2","2e0","auto",["2"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_wall_count:value}),/Invalid|outside/);
+console.log("PASS: explicit tree support wall count 1 or 2 only");
