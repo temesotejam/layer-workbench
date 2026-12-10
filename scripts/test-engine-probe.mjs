@@ -3937,6 +3937,26 @@ try {
   await writeFile(parityDir+'/restricted-tree-slim-style.json',JSON.stringify(restrictedSlimReport,null,2)+'\n');
   assert.ok(restrictedSlimReport.observed,'Restricted tree_slim must match raw role geometry and E/XY and change mid-web support paths versus restricted default');
 
+  // Raw-only hybrid style witness: reuse the same measured C-solid baseline.
+  // Keep the adapter allowlist unchanged until this independent test passes.
+  const hybridTreeCode=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_hybrid');
+  const hybridTreeMeasurement=measureGapFlow(parseGcodeToolpaths(hybridTreeCode),['outer wall','support']);
+  const hybridTreeMeasurements=[rawSupportTypeMeasurements[1],hybridTreeMeasurement];
+  const rawHybridTreeReport={
+    fixture:rawSlimTreeReport.fixture,
+    cases:['default','tree_hybrid'].map((style,i)=>({
+      requested_type:'tree(auto)',requested_style:style,
+      mid_web_envelope:midSupportEnvelope(hybridTreeMeasurements[i]),
+      support_xy_mm:hybridTreeMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:hybridTreeMeasurements[i]?.support?.e_mm??null
+    })),
+    observed:rawTreeTypeEffect(...hybridTreeMeasurements),
+    restricted_admission:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false
+  };
+  console.log('WASM_RAW_TREE_HYBRID_STYLE '+JSON.stringify(rawHybridTreeReport));
+  await writeFile(parityDir+'/raw-tree-hybrid-style.json',JSON.stringify(rawHybridTreeReport,null,2)+'\n');
+  assert.ok(rawHybridTreeReport.observed,'Raw tree_hybrid must change actual mid-web support paths versus default tree style, with outer walls preserved');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
