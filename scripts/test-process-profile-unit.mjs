@@ -798,7 +798,8 @@ for (const value of ["normal(auto)","tree(auto)"])
   assert.deepEqual(parseTestProcessOverrides({support_type:value}),{support_type:value});
 for (const value of ["normal(manual)","tree(manual)","Tree (auto)","tree","default",["tree(auto)"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_type:value}),/native enum/);
-assert.deepEqual(parseTestProcessOverrides({support_style:"tree_strong"}),{support_style:"tree_strong"});
-for(const value of ["default","organic","grid","snug","tree_slim","tree_hybrid","TREE_STRONG",["tree_strong"],null,true,{}])
+for (const value of ["tree_strong","tree_slim"])
+  assert.deepEqual(parseTestProcessOverrides({support_style:value}),{support_style:value});
+for(const value of ["default","organic","grid","snug","tree_hybrid","TREE_STRONG","TREE_SLIM",["tree_slim"],["tree_strong"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_style:value}),/native enum/);
 console.log("PASS: exact automatic support strategy override tokens only");

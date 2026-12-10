@@ -3925,6 +3925,18 @@ try {
   await writeFile(parityDir+'/raw-tree-slim-style.json',JSON.stringify(rawSlimTreeReport,null,2)+'\n');
   assert.ok(rawSlimTreeReport.observed,'Raw tree_slim must change actual mid-web support paths versus default tree style, with outer walls preserved');
 
+  // Explicit restricted style must match the independent raw slim oracle.
+  const restrictedSlimCode=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_slim');
+  const restrictedSlim=measureGapFlow(parseGcodeToolpaths(restrictedSlimCode),['outer wall','support']);
+  const restrictedSlimComparison=compareRestrictedSphereFlow(slimTreeMeasurement,restrictedSlim);
+  const restrictedSlimReport={fixture:rawSlimTreeReport.fixture,requested_type:'tree(auto)',requested_style:'tree_slim',
+    mid_web_envelope:midSupportEnvelope(restrictedSlim),...restrictedSlimComparison,
+    observed:restrictedSlimComparison.matches&&rawTreeTypeEffect(restrictedTreeMeasurements[1],restrictedSlim),
+    tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_TREE_SLIM_STYLE '+JSON.stringify(restrictedSlimReport));
+  await writeFile(parityDir+'/restricted-tree-slim-style.json',JSON.stringify(restrictedSlimReport,null,2)+'\n');
+  assert.ok(restrictedSlimReport.observed,'Restricted tree_slim must match raw role geometry and E/XY and change mid-web support paths versus restricted default');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.

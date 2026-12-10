@@ -1630,29 +1630,31 @@ for (const overrides of [{support_type:"tree(auto)"},{enable_support:"0",support
 }
 console.log("PASS: explicit automatic support strategy forwarded; unsupported combinations rejected before session creation");
 
-// Explicit strong tree style must reach both boundaries; no implicit enabling or preset admission.
-{
-  const {engine,calls}=mockedEngine();
-  await sliceMultiStlWithEngine(engine,items,null,{enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",support_expansion:0});
-  for(const name of ["init","applyProfile"]){
-    const v=calls.find(c=>c.name===name).value;
-    assert.equal(v.support_style,"tree_strong");
-    assert.equal(v.support_type,"tree(auto)");
-    assert.equal(v.enable_support,"1");
+// Each witnessed tree style must reach both boundaries; no implicit enabling or preset admission.
+for (const style of ["tree_strong","tree_slim"]) {
+  {
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{enable_support:"1",support_type:"tree(auto)",support_style:style,support_expansion:0});
+    for(const name of ["init","applyProfile"]){
+      const v=calls.find(c=>c.name===name).value;
+      assert.equal(v.support_style,style);
+      assert.equal(v.support_type,"tree(auto)");
+      assert.equal(v.enable_support,"1");
+    }
   }
+  for(const overrides of [{support_style:style},{enable_support:"1",support_style:style},
+    {support_type:"tree(auto)",support_style:style},{enable_support:"0",support_type:"tree(auto)",support_style:style},
+    {enable_support:"1",support_type:"normal(auto)",support_style:style},
+    {enable_support:"1",support_type:"tree(auto)",support_style:style,support_expansion:1}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|support_expansion/);
+    assert.equal(calls.length,0);
+  }
+  {
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{enable_support:"1",support_type:"tree(auto)",support_style:style}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset),/support_style.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log(`PASS: explicit ${style} forwarded, implicit and preset style selection rejected`);
 }
-for(const overrides of [{support_style:"tree_strong"},{enable_support:"1",support_style:"tree_strong"},
-  {support_type:"tree(auto)",support_style:"tree_strong"},{enable_support:"0",support_type:"tree(auto)",support_style:"tree_strong"},
-  {enable_support:"1",support_type:"normal(auto)",support_style:"tree_strong"},
-  {enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",support_expansion:1}]){
-  const {engine,calls}=mockedEngine();
-  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|support_expansion/);
-  assert.equal(calls.length,0);
-}
-{
-  const {engine,calls}=mockedEngine();
-  const preset={...selected,process:{settings:{enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong"}}};
-  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset),/support_style.*explicit/);
-  assert.equal(calls.length,0);
-}
-console.log("PASS: explicit strong tree style forwarded, implicit and preset style selection rejected");
