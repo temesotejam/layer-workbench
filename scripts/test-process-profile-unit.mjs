@@ -826,3 +826,11 @@ for(const [value,expected] of [[0,"0"],["15.000","15"],["5.125","5.125"]])
 for(const value of [-1,15.001,60,"5%","0x5","5.1251","5e0",["5"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_angle:value}),/Invalid|outside/);
 console.log("PASS: bounded strong-tree diameter angle scalar only");
+
+// Bounded non-Organic contact distance; Organic uses a separate key.
+for(const [value,expected] of [[2,"2"],["8.000","8"],["5.125","5.125"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_distance:value}),{tree_support_branch_distance:expected});
+for(const value of [1,1.999,8.001,10,"5%","0x5","5.1251","5e0",["5"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance:value}),/Invalid|outside/);
+assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance_organic:"5"}),/Unsupported/);
+console.log("PASS: bounded non-Organic branch distance scalar only");

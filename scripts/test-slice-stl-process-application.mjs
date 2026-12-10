@@ -1757,3 +1757,43 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
   }
   console.log("PASS: explicit strong-tree diameter angle native-json forwarding and fail-closed combinations");
 }
+
+// Contact distance is native-json-only with the independently witnessed fixed geometry.
+{
+  const key="tree_support_branch_distance";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5",tree_support_branch_angle:"40",tree_support_branch_diameter_angle:"5"};
+  for(const [value,expected] of [[2,"2"],["8.000","8"],["5.125","5.125"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:value});
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(Object.hasOwn(init,key),false);
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    for(const fixed of ["tree_support_branch_diameter","tree_support_branch_angle","tree_support_branch_diameter_angle"])
+      assert.equal(applied.value[fixed],strong[fixed]);
+  }
+  for(const fixed of Object.keys(strong)){
+    const missing={...strong,[key]:2}; delete missing[fixed];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,missing),/tree_support_branch_|support_style|support_type/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [{[key]:2},
+    {...strong,tree_support_branch_diameter_angle:"0",[key]:2},
+    {...strong,tree_support_branch_angle:"10",[key]:2},{...strong,tree_support_branch_diameter:"2",[key]:2},
+    {...strong,enable_support:"0",[key]:2},{...strong,support_type:"normal(auto)",[key]:2},
+    {...strong,support_style:"tree_slim",[key]:2},{...strong,support_style:"tree_hybrid",[key]:2},
+    {...strong,[key]:1},{...strong,[key]:8.001},{...strong,[key]:"5%"},{...strong,[key]:["5"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/tree_support_branch_|support_style|Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [null,{...strong,[key]:2}]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"5"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/tree_support_branch_distance.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: explicit strong-tree branch distance native-json forwarding and fail-closed combinations");
+}
