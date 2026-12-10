@@ -803,3 +803,11 @@ for (const value of ["tree_strong","tree_slim","tree_hybrid"])
 for(const value of ["default","organic","grid","snug","TREE_STRONG","TREE_SLIM","TREE_HYBRID","tree_hybrid ",["tree_slim"],["tree_strong"],["tree_hybrid"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_style:value}),/native enum/);
 console.log("PASS: exact automatic support strategy override tokens only");
+
+// Bounded absolute non-Organic diameter; no percent, vectors or Organic alias.
+for(const [value,expected] of [[2,"2"],["8.000","8"],["4.125","4.125"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_diameter:value}),{tree_support_branch_diameter:expected});
+for(const value of [1,1.999,8.001,10,"5%","0x4","4.1251","4e0",["4"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter:value}),/Invalid|outside/);
+assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:"4"}),/Unsupported/);
+console.log("PASS: bounded non-Organic branch diameter scalar only");
