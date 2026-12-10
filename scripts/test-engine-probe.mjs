@@ -4256,8 +4256,8 @@ try {
   assert.ok(restrictedTreeFillReport.observed,'Restricted strong-tree patterns must match their raw role paths and preserve distinct support effects');
 
   // Lightning is a separate generator in non-Organic tree support. Do
-  // not admit it through the restricted adapter until its raw path effect
-  // has been witnessed independently of the hollow and rectilinear oracles.
+  // Keep the independent raw path oracle when admitting a restricted adapter
+  // case. It must remain distinct from the hollow and rectilinear oracles.
   const rawTreeLightningCode=await sliceBottomInterfaceFixture(0,0,0.5,'lightning','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,0);
   const treeLightning=measureGapFlow(parseGcodeToolpaths(rawTreeLightningCode),['outer wall','support']);
   const lightningVsHollow=rawTreeTypeEffect(treeHollow,treeLightning);
@@ -4274,6 +4274,20 @@ try {
   console.log('WASM_RAW_STRONG_TREE_LIGHTNING '+JSON.stringify(rawTreeLightningReport));
   await writeFile(parityDir+'/raw-strong-tree-lightning.json',JSON.stringify(rawTreeLightningReport,null,2)+'\n');
   assert.ok(rawTreeLightningReport.observed,'Raw strong-tree lightning must produce positive multi-level mid-web paths distinct from hollow and rectilinear with unchanged model outer walls');
+
+  // Compare an independent restricted Lightning slice against the raw witness.
+  const restrictedTreeLightningCode=await sliceRestrictedBottomFixture(0,0,0.5,'lightning','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,40,5,5,0);
+  const restrictedTreeLightning=measureGapFlow(parseGcodeToolpaths(restrictedTreeLightningCode),['outer wall','support']);
+  const lightningComparison=compareRestrictedSphereFlow(treeLightning,restrictedTreeLightning);
+  const restrictedLightningEnvelope=midSupportEnvelope(restrictedTreeLightning);
+  const restrictedLightningReport={fixture:rawTreeLightningReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',requested_base_pattern:'lightning',
+    fixed_base_spacing_mm:2.5,fixed_support_line_width_mm:0.42,mid_web_envelope:restrictedLightningEnvelope,...lightningComparison,
+    observed:lightningComparison.matches&&!!restrictedLightningEnvelope&&JSON.stringify(restrictedLightningEnvelope)===JSON.stringify(midSupportEnvelope(treeLightning))&&
+      rawTreeTypeEffect(restrictedTreeFillMeasurements[0],restrictedTreeLightning)&&rawTreeTypeEffect(restrictedTreeFillMeasurements[1],restrictedTreeLightning),
+    lightning_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_STRONG_TREE_LIGHTNING '+JSON.stringify(restrictedLightningReport));
+  await writeFile(parityDir+'/restricted-strong-tree-lightning.json',JSON.stringify(restrictedLightningReport,null,2)+'\n');
+  assert.ok(restrictedLightningReport.observed,'Restricted strong-tree Lightning must match independent raw role paths and preserve distinct support effects');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
