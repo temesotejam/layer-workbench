@@ -1468,7 +1468,7 @@ console.log("PASS: independent bottom interface spacing scalar native forwarding
     assert.equal(applied[key],pattern);
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const value of ["rectilinear-grid","lightning","hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"]]){
+  for(const value of ["rectilinear-grid","lightning","Hollow"," hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"],["hollow"]]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:value}),/native enum/);
     assert.equal(calls.length,0);
@@ -1835,4 +1835,41 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
     assert.equal(calls.length,0);
   }
   console.log("PASS: explicit strong-tree support wall count native-json forwarding and fail-closed combinations");
+}
+
+// Hollow is a new explicit-only pattern. Do not change inherited normal defaults.
+{
+  const key="support_base_pattern";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5",tree_support_branch_angle:"40",tree_support_branch_diameter_angle:"5",tree_support_branch_distance:"5",tree_support_wall_count:"0",support_interface_top_layers:"0",support_interface_bottom_layers:"0"};
+  for(const pattern of ["hollow","default","rectilinear"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:pattern});
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(Object.hasOwn(init,key),false);
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],pattern);
+    for(const [fixed,expected] of Object.entries(strong)) assert.equal(applied.value[fixed],expected);
+  }
+  for(const fixed of Object.keys(strong)){
+    const missing={...strong,[key]:"hollow"}; delete missing[fixed];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,missing),/tree_support_|support_style|support_type|support_base_pattern/);
+    assert.equal(calls.length,0);
+  }
+  for(const changes of [{enable_support:"0"},{support_type:"normal(auto)"},{support_style:"tree_slim"},{support_style:"tree_hybrid"},{tree_support_branch_diameter:"2"},{tree_support_branch_angle:"10"},{tree_support_branch_diameter_angle:"0"},{tree_support_branch_distance:"2"},{tree_support_wall_count:"1"},{tree_support_wall_count:"2"},{support_interface_top_layers:"1"},{support_interface_bottom_layers:"-1"}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...strong,...changes,[key]:"hollow"}),/tree_support_|support_style|support_type|support_base_pattern/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [null,{...strong,[key]:"hollow"},{...strong,[key]:"default"}]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"hollow"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/support_base_pattern.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  const {engine,calls}=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:"hollow"}),/support_base_pattern/);
+  assert.equal(calls.length,0);
+  console.log("PASS: restricted hollow strong-tree base pattern, native-json only and fail-closed combinations");
 }
