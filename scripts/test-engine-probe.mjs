@@ -2874,9 +2874,10 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
-      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
+      ...(supportStyle===undefined?{}:{support_style:supportStyle}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -3807,6 +3808,51 @@ try {
   console.log('WASM_RESTRICTED_NORMAL_SUPPORT_EXPANSION '+JSON.stringify(restrictedNormalExpansionReport));
   await writeFile(parityDir+'/restricted-normal-support-expansion.json',JSON.stringify(restrictedNormalExpansionReport,null,2)+'\n');
   assert.ok(restrictedNormalExpansionReport.observed,'Restricted normal expansion must preserve raw envelope, clearance, role geometry/E per XY and positive expansion effect');
+
+
+  // Raw-only support strategy witness: same closed C-solid and explicit
+  // default style; change only support_type. No profile admission yet.
+  function rawTreeTypeEffect(normal,tree){
+    const a=midSupportEnvelope(normal),b=midSupportEnvelope(tree);
+    if(!a||!b||!normal['outer wall']||!tree['outer wall'])return false;
+    const outer=m=>({'outer wall':m['outer wall']});
+    if(!compareRestrictedSphereFlow(outer(normal),outer(tree)).matches)return false;
+    // Compare the actual positive-E planar body paths in the middle of the
+    // web, not first-layer brim differences, config echo, or raw G-code hash.
+    const mid=m=>m.support.geometry.filter(g=>{
+      const [[x1,y1,z1],[x2,y2,z2]]=g.split('/').map(v=>v.split(',').map(Number));
+      return z1===z2&&z1>=7000&&z1<=13000&&(x1!==x2||y1!==y2);
+    }).sort();
+    return JSON.stringify(mid(normal))!==JSON.stringify(mid(tree));
+  }
+  {
+    const role=geometry=>({geometry,xy_mm:10,e_mm:1});
+    const model=offset=>({'outer wall':role(['0,0,7000/6000,0,7000']),
+      support:role([7000,8000].flatMap(z=>Array.from({length:4},(_,i)=>{
+        const x=10000+offset+i*1000;return x+',0,'+z+'/'+x+',20000,'+z;
+      })))});
+    const a=model(0),b=model(500);
+    assert.ok(rawTreeTypeEffect(a,b));
+    assert.ok(!rawTreeTypeEffect(a,a));
+    assert.ok(!rawTreeTypeEffect(a,{...a,support:role([...a.support.geometry,'0,0,250/1000,0,250'])}));
+    assert.ok(!rawTreeTypeEffect(a,{...b,support:role(b.support.geometry.slice(0,4))}));
+    assert.ok(!rawTreeTypeEffect(a,{...b,'outer wall':role(['0,0,7000/5999,0,7000'])}));
+  }
+  const rawSupportTypes=['normal(auto)','tree(auto)'],rawSupportTypeMeasurements=[];
+  for(const type of rawSupportTypes){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,type,'default');
+    rawSupportTypeMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const rawSupportTypeReport={
+    fixture:'same elevated C-solid; default style; no interfaces/raft/brim; XY gap .2 mm; mid-web Z7–13 mm',
+    cases:rawSupportTypes.map((type,i)=>({requested_type:type,mid_web_envelope:midSupportEnvelope(rawSupportTypeMeasurements[i]),
+      support_xy_mm:rawSupportTypeMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:rawSupportTypeMeasurements[i]?.support?.e_mm??null})),
+    observed:rawTreeTypeEffect(...rawSupportTypeMeasurements),
+    restricted_admission:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_AUTO_TREE_SUPPORT_TYPE '+JSON.stringify(rawSupportTypeReport));
+  await writeFile(parityDir+'/raw-auto-tree-support-type.json',JSON.stringify(rawSupportTypeReport,null,2)+'\n');
+  assert.ok(rawSupportTypeReport.observed,'Raw tree(auto) must change actual mid-web support body paths versus normal(auto), with outer walls preserved');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
