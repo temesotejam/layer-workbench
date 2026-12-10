@@ -102,7 +102,7 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_branch_distance") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40" || manual.tree_support_branch_diameter_angle!=="5"))
     throw new Error("Explicit tree_support_branch_distance requires enable_support=1, support_type=tree(auto), support_style=tree_strong, tree_support_branch_diameter=5, tree_support_branch_angle=40 and tree_support_branch_diameter_angle=5");
-  // Explicit wall count is witnessed only with all four fixed branch controls.
+  // Explicit wall count (including automatic 0) is witnessed only with all four fixed branch controls.
   if (manual && Object.hasOwn(manual,"tree_support_wall_count") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40" || manual.tree_support_branch_diameter_angle!=="5" || manual.tree_support_branch_distance!=="5"))
     throw new Error("Explicit tree_support_wall_count requires enable_support=1, support_type=tree(auto), support_style=tree_strong, tree_support_branch_diameter=5, tree_support_branch_angle=40, tree_support_branch_diameter_angle=5 and tree_support_branch_distance=5");

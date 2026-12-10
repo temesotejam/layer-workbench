@@ -4192,6 +4192,24 @@ try {
   await writeFile(parityDir+'/raw-tree-auto-wall-count.json',JSON.stringify(rawTreeAutoWallReport,null,2)+'\n');
   assert.ok(rawTreeAutoWallReport.observed,'Raw explicit auto wall count must preserve default positive support and all role geometry/E per XY');
 
+  // A third independent session forwards explicit automatic 0 through the
+  // real restricted adapter; match both the omitted and explicit raw oracles.
+  const restrictedTreeAutoCode=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,40,5,5,0);
+  const restrictedTreeAutoMeasurement=measureGapFlow(parseGcodeToolpaths(restrictedTreeAutoCode),['outer wall','support']);
+  const restrictedTreeAutoEnvelope=midSupportEnvelope(restrictedTreeAutoMeasurement);
+  const restrictedTreeAutoVsRaw=compareRestrictedSphereFlow(autoTreeWalls,restrictedTreeAutoMeasurement);
+  const restrictedTreeAutoVsDefault=compareRestrictedSphereFlow(defaultTreeWalls,restrictedTreeAutoMeasurement);
+  const restrictedTreeAutoReport={fixture:rawTreeAutoWallReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,
+    varied_key:'tree_support_wall_count',requested_wall_count:0,mid_web_envelope:restrictedTreeAutoEnvelope,
+    raw_auto_comparison:restrictedTreeAutoVsRaw,raw_default_comparison:restrictedTreeAutoVsDefault,
+    observed:!!restrictedTreeAutoEnvelope&&restrictedTreeAutoVsRaw.matches&&restrictedTreeAutoVsDefault.matches&&
+      JSON.stringify(restrictedTreeAutoEnvelope)===JSON.stringify(autoWallEnvelope),
+    wall_count_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_TREE_AUTO_WALL_COUNT '+JSON.stringify(restrictedTreeAutoReport));
+  await writeFile(parityDir+'/restricted-tree-auto-wall-count.json',JSON.stringify(restrictedTreeAutoReport,null,2)+'\n');
+  assert.ok(restrictedTreeAutoReport.observed,'Restricted explicit auto wall count must match both raw auto and omitted role geometry/E per XY and positive mid-web support');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.

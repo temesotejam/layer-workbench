@@ -1802,7 +1802,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
 {
   const key="tree_support_wall_count";
   const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5",tree_support_branch_angle:"40",tree_support_branch_diameter_angle:"5",tree_support_branch_distance:"5"};
-  for(const [value,expected] of [[1,"1"],["2.000","2"]]){
+  for(const [value,expected] of [[0,"0"],["0.000","0"],[1,"1"],["2.000","2"]]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:value});
     const init=calls.find(c=>c.name==="init").value;
@@ -1822,15 +1822,15 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
     {...strong,tree_support_branch_diameter_angle:"0",[key]:2},{...strong,tree_support_branch_angle:"10",[key]:2},
     {...strong,tree_support_branch_diameter:"2",[key]:2},{...strong,enable_support:"0",[key]:2},
     {...strong,support_type:"normal(auto)",[key]:2},{...strong,support_style:"tree_slim",[key]:2},
-    {...strong,support_style:"tree_hybrid",[key]:2},{...strong,[key]:0},{...strong,[key]:3},
+    {...strong,support_style:"tree_hybrid",[key]:2},{[key]:0},{...strong,enable_support:"0",[key]:0},{...strong,support_style:"tree_slim",[key]:0},{...strong,[key]:3},
     {...strong,[key]:1.5},{...strong,[key]:"2%"},{...strong,[key]:["2"]}]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/tree_support_|support_style|Invalid|outside/);
     assert.equal(calls.length,0);
   }
-  for(const overrides of [null,{...strong,[key]:2}]){
+  for(const inherited of ["0","1"]) for(const overrides of [null,{...strong,[key]:0},{...strong,[key]:2}]){
     const {engine,calls}=mockedEngine();
-    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"1"}}};
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:inherited}}};
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/tree_support_wall_count.*explicit/);
     assert.equal(calls.length,0);
   }
