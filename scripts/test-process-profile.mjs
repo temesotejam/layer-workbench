@@ -164,6 +164,8 @@ const LIMITS = {
   tree_support_branch_angle: [10,55],
   // Non-Organic strong-tree taper, witnessed with diameter 5 and movement angle 40.
   tree_support_branch_diameter_angle: [0,15],
+  // Non-Organic strong-tree contact sampling distance, witnessed at endpoints.
+  tree_support_branch_distance: [2,8],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -350,7 +352,7 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n);
       continue;
     }
-    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap" || key === "raft_first_layer_expansion" || key === "support_expansion" || key === "tree_support_branch_diameter") {
+    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap" || key === "raft_first_layer_expansion" || key === "support_expansion" || key === "tree_support_branch_diameter" || key === "tree_support_branch_distance") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
         throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " mm, at most three decimal places)");
