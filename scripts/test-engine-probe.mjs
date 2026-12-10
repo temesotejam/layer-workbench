@@ -4167,6 +4167,31 @@ try {
   await writeFile(parityDir+'/restricted-tree-wall-count.json',JSON.stringify(restrictedTreeWallCountReport,null,2)+'\n');
   assert.ok(restrictedTreeWallCountReport.observed,'Restricted wall count must match independent raw role geometry and E/XY for both explicit counts and change mid-web paths');
 
+  // Zero means automatic support wall selection, not zero deposition.
+  // Compare independent raw default and explicit zero sessions; do not
+  // require auto to differ from either explicit count for every fixture.
+  const rawTreeAutoWallMeasurements=[];
+  for(const count of [undefined,0]){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,'tree(auto)','tree_strong',5,40,5,5,count);
+    rawTreeAutoWallMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const [defaultTreeWalls,autoTreeWalls]=rawTreeAutoWallMeasurements;
+  const autoWallComparison=compareRestrictedSphereFlow(defaultTreeWalls,autoTreeWalls);
+  const autoWallEnvelope=midSupportEnvelope(autoTreeWalls);
+  const defaultWallEnvelope=midSupportEnvelope(defaultTreeWalls);
+  const rawTreeAutoWallReport={fixture:rawTreeWallCountReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,fixed_branch_distance_mm:5,
+    varied_key:'tree_support_wall_count',baseline:'omitted',candidate:0,
+    default_envelope:defaultWallEnvelope,auto_envelope:autoWallEnvelope,
+    comparison:autoWallComparison,explicit_count_comparisons:rawTreeWallCounts.map((count,i)=>({
+      count,...compareRestrictedSphereFlow(rawTreeWallCountMeasurements[i],autoTreeWalls)})),
+    observed:!!defaultWallEnvelope&&!!autoWallEnvelope&&autoWallComparison.matches&&
+      JSON.stringify(defaultWallEnvelope)===JSON.stringify(autoWallEnvelope),
+    restricted_admission:false,wall_count_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_TREE_AUTO_WALL_COUNT '+JSON.stringify(rawTreeAutoWallReport));
+  await writeFile(parityDir+'/raw-tree-auto-wall-count.json',JSON.stringify(rawTreeAutoWallReport,null,2)+'\n');
+  assert.ok(rawTreeAutoWallReport.observed,'Raw explicit auto wall count must preserve default positive support and all role geometry/E per XY');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
