@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"tree_support_branch_diameter"))
+      throw new Error("tree_support_branch_diameter is an explicit localhost override only");
     if (Object.hasOwn(source,"support_style"))
       throw new Error("support_style is an explicit localhost override only");
     fromCollection = parseTestProcessOverrides(source);
@@ -76,6 +78,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"support_style") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)"))
     throw new Error("Explicit support_style requires explicit enable_support=1 and support_type=tree(auto)");
+  // Only the independently witnessed strong style uses this local diameter key.
+  if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
+      (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))
+    throw new Error("Explicit tree_support_branch_diameter requires enable_support=1, support_type=tree(auto), support_style=tree_strong");
   // Strategy selection is explicit and only admitted with support enabled.
   // No automatic selection from a vendor profile or a manual/enforcer mode.
   if (effective && Object.hasOwn(effective,"support_type")) {

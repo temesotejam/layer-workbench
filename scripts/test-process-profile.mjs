@@ -158,6 +158,8 @@ const LIMITS = {
   raft_first_layer_expansion: [0,4],
   // Positive/zero normal support only; negative upstream expand assertion requires native comparison.
   support_expansion: [0,1],
+  // Non-Organic strong-tree witness only; local interval, not native 1..10 mm.
+  tree_support_branch_diameter: [2,8],
   support_interface_top_layers: [0,3],
   support_interface_bottom_layers: [-1,3],
   support_line_width: [0.1,2],
@@ -337,7 +339,7 @@ export function parseTestProcessOverrides(input) {
       clean[key]=String(n);
       continue;
     }
-    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap" || key === "raft_first_layer_expansion" || key === "support_expansion") {
+    if (key === "brim_width" || key === "brim_object_gap" || key === "support_object_xy_distance" || key === "support_object_first_layer_gap" || key === "raft_first_layer_expansion" || key === "support_expansion" || key === "tree_support_branch_diameter") {
       const token=String(raw).trim(), n=Number(token);
       if (!/^\d+(?:\.\d{1,3}0*)?$/.test(token) || !Number.isFinite(n) || n<range[0] || n>range[1])
         throw new Error("Invalid " + key + " (expected scalar " + range[0] + ".." + range[1] + " mm, at most three decimal places)");

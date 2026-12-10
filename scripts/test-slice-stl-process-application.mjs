@@ -1658,3 +1658,34 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
   }
   console.log(`PASS: explicit ${style} forwarded, implicit and preset style selection rejected`);
 }
+
+// Diameter reaches native-json only, with explicit strong-tree opt-in.
+{
+  const key="tree_support_branch_diameter";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong"};
+  for(const [value,expected] of [[2,"2"],["8.000","8"],["4.125","4.125"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:value});
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(Object.hasOwn(init,key),false);
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.support_style,"tree_strong");
+  }
+  for(const overrides of [{[key]:4},{enable_support:"1",support_type:"tree(auto)",[key]:4},
+    {...strong,enable_support:"0",[key]:4},{...strong,support_type:"normal(auto)",[key]:4},
+    {...strong,support_style:"tree_slim",[key]:4},{...strong,support_style:"tree_hybrid",[key]:4},
+    {...strong,[key]:1},{...strong,[key]:"5%"},{...strong,[key]:["4"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/tree_support_branch_diameter|support_style|Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+  {
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"4"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:4},preset),/tree_support_branch_diameter.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: explicit strong-tree diameter native-json forwarding; invalid and inherited values rejected before session creation");
+}
