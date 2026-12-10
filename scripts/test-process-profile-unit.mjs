@@ -792,3 +792,11 @@ console.log("PASS: bounded scalar first-layer support expansion including explic
     {[key]:"0",raft_first_layer_expansion:"2",support_object_xy_distance:"0.2"});
 }
 console.log("PASS: bounded nonnegative normal support expansion; negative values withheld");
+
+// Exact automatic strategy tokens; style selection remains withheld.
+for (const value of ["normal(auto)","tree(auto)"])
+  assert.deepEqual(parseTestProcessOverrides({support_type:value}),{support_type:value});
+for (const value of ["normal(manual)","tree(manual)","Tree (auto)","tree","default",["tree(auto)"],null,true,{}])
+  assert.throws(()=>parseTestProcessOverrides({support_type:value}),/native enum/);
+assert.throws(()=>parseTestProcessOverrides({support_style:"organic"}),/Unsupported process setting/);
+console.log("PASS: exact automatic support strategy override tokens only");
