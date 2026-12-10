@@ -1722,3 +1722,38 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
   }
   console.log("PASS: explicit strong-tree angle native-json forwarding; invalid and inherited values rejected before session creation");
 }
+
+// Diameter angle is a native-json-only explicit override with fixed geometry.
+{
+  const key="tree_support_branch_diameter_angle";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5",tree_support_branch_angle:"40"};
+  for(const [value,expected] of [[0,"0"],["15.000","15"],["5.125","5.125"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:value});
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(Object.hasOwn(init,key),false);
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.tree_support_branch_diameter,"5");
+    assert.equal(applied.value.tree_support_branch_angle,"40");
+  }
+  const {tree_support_branch_angle: omitted,...withoutAngle}=strong;
+  const {tree_support_branch_diameter: omittedDiameter,...withoutDiameter}=strong;
+  for(const overrides of [{[key]:0},{...withoutAngle,[key]:0},{...withoutDiameter,[key]:0},
+    {...strong,tree_support_branch_angle:"10",[key]:0},{...strong,tree_support_branch_diameter:"2",[key]:0},
+    {...strong,enable_support:"0",[key]:0},{...strong,support_type:"normal(auto)",[key]:0},
+    {...strong,support_style:"tree_slim",[key]:0},{...strong,support_style:"tree_hybrid",[key]:0},
+    {...strong,[key]:-1},{...strong,[key]:15.001},{...strong,[key]:"5%"},{...strong,[key]:["5"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/tree_support_branch_|support_style|Invalid|outside/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [null,{...strong,[key]:0}]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"5"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/tree_support_branch_diameter_angle.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: explicit strong-tree diameter angle native-json forwarding and fail-closed combinations");
+}
