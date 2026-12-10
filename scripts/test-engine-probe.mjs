@@ -2917,9 +2917,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -4111,6 +4111,24 @@ try {
   console.log('WASM_RAW_TREE_BRANCH_DISTANCE '+JSON.stringify(rawTreeBranchDistanceReport));
   await writeFile(parityDir+'/raw-tree-branch-distance.json',JSON.stringify(rawTreeBranchDistanceReport,null,2)+'\n');
   assert.ok(rawTreeBranchDistanceReport.observed,'Raw non-Organic branch distance must change actual mid-web support paths with outer walls preserved');
+
+  // Both distance endpoints must reach native-json via the restricted adapter.
+  const restrictedTreeBranchDistanceMeasurements=[];
+  for(const distance of rawTreeBranchDistances){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,40,5,distance);
+    restrictedTreeBranchDistanceMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedBranchDistanceCases=rawTreeBranchDistances.map((distance,i)=>({
+    requested_branch_distance_mm:distance,mid_web_envelope:midSupportEnvelope(restrictedTreeBranchDistanceMeasurements[i]),
+    ...compareRestrictedSphereFlow(rawTreeBranchDistanceMeasurements[i],restrictedTreeBranchDistanceMeasurements[i])
+  }));
+  const restrictedBranchDistanceReport={fixture:rawTreeBranchDistanceReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,fixed_branch_angle_deg:40,fixed_diameter_angle_deg:5,varied_key:'tree_support_branch_distance',cases:restrictedBranchDistanceCases,
+    observed:rawTreeTypeEffect(...restrictedTreeBranchDistanceMeasurements)&&restrictedBranchDistanceCases.every(c=>c.matches),
+    node_spacing_measured:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_TREE_BRANCH_DISTANCE '+JSON.stringify(restrictedBranchDistanceReport));
+  await writeFile(parityDir+'/restricted-tree-branch-distance.json',JSON.stringify(restrictedBranchDistanceReport,null,2)+'\n');
+  assert.ok(restrictedBranchDistanceReport.observed,'Restricted branch distance must match independent raw role geometry and E/XY at both endpoints and change mid-web paths');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
