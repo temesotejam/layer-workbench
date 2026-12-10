@@ -263,6 +263,8 @@ const ENUMS = Object.freeze({
   // COOP/COEP diagnostic page only. Native v2.5.0 stores this bool as "0"/"1".
   // Never infer "1" from a manufacturer profile or deploy this test path on Pages.
   enable_support: new Set(["0","1"]),
+  // Explicit localhost strategy override; never infer it from vendor profiles.
+  support_type: new Set(["normal(auto)","tree(auto)"]),
   // Witnessed normal-support tokens only; tree and other patterns are excluded.
   support_base_pattern: new Set(["default","rectilinear","honeycomb"]),
   // Positive-gap normal bottom contact witnessed; zero-gap/top contact not yet verified.
