@@ -64,6 +64,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       throw new Error("tree_support_branch_angle is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_diameter_angle"))
       throw new Error("tree_support_branch_diameter_angle is an explicit localhost override only");
+    if (Object.hasOwn(source,"tree_support_branch_distance"))
+      throw new Error("tree_support_branch_distance is an explicit localhost override only");
     if (Object.hasOwn(source,"support_style"))
       throw new Error("support_style is an explicit localhost override only");
     fromCollection = parseTestProcessOverrides(source);
@@ -94,6 +96,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter_angle") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40"))
     throw new Error("Explicit tree_support_branch_diameter_angle requires enable_support=1, support_type=tree(auto), support_style=tree_strong, tree_support_branch_diameter=5 and tree_support_branch_angle=40");
+  // Contact distance is witnessed with all three fixed branch geometry controls explicit.
+  if (manual && Object.hasOwn(manual,"tree_support_branch_distance") &&
+      (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong" || manual.tree_support_branch_diameter!=="5" || manual.tree_support_branch_angle!=="40" || manual.tree_support_branch_diameter_angle!=="5"))
+    throw new Error("Explicit tree_support_branch_distance requires enable_support=1, support_type=tree(auto), support_style=tree_strong, tree_support_branch_diameter=5, tree_support_branch_angle=40 and tree_support_branch_diameter_angle=5");
   // Strategy selection is explicit and only admitted with support enabled.
   // No automatic selection from a vendor profile or a manual/enforcer mode.
   if (effective && Object.hasOwn(effective,"support_type")) {
