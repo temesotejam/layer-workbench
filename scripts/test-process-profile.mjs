@@ -265,6 +265,8 @@ const ENUMS = Object.freeze({
   enable_support: new Set(["0","1"]),
   // Explicit localhost strategy override; never infer it from vendor profiles.
   support_type: new Set(["normal(auto)","tree(auto)"]),
+  // Explicit tree(auto) only; cross-field and source checks in slice-stl.
+  support_style: new Set(["tree_strong"]),
   // Witnessed normal-support tokens only; tree and other patterns are excluded.
   support_base_pattern: new Set(["default","rectilinear","honeycomb"]),
   // Positive-gap normal bottom contact witnessed; zero-gap/top contact not yet verified.

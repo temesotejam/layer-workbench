@@ -2913,9 +2913,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -3891,6 +3891,19 @@ try {
   console.log('WASM_RAW_TREE_STRONG_STYLE '+JSON.stringify(rawTreeStyleReport));
   await writeFile(parityDir+'/raw-tree-strong-style.json',JSON.stringify(rawTreeStyleReport,null,2)+'\n');
   assert.ok(rawTreeStyleReport.observed,'Raw tree_strong must change actual mid-web support paths versus default tree style, with outer walls preserved');
+
+  // Style comes through the restricted adapter, never fixtureOnly injection.
+  // Reuse the already validated restricted default tree reference.
+  const restrictedStrongCode=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong');
+  const restrictedStrong=measureGapFlow(parseGcodeToolpaths(restrictedStrongCode),['outer wall','support']);
+  const restrictedStrongComparison=compareRestrictedSphereFlow(strongTreeMeasurement,restrictedStrong);
+  const restrictedStrongReport={fixture:rawTreeStyleReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    mid_web_envelope:midSupportEnvelope(restrictedStrong),...restrictedStrongComparison,
+    observed:restrictedStrongComparison.matches&&rawTreeTypeEffect(restrictedTreeMeasurements[1],restrictedStrong),
+    tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_TREE_STRONG_STYLE '+JSON.stringify(restrictedStrongReport));
+  await writeFile(parityDir+'/restricted-tree-strong-style.json',JSON.stringify(restrictedStrongReport,null,2)+'\n');
+  assert.ok(restrictedStrongReport.observed,'Restricted tree_strong must match raw role geometry and E/XY and change mid-web support paths versus restricted default');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

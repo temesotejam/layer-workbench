@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"support_style"))
+      throw new Error("support_style is an explicit localhost override only");
     fromCollection = parseTestProcessOverrides(source);
   }
   const manual = processOverrides === null ? null
@@ -70,6 +72,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   // rather than silently relying on an unwitnessed native default or mm unit.
   if(effective?.support_threshold_angle==="0" && !Object.hasOwn(effective,"support_threshold_overlap"))
     throw new Error("Invalid zero support threshold angle: explicit support_threshold_overlap percent required");
+  // The witnessed style is admitted only as an explicit three-field opt-in.
+  if (manual && Object.hasOwn(manual,"support_style") &&
+      (manual.enable_support!=="1" || manual.support_type!=="tree(auto)"))
+    throw new Error("Explicit support_style requires explicit enable_support=1 and support_type=tree(auto)");
   // Strategy selection is explicit and only admitted with support enabled.
   // No automatic selection from a vendor profile or a manual/enforcer mode.
   if (effective && Object.hasOwn(effective,"support_type")) {
@@ -288,14 +294,15 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const threshold = effectiveProcess?.support_threshold_angle;
   const explicitStrategy = effectiveProcess && Object.hasOwn(effectiveProcess,"support_type");
   const supportType = explicitStrategy ? effectiveProcess.support_type : "normal(auto)";
+  const supportStyle = effectiveProcess?.support_style ?? "default";
   const initConfig = hasSupportToggle
     ? {...base,enable_support:effectiveProcess.enable_support,
         support_type:supportType,support_threshold_angle:threshold===undefined?70:Number(threshold),
-        ...(explicitStrategy?{support_style:"default"}:{})} : base;
+        ...(explicitStrategy?{support_style:supportStyle}:{})} : base;
   const appliedProcess = effectiveProcess===null ? null : {...effectiveProcess};
   if (hasSupportToggle) {
     appliedProcess.support_type=supportType;
-    if (explicitStrategy) appliedProcess.support_style="default";
+    if (explicitStrategy) appliedProcess.support_style=supportStyle;
     if (threshold===undefined) appliedProcess.support_threshold_angle=70;
   }
   const session = await engine.createSession();
