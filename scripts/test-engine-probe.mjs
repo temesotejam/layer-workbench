@@ -2915,9 +2915,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -4032,6 +4032,24 @@ try {
   console.log('WASM_RAW_TREE_BRANCH_ANGLE '+JSON.stringify(rawTreeAngleReport));
   await writeFile(parityDir+'/raw-tree-branch-angle.json',JSON.stringify(rawTreeAngleReport,null,2)+'\n');
   assert.ok(rawTreeAngleReport.observed,'Raw non-Organic branch angle must change actual mid-web support paths with outer walls preserved');
+
+  // Independent raw oracles above; the angle and fixed diameter must come from validated native-json.
+  const restrictedTreeAngleMeasurements=[];
+  for(const angle of rawTreeAngles){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,angle);
+    restrictedTreeAngleMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedAngleCases=rawTreeAngles.map((angle,i)=>({
+    requested_angle_deg:angle,mid_web_envelope:midSupportEnvelope(restrictedTreeAngleMeasurements[i]),
+    ...compareRestrictedSphereFlow(rawTreeAngleMeasurements[i],restrictedTreeAngleMeasurements[i])
+  }));
+  const restrictedAngleReport={fixture:rawTreeAngleReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    fixed_branch_diameter_mm:5,varied_key:'tree_support_branch_angle',cases:restrictedAngleCases,
+    observed:rawTreeTypeEffect(...restrictedTreeAngleMeasurements)&&restrictedAngleCases.every(c=>c.matches),
+    branch_angle_measured:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_TREE_BRANCH_ANGLE '+JSON.stringify(restrictedAngleReport));
+  await writeFile(parityDir+'/restricted-tree-branch-angle.json',JSON.stringify(restrictedAngleReport,null,2)+'\n');
+  assert.ok(restrictedAngleReport.observed,'Restricted branch angle must match independent raw role geometry and E/XY at both endpoints and change mid-web paths');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
