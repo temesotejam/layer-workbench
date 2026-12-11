@@ -2066,3 +2066,36 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   }
   console.log("PASS: restricted Organic preferred angle native-json only; missing, mixed and inherited controls rejected");
 }
+
+// Organic tip diameter requires explicit preferred 25 and all transitive controls.
+{
+  const key="tree_support_tip_diameter";
+  const organic={enable_support:"1",support_type:"tree(auto)",support_style:"organic",tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1",tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",support_interface_top_layers:"0",support_interface_bottom_layers:"0",support_base_pattern:"rectilinear",support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
+  for(const [value,expected] of [[0.6,"0.6"],["0.800","0.8"],[1.2,"1.2"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{...organic,[key]:value});
+    assert.equal(Object.hasOwn(calls.find(c=>c.name==="init").value,key),false);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value[key],expected);
+    assert.equal(applied.value.tree_support_angle_slow,"25");
+  }
+  for(const field of Object.keys(organic)){
+    const overrides={...organic,[key]:0.8};delete overrides[field];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|tree_support_branch_(diameter|distance|angle)_organic|tree_support_angle_slow|tree_support_tip_diameter/);
+    assert.equal(calls.length,0);
+  }
+  for(const changes of [{enable_support:"0"},{support_type:"normal(auto)"},{support_style:"tree_strong"},{tree_support_branch_diameter_organic:"5"},{tree_support_branch_distance_organic:"5"},{tree_support_branch_angle_organic:"30"},{tree_support_angle_slow:"10"},{tree_support_angle_slow:"35"},{support_interface_top_layers:"1"},{support_interface_bottom_layers:"1"},{support_base_pattern:"honeycomb"},{support_base_pattern_spacing:"3"},{support_line_width:"0.45"},{tree_support_branch_angle:"40"},{[key]:0.7},{[key]:["0.8"]}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...organic,[key]:0.8,...changes}),/support_style|tree_support_branch_(diameter|distance|angle)|tree_support_angle_slow|tree_support_tip_diameter|Unsupported|Invalid/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [null,{...organic,[key]:1.2}]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"0.8"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/tree_support_tip_diameter.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: restricted Organic tip diameter native-json only; missing, mixed and inherited controls rejected");
+}

@@ -869,3 +869,10 @@ for(const [value,expected] of [[10,"10"],["25.000","25"],[35,"35"]])
 for(const value of [0,9,10.001,20,30,39,40,85,"25%","0x19","2.5e1",["25"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_angle_slow:value}),/Invalid/);
 console.log("PASS: explicit Organic preferred angle witnessed values only");
+
+// Organic tip diameter: discrete decimal values, not the upstream range.
+for(const [value,expected] of [[0.6,"0.6"],["0.800","0.8"],[1.2,"1.2"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_tip_diameter:value}),{tree_support_tip_diameter:expected});
+for(const value of [0,0.1,0.599,0.7,0.9,1,1.201,2,100,".8","8e-1","0.8%",["0.8"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_tip_diameter:value}),/Invalid/);
+console.log("PASS: explicit Organic tip diameter witnessed values only");
