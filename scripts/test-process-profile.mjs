@@ -164,6 +164,8 @@ const LIMITS = {
   tree_support_branch_diameter_organic: [2,5],
   // Organic node distance: only the independently witnessed endpoints.
   tree_support_branch_distance_organic: [1,5],
+  // Organic maximum angle: three independently witnessed values, not an interval.
+  tree_support_branch_angle_organic: [30,55],
   // Local strong-tree angle interval witnessed at its endpoints.
   tree_support_branch_angle: [10,55],
   // Non-Organic strong-tree taper, witnessed with diameter 5 and movement angle 40.
@@ -353,6 +355,12 @@ export function parseTestProcessOverrides(input) {
     if (key === "tree_support_branch_distance_organic") {
       const token=String(raw).trim();
       if (!/^[15](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_branch_distance_organic (expected witnessed scalar 1 or 5 mm)");
+      clean[key]=String(Number(token));
+      continue;
+    }
+    if (key === "tree_support_branch_angle_organic") {
+      const token=String(raw).trim();
+      if (!/^(?:30|40|55)(?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_branch_angle_organic (expected witnessed scalar 30, 40 or 55 degrees)");
       clean[key]=String(Number(token));
       continue;
     }

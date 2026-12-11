@@ -817,7 +817,7 @@ for(const [value,expected] of [[10,"10"],["55.000","55"],["32.125","32.125"]])
   assert.deepEqual(parseTestProcessOverrides({tree_support_branch_angle:value}),{tree_support_branch_angle:expected});
 for(const value of [0,9.999,55.001,60,"40%","0x28","32.1251","4e1",["40"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle:value}),/Invalid|outside/);
-assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle_organic:"40"}),/Unsupported/);
+assert.deepEqual(parseTestProcessOverrides({tree_support_branch_angle_organic:"40"}),{tree_support_branch_angle_organic:"40"}); // distinct Organic key
 console.log("PASS: bounded non-Organic branch angle scalar only");
 
 // Bounded non-Organic diameter angle; explicit zero is a valid value.
@@ -855,3 +855,10 @@ for(const [value,expected] of [[1,"1"],["1.000","1"],[5,"5"],["5.0","5"]])
 for(const value of [0,1.001,2,4,5.001,10,"5%","0x5","5e0",["5"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance_organic:value}),/Invalid/);
 console.log("PASS: explicit Organic branch distance endpoints only");
+
+// Organic maximum angle: discrete witnessed values, not the upstream range.
+for(const [value,expected] of [[30,"30"],["40.000","40"],[55,"55"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_angle_organic:value}),{tree_support_branch_angle_organic:expected});
+for(const value of [0,29,30.001,35,45,54,55.001,60,"40%","0x28","4e1",["40"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle_organic:value}),/Invalid/);
+console.log("PASS: explicit Organic maximum angle witnessed values only");

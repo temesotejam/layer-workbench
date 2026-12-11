@@ -2921,9 +2921,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),...(organicAngle===undefined?{}:{tree_support_branch_angle_organic:String(organicAngle)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -4464,6 +4464,27 @@ try {
   console.log('WASM_RAW_ORGANIC_BRANCH_ANGLE '+JSON.stringify(organicAngleReport));
   await writeFile(parityDir+'/raw-organic-branch-angle.json',JSON.stringify(organicAngleReport,null,2)+'\n');
   assert.ok(organicAngleReport.observed,'Organic maximum branch angle must preserve the default alias and outer walls, and at least one alternative must change positive multi-level mid-web paths');
+
+  // Independently sliced restricted maximum-angle cases: all three values
+  // were observed in the raw C-solid, with both alternatives changing paths.
+  const restrictedOrganicAngle=[];
+  for(const angle of organicAngleValues){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,1,angle);
+    restrictedOrganicAngle.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedOrganicAngleCases=organicAngleValues.map((angle,i)=>({
+    requested_organic_branch_angle_deg:angle,mid_web_envelope:midSupportEnvelope(restrictedOrganicAngle[i]),
+    ...compareRestrictedSphereFlow(organicAngleMeasurements[i],restrictedOrganicAngle[i])
+  }));
+  const restrictedOrganicAngleReport={fixture:organicRawReport.fixture,fixed_organic_branch_diameter_mm:2,fixed_organic_branch_distance_mm:1,
+    cases:restrictedOrganicAngleCases,
+    observed:restrictedOrganicAngleCases.every((c,i)=>c.matches&&!!c.mid_web_envelope&&JSON.stringify(c.mid_web_envelope)===JSON.stringify(midSupportEnvelope(organicAngleMeasurements[i])))&&
+      restrictedOrganicAngle.slice(1).every(m=>rawTreeTypeEffect(restrictedOrganicAngle[0],m)),
+    actual_branch_angle_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_ORGANIC_BRANCH_ANGLE '+JSON.stringify(restrictedOrganicAngleReport));
+  await writeFile(parityDir+'/restricted-organic-branch-angle.json',JSON.stringify(restrictedOrganicAngleReport,null,2)+'\n');
+  assert.ok(restrictedOrganicAngleReport.observed,'Restricted Organic maximum angle must match independent raw role geometry/E per XY and preserve both witnessed angle effects');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
