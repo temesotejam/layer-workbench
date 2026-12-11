@@ -359,6 +359,19 @@ export function witnessedOrganicFractionalTuple(input) {
     normalized[key]===values[i]))?normalized:null;
 }
 
+// Conservative interior box spanned by the two prior independent witnesses.
+// Full six-field inputs only. This is a localhost diagnostic admission policy,
+// not a claim that the Cartesian product or desktop output has been verified.
+const ORGANIC_INTERIOR_BOUNDS = [[2.5,3.5],[1.5,3.5],[42.5,47.5],[27.5,32.5],[0.9,1.1],[22.5,32.5]];
+export function boundedOrganicFractionalTuple(input) {
+  const normalized=normalizeNonClampingOrganicGeometry(input);
+  if (!normalized) return null;
+  return ORGANIC_GEOMETRY_SPEC.every(([key],i)=>{
+    const value=parseFloat(normalized[key]),[min,max]=ORGANIC_INTERIOR_BOUNDS[i];
+    return value>=min && value<=max;
+  })?normalized:null;
+}
+
 export function parseTestProcessOverrides(input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Expected a flat process override JSON object.");
@@ -367,7 +380,7 @@ export function parseTestProcessOverrides(input) {
   if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1 + SMALL_PERIMETER_KEYS.size)
     throw new Error("Too many override settings.");
   const clean = {};
-  const fractional=witnessedOrganicFractionalTuple(input);
+  const fractional=boundedOrganicFractionalTuple(input);
   for(const [key,inputValue] of entries) {
     if (isTestAccelerationKey(key)) {
       clean[key] = parseAcceleration(key,inputValue);

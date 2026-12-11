@@ -1,4 +1,4 @@
-import {parseTestProcessOverrides,witnessedOrganicFractionalTuple} from "./test-process-profile.mjs";
+import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
 import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
@@ -116,8 +116,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
        manual.tree_support_branch_angle_organic==="40" && manual.tree_support_angle_slow==="25") ||
       (manual.tree_support_branch_diameter_organic==="2" && manual.tree_support_branch_distance_organic==="1" &&
        manual.tree_support_branch_angle_organic==="55" && manual.tree_support_angle_slow==="35"));
-  // Exact jointly witnessed fractional tuple; all six controls must be manual.
-  const witnessedFractional=!!witnessedOrganicFractionalTuple(manual);
+  // Bounded diagnostic interior tuple; all six controls must be manual.
+  const witnessedFractional=!!boundedOrganicFractionalTuple(manual);
   // Otherwise preserve the independent one-factor guards.
   if (manual && Object.hasOwn(manual,"tree_support_branch_distance_organic") &&
       manual.tree_support_branch_diameter_organic!=="2" && !witnessedOrganicPair && !witnessedFractional)

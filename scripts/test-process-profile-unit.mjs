@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseTestProcessOverrides,normalizeNonClampingOrganicGeometry,witnessedOrganicFractionalTuple} from './test-process-profile.mjs';
+import {parseTestProcessOverrides,normalizeNonClampingOrganicGeometry,witnessedOrganicFractionalTuple,boundedOrganicFractionalTuple} from './test-process-profile.mjs';
 assert.deepEqual(parseTestProcessOverrides({layer_height:0.3, wall_loops:"3"}),{layer_height:"0.3",wall_loops:"3"});
 assert.throws(()=>parseTestProcessOverrides({nozzle_temperature:350}),/Unsupported/);
 // Parsed JSON can carry prototype property names as *own* keys. Before the
@@ -884,7 +884,7 @@ for(const value of [5,30,35,"5","30","35","4%","10%","30.1%","36%","0%","5e0%","
   assert.throws(()=>parseTestProcessOverrides({tree_support_top_rate:value}),/Invalid/);
 console.log("PASS: explicit Organic branch density witnessed percentages only");
 
-// Fractional values are accepted only as complete witnessed tuples, never alone.
+// Fractional values are accepted only as complete bounded tuples, never alone.
 {
   const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
     "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
@@ -896,12 +896,12 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
     for (const [j,key] of keys.entries()){
       const missing={...raw};delete missing[key];
       assert.throws(()=>parseTestProcessOverrides(missing),/Invalid/);
-      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:tuples[1-i][j]}),/Invalid/);
+      assert.deepEqual(parseTestProcessOverrides({...raw,[key]:tuples[1-i][j]}),{...expected,[key]:tuples[1-i][j]});
       assert.throws(()=>parseTestProcessOverrides({...raw,[key]:[tuple[j]]}),/Invalid/);
-      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:j===5?tuple[j].slice(0,-1):tuple[j]+"1"}),/Invalid/);
+      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:j===5?tuple[j].slice(0,-1):"0.0001"}),/Invalid/);
     }
   }
-  console.log("PASS: exact joint fractional Organic tuples normalize; partial, mixed and malformed inputs rejected");
+  console.log("PASS: bounded joint fractional Organic tuples normalize; cross-corners accepted, partial and malformed inputs rejected");
 }
 
 // Upstream range validation is deliberately separate from witnessed admission.
@@ -937,4 +937,22 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   }
   assert.equal(normalizeNonClampingOrganicGeometry({...base,[keys[0]]:"3.2501"}),null);
   console.log("PASS: bounded non-clamping Organic geometry validation is separate from exact witnessed admission");
+}
+
+// Interior and just-outside edges of the deliberately narrow diagnostic box.
+{
+  const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic","tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
+  const make=values=>Object.fromEntries(keys.map((key,i)=>[key,values[i]]));
+  const interior=make(["3.125","2.625","44.375","29.125","1.025","27.375%"]);
+  assert.deepEqual(boundedOrganicFractionalTuple(interior),interior);
+  assert.deepEqual(parseTestProcessOverrides(interior),interior);
+  assert.equal(witnessedOrganicFractionalTuple(interior),null);
+  const outside=[["2.499","3.501"],["1.499","3.501"],["42.499","47.501"],["27.499","32.501"],["0.899","1.101"],["22.499%","32.501%"]];
+  for(const [i,key] of keys.entries()) for(const value of outside[i]) {
+    const candidate={...interior,[key]:value};
+    assert.ok(normalizeNonClampingOrganicGeometry(candidate));
+    assert.equal(boundedOrganicFractionalTuple(candidate),null);
+    assert.throws(()=>parseTestProcessOverrides(candidate),/Invalid/);
+  }
+  console.log("PASS: bounded Organic interior normalization and twelve just-outside edges");
 }
