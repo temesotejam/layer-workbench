@@ -912,7 +912,11 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   const base=make(["3.2500",2.75,"43.125","25.250","1.050","17.1250%"]);
   assert.deepEqual(normalizeNonClampingOrganicGeometry(base),make(["3.25","2.75","43.125","25.25","1.05","17.125%"]));
   assert.equal(witnessedOrganicFractionalTuple(base),null);
-  assert.throws(()=>parseTestProcessOverrides(base),/Invalid/);
+  assert.deepEqual(parseTestProcessOverrides(base),normalizeNonClampingOrganicGeometry(base));
+  const outsideBox={...base,[keys[1]]:"3.75"};
+  assert.ok(normalizeNonClampingOrganicGeometry(outsideBox));
+  assert.equal(boundedOrganicFractionalTuple(outsideBox),null);
+  assert.throws(()=>parseTestProcessOverrides(outsideBox),/Invalid/);
   // Bounds and non-clamping relationship edges. A 0.006-degree gap is
   // larger than 1e-4 radians; 0.005 is not. No desktop clamp emulation.
   for(const values of [
@@ -952,17 +956,20 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   for(const values of [["2","1","40","25","0.8","30%"],
     ["2.25","1.25","41.25","26.25","0.85","27.375%"],
     ["2","3.5","40","32.5","1.1","22.5%"],
-    ["3.5","1","47.5","25","0.8","32.5%"]]) {
+    ["3.5","1","47.5","25","0.8","32.5%"],
+    ["2.25","1.25","41.25","26.25","0.85","5%"],
+    ["3.125","2.625","44.375","29.125","1.025","17.125%"],
+    ["3.5","1","47.5","25","0.8","35%"]]) {
     const candidate=make(values);
     assert.deepEqual(boundedOrganicFractionalTuple(candidate),candidate);
     assert.deepEqual(parseTestProcessOverrides(candidate),candidate);
   }
-  const outside=[["1.999","3.501"],["0.999","3.501"],["39.999","47.501"],["24.999","32.501"],["0.799","1.101"],["22.499%","32.501%"]];
+  const outside=[["1.999","3.501"],["0.999","3.501"],["39.999","47.501"],["24.999","32.501"],["0.799","1.101"],["4.999%","35.001%"]];
   for(const [i,key] of keys.entries()) for(const value of outside[i]) {
     const candidate={...interior,[key]:value};
-    // 0.999 mm is also below the upstream minimum; the other eleven
-    // edges are valid upstream but outside the local diagnostic policy.
-    if (i===1 && value==="0.999") assert.equal(normalizeNonClampingOrganicGeometry(candidate),null);
+    // Spacing below 1 mm and density outside 5–35% are invalid upstream;
+    // the remaining edges are valid upstream but outside the local policy.
+    if ((i===1 && value==="0.999") || i===5) assert.equal(normalizeNonClampingOrganicGeometry(candidate),null);
     else assert.ok(normalizeNonClampingOrganicGeometry(candidate));
     assert.equal(boundedOrganicFractionalTuple(candidate),null);
     assert.throws(()=>parseTestProcessOverrides(candidate),/Invalid/);
