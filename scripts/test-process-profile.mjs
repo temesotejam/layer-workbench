@@ -359,10 +359,11 @@ export function witnessedOrganicFractionalTuple(input) {
     normalized[key]===values[i]))?normalized:null;
 }
 
-// Conservative interior box spanned by the two prior independent witnesses.
-// Full six-field inputs only. This is a localhost diagnostic admission policy,
+// Conservative diagnostic box connecting the prior fractional witnesses to
+// the independently witnessed default geometry. Full six-field inputs only.
+// This is a localhost diagnostic admission policy,
 // not a claim that the Cartesian product or desktop output has been verified.
-const ORGANIC_INTERIOR_BOUNDS = [[2.5,3.5],[1.5,3.5],[42.5,47.5],[27.5,32.5],[0.9,1.1],[22.5,32.5]];
+const ORGANIC_INTERIOR_BOUNDS = [[2,3.5],[1,3.5],[40,47.5],[25,32.5],[0.8,1.1],[22.5,32.5]];
 export function boundedOrganicFractionalTuple(input) {
   const normalized=normalizeNonClampingOrganicGeometry(input);
   if (!normalized) return null;
