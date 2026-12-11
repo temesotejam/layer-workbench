@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"tree_support_branch_distance_organic"))
+      throw new Error("tree_support_branch_distance_organic is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_diameter_organic"))
       throw new Error("tree_support_branch_diameter_organic is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_diameter"))
@@ -98,6 +100,11 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
        manual.support_base_pattern!=="rectilinear" || manual.support_base_pattern_spacing!=="2.5" ||
        manual.support_line_width!=="0.42"))
     throw new Error("Explicit tree_support_branch_diameter_organic requires organic tree(auto), support enabled, zero interfaces, rectilinear, spacing 2.5 and line width 0.42");
+  // Organic distance uses the same explicit fixture guard as diameter, and
+  // additionally requires the independently witnessed 2 mm diameter.
+  if (manual && Object.hasOwn(manual,"tree_support_branch_distance_organic") &&
+      manual.tree_support_branch_diameter_organic!=="2")
+    throw new Error("Explicit tree_support_branch_distance_organic requires explicit tree_support_branch_diameter_organic=2 and its witnessed Organic context");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))

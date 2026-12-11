@@ -2920,9 +2920,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -4387,7 +4387,7 @@ try {
   assert.ok(restrictedOrganicReport.observed,'Restricted Organic style and diameter must match independent raw role geometry/E per XY and preserve the diameter effect');
 
   // Raw Organic-specific node spacing: keep all other settings identical to
-  // the explicit 2 mm diameter oracle. Do not admit this key in the adapter yet.
+  // the explicit 2 mm diameter oracle. Keep raw sessions independent of the adapter.
   const organicDistanceMeasurements=[];
   for(const distance of [1,5]){
     const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
@@ -4412,6 +4412,25 @@ try {
   await writeFile(parityDir+'/raw-organic-branch-distance.json',JSON.stringify(organicDistanceReport,null,2)+'\n');
   assert.ok(organicDistanceDefaultMatches,'Explicit Organic branch distance 1 mm must match the omitted default in the same fixture');
   assert.ok(organicDistanceEffect,'Organic-specific branch distance must change positive multi-level mid-web paths while retaining outer walls');
+
+  // Independent restricted sessions must match the raw distance oracles.
+  const restrictedOrganicDistance=[];
+  for(const distance of [1,5]){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,distance);
+    restrictedOrganicDistance.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedOrganicDistanceCases=[1,5].map((distance,i)=>({
+    requested_organic_branch_distance_mm:distance,
+    mid_web_envelope:midSupportEnvelope(restrictedOrganicDistance[i]),
+    ...compareRestrictedSphereFlow(organicDistanceMeasurements[i],restrictedOrganicDistance[i])
+  }));
+  const restrictedOrganicDistanceReport={fixture:organicRawReport.fixture,fixed_organic_branch_diameter_mm:2,cases:restrictedOrganicDistanceCases,
+    observed:restrictedOrganicDistanceCases.every((c,i)=>c.matches&&!!c.mid_web_envelope&&JSON.stringify(c.mid_web_envelope)===JSON.stringify(midSupportEnvelope(organicDistanceMeasurements[i])))&&rawTreeTypeEffect(restrictedOrganicDistance[0],restrictedOrganicDistance[1]),
+    actual_node_distance_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_ORGANIC_BRANCH_DISTANCE '+JSON.stringify(restrictedOrganicDistanceReport));
+  await writeFile(parityDir+'/restricted-organic-branch-distance.json',JSON.stringify(restrictedOrganicDistanceReport,null,2)+'\n');
+  assert.ok(restrictedOrganicDistanceReport.observed,'Restricted Organic branch distance must match independent raw role geometry/E per XY and preserve the distance effect');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.

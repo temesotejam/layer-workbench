@@ -848,3 +848,10 @@ for(const [value,expected] of [[2,"2"],["2.000","2"],[5,"5"],["5.0","5"]])
 for(const value of [1,2.001,3,4,5.001,10,"5%","0x5","5e0",["5"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:value}),/Invalid/);
 console.log("PASS: explicit Organic diameter endpoints only");
+
+// Organic node spacing is independent of the non-Organic key and diameter.
+for(const [value,expected] of [[1,"1"],["1.000","1"],[5,"5"],["5.0","5"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_distance_organic:value}),{tree_support_branch_distance_organic:expected});
+for(const value of [0,1.001,2,4,5.001,10,"5%","0x5","5e0",["5"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_distance_organic:value}),/Invalid/);
+console.log("PASS: explicit Organic branch distance endpoints only");
