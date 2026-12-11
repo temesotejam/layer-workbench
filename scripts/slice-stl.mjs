@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"tree_support_top_rate"))
+      throw new Error("tree_support_top_rate is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_tip_diameter"))
       throw new Error("tree_support_tip_diameter is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_angle_slow"))
@@ -125,6 +127,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_tip_diameter") &&
       manual.tree_support_angle_slow!=="25")
     throw new Error("Explicit tree_support_tip_diameter requires explicit Organic preferred angle 25 and its witnessed context");
+  // Branch density is witnessed with explicit tip 0.8 and its transitive guards.
+  if (manual && Object.hasOwn(manual,"tree_support_top_rate") &&
+      manual.tree_support_tip_diameter!=="0.8")
+    throw new Error("Explicit tree_support_top_rate requires explicit Organic tip diameter 0.8 and its witnessed context");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))

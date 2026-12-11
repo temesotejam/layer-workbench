@@ -170,6 +170,8 @@ const LIMITS = {
   tree_support_angle_slow: [10,35],
   // Organic tip diameter: only three independently witnessed values.
   tree_support_tip_diameter: [0.6,1.2],
+  // Explicit percent tokens, only independently witnessed values.
+  tree_support_top_rate: [5,35],
   // Local strong-tree angle interval witnessed at its endpoints.
   tree_support_branch_angle: [10,55],
   // Non-Organic strong-tree taper, witnessed with diameter 5 and movement angle 40.
@@ -366,6 +368,12 @@ export function parseTestProcessOverrides(input) {
       const token=String(raw).trim();
       if (!/^(?:30|40|55)(?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_branch_angle_organic (expected witnessed scalar 30, 40 or 55 degrees)");
       clean[key]=String(Number(token));
+      continue;
+    }
+    if (key === "tree_support_top_rate") {
+      const token=typeof raw==="string"?raw.trim():"";
+      if (!/^(?:5|30|35)(?:\.0+)?%$/.test(token)) throw new Error("Invalid tree_support_top_rate (expected explicit witnessed 5%, 30% or 35%)");
+      clean[key]=String(Number(token.slice(0,-1)))+"%";
       continue;
     }
     if (key === "tree_support_tip_diameter") {

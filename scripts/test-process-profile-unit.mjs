@@ -876,3 +876,10 @@ for(const [value,expected] of [[0.6,"0.6"],["0.800","0.8"],[1.2,"1.2"]])
 for(const value of [0,0.1,0.599,0.7,0.9,1,1.201,2,100,".8","8e-1","0.8%",["0.8"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_tip_diameter:value}),/Invalid/);
 console.log("PASS: explicit Organic tip diameter witnessed values only");
+
+// Organic branch density is an explicit percent, never an implicit scalar.
+for(const [value,expected] of [["5%","5%"],["30.000%","30%"],["35%","35%"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_top_rate:value}),{tree_support_top_rate:expected});
+for(const value of [5,30,35,"5","30","35","4%","10%","30.1%","36%","0%","5e0%","0x5%","5 %",["30%"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_top_rate:value}),/Invalid/);
+console.log("PASS: explicit Organic branch density witnessed percentages only");
