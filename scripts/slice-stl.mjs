@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"tree_support_branch_diameter_organic"))
+      throw new Error("tree_support_branch_diameter_organic is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_diameter"))
       throw new Error("tree_support_branch_diameter is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_angle"))
@@ -88,6 +90,14 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"support_style") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)"))
     throw new Error("Explicit support_style requires explicit enable_support=1 and support_type=tree(auto)");
+  // Organic diameter is an independent key. Require the witnessed no-interface
+  // and density settings explicitly, not inherited or guessed native defaults.
+  if (manual && Object.hasOwn(manual,"tree_support_branch_diameter_organic") &&
+      (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="organic" ||
+       manual.support_interface_top_layers!=="0" || manual.support_interface_bottom_layers!=="0" ||
+       manual.support_base_pattern!=="rectilinear" || manual.support_base_pattern_spacing!=="2.5" ||
+       manual.support_line_width!=="0.42"))
+    throw new Error("Explicit tree_support_branch_diameter_organic requires organic tree(auto), support enabled, zero interfaces, rectilinear, spacing 2.5 and line width 0.42");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))
