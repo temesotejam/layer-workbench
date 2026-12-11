@@ -4313,6 +4313,28 @@ try {
   assert.ok(gridMatches,'Raw strong-tree grid must match the rectilinear role paths and positive mid-web envelope in this fixture');
   assert.ok(honeycombDistinct,'Raw strong-tree honeycomb must produce distinct positive multi-level mid-web paths with unchanged model outer walls');
 
+  // Witness the newly admitted grid token and the already admitted honeycomb
+  // token in independent restricted strong-tree sessions against raw oracles.
+  const restrictedGridHoneycombMeasurements=[];
+  for(const pattern of ['rectilinear-grid','honeycomb']){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,pattern,'rectilinear',0.2,0.2,0.2,undefined,undefined,0,'tree(auto)','tree_strong',5,40,5,5,0);
+    restrictedGridHoneycombMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const gridHoneycombOracles=[treeGrid,treeHoneycomb];
+  const restrictedGridHoneycombCases=['rectilinear-grid','honeycomb'].map((pattern,i)=>({
+    requested_base_pattern:pattern,mid_web_envelope:midSupportEnvelope(restrictedGridHoneycombMeasurements[i]),
+    ...compareRestrictedSphereFlow(gridHoneycombOracles[i],restrictedGridHoneycombMeasurements[i])
+  }));
+  const restrictedGridAlias=compareRestrictedSphereFlow(restrictedTreeFillMeasurements[0],restrictedGridHoneycombMeasurements[0]).matches;
+  const restrictedHoneycombEffect=rawTreeTypeEffect(restrictedTreeFillMeasurements[0],restrictedGridHoneycombMeasurements[1]);
+  const restrictedGridHoneycombReport={fixture:rawTreeGridHoneycombReport.fixture,requested_type:'tree(auto)',requested_style:'tree_strong',
+    cases:restrictedGridHoneycombCases,grid_matches_rectilinear:restrictedGridAlias,honeycomb_distinct_from_rectilinear:restrictedHoneycombEffect,
+    observed:restrictedGridHoneycombCases.every((c,i)=>c.matches&&!!c.mid_web_envelope&&JSON.stringify(c.mid_web_envelope)===JSON.stringify(midSupportEnvelope(gridHoneycombOracles[i])))&&restrictedGridAlias&&restrictedHoneycombEffect,
+    internal_infill_geometry_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_STRONG_TREE_GRID_HONEYCOMB '+JSON.stringify(restrictedGridHoneycombReport));
+  await writeFile(parityDir+'/restricted-strong-tree-grid-honeycomb.json',JSON.stringify(restrictedGridHoneycombReport,null,2)+'\n');
+  assert.ok(restrictedGridHoneycombReport.observed,'Restricted grid and honeycomb must match independent raw role geometry/E per XY and preserve observed pattern effects');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
