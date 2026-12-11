@@ -2134,14 +2134,15 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
 }
 
 
-// The paired exception admits only the two fully explicit witnessed tuples.
+// Paired and fractional exceptions admit only fully explicit witnessed tuples.
 {
   const base={enable_support:"1",support_type:"tree(auto)",support_style:"organic",
     support_interface_top_layers:"0",support_interface_bottom_layers:"0",support_base_pattern:"rectilinear",
     support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
   const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
     "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
-  const tuples=[["5","5","40","25","0.8","30%"],["2","1","55","35","0.8","30%"]];
+  const tuples=[["5","5","40","25","0.8","30%"],["2","1","55","35","0.8","30%"],
+    ["2.5","1.5","42.5","27.5","0.9","22.5%"],["3.5","3.5","47.5","32.5","1.1","32.5%"]];
   for(const tuple of tuples){
     const settings={...base,...Object.fromEntries(keys.map((key,i)=>[key,tuple[i]]))};
     const {engine,calls}=mockedEngine();

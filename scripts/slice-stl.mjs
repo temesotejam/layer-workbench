@@ -1,4 +1,4 @@
-import {parseTestProcessOverrides} from "./test-process-profile.mjs";
+import {parseTestProcessOverrides,witnessedOrganicFractionalTuple} from "./test-process-profile.mjs";
 import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
@@ -116,23 +116,25 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
        manual.tree_support_branch_angle_organic==="40" && manual.tree_support_angle_slow==="25") ||
       (manual.tree_support_branch_diameter_organic==="2" && manual.tree_support_branch_distance_organic==="1" &&
        manual.tree_support_branch_angle_organic==="55" && manual.tree_support_angle_slow==="35"));
+  // Exact jointly witnessed fractional tuple; all six controls must be manual.
+  const witnessedFractional=!!witnessedOrganicFractionalTuple(manual);
   // Otherwise preserve the independent one-factor guards.
   if (manual && Object.hasOwn(manual,"tree_support_branch_distance_organic") &&
-      manual.tree_support_branch_diameter_organic!=="2" && !witnessedOrganicPair)
+      manual.tree_support_branch_diameter_organic!=="2" && !witnessedOrganicPair && !witnessedFractional)
     throw new Error("Explicit tree_support_branch_distance_organic requires explicit tree_support_branch_diameter_organic=2 or an exact witnessed Organic pair");
   // Maximum angle is witnessed with explicit diameter 2 and distance 1 only.
   // Their existing guards enforce the remaining Organic fixture context.
   if (manual && Object.hasOwn(manual,"tree_support_branch_angle_organic") &&
-      (manual.tree_support_branch_diameter_organic!=="2" || manual.tree_support_branch_distance_organic!=="1") && !witnessedOrganicPair)
+      (manual.tree_support_branch_diameter_organic!=="2" || manual.tree_support_branch_distance_organic!=="1") && !witnessedOrganicPair && !witnessedFractional)
     throw new Error("Explicit tree_support_branch_angle_organic requires explicit Organic diameter 2 and distance 1 or an exact witnessed Organic pair");
   // Preferred angle is witnessed below explicit maximum 40 only; the existing
   // maximum-angle guard transitively requires diameter 2 and distance 1.
   if (manual && Object.hasOwn(manual,"tree_support_angle_slow") &&
-      manual.tree_support_branch_angle_organic!=="40" && !witnessedOrganicPair)
+      manual.tree_support_branch_angle_organic!=="40" && !witnessedOrganicPair && !witnessedFractional)
     throw new Error("Explicit tree_support_angle_slow requires explicit Organic maximum angle 40 or an exact witnessed Organic pair");
   // Tip diameter is witnessed with preferred 25 and all transitive Organic guards.
   if (manual && Object.hasOwn(manual,"tree_support_tip_diameter") &&
-      manual.tree_support_angle_slow!=="25" && !witnessedOrganicPair)
+      manual.tree_support_angle_slow!=="25" && !witnessedOrganicPair && !witnessedFractional)
     throw new Error("Explicit tree_support_tip_diameter requires explicit Organic preferred angle 25 or an exact witnessed Organic pair");
   // Only two additional tip/density tuples have independent raw witnesses.
   // Keep all upstream one-factor/fixture guards intact.
@@ -142,7 +144,7 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     ((manual.tree_support_tip_diameter==="0.6" && manual.tree_support_top_rate==="5%") ||
      (manual.tree_support_tip_diameter==="1.2" && manual.tree_support_top_rate==="35%"));
   if (manual && Object.hasOwn(manual,"tree_support_top_rate") &&
-      manual.tree_support_tip_diameter!=="0.8" && !witnessedOrganicTipDensityPair)
+      manual.tree_support_tip_diameter!=="0.8" && !witnessedOrganicTipDensityPair && !witnessedFractional)
     throw new Error("Explicit tree_support_top_rate requires explicit Organic tip diameter 0.8 and its witnessed context or an exact witnessed tip/density pair");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&

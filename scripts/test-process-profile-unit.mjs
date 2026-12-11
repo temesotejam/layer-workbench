@@ -883,3 +883,23 @@ for(const [value,expected] of [["5%","5%"],["30.000%","30%"],["35%","35%"]])
 for(const value of [5,30,35,"5","30","35","4%","10%","30.1%","36%","0%","5e0%","0x5%","5 %",["30%"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_top_rate:value}),/Invalid/);
 console.log("PASS: explicit Organic branch density witnessed percentages only");
+
+// Fractional values are accepted only as complete witnessed tuples, never alone.
+{
+  const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
+    "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
+  const tuples=[["2.5","1.5","42.5","27.5","0.9","22.5%"],["3.5","3.5","47.5","32.5","1.1","32.5%"]];
+  for (const [i,tuple] of tuples.entries()){
+    const expected=Object.fromEntries(keys.map((key,j)=>[key,tuple[j]]));
+    const raw=Object.fromEntries(keys.map((key,j)=>[key,j===5?tuple[j].replace("%","00%"):j%2?tuple[j]+"00":Number(tuple[j])]));
+    assert.deepEqual(parseTestProcessOverrides(raw),expected);
+    for (const [j,key] of keys.entries()){
+      const missing={...raw};delete missing[key];
+      assert.throws(()=>parseTestProcessOverrides(missing),/Invalid/);
+      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:tuples[1-i][j]}),/Invalid/);
+      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:[tuple[j]]}),/Invalid/);
+      assert.throws(()=>parseTestProcessOverrides({...raw,[key]:j===5?tuple[j].slice(0,-1):tuple[j]+"1"}),/Invalid/);
+    }
+  }
+  console.log("PASS: exact joint fractional Organic tuples normalize; partial, mixed and malformed inputs rejected");
+}
