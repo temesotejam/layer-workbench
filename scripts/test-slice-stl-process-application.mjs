@@ -2132,3 +2132,46 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   }
   console.log("PASS: restricted Organic branch density native-json only; missing, mixed and inherited controls rejected");
 }
+
+
+// The paired exception admits only the two fully explicit witnessed tuples.
+{
+  const base={enable_support:"1",support_type:"tree(auto)",support_style:"organic",
+    support_interface_top_layers:"0",support_interface_bottom_layers:"0",support_base_pattern:"rectilinear",
+    support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
+  const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
+    "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
+  const tuples=[["5","5","40","25","0.8","30%"],["2","1","55","35","0.8","30%"]];
+  for(const tuple of tuples){
+    const settings={...base,...Object.fromEntries(keys.map((key,i)=>[key,tuple[i]]))};
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,settings);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    for(const key of keys){
+      assert.equal(applied.value[key],settings[key]);
+      assert.equal(Object.hasOwn(calls.find(c=>c.name==="init").value,key),false);
+    }
+    for(const key of Object.keys(settings)){
+      // A partial tuple cannot use the exact-pair exception.
+      const overrides={...settings};delete overrides[key];
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|tree_support_/);
+      assert.equal(calls.length,0);
+    }
+    for(const changes of [{tree_support_top_rate:"35%"},{tree_support_tip_diameter:"1.2"},
+      {tree_support_branch_angle_organic:"30"},{tree_support_angle_slow:"10"},
+      {tree_support_branch_diameter:"5"},{support_interface_top_layers:"1"}]){
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...settings,...changes}),/support_style|tree_support_/);
+      assert.equal(calls.length,0);
+    }
+    for(const key of keys){
+      const {engine,calls}=mockedEngine();
+      const preset={...selected,process:{settings:{...selected.process.settings,[key]:settings[key]}}};
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,settings,preset),/explicit/);
+      assert.equal(calls.length,0);
+    }
+  }
+  console.log("PASS: exact paired Organic tuples forwarded; omitted, altered and inherited controls rejected");
+}

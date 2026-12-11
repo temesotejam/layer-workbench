@@ -4674,12 +4674,13 @@ try {
     {id:'maximum-preferred-angle',diameter:2,distance:1,maximum:55,preferred:35,
       singleA:organicAngleMeasurements[2],singleB:organicPreferredMeasurements[2]}
   ];
-  const organicPairCases=[];
+  const organicPairCases=[],organicPairMeasurements=[];
   for(const {id,diameter,distance,maximum,preferred,singleA,singleB} of organicPairs){
     const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
       'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,diameter,distance,maximum,preferred,0.8,30);
     const m=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
     const upper=organicTipUpper(m);
+    organicPairMeasurements.push(m);
     const baseline=organicDensityBaseline;
     const outerWallMatches=!!baseline?.['outer wall']&&!!m?.['outer wall']&&
       compareRestrictedSphereFlow({'outer wall':baseline['outer wall']},{'outer wall':m['outer wall']}).matches;
@@ -4700,6 +4701,26 @@ try {
   console.log('WASM_RAW_ORGANIC_PAIRED_GEOMETRY '+JSON.stringify(organicPairReport));
   await writeFile(parityDir+'/raw-organic-paired-geometry.json',JSON.stringify(organicPairReport,null,2)+'\n');
   assert.ok(organicPairReport.observed,'Paired Organic controls must preserve model outer walls and generate changed positive multi-level support relative to the baseline');
+
+  // Independent restricted sessions must preserve each exact paired witness.
+  const restrictedOrganicPairCases=[];
+  for(const [i,{id,diameter,distance,maximum,preferred}] of organicPairs.entries()){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,diameter,distance,maximum,preferred,0.8,30);
+    const m=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+    const raw=organicPairMeasurements[i],upper=organicTipUpper(m),envelope=midSupportEnvelope(m);
+    restrictedOrganicPairCases.push({id,diameter_mm:diameter,distance_mm:distance,maximum_deg:maximum,preferred_deg:preferred,
+      mid_web_envelope:envelope,upper_strokes:upper.length,
+      upper_matches_raw:JSON.stringify(upper)===JSON.stringify(organicTipUpper(raw)),
+      mid_web_matches_raw:!!envelope&&JSON.stringify(envelope)===JSON.stringify(midSupportEnvelope(raw)),
+      ...compareRestrictedSphereFlow(raw,m)});
+  }
+  const restrictedOrganicPairReport={fixture:organicRawReport.fixture,cases:restrictedOrganicPairCases,
+    observed:restrictedOrganicPairCases.length===2&&restrictedOrganicPairCases.every(c=>c.matches&&c.upper_strokes>0&&c.upper_matches_raw&&c.mid_web_matches_raw),
+    branch_geometry_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_ORGANIC_PAIRED_GEOMETRY '+JSON.stringify(restrictedOrganicPairReport));
+  await writeFile(parityDir+'/restricted-organic-paired-geometry.json',JSON.stringify(restrictedOrganicPairReport,null,2)+'\n');
+  assert.ok(restrictedOrganicPairReport.observed,'Both exact Organic pairs must match independent raw role geometry/E per XY, exact upper strokes and mid-web envelope');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
