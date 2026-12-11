@@ -4665,6 +4665,42 @@ try {
   assert.ok(restrictedOrganicDensityReport.observed,'Restricted Organic branch density must match independent raw role geometry/E per XY, near-roof strokes and mid-web envelope, and preserve both alternate effects');
 
 
+  // Witness two paired controls before relaxing the one-factor adapter guards.
+  // Reuse the already independent one-factor oracles rather than re-slicing
+  // the full factorial grid. A paired effect need not be additive.
+  const organicPairs=[
+    {id:'diameter-distance',diameter:5,distance:5,maximum:40,preferred:25,
+      singleA:organicMeasurements[2],singleB:organicDistanceMeasurements[1]},
+    {id:'maximum-preferred-angle',diameter:2,distance:1,maximum:55,preferred:35,
+      singleA:organicAngleMeasurements[2],singleB:organicPreferredMeasurements[2]}
+  ];
+  const organicPairCases=[];
+  for(const {id,diameter,distance,maximum,preferred,singleA,singleB} of organicPairs){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,diameter,distance,maximum,preferred,0.8,30);
+    const m=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+    const upper=organicTipUpper(m);
+    const baseline=organicDensityBaseline;
+    const outerWallMatches=!!baseline?.['outer wall']&&!!m?.['outer wall']&&
+      compareRestrictedSphereFlow({'outer wall':baseline['outer wall']},{'outer wall':m['outer wall']}).matches;
+    const envelope=midSupportEnvelope(m);
+    const changes=(reference)=>!!reference&&!!m&&
+      (rawTreeTypeEffect(reference,m)||JSON.stringify(organicTipUpper(reference))!==JSON.stringify(upper));
+    organicPairCases.push({id,diameter_mm:diameter,distance_mm:distance,maximum_deg:maximum,preferred_deg:preferred,
+      tip_mm:0.8,density_percent:30,mid_web_envelope:envelope,upper_strokes:upper.length,
+      upper_levels:new Set(upper.map(g=>g.split('/')[0].split(',')[2])).size,
+      support_strokes:m?.support?.geometry?.length??null,support_xy_mm:m?.support?.xy_mm??null,
+      support_e_mm:m?.support?.e_mm??null,outer_wall_matches:outerWallMatches,
+      changes_vs_baseline:changes(baseline),changes_vs_first_only:changes(singleA),changes_vs_second_only:changes(singleB)});
+  }
+  const organicPairReport={fixture:organicRawReport.fixture,cases:organicPairCases,
+    observed:organicPairCases.every(c=>c.outer_wall_matches&&c.changes_vs_baseline&&
+      !!c.mid_web_envelope&&c.upper_strokes>0&&c.upper_levels>=2&&c.support_xy_mm>0&&c.support_e_mm>0),
+    restricted_admission:false,branch_geometry_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_PAIRED_GEOMETRY '+JSON.stringify(organicPairReport));
+  await writeFile(parityDir+'/raw-organic-paired-geometry.json',JSON.stringify(organicPairReport,null,2)+'\n');
+  assert.ok(organicPairReport.observed,'Paired Organic controls must preserve model outer walls and generate changed positive multi-level support relative to the baseline');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
