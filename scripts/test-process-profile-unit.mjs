@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseTestProcessOverrides} from './test-process-profile.mjs';
+import {parseTestProcessOverrides,normalizeNonClampingOrganicGeometry,witnessedOrganicFractionalTuple} from './test-process-profile.mjs';
 assert.deepEqual(parseTestProcessOverrides({layer_height:0.3, wall_loops:"3"}),{layer_height:"0.3",wall_loops:"3"});
 assert.throws(()=>parseTestProcessOverrides({nozzle_temperature:350}),/Unsupported/);
 // Parsed JSON can carry prototype property names as *own* keys. Before the
@@ -902,4 +902,39 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
     }
   }
   console.log("PASS: exact joint fractional Organic tuples normalize; partial, mixed and malformed inputs rejected");
+}
+
+// Upstream range validation is deliberately separate from witnessed admission.
+{
+  const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
+    "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
+  const make=values=>Object.fromEntries(keys.map((key,i)=>[key,values[i]]));
+  const base=make(["3.2500",2.75,"43.125","25.250","1.050","17.1250%"]);
+  assert.deepEqual(normalizeNonClampingOrganicGeometry(base),make(["3.25","2.75","43.125","25.25","1.05","17.125%"]));
+  assert.equal(witnessedOrganicFractionalTuple(base),null);
+  assert.throws(()=>parseTestProcessOverrides(base),/Invalid/);
+  // Bounds and non-clamping relationship edges. A 0.006-degree gap is
+  // larger than 1e-4 radians; 0.005 is not. No desktop clamp emulation.
+  for(const values of [
+    ["1","1","10.006","10","0.1","5%"],
+    ["10","10","60","59.994","10","35%"],
+    ["2","1","40","25","2","30%"]
+  ]) assert.ok(normalizeNonClampingOrganicGeometry(make(values)));
+  for(const [key,values] of [
+    [keys[0],["0.999","10.001"]],
+    [keys[1],["0.999","10.001"]],
+    [keys[2],["0","60.001","25.255","25.250"]],
+    [keys[3],["9.999","43.120","43.125","85.001"]],
+    [keys[4],["0.099","3.251","100.001"]],
+    [keys[5],["4.999%","35.001%","17.1251%",17.125,"17.125","17.125 %"]]
+  ]) for(const value of values) assert.equal(normalizeNonClampingOrganicGeometry({...base,[key]:value}),null,key+":"+value);
+  for(const key of keys){
+    const missing={...base};delete missing[key];
+    assert.equal(normalizeNonClampingOrganicGeometry(missing),null);
+    assert.equal(normalizeNonClampingOrganicGeometry(Object.assign(Object.create({[key]:base[key]}),missing)),null);
+    for(const value of [null,true,[],{},NaN,Infinity,"0x2","2e0","2;G28"])
+      assert.equal(normalizeNonClampingOrganicGeometry({...base,[key]:value}),null);
+  }
+  assert.equal(normalizeNonClampingOrganicGeometry({...base,[keys[0]]:"3.2501"}),null);
+  console.log("PASS: bounded non-clamping Organic geometry validation is separate from exact witnessed admission");
 }

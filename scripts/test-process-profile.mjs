@@ -311,30 +311,52 @@ const ENUMS = Object.freeze({
   only_one_wall_first_layer: new Set(["0","1"]),
 });
 
-// Joint fractional witnesses are exact six-control tuples, not six new
-// independently supported values. Keep partial or cross-mixed inputs rejected.
-const ORGANIC_FRACTIONAL_KEYS = [
-  "tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
-  "tree_support_branch_angle_organic","tree_support_angle_slow",
-  "tree_support_tip_diameter","tree_support_top_rate"
+// Pinned v2.5.0 PrintConfig.cpp defines the six scalar/percent ranges.
+// This is a non-clamping local validation policy, NOT an admission policy.
+// TreeSupportCommon.hpp caps preferred angle at maximum - EPSILON radians
+// (libslic3r.h: EPSILON=1e-4), and tip diameter at branch diameter.
+// Restrict the wire grammar to thousandths (plus trailing zeroes); 0.006
+// degrees is the smallest whole thousandth greater than EPSILON in degrees.
+const ORGANIC_GEOMETRY_SPEC = [
+  ["tree_support_branch_diameter_organic",1,10,false],
+  ["tree_support_branch_distance_organic",1,10,false],
+  ["tree_support_branch_angle_organic",0,60,false],
+  ["tree_support_angle_slow",10,85,false],
+  ["tree_support_tip_diameter",0.1,100,false],
+  ["tree_support_top_rate",5,35,true]
 ];
+export function normalizeNonClampingOrganicGeometry(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const normalized={}, milli=[];
+  for(const [key,min,max,percent] of ORGANIC_GEOMETRY_SPEC) {
+    if (!Object.hasOwn(input,key)) return null;
+    const raw=input[key];
+    if (typeof raw!=="string" && (percent || typeof raw!=="number")) return null;
+    const token=String(raw).trim();
+    if (percent && !token.endsWith("%")) return null;
+    const scalar=percent?token.slice(0,-1):token;
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,3}0*)?$/.test(scalar)) return null;
+    const n=Number(scalar);
+    if (!Number.isFinite(n) || n<min || n>max) return null;
+    milli.push(Math.round(n*1000));
+    normalized[key]=String(n)+(percent?"%":"");
+  }
+  const [diameter,,maximum,preferred,tip]=milli;
+  if (maximum-preferred<6 || tip>diameter) return null;
+  return normalized;
+}
+
+// Joint fractional witnesses are exact six-control tuples, not six new
+// independently supported values. Generic validation alone grants no admission.
 const ORGANIC_FRACTIONAL_TUPLES = [
   ["2.5","1.5","42.5","27.5","0.9","22.5%"],
   ["3.5","3.5","47.5","32.5","1.1","32.5%"]
 ];
 export function witnessedOrganicFractionalTuple(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const tuple=ORGANIC_FRACTIONAL_TUPLES.find(values=>ORGANIC_FRACTIONAL_KEYS.every((key,i)=>{
-    if (!Object.hasOwn(input,key)) return false;
-    const raw=input[key], expected=values[i], percent=expected.endsWith("%");
-    if (typeof raw!=="string" && (percent || typeof raw!=="number")) return false;
-    const token=String(raw).trim();
-    if (percent && !token.endsWith("%")) return false;
-    const scalar=percent?token.slice(0,-1):token;
-    const target=percent?expected.slice(0,-1):expected;
-    return scalar.startsWith(target) && /^0*$/.test(scalar.slice(target.length));
-  }));
-  return tuple?Object.fromEntries(ORGANIC_FRACTIONAL_KEYS.map((key,i)=>[key,tuple[i]])):null;
+  const normalized=normalizeNonClampingOrganicGeometry(input);
+  if (!normalized) return null;
+  return ORGANIC_FRACTIONAL_TUPLES.some(values=>ORGANIC_GEOMETRY_SPEC.every(([key],i)=>
+    normalized[key]===values[i]))?normalized:null;
 }
 
 export function parseTestProcessOverrides(input) {
