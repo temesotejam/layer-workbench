@@ -947,10 +947,23 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   assert.deepEqual(boundedOrganicFractionalTuple(interior),interior);
   assert.deepEqual(parseTestProcessOverrides(interior),interior);
   assert.equal(witnessedOrganicFractionalTuple(interior),null);
-  const outside=[["2.499","3.501"],["1.499","3.501"],["42.499","47.501"],["27.499","32.501"],["0.899","1.101"],["22.499%","32.501%"]];
+  // Include the full default tuple and new fractional/mixed inputs between
+  // the old lower corner and default geometry.
+  for(const values of [["2","1","40","25","0.8","30%"],
+    ["2.25","1.25","41.25","26.25","0.85","27.375%"],
+    ["2","3.5","40","32.5","1.1","22.5%"],
+    ["3.5","1","47.5","25","0.8","32.5%"]]) {
+    const candidate=make(values);
+    assert.deepEqual(boundedOrganicFractionalTuple(candidate),candidate);
+    assert.deepEqual(parseTestProcessOverrides(candidate),candidate);
+  }
+  const outside=[["1.999","3.501"],["0.999","3.501"],["39.999","47.501"],["24.999","32.501"],["0.799","1.101"],["22.499%","32.501%"]];
   for(const [i,key] of keys.entries()) for(const value of outside[i]) {
     const candidate={...interior,[key]:value};
-    assert.ok(normalizeNonClampingOrganicGeometry(candidate));
+    // 0.999 mm is also below the upstream minimum; the other eleven
+    // edges are valid upstream but outside the local diagnostic policy.
+    if (i===1 && value==="0.999") assert.equal(normalizeNonClampingOrganicGeometry(candidate),null);
+    else assert.ok(normalizeNonClampingOrganicGeometry(candidate));
     assert.equal(boundedOrganicFractionalTuple(candidate),null);
     assert.throws(()=>parseTestProcessOverrides(candidate),/Invalid/);
   }

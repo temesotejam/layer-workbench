@@ -4785,7 +4785,11 @@ try {
     {diameter:3.5,distance:3.5,maximum:47.5,preferred:32.5,tip:1.1,density:32.5},
     {diameter:3.125,distance:2.625,maximum:44.375,preferred:29.125,tip:1.025,density:27.375},
     {diameter:2.5,distance:3.5,maximum:47.5,preferred:27.5,tip:1.1,density:22.5},
-    {diameter:3.5,distance:1.5,maximum:42.5,preferred:32.5,tip:0.9,density:32.5}
+    {diameter:3.5,distance:1.5,maximum:42.5,preferred:32.5,tip:0.9,density:32.5},
+    // Bridge the old fractional box to the already witnessed default geometry.
+    {diameter:2.25,distance:1.25,maximum:41.25,preferred:26.25,tip:0.85,density:27.375},
+    {diameter:2,distance:3.5,maximum:40,preferred:32.5,tip:1.1,density:22.5},
+    {diameter:3.5,distance:1,maximum:47.5,preferred:25,tip:0.8,density:32.5}
   ];
   const organicFractionalCases=[],organicFractionalMeasurements=[];
   for(const tuple of organicFractionalTuples){
