@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
       ...(supportStyle===undefined?{}:{support_style:supportStyle}),
@@ -2883,6 +2883,7 @@ try {
       ...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),
       ...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),
       ...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),
+      ...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -4334,6 +4335,36 @@ try {
   console.log('WASM_RESTRICTED_STRONG_TREE_GRID_HONEYCOMB '+JSON.stringify(restrictedGridHoneycombReport));
   await writeFile(parityDir+'/restricted-strong-tree-grid-honeycomb.json',JSON.stringify(restrictedGridHoneycombReport,null,2)+'\n');
   assert.ok(restrictedGridHoneycombReport.observed,'Restricted grid and honeycomb must match independent raw role geometry/E per XY and preserve observed pattern effects');
+
+  // Organic is the upstream default tree style, but explicit admission and
+  // Organic-specific geometry controls are not yet witnessed by this adapter.
+  // Keep the same C-solid and support controls as the raw default-tree oracle.
+  const organicMeasurements=[];
+  for(const diameter of [undefined,2,5]){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,diameter);
+    organicMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const organicDefault=rawSupportTypeMeasurements[1];
+  const organicAlias=compareRestrictedSphereFlow(organicDefault,organicMeasurements[0]);
+  const organicDefaultEnvelope=midSupportEnvelope(organicDefault);
+  const organicExplicitEnvelope=midSupportEnvelope(organicMeasurements[0]);
+  const organicAliasMatches=organicAlias.matches&&!!organicDefaultEnvelope&&!!organicExplicitEnvelope&&
+    JSON.stringify(organicDefaultEnvelope)===JSON.stringify(organicExplicitEnvelope);
+  const organicDiameterEffect=rawTreeTypeEffect(organicMeasurements[1],organicMeasurements[2]);
+  const organicRawReport={fixture:rawSupportTypeReport.fixture,requested_type:'tree(auto)',requested_style:'organic',
+    default_style_alias_matches:organicAliasMatches,alias_comparison:organicAlias,
+    cases:[null,2,5].map((diameter,i)=>({requested_organic_branch_diameter_mm:diameter,
+      mid_web_envelope:midSupportEnvelope(organicMeasurements[i]),
+      support_strokes:organicMeasurements[i]?.support?.geometry?.length??null,
+      support_xy_mm:organicMeasurements[i]?.support?.xy_mm??null,
+      support_e_mm:organicMeasurements[i]?.support?.e_mm??null})),
+    diameter_changes_mid_web:organicDiameterEffect,observed:organicAliasMatches&&organicDiameterEffect,
+    restricted_admission:false,tree_topology_verified:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_STYLE_DIAMETER '+JSON.stringify(organicRawReport));
+  await writeFile(parityDir+'/raw-organic-style-diameter.json',JSON.stringify(organicRawReport,null,2)+'\n');
+  assert.ok(organicAliasMatches,'Explicit Organic must match default tree geometry and E/XY in the raw C-solid fixture');
+  assert.ok(organicDiameterEffect,'Organic-specific branch diameter must change positive multi-level mid-web paths with unchanged outer walls');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
