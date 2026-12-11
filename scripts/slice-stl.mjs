@@ -108,25 +108,32 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
        manual.support_base_pattern!=="rectilinear" || manual.support_base_pattern_spacing!=="2.5" ||
        manual.support_line_width!=="0.42"))
     throw new Error("Explicit tree_support_branch_diameter_organic requires organic tree(auto), support enabled, zero interfaces, rectilinear, spacing 2.5 and line width 0.42");
-  // Organic distance uses the same explicit fixture guard as diameter, and
-  // additionally requires the independently witnessed 2 mm diameter.
+  // Two exact six-control tuples have independent paired raw witnesses.
+  // Do not generalize this exception to omitted controls or a Cartesian product.
+  const witnessedOrganicPair = manual?.tree_support_tip_diameter==="0.8" &&
+    manual.tree_support_top_rate==="30%" && (
+      (manual.tree_support_branch_diameter_organic==="5" && manual.tree_support_branch_distance_organic==="5" &&
+       manual.tree_support_branch_angle_organic==="40" && manual.tree_support_angle_slow==="25") ||
+      (manual.tree_support_branch_diameter_organic==="2" && manual.tree_support_branch_distance_organic==="1" &&
+       manual.tree_support_branch_angle_organic==="55" && manual.tree_support_angle_slow==="35"));
+  // Otherwise preserve the independent one-factor guards.
   if (manual && Object.hasOwn(manual,"tree_support_branch_distance_organic") &&
-      manual.tree_support_branch_diameter_organic!=="2")
-    throw new Error("Explicit tree_support_branch_distance_organic requires explicit tree_support_branch_diameter_organic=2 and its witnessed Organic context");
+      manual.tree_support_branch_diameter_organic!=="2" && !witnessedOrganicPair)
+    throw new Error("Explicit tree_support_branch_distance_organic requires explicit tree_support_branch_diameter_organic=2 or an exact witnessed Organic pair");
   // Maximum angle is witnessed with explicit diameter 2 and distance 1 only.
   // Their existing guards enforce the remaining Organic fixture context.
   if (manual && Object.hasOwn(manual,"tree_support_branch_angle_organic") &&
-      (manual.tree_support_branch_diameter_organic!=="2" || manual.tree_support_branch_distance_organic!=="1"))
-    throw new Error("Explicit tree_support_branch_angle_organic requires explicit Organic diameter 2 and distance 1 and their witnessed context");
+      (manual.tree_support_branch_diameter_organic!=="2" || manual.tree_support_branch_distance_organic!=="1") && !witnessedOrganicPair)
+    throw new Error("Explicit tree_support_branch_angle_organic requires explicit Organic diameter 2 and distance 1 or an exact witnessed Organic pair");
   // Preferred angle is witnessed below explicit maximum 40 only; the existing
   // maximum-angle guard transitively requires diameter 2 and distance 1.
   if (manual && Object.hasOwn(manual,"tree_support_angle_slow") &&
-      manual.tree_support_branch_angle_organic!=="40")
-    throw new Error("Explicit tree_support_angle_slow requires explicit Organic maximum angle 40 and its witnessed context");
+      manual.tree_support_branch_angle_organic!=="40" && !witnessedOrganicPair)
+    throw new Error("Explicit tree_support_angle_slow requires explicit Organic maximum angle 40 or an exact witnessed Organic pair");
   // Tip diameter is witnessed with preferred 25 and all transitive Organic guards.
   if (manual && Object.hasOwn(manual,"tree_support_tip_diameter") &&
-      manual.tree_support_angle_slow!=="25")
-    throw new Error("Explicit tree_support_tip_diameter requires explicit Organic preferred angle 25 and its witnessed context");
+      manual.tree_support_angle_slow!=="25" && !witnessedOrganicPair)
+    throw new Error("Explicit tree_support_tip_diameter requires explicit Organic preferred angle 25 or an exact witnessed Organic pair");
   // Branch density is witnessed with explicit tip 0.8 and its transitive guards.
   if (manual && Object.hasOwn(manual,"tree_support_top_rate") &&
       manual.tree_support_tip_diameter!=="0.8")
