@@ -913,7 +913,7 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   assert.deepEqual(normalizeNonClampingOrganicGeometry(base),make(["3.25","2.75","43.125","25.25","1.05","17.125%"]));
   assert.equal(witnessedOrganicFractionalTuple(base),null);
   assert.deepEqual(parseTestProcessOverrides(base),normalizeNonClampingOrganicGeometry(base));
-  const outsideBox={...base,[keys[1]]:"3.75"};
+  const outsideBox={...base,[keys[1]]:"5.001"};
   assert.ok(normalizeNonClampingOrganicGeometry(outsideBox));
   assert.equal(boundedOrganicFractionalTuple(outsideBox),null);
   assert.throws(()=>parseTestProcessOverrides(outsideBox),/Invalid/);
@@ -959,12 +959,15 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
     ["3.5","1","47.5","25","0.8","32.5%"],
     ["2.25","1.25","41.25","26.25","0.85","5%"],
     ["3.125","2.625","44.375","29.125","1.025","17.125%"],
-    ["3.5","1","47.5","25","0.8","35%"]]) {
+    ["3.5","1","47.5","25","0.8","35%"],
+    ["2.25","3.501","41.25","26.25","0.85","5%"],
+    ["3.125","4.25","44.375","29.125","1.025","17.125%"],
+    ["3.25","5","47.5","25.25","0.95","35%"]]) {
     const candidate=make(values);
     assert.deepEqual(boundedOrganicFractionalTuple(candidate),candidate);
     assert.deepEqual(parseTestProcessOverrides(candidate),candidate);
   }
-  const outside=[["1.999","3.501"],["0.999","3.501"],["39.999","47.501"],["24.999","32.501"],["0.799","1.101"],["4.999%","35.001%"]];
+  const outside=[["1.999","3.501"],["0.999","5.001"],["39.999","47.501"],["24.999","32.501"],["0.799","1.101"],["4.999%","35.001%"]];
   for(const [i,key] of keys.entries()) for(const value of outside[i]) {
     const candidate={...interior,[key]:value};
     // Spacing below 1 mm and density outside 5–35% are invalid upstream;
