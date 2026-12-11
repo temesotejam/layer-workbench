@@ -4722,6 +4722,39 @@ try {
   await writeFile(parityDir+'/restricted-organic-paired-geometry.json',JSON.stringify(restrictedOrganicPairReport,null,2)+'\n');
   assert.ok(restrictedOrganicPairReport.observed,'Both exact Organic pairs must match independent raw role geometry/E per XY, exact upper strokes and mid-web envelope');
 
+  // Tip size and top density both influence the Organic roof sampling.
+  // Keep adapter admission unchanged until these raw combinations are witnessed.
+  const organicTipDensityPairs=[
+    {tip:0.6,density:5,index:1},
+    {tip:1.2,density:35,index:2}
+  ];
+  const organicTipDensityPairCases=[];
+  for(const {tip,density,index} of organicTipDensityPairs){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,1,40,25,tip,density);
+    const m=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+    const upper=organicTipUpper(m),envelope=midSupportEnvelope(m);
+    const baseline=organicDensityBaseline;
+    const changes=reference=>!!reference&&!!m&&
+      (rawTreeTypeEffect(reference,m)||JSON.stringify(organicTipUpper(reference))!==JSON.stringify(upper));
+    organicTipDensityPairCases.push({tip_mm:tip,density_percent:density,mid_web_envelope:envelope,
+      upper_strokes:upper.length,upper_levels:new Set(upper.map(g=>g.split('/')[0].split(',')[2])).size,
+      support_strokes:m?.support?.geometry?.length??null,support_xy_mm:m?.support?.xy_mm??null,
+      support_e_mm:m?.support?.e_mm??null,
+      outer_wall_matches:!!baseline?.['outer wall']&&!!m?.['outer wall']&&
+        compareRestrictedSphereFlow({'outer wall':baseline['outer wall']},{'outer wall':m['outer wall']}).matches,
+      changes_vs_baseline:changes(baseline),changes_vs_tip_only:changes(organicTipMeasurements[index]),
+      changes_vs_density_only:changes(organicDensityMeasurements[index])});
+  }
+  const organicTipDensityPairReport={fixture:organicRawReport.fixture,cases:organicTipDensityPairCases,
+    observed:organicTipDensityPairCases.length===2&&organicTipDensityPairCases.every(c=>
+      c.outer_wall_matches&&c.changes_vs_baseline&&!!c.mid_web_envelope&&c.mid_web_envelope.z_levels>=2&&
+      c.upper_strokes>0&&c.upper_levels>=2&&c.support_xy_mm>0&&c.support_e_mm>0),
+    restricted_admission:false,actual_tip_density_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_TIP_DENSITY_PAIRS '+JSON.stringify(organicTipDensityPairReport));
+  await writeFile(parityDir+'/raw-organic-tip-density-pairs.json',JSON.stringify(organicTipDensityPairReport,null,2)+'\n');
+  assert.ok(organicTipDensityPairReport.observed,'Organic tip/density pairs must preserve model outer walls and change positive multi-level support versus baseline');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
