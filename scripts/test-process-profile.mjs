@@ -160,6 +160,8 @@ const LIMITS = {
   support_expansion: [0,1],
   // Non-Organic strong-tree witness only; local interval, not native 1..10 mm.
   tree_support_branch_diameter: [2,8],
+  // Organic-specific endpoints only; do not infer the interval from two witnesses.
+  tree_support_branch_diameter_organic: [2,5],
   // Local strong-tree angle interval witnessed at its endpoints.
   tree_support_branch_angle: [10,55],
   // Non-Organic strong-tree taper, witnessed with diameter 5 and movement angle 40.
@@ -276,7 +278,7 @@ const ENUMS = Object.freeze({
   // Explicit localhost strategy override; never infer it from vendor profiles.
   support_type: new Set(["normal(auto)","tree(auto)"]),
   // Explicit tree(auto) only; cross-field and source checks in slice-stl.
-  support_style: new Set(["tree_strong","tree_slim","tree_hybrid"]),
+  support_style: new Set(["tree_strong","tree_slim","tree_hybrid","organic"]),
   // Hollow, Lightning and grid are explicit strong-tree only; cross-field/source guards in slice-stl.
   support_base_pattern: new Set(["default","rectilinear","honeycomb","hollow","lightning","rectilinear-grid"]),
   // Positive-gap normal bottom contact witnessed; zero-gap/top contact not yet verified.
@@ -340,6 +342,12 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (key === "tree_support_branch_diameter_organic") {
+      const token=String(raw).trim();
+      if (!/^[25](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_branch_diameter_organic (expected witnessed scalar 2 or 5 mm)");
+      clean[key]=String(Number(token));
+      continue;
+    }
     if (key === "tree_support_wall_count") {
       const token=String(raw).trim();
       if (!/^[012](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_wall_count (expected integer 0, 1 or 2; 0 is auto)");

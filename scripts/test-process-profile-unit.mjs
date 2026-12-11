@@ -798,9 +798,9 @@ for (const value of ["normal(auto)","tree(auto)"])
   assert.deepEqual(parseTestProcessOverrides({support_type:value}),{support_type:value});
 for (const value of ["normal(manual)","tree(manual)","Tree (auto)","tree","default",["tree(auto)"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_type:value}),/native enum/);
-for (const value of ["tree_strong","tree_slim","tree_hybrid"])
+for (const value of ["tree_strong","tree_slim","tree_hybrid","organic"])
   assert.deepEqual(parseTestProcessOverrides({support_style:value}),{support_style:value});
-for(const value of ["default","organic","grid","snug","TREE_STRONG","TREE_SLIM","TREE_HYBRID","tree_hybrid ",["tree_slim"],["tree_strong"],["tree_hybrid"],null,true,{}])
+for(const value of ["default","ORGANIC","grid","snug","TREE_STRONG","TREE_SLIM","TREE_HYBRID","tree_hybrid ",["tree_slim"],["tree_strong"],["tree_hybrid"],null,true,{}])
   assert.throws(()=>parseTestProcessOverrides({support_style:value}),/native enum/);
 console.log("PASS: exact automatic support strategy override tokens only");
 
@@ -809,7 +809,7 @@ for(const [value,expected] of [[2,"2"],["8.000","8"],["4.125","4.125"]])
   assert.deepEqual(parseTestProcessOverrides({tree_support_branch_diameter:value}),{tree_support_branch_diameter:expected});
 for(const value of [1,1.999,8.001,10,"5%","0x4","4.1251","4e0",["4"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter:value}),/Invalid|outside/);
-assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:"4"}),/Unsupported/);
+assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:"4"}),/Invalid/);
 console.log("PASS: bounded non-Organic branch diameter scalar only");
 
 // Bounded non-Organic angle in degrees; no percent, vectors or Organic alias.
@@ -841,3 +841,10 @@ for(const [value,expected] of [[0,"0"],["0.000","0"],[1,"1"],[2,"2"],["2.000","2
 for(const value of [3,-1,1.5,"1.5","2%","0x2","2e0","0e0","0.1","-0","auto",["0"],["2"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_wall_count:value}),/Invalid|outside/);
 console.log("PASS: explicit tree support wall count 0 (auto), 1 or 2 only");
+
+ // Organic diameter uses a separate scalar key, only the two measured values.
+for(const [value,expected] of [[2,"2"],["2.000","2"],[5,"5"],["5.0","5"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_branch_diameter_organic:value}),{tree_support_branch_diameter_organic:expected});
+for(const value of [1,2.001,3,4,5.001,10,"5%","0x5","5e0",["5"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_branch_diameter_organic:value}),/Invalid/);
+console.log("PASS: explicit Organic diameter endpoints only");
