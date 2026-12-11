@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle,organicPreferredAngle)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
       ...(supportStyle===undefined?{}:{support_style:supportStyle}),
@@ -2886,6 +2886,7 @@ try {
       ...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),
       ...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),
       ...(organicAngle===undefined?{}:{tree_support_branch_angle_organic:String(organicAngle)}),
+      ...(organicPreferredAngle===undefined?{}:{tree_support_angle_slow:String(organicPreferredAngle)}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -4485,6 +4486,37 @@ try {
   console.log('WASM_RESTRICTED_ORGANIC_BRANCH_ANGLE '+JSON.stringify(restrictedOrganicAngleReport));
   await writeFile(parityDir+'/restricted-organic-branch-angle.json',JSON.stringify(restrictedOrganicAngleReport,null,2)+'\n');
   assert.ok(restrictedOrganicAngleReport.observed,'Restricted Organic maximum angle must match independent raw role geometry/E per XY and preserve both witnessed angle effects');
+
+  // Raw Organic preferred angle: keep maximum 40 degrees, diameter 2 mm
+  // and distance 1 mm fixed. All tested preferred values avoid the max clamp.
+  const organicPreferredValues=[25,10,35],organicPreferredMeasurements=[];
+  for(const preferred of organicPreferredValues){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,1,40,preferred);
+    organicPreferredMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const organicPreferredAlias=compareRestrictedSphereFlow(organicAngleMeasurements[0],organicPreferredMeasurements[0]);
+  const organicPreferredEnvelope=midSupportEnvelope(organicPreferredMeasurements[0]);
+  const organicPreferredAliasMatches=organicPreferredAlias.matches&&!!organicPreferredEnvelope&&
+    JSON.stringify(organicPreferredEnvelope)===JSON.stringify(midSupportEnvelope(organicAngleMeasurements[0]));
+  const organicPreferredCases=organicPreferredValues.map((preferred,i)=>({
+    requested_preferred_angle_deg:preferred,mid_web_envelope:midSupportEnvelope(organicPreferredMeasurements[i]),
+    support_strokes:organicPreferredMeasurements[i]?.support?.geometry?.length??null,
+    support_xy_mm:organicPreferredMeasurements[i]?.support?.xy_mm??null,
+    support_e_mm:organicPreferredMeasurements[i]?.support?.e_mm??null,
+    changes_mid_web_vs_25:i===0?false:rawTreeTypeEffect(organicPreferredMeasurements[0],organicPreferredMeasurements[i]),
+    outer_wall_matches:!!organicPreferredMeasurements[0]?.['outer wall']&&!!organicPreferredMeasurements[i]?.['outer wall']&&
+      compareRestrictedSphereFlow({'outer wall':organicPreferredMeasurements[0]['outer wall']},{'outer wall':organicPreferredMeasurements[i]['outer wall']}).matches
+  }));
+  const organicPreferredReport={fixture:organicRawReport.fixture,requested_style:'organic',
+    varied_key:'tree_support_angle_slow',fixed_organic_branch_diameter_mm:2,fixed_organic_branch_distance_mm:1,
+    fixed_maximum_angle_deg:40,default_matches_explicit_25:organicPreferredAliasMatches,default_comparison:organicPreferredAlias,
+    cases:organicPreferredCases,observed:organicPreferredAliasMatches&&organicPreferredCases.every(c=>!!c.mid_web_envelope&&c.outer_wall_matches)&&
+      organicPreferredCases.slice(1).some(c=>c.changes_mid_web_vs_25),
+    restricted_admission:false,actual_branch_angle_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_PREFERRED_ANGLE '+JSON.stringify(organicPreferredReport));
+  await writeFile(parityDir+'/raw-organic-preferred-angle.json',JSON.stringify(organicPreferredReport,null,2)+'\n');
+  assert.ok(organicPreferredReport.observed,'Organic preferred branch angle must preserve the default alias and outer walls, and at least one alternative must change positive multi-level mid-web paths');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
