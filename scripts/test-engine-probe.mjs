@@ -2874,7 +2874,7 @@ try {
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'support interface':role(15000)}]));
     assert.ok(!bottomInterfaceEffect([zero,one,{...two,'outer wall':role(5000)}]));
   }
-  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle,organicPreferredAngle,organicTipDiameter)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+  const sliceBottomInterfaceFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap=0.2,topZGap=0.2,xyGap,firstGap,firstExpansion=2,normalExpansion,supportType='normal(auto)',supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle,organicPreferredAngle,organicTipDiameter,organicTopRate)=>sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
       wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:supportType,
       ...(supportStyle===undefined?{}:{support_style:supportStyle}),
@@ -2888,6 +2888,7 @@ try {
       ...(organicAngle===undefined?{}:{tree_support_branch_angle_organic:String(organicAngle)}),
       ...(organicPreferredAngle===undefined?{}:{tree_support_angle_slow:String(organicPreferredAngle)}),
       ...(organicTipDiameter===undefined?{}:{tree_support_tip_diameter:String(organicTipDiameter)}),
+      ...(organicTopRate===undefined?{}:{tree_support_top_rate:String(organicTopRate)+'%'}),
       support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'0',
       bridge_no_support:'0',support_threshold_angle:'70',support_line_width:'0.42',
       support_speed:'30',support_interface_speed:'30',support_base_pattern_spacing:'2.5',
@@ -4603,6 +4604,39 @@ try {
   console.log('WASM_RESTRICTED_ORGANIC_TIP_DIAMETER '+JSON.stringify(restrictedOrganicTipReport));
   await writeFile(parityDir+'/restricted-organic-tip-diameter.json',JSON.stringify(restrictedOrganicTipReport,null,2)+'\n');
   assert.ok(restrictedOrganicTipReport.observed,'Restricted Organic tip diameter must match independent raw role geometry/E per XY, near-roof strokes and mid-web envelope, and preserve both alternate effects');
+
+  // Raw Organic branch density is a percent, not a scalar distance.
+  // Hold the tip and all previously witnessed branch controls constant.
+  const organicDensityValues=[30,5,35],organicDensityMeasurements=[];
+  for(const density of organicDensityValues){
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,1,40,25,0.8,density);
+    organicDensityMeasurements.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const organicDensityBaseline=organicDensityMeasurements[0],organicDensityUpper=organicTipUpper(organicDensityBaseline);
+  const organicDensityAlias=compareRestrictedSphereFlow(organicTipMeasurements[0],organicDensityBaseline);
+  const organicDensityCases=organicDensityValues.map((density,i)=>{
+    const m=organicDensityMeasurements[i],upper=organicTipUpper(m);
+    return {requested_branch_density_percent:density,mid_web_envelope:midSupportEnvelope(m),
+      upper_strokes:upper.length,upper_levels:new Set(upper.map(g=>g.split('/')[0].split(',')[2])).size,
+      support_strokes:m?.support?.geometry?.length??null,support_xy_mm:m?.support?.xy_mm??null,
+      support_e_mm:m?.support?.e_mm??null,
+      changes_upper_vs_30:i>0&&JSON.stringify(upper)!==JSON.stringify(organicDensityUpper),
+      changes_mid_web_vs_30:i>0&&rawTreeTypeEffect(organicDensityBaseline,m),
+      outer_wall_matches:!!organicDensityBaseline?.['outer wall']&&!!m?.['outer wall']&&
+        compareRestrictedSphereFlow({'outer wall':organicDensityBaseline['outer wall']},{'outer wall':m['outer wall']}).matches};
+  });
+  const organicDensityReport={fixture:organicRawReport.fixture,requested_style:'organic',
+    varied_key:'tree_support_top_rate',fixed_organic_branch_diameter_mm:2,fixed_organic_branch_distance_mm:1,
+    fixed_maximum_angle_deg:40,fixed_preferred_angle_deg:25,fixed_tip_diameter_mm:0.8,
+    default_matches_explicit_30:organicDensityAlias.matches,default_comparison:organicDensityAlias,
+    cases:organicDensityCases,observed:organicDensityAlias.matches&&organicDensityCases.every(c=>!!c.mid_web_envelope&&
+      c.outer_wall_matches&&c.upper_strokes>0&&c.upper_levels>=2&&c.support_xy_mm>0&&c.support_e_mm>0)&&
+      organicDensityCases.slice(1).some(c=>c.changes_upper_vs_30||c.changes_mid_web_vs_30),
+    restricted_admission:false,actual_tip_density_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_BRANCH_DENSITY '+JSON.stringify(organicDensityReport));
+  await writeFile(parityDir+'/raw-organic-branch-density.json',JSON.stringify(organicDensityReport,null,2)+'\n');
+  assert.ok(organicDensityReport.observed,'Organic branch density must preserve the default alias and outer walls, and at least one alternative must change positive support deposition near the roof or in the mid-web');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
