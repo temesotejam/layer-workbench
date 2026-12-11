@@ -134,10 +134,16 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_tip_diameter") &&
       manual.tree_support_angle_slow!=="25" && !witnessedOrganicPair)
     throw new Error("Explicit tree_support_tip_diameter requires explicit Organic preferred angle 25 or an exact witnessed Organic pair");
-  // Branch density is witnessed with explicit tip 0.8 and its transitive guards.
+  // Only two additional tip/density tuples have independent raw witnesses.
+  // Keep all upstream one-factor/fixture guards intact.
+  const witnessedOrganicTipDensityPair = manual?.tree_support_branch_diameter_organic==="2" &&
+    manual.tree_support_branch_distance_organic==="1" &&
+    manual.tree_support_branch_angle_organic==="40" && manual.tree_support_angle_slow==="25" &&
+    ((manual.tree_support_tip_diameter==="0.6" && manual.tree_support_top_rate==="5%") ||
+     (manual.tree_support_tip_diameter==="1.2" && manual.tree_support_top_rate==="35%"));
   if (manual && Object.hasOwn(manual,"tree_support_top_rate") &&
-      manual.tree_support_tip_diameter!=="0.8")
-    throw new Error("Explicit tree_support_top_rate requires explicit Organic tip diameter 0.8 and its witnessed context");
+      manual.tree_support_tip_diameter!=="0.8" && !witnessedOrganicTipDensityPair)
+    throw new Error("Explicit tree_support_top_rate requires explicit Organic tip diameter 0.8 and its witnessed context or an exact witnessed tip/density pair");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))

@@ -2175,3 +2175,51 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   }
   console.log("PASS: exact paired Organic tuples forwarded; omitted, altered and inherited controls rejected");
 }
+
+// Exact tip/density pairs do not relax any of the other Organic guards.
+{
+  const base={enable_support:"1",support_type:"tree(auto)",support_style:"organic",
+    tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1",
+    tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",
+    support_interface_top_layers:"0",support_interface_bottom_layers:"0",
+    support_base_pattern:"rectilinear",support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
+  const tipKey="tree_support_tip_diameter",densityKey="tree_support_top_rate";
+  for(const [tip,density,otherDensity] of [["0.6","5%","35%"],["1.2","35%","5%"]]){
+    const settings={...base,[tipKey]:tip,[densityKey]:density};
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,settings);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    for(const key of [tipKey,densityKey]){
+      assert.equal(applied.value[key],settings[key]);
+      assert.equal(Object.hasOwn(calls.find(c=>c.name==="init").value,key),false);
+    }
+    // Omitting density is a previously witnessed single-tip case, not a rejection.
+    for(const key of [...Object.keys(base),tipKey]){
+      const overrides={...settings};delete overrides[key];
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|tree_support_/);
+      assert.equal(calls.length,0);
+    }
+    for(const changes of [{[densityKey]:otherDensity},{[densityKey]:"30%"},
+      {tree_support_branch_diameter_organic:"5"},{tree_support_branch_distance_organic:"5"},
+      {tree_support_branch_angle_organic:"55"},{tree_support_angle_slow:"35"},
+      {support_interface_top_layers:"1"},{support_interface_bottom_layers:"1"},
+      {support_base_pattern_spacing:"3"},{support_line_width:"0.45"}]){
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...settings,...changes}),/support_style|tree_support_/);
+      assert.equal(calls.length,0);
+    }
+    for(const key of [tipKey,densityKey]){
+      const {engine,calls}=mockedEngine();
+      const preset={...selected,process:{settings:{...selected.process.settings,[key]:settings[key]}}};
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,settings,preset),/explicit/);
+      assert.equal(calls.length,0);
+    }
+    const single={...settings};delete single[densityKey];
+    const singleRun=mockedEngine();
+    await sliceMultiStlWithEngine(singleRun.engine,items,null,single);
+    assert.equal(singleRun.calls.find(c=>c.name==="applyProfile").value[tipKey],tip);
+  }
+  console.log("PASS: exact Organic tip/density pairs forwarded; cross-pairs, missing context and inherited controls rejected");
+}
