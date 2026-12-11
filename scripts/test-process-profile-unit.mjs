@@ -862,3 +862,10 @@ for(const [value,expected] of [[30,"30"],["40.000","40"],[55,"55"]])
 for(const value of [0,29,30.001,35,45,54,55.001,60,"40%","0x28","4e1",["40"],null,true,{},NaN,Infinity])
   assert.throws(()=>parseTestProcessOverrides({tree_support_branch_angle_organic:value}),/Invalid/);
 console.log("PASS: explicit Organic maximum angle witnessed values only");
+
+// Organic preferred angle: discrete witnessed values, not the upstream range.
+for(const [value,expected] of [[10,"10"],["25.000","25"],[35,"35"]])
+  assert.deepEqual(parseTestProcessOverrides({tree_support_angle_slow:value}),{tree_support_angle_slow:expected});
+for(const value of [0,9,10.001,20,30,39,40,85,"25%","0x19","2.5e1",["25"],null,true,{},NaN,Infinity])
+  assert.throws(()=>parseTestProcessOverrides({tree_support_angle_slow:value}),/Invalid/);
+console.log("PASS: explicit Organic preferred angle witnessed values only");
