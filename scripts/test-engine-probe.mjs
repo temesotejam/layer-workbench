@@ -4777,6 +4777,43 @@ try {
   await writeFile(parityDir+'/restricted-organic-tip-density-pairs.json',JSON.stringify(restrictedOrganicTipDensityPairReport,null,2)+'\n');
   assert.ok(restrictedOrganicTipDensityPairReport.observed,'Both exact Organic tip/density pairs must match independent raw role geometry/E per XY, upper strokes and mid-web envelope');
 
+  // Interior fractional values across all six controls: raw engine only.
+  // Two joint witnesses do not prove individual effects or an entire range.
+  const organicFractionalTuples=[
+    {diameter:2.5,distance:1.5,maximum:42.5,preferred:27.5,tip:0.9,density:22.5},
+    {diameter:3.5,distance:3.5,maximum:47.5,preferred:32.5,tip:1.1,density:32.5}
+  ];
+  const organicFractionalCases=[],organicFractionalMeasurements=[];
+  for(const tuple of organicFractionalTuples){
+    const {diameter,distance,maximum,preferred,tip,density}=tuple;
+    const code=await sliceBottomInterfaceFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,2,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,diameter,distance,maximum,preferred,tip,density);
+    const m=measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']);
+    const baseline=organicDensityBaseline,upper=organicTipUpper(m),envelope=midSupportEnvelope(m);
+    organicFractionalMeasurements.push(m);
+    organicFractionalCases.push({tuple,mid_web_envelope:envelope,upper_strokes:upper.length,
+      upper_levels:new Set(upper.map(g=>g.split('/')[0].split(',')[2])).size,
+      support_strokes:m?.support?.geometry?.length??null,support_xy_mm:m?.support?.xy_mm??null,
+      support_e_mm:m?.support?.e_mm??null,
+      outer_wall_matches:!!baseline?.['outer wall']&&!!m?.['outer wall']&&
+        compareRestrictedSphereFlow({'outer wall':baseline['outer wall']},{'outer wall':m['outer wall']}).matches,
+      changes_vs_baseline:!!m&&(rawTreeTypeEffect(baseline,m)||
+        JSON.stringify(organicTipUpper(baseline))!==JSON.stringify(upper))});
+  }
+  const [fractionalA,fractionalB]=organicFractionalMeasurements;
+  const fractionalDistinct=!!fractionalA&&!!fractionalB&&(rawTreeTypeEffect(fractionalA,fractionalB)||
+    JSON.stringify(organicTipUpper(fractionalA))!==JSON.stringify(organicTipUpper(fractionalB)));
+  const organicFractionalReport={fixture:organicRawReport.fixture,cases:organicFractionalCases,
+    distinct_joint_outputs:fractionalDistinct,
+    observed:fractionalDistinct&&organicFractionalCases.length===2&&organicFractionalCases.every(c=>
+      c.outer_wall_matches&&c.changes_vs_baseline&&!!c.mid_web_envelope&&c.mid_web_envelope.z_levels>=2&&
+      c.upper_strokes>0&&c.upper_levels>=2&&c.support_xy_mm>0&&c.support_e_mm>0),
+    individual_effects_verified:false,continuous_range_verified:false,restricted_admission:false,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RAW_ORGANIC_FRACTIONAL_TUPLES '+JSON.stringify(organicFractionalReport));
+  await writeFile(parityDir+'/raw-organic-fractional-tuples.json',JSON.stringify(organicFractionalReport,null,2)+'\n');
+  assert.ok(organicFractionalReport.observed,'Fractional Organic tuples must preserve outer walls and produce distinct positive multi-level support paths');
+
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
   // No role multiplier is injected in the test-only native wrapper.
