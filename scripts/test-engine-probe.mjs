@@ -4778,10 +4778,14 @@ try {
   assert.ok(restrictedOrganicTipDensityPairReport.observed,'Both exact Organic tip/density pairs must match independent raw role geometry/E per XY, upper strokes and mid-web envelope');
 
   // Interior fractional values across all six controls: independent raw oracle.
-  // Two joint witnesses do not prove individual effects or an entire range.
+  // Two original witnesses plus interior/cross-corner differential samples.
+  // Finite samples do not prove individual effects or an entire range.
   const organicFractionalTuples=[
     {diameter:2.5,distance:1.5,maximum:42.5,preferred:27.5,tip:0.9,density:22.5},
-    {diameter:3.5,distance:3.5,maximum:47.5,preferred:32.5,tip:1.1,density:32.5}
+    {diameter:3.5,distance:3.5,maximum:47.5,preferred:32.5,tip:1.1,density:32.5},
+    {diameter:3.125,distance:2.625,maximum:44.375,preferred:29.125,tip:1.025,density:27.375},
+    {diameter:2.5,distance:3.5,maximum:47.5,preferred:27.5,tip:1.1,density:22.5},
+    {diameter:3.5,distance:1.5,maximum:42.5,preferred:32.5,tip:0.9,density:32.5}
   ];
   const organicFractionalCases=[],organicFractionalMeasurements=[];
   for(const tuple of organicFractionalTuples){
@@ -4805,7 +4809,7 @@ try {
     JSON.stringify(organicTipUpper(fractionalA))!==JSON.stringify(organicTipUpper(fractionalB)));
   const organicFractionalReport={fixture:organicRawReport.fixture,cases:organicFractionalCases,
     distinct_joint_outputs:fractionalDistinct,
-    observed:fractionalDistinct&&organicFractionalCases.length===2&&organicFractionalCases.every(c=>
+    observed:fractionalDistinct&&organicFractionalCases.length===organicFractionalTuples.length&&organicFractionalCases.every(c=>
       c.outer_wall_matches&&c.changes_vs_baseline&&!!c.mid_web_envelope&&c.mid_web_envelope.z_levels>=2&&
       c.upper_strokes>0&&c.upper_levels>=2&&c.support_xy_mm>0&&c.support_e_mm>0),
     individual_effects_verified:false,continuous_range_verified:false,restricted_admission:false,
@@ -4828,12 +4832,12 @@ try {
       ...compareRestrictedSphereFlow(raw,m)});
   }
   const restrictedOrganicFractionalReport={fixture:organicRawReport.fixture,cases:restrictedOrganicFractionalCases,
-    observed:restrictedOrganicFractionalCases.length===2&&restrictedOrganicFractionalCases.every(c=>
+    observed:restrictedOrganicFractionalCases.length===organicFractionalTuples.length&&restrictedOrganicFractionalCases.every(c=>
       c.matches&&c.upper_matches_raw&&c.mid_web_matches_raw&&c.upper_strokes>0&&c.upper_levels>=2&&c.mid_web_envelope.z_levels>=2),
     continuous_range_verified:false,individual_effects_verified:false,native_desktop_parity:false,printer_ready:false};
   console.log('WASM_RESTRICTED_ORGANIC_FRACTIONAL_TUPLES '+JSON.stringify(restrictedOrganicFractionalReport));
   await writeFile(parityDir+'/restricted-organic-fractional-tuples.json',JSON.stringify(restrictedOrganicFractionalReport,null,2)+'\n');
-  assert.ok(restrictedOrganicFractionalReport.observed,'Both exact joint fractional Organic tuples must match independent raw role geometry/E per XY, upper strokes and mid-web envelope');
+  assert.ok(restrictedOrganicFractionalReport.observed,'All sampled bounded fractional Organic tuples must match independent raw role geometry/E per XY, upper strokes and mid-web envelope');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
