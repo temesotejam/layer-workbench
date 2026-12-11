@@ -2923,9 +2923,9 @@ try {
   // Same C-solid through the actual restricted adapter. Only the fixed
   // unadmitted fixture controls above are injected in CI; both counts must
   // come from validated process settings, never from the fixture injection.
-  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle,organicPreferredAngle)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  const sliceRestrictedBottomFixture=(top,bottom,bottomSpacing,basePattern,interfacePattern,bottomZGap,topZGap,xyGap,firstGap,firstExpansion,normalExpansion,supportType,supportStyle,branchDiameter,branchAngle,diameterAngle,branchDistance,treeWallCount,organicDiameter,organicDistance,organicAngle,organicPreferredAngle,organicTipDiameter)=>sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
       outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',bridge_speed:'40',
-      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),...(organicAngle===undefined?{}:{tree_support_branch_angle_organic:String(organicAngle)}),...(organicPreferredAngle===undefined?{}:{tree_support_angle_slow:String(organicPreferredAngle)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      enable_support:'1',...(supportType===undefined?{}:{support_type:supportType}),...(supportStyle===undefined?{}:{support_style:supportStyle}),...(branchDiameter===undefined?{}:{tree_support_branch_diameter:String(branchDiameter)}),...(branchAngle===undefined?{}:{tree_support_branch_angle:String(branchAngle)}),...(diameterAngle===undefined?{}:{tree_support_branch_diameter_angle:String(diameterAngle)}),...(branchDistance===undefined?{}:{tree_support_branch_distance:String(branchDistance)}),...(treeWallCount===undefined?{}:{tree_support_wall_count:String(treeWallCount)}),...(organicDiameter===undefined?{}:{tree_support_branch_diameter_organic:String(organicDiameter)}),...(organicDistance===undefined?{}:{tree_support_branch_distance_organic:String(organicDistance)}),...(organicAngle===undefined?{}:{tree_support_branch_angle_organic:String(organicAngle)}),...(organicPreferredAngle===undefined?{}:{tree_support_angle_slow:String(organicPreferredAngle)}),...(organicTipDiameter===undefined?{}:{tree_support_tip_diameter:String(organicTipDiameter)}),support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
       support_base_pattern_spacing:'2.5',support_interface_spacing:'0.5',support_interface_top_layers:String(top),
       support_interface_bottom_layers:String(bottom),...(bottomSpacing===undefined?{}:{support_bottom_interface_spacing:String(bottomSpacing)}),
       ...(basePattern===undefined?{}:{support_base_pattern:basePattern}),
@@ -4577,6 +4577,32 @@ try {
   console.log('WASM_RAW_ORGANIC_TIP_DIAMETER '+JSON.stringify(organicTipReport));
   await writeFile(parityDir+'/raw-organic-tip-diameter.json',JSON.stringify(organicTipReport,null,2)+'\n');
   assert.ok(organicTipReport.observed,'Organic tip diameter must preserve the default alias and outer walls, and at least one alternate must change positive support deposition near the roof or in the mid-web');
+
+  // Independent restricted tip cases, including the near-roof geometry.
+  const restrictedOrganicTip=[];
+  for(const tip of organicTipValues){
+    const code=await sliceRestrictedBottomFixture(0,0,0.5,'rectilinear','rectilinear',0.2,0.2,0.2,undefined,undefined,0,
+      'tree(auto)','organic',undefined,undefined,undefined,undefined,undefined,2,1,40,25,tip);
+    restrictedOrganicTip.push(measureGapFlow(parseGcodeToolpaths(code),['outer wall','support']));
+  }
+  const restrictedOrganicTipCases=organicTipValues.map((tip,i)=>{
+    const m=restrictedOrganicTip[i],upper=organicTipUpper(m);
+    return {requested_tip_diameter_mm:tip,mid_web_envelope:midSupportEnvelope(m),
+      upper_strokes:upper.length,upper_levels:new Set(upper.map(g=>g.split('/')[0].split(',')[2])).size,
+      upper_matches_raw:JSON.stringify(upper)===JSON.stringify(organicTipUpper(organicTipMeasurements[i])),
+      ...compareRestrictedSphereFlow(organicTipMeasurements[i],m)};
+  });
+  const restrictedOrganicTipReport={fixture:organicRawReport.fixture,fixed_organic_branch_diameter_mm:2,
+    fixed_organic_branch_distance_mm:1,fixed_maximum_angle_deg:40,fixed_preferred_angle_deg:25,
+    cases:restrictedOrganicTipCases,observed:restrictedOrganicTipCases.every((c,i)=>c.matches&&
+      c.upper_matches_raw&&c.upper_strokes>0&&c.upper_levels>=2&&!!c.mid_web_envelope&&
+      JSON.stringify(c.mid_web_envelope)===JSON.stringify(midSupportEnvelope(organicTipMeasurements[i])))&&
+      restrictedOrganicTip.slice(1).every(m=>rawTreeTypeEffect(restrictedOrganicTip[0],m)&&
+        JSON.stringify(organicTipUpper(m))!==JSON.stringify(organicTipUpper(restrictedOrganicTip[0]))),
+    actual_tip_diameter_measured:false,native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_ORGANIC_TIP_DIAMETER '+JSON.stringify(restrictedOrganicTipReport));
+  await writeFile(parityDir+'/restricted-organic-tip-diameter.json',JSON.stringify(restrictedOrganicTipReport,null,2)+'\n');
+  assert.ok(restrictedOrganicTipReport.observed,'Restricted Organic tip diameter must match independent raw role geometry/E per XY, near-roof strokes and mid-web envelope, and preserve both alternate effects');
 
   // The same sphere and six settings through the restricted profile adapter.
   // The omitted angle retains the existing explicit-toggle 70-degree fallback.
