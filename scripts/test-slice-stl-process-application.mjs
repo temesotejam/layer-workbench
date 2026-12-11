@@ -2134,7 +2134,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
 }
 
 
-// Paired and fractional exceptions admit only fully explicit witnessed tuples.
+// Paired witnesses and bounded fractional inputs require fully explicit tuples.
 {
   const base={enable_support:"1",support_type:"tree(auto)",support_style:"organic",
     support_interface_top_layers:"0",support_interface_bottom_layers:"0",support_base_pattern:"rectilinear",
@@ -2142,7 +2142,8 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   const keys=["tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
     "tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"];
   const tuples=[["5","5","40","25","0.8","30%"],["2","1","55","35","0.8","30%"],
-    ["2.5","1.5","42.5","27.5","0.9","22.5%"],["3.5","3.5","47.5","32.5","1.1","32.5%"]];
+    ["2.5","1.5","42.5","27.5","0.9","22.5%"],["3.5","3.5","47.5","32.5","1.1","32.5%"],
+    ["3.125","2.625","44.375","29.125","1.025","27.375%"],["2.5","3.5","47.5","27.5","1.1","22.5%"]];
   for(const tuple of tuples){
     const settings={...base,...Object.fromEntries(keys.map((key,i)=>[key,tuple[i]]))};
     const {engine,calls}=mockedEngine();
@@ -2174,7 +2175,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
       assert.equal(calls.length,0);
     }
   }
-  console.log("PASS: exact paired Organic tuples forwarded; omitted, altered and inherited controls rejected");
+  console.log("PASS: exact paired and bounded fractional Organic tuples forwarded; omitted, out-of-range and inherited controls rejected");
 }
 
 // Exact tip/density pairs do not relax any of the other Organic guards.
