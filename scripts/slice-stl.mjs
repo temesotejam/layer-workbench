@@ -58,6 +58,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
+    if (Object.hasOwn(source,"tree_support_angle_slow"))
+      throw new Error("tree_support_angle_slow is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_angle_organic"))
       throw new Error("tree_support_branch_angle_organic is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_distance_organic"))
@@ -112,6 +114,11 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"tree_support_branch_angle_organic") &&
       (manual.tree_support_branch_diameter_organic!=="2" || manual.tree_support_branch_distance_organic!=="1"))
     throw new Error("Explicit tree_support_branch_angle_organic requires explicit Organic diameter 2 and distance 1 and their witnessed context");
+  // Preferred angle is witnessed below explicit maximum 40 only; the existing
+  // maximum-angle guard transitively requires diameter 2 and distance 1.
+  if (manual && Object.hasOwn(manual,"tree_support_angle_slow") &&
+      manual.tree_support_branch_angle_organic!=="40")
+    throw new Error("Explicit tree_support_angle_slow requires explicit Organic maximum angle 40 and its witnessed context");
   // Only the independently witnessed strong style uses this local diameter key.
   if (manual && Object.hasOwn(manual,"tree_support_branch_diameter") &&
       (manual.enable_support!=="1" || manual.support_type!=="tree(auto)" || manual.support_style!=="tree_strong"))
