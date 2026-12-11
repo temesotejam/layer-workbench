@@ -311,6 +311,32 @@ const ENUMS = Object.freeze({
   only_one_wall_first_layer: new Set(["0","1"]),
 });
 
+// Joint fractional witnesses are exact six-control tuples, not six new
+// independently supported values. Keep partial or cross-mixed inputs rejected.
+const ORGANIC_FRACTIONAL_KEYS = [
+  "tree_support_branch_diameter_organic","tree_support_branch_distance_organic",
+  "tree_support_branch_angle_organic","tree_support_angle_slow",
+  "tree_support_tip_diameter","tree_support_top_rate"
+];
+const ORGANIC_FRACTIONAL_TUPLES = [
+  ["2.5","1.5","42.5","27.5","0.9","22.5%"],
+  ["3.5","3.5","47.5","32.5","1.1","32.5%"]
+];
+export function witnessedOrganicFractionalTuple(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const tuple=ORGANIC_FRACTIONAL_TUPLES.find(values=>ORGANIC_FRACTIONAL_KEYS.every((key,i)=>{
+    if (!Object.hasOwn(input,key)) return false;
+    const raw=input[key], expected=values[i], percent=expected.endsWith("%");
+    if (typeof raw!=="string" && (percent || typeof raw!=="number")) return false;
+    const token=String(raw).trim();
+    if (percent && !token.endsWith("%")) return false;
+    const scalar=percent?token.slice(0,-1):token;
+    const target=percent?expected.slice(0,-1):expected;
+    return scalar.startsWith(target) && /^0*$/.test(scalar.slice(target.length));
+  }));
+  return tuple?Object.fromEntries(ORGANIC_FRACTIONAL_KEYS.map((key,i)=>[key,tuple[i]])):null;
+}
+
 export function parseTestProcessOverrides(input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Expected a flat process override JSON object.");
@@ -319,6 +345,7 @@ export function parseTestProcessOverrides(input) {
   if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1 + SMALL_PERIMETER_KEYS.size)
     throw new Error("Too many override settings.");
   const clean = {};
+  const fractional=witnessedOrganicFractionalTuple(input);
   for(const [key,inputValue] of entries) {
     if (isTestAccelerationKey(key)) {
       clean[key] = parseAcceleration(key,inputValue);
@@ -352,6 +379,10 @@ export function parseTestProcessOverrides(input) {
     const range = LIMITS[key];
     if (typeof raw !== "number" && typeof raw !== "string")
       throw new Error("Invalid value for " + key);
+    if (fractional && Object.hasOwn(fractional,key)) {
+      clean[key]=fractional[key];
+      continue;
+    }
     if (key === "tree_support_branch_diameter_organic") {
       const token=String(raw).trim();
       if (!/^[25](?:\.0+)?$/.test(token)) throw new Error("Invalid tree_support_branch_diameter_organic (expected witnessed scalar 2 or 5 mm)");
