@@ -1468,7 +1468,7 @@ console.log("PASS: independent bottom interface spacing scalar native forwarding
     assert.equal(applied[key],pattern);
     assert.equal(applied.enable_support,toggle);assert.equal(init.enable_support,toggle);
   }
-  for(const value of ["rectilinear-grid","Lightning"," lightning","Hollow"," hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"],["hollow"],["lightning"]]){
+  for(const value of ["Rectilinear-grid"," rectilinear-grid","grid",["rectilinear-grid"],"Lightning"," lightning","Hollow"," hollow","Default","Rectilinear"," honeycomb","",0,true,null,["default"],["hollow"],["lightning"]]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:value}),/native enum/);
     assert.equal(calls.length,0);
@@ -1903,4 +1903,35 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid"]) {
     assert.equal(calls.length,0);
   }
   console.log("PASS: restricted Lightning strong-tree base pattern, fixed density controls, native-json only and fail-closed combinations");
+}
+
+// Grid is explicit-only and density-dependent. Never infer it from a preset.
+{
+  const key="support_base_pattern";
+  const strong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",tree_support_branch_diameter:"5",tree_support_branch_angle:"40",tree_support_branch_diameter_angle:"5",tree_support_branch_distance:"5",tree_support_wall_count:"0",support_interface_top_layers:"0",support_interface_bottom_layers:"0",support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{...strong,[key]:"rectilinear-grid"});
+  assert.equal(Object.hasOwn(calls.find(c=>c.name==="init").value,key),false);
+  const applied=calls.find(c=>c.name==="applyProfile");
+  assert.equal(applied.format,"orca.native-json");
+  assert.equal(applied.value[key],"rectilinear-grid");
+  for(const [fixed,expected] of Object.entries(strong)) assert.equal(applied.value[fixed],expected);
+  for(const fixed of Object.keys(strong)){
+    const missing={...strong,[key]:"rectilinear-grid"}; delete missing[fixed];
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,missing),/tree_support_|support_style|support_type|support_base_pattern/);
+    assert.equal(calls.length,0);
+  }
+  for(const changes of [{enable_support:"0"},{support_type:"normal(auto)"},{support_style:"tree_slim"},{support_style:"tree_hybrid"},{tree_support_branch_diameter:"2"},{tree_support_branch_angle:"10"},{tree_support_branch_diameter_angle:"0"},{tree_support_branch_distance:"2"},{tree_support_wall_count:"1"},{support_interface_top_layers:"1"},{support_interface_bottom_layers:"-1"},{support_base_pattern_spacing:"3"},{support_line_width:"0.45"}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...strong,...changes,[key]:"rectilinear-grid"}),/tree_support_|support_style|support_type|support_base_pattern/);
+    assert.equal(calls.length,0);
+  }
+  for(const overrides of [null,{...strong,[key]:"rectilinear-grid"},{...strong,[key]:"default"}]){
+    const {engine,calls}=mockedEngine();
+    const preset={...selected,process:{settings:{...selected.process.settings,[key]:"rectilinear-grid"}}};
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides,preset),/support_base_pattern.*explicit/);
+    assert.equal(calls.length,0);
+  }
+  console.log("PASS: restricted Grid strong-tree base pattern, fixed density controls, native-json only and fail-closed combinations");
 }

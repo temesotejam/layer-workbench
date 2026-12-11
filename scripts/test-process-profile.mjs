@@ -277,8 +277,8 @@ const ENUMS = Object.freeze({
   support_type: new Set(["normal(auto)","tree(auto)"]),
   // Explicit tree(auto) only; cross-field and source checks in slice-stl.
   support_style: new Set(["tree_strong","tree_slim","tree_hybrid"]),
-  // Hollow and Lightning are explicit strong-tree only; cross-field/source guards in slice-stl.
-  support_base_pattern: new Set(["default","rectilinear","honeycomb","hollow","lightning"]),
+  // Hollow, Lightning and grid are explicit strong-tree only; cross-field/source guards in slice-stl.
+  support_base_pattern: new Set(["default","rectilinear","honeycomb","hollow","lightning","rectilinear-grid"]),
   // Positive-gap normal bottom contact witnessed; zero-gap/top contact not yet verified.
   support_interface_pattern: new Set(["auto","rectilinear","concentric"]),
   role_based_wipe_speed: new Set(["0","1"]),
