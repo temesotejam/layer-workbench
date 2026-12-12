@@ -11,11 +11,15 @@ import {auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding}
   from './audit-native-3mf-world-facets.mjs';
 
 const args=process.argv.slice(2);
-assert.ok(args.length===0||(args.length===1&&['--translated','--private-edit'].includes(args[0])));
+assert.ok(args.length===0||(args.length===1&&['--translated','--private-edit','--rotate-x','--rotate-y'].includes(args[0])));
 const translated=args[0]==='--translated';
 const privateEdit=args[0]==='--private-edit';
+const rotateX=args[0]==='--rotate-x', rotateY=args[0]==='--rotate-y';
+const rotated=rotateX||rotateY;
+const variant=rotated?(rotateX?'rotated-x':'rotated-y'):
+  translated?'translated':null;
 const source=await readFile('native-cli-output/'+
-  (translated?'native-v250-project-translated.3mf':'native-v250-project.3mf'));
+  (variant?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
 assert.ok(source.length>300 && source.length<=4_000_000);
 assert.equal(source.readUInt32LE(0),0x04034b50);
 const baselineGroups=JSON.parse(await readFile('native-cli-output/native-world-facets.json','utf8'));
@@ -34,8 +38,27 @@ const left=ranges[0].min<ranges[1].min?0:1;
 if(privateEdit)assert.ok(ranges[left].max+delta[0]<ranges[1-left].min,
   'Private fixture must remain spatially separable after translation');
 const editedIndex=privateEdit?left:0;
+// The pivot is taken from the ORIGINAL native Core build XML in CI,
+// not from the candidate. Apply an independent Cartesian rotation to
+// original world facets, rather than reusing the editor's matrix composer.
+const pivot=rotated?JSON.parse(await readFile('native-cli-output/native-first-build-pivot.json','utf8')):null;
+if(rotated)assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
+function expectedVertex(vertex,index){
+  if(index!==editedIndex)return vertex;
+  if(rotated){
+    const [x,y,z]=vertex.map((v,i)=>v-pivot[i]);
+    const c=Math.sqrt(3)/2, s=rotateX?0.5:-0.5;
+    const local=rotateX?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
+    return local.map((v,i)=>v+pivot[i]);
+  }
+  return vertex.map((v,i)=>v+((translated||privateEdit)?delta[i]:0));
+}
 const groups=baselineGroups.map((group,index)=>group.map(facet=>
-  facet.map(vertex=>vertex.map((value,axis)=>value+((translated||privateEdit)&&index===editedIndex?delta[axis]:0)))));
+  facet.map(vertex=>expectedVertex(vertex,index))));
+if(rotated){
+  assert.ok(groups[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
+    Math.abs(n-baselineGroups[0][i][j][k])>0.05))),'Rotation must change world facets');
+}
 const browser=await chromium.launch({channel:'chrome',headless:true,
   args:['--no-sandbox','--disable-dev-shm-usage']});
 try {
@@ -166,7 +189,7 @@ try {
   const geometry=auditNative3mfWorldFacetGroups(stl,groups,0.05);
   const winding=auditNative3mfWorldFacetWinding(stl,groups.flat(),0.05);
   console.log('NATIVE_CLI_TO_WASM_3MF '+JSON.stringify({
-    fixture:privateEdit?'private-left-build-translation':translated?'offline-first-build-translation':'untouched-native',
+    fixture:privateEdit?'private-left-build-translation':variant?'offline-first-build-'+variant:'untouched-native',
     sourceSha256:createHash('sha256').update(source).digest('hex'),
     manifest:result.manifest,geometry,winding,
     untouchedByteIdentical:result.untouchedByteIdentical,
@@ -177,6 +200,11 @@ try {
   assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
   assert.equal(result.manifest.schemaVersion,'0.7.0');
   assert.equal(result.manifest.instances,2);
+  if(rotated){
+    assert.equal(result.manifest.objects,2);
+    assert.equal(result.manifest.meshes,2);
+    assert.equal(result.manifest.plates,1);
+  }
   assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
   assert.equal(result.untouchedByteIdentical,true);
   if(privateEdit){
@@ -201,7 +229,7 @@ try {
     console.log('WASM_PRIVATE_EDITED_SHA256 '+createHash('sha256').update(editedArchive).digest('hex'));
     console.log('PASS: private in-session manifest translation of official CLI project -> best-effort 3MF reimport and oriented geometry; strict preservation rejected; not persistent native Model mutation or metadata parity');
   }else{
-    console.log('PASS: '+(translated?'offline-translated native CLI project':'untouched native CLI project')+
+    console.log('PASS: '+(variant?'offline '+variant+' native CLI project':'untouched native CLI project')+
       ' -> isolated WASM geometry and byte preservation; not in-session edit or desktop metadata parity');
   }
 } finally {await browser.close();}
