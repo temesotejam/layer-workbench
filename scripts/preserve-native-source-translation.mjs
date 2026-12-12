@@ -138,15 +138,23 @@ export async function preserveNativeSourceScale(source,{index,factors,optIn}={})
 }
 
 // Atomic bounded composition in the fixed order scale -> rotate -> translate.
-// Every intermediate XML edit is validated; ZIP is rebuilt only after all
-// operations succeed. Original source bytes and sibling build stay untouched.
+// Explicit neutral components are allowed for UI callers; malformed inputs,
+// unsupported nonzero edits and a completely unchanged request are refused.
+// Every actual edit is validated; ZIP is rebuilt only after all succeed.
 export async function preserveNativeSourceComposite(source,{index,factors,axis,degrees,delta,optIn}={}){
-  if(!Array.isArray(delta)||delta.length!==3||
-     Array.from(delta).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000)||
-     delta.every(v=>v===0))reject();
+  if(!Array.isArray(factors)||factors.length!==3||
+     Array.from(factors).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0.75||v>1.25)||
+     !['x','y','z'].includes(axis)||typeof degrees!=='number'||!Number.isFinite(degrees)||
+     (degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>30))||
+     !Array.isArray(delta)||delta.length!==3||
+     Array.from(delta).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000))reject();
+  const scale=factors.some(v=>v!==1),rotate=degrees!==0,translate=delta.some(v=>v!==0);
+  if(!scale&&!rotate&&!translate)reject();
   return preserveNativeSource(source,optIn,xml=>{
-    const scaled=scaleMainXml(xml,index,factors);
-    const rotated=rotateMainXml(scaled,index,axis,degrees);
-    return translateMainXml(rotated,index,delta);
+    let result=xml;
+    if(scale)result=scaleMainXml(result,index,factors);
+    if(rotate)result=rotateMainXml(result,index,axis,degrees);
+    if(translate)result=translateMainXml(result,index,delta);
+    return result;
   });
 }
