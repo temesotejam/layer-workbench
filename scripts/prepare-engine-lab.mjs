@@ -152,10 +152,10 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     new URLSearchParams(location.search).get('source3mfSave')==='1';
   if(sourceSaveEnabled){
     const controls=document.createElement('section');
-    controls.innerHTML=`<h4>Local source-preserving 3MF translation test</h4>
+    controls.innerHTML=`<h4>Local source-preserving 3MF rigid edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move one or both builds with the Prepare controls. Rotation, scaling, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move or rotate one or both builds about world Z (1–30 degrees from original pose, matching source pivot). Scaling, tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -354,14 +354,35 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         const changed=[];
         for(let i=0;i<2;i++){
           const before=baseline.matrices[i],after=current.matrices[i];
-          if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j]))
-            throw new Error('Only world translation is supported');
           const delta=[12,13,14].map(j=>after[j]-before[j]);
-          if(delta.some(v=>v!==0))changed.push({index:i,delta});
+          const pivot=[before[12]+128,before[13]+128,before[14]];
+          let degrees=0;
+          if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
+            // Determine a relative world-Z rotation from all three linear
+            // columns, then require the entire original linear block to
+            // match that rotation. Scale, shear and tilt changes fail closed.
+            let dot=0,cross=0;
+            for(const j of [0,4,8]){
+              dot+=before[j]*after[j]+before[j+1]*after[j+1];
+              cross+=before[j]*after[j+1]-before[j+1]*after[j];
+            }
+            if(Math.hypot(dot,cross)<1e-10)throw new Error('Ambiguous rotation');
+            const angle=Math.atan2(cross,dot);
+            degrees=angle*180/Math.PI;
+            const c=Math.cos(angle),s=Math.sin(angle);
+            for(const j of [0,4,8]){
+              const expected=[c*before[j]-s*before[j+1],s*before[j]+c*before[j+1],before[j+2]];
+              if(expected.some((v,k)=>Math.abs(v-after[j+k])>1e-8))
+                throw new Error('Only world-Z rigid edits are supported');
+            }
+            if(Math.abs(degrees)<1||Math.abs(degrees)>30)
+              throw new Error('Unsupported rotation angle');
+          }
+          if(degrees!==0||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,degrees});
         }
-        if(!changed.length)throw new Error('Move at least one build');
-        const {preserveNativeSourceTranslations}=await import('./preserve-native-source-translation.mjs');
-        const result=await preserveNativeSourceTranslations(baseline.bytes,{changes:changed,optIn:true});
+        if(!changed.length)throw new Error('Edit at least one build');
+        const {preserveNativeSourceRigidZ}=await import('./preserve-native-source-translation.mjs');
+        const result=await preserveNativeSourceRigidZ(baseline.bytes,{changes:changed,optIn:true});
         const count=await verifySourceGeometry(result,current);
         if(!sameSourceSnapshot(current,sourceSnapshot(baseline)))
           throw new Error('Viewport changed while verifying save');
