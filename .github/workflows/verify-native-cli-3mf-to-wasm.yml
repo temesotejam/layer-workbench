@@ -312,6 +312,28 @@ jobs:
             --candidate native-cli-output/browser-prepare-translated.3mf \
             --require-identical-config
 
+      - name: Audit two-build Prepare download against original ZIP and matrices
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python3 - <<'PY'
+          from zipfile import ZipFile
+          from compare_3mf_build_preservation import mask_build_transforms
+          from math import isclose
+          root='native-cli-output/'
+          main='3D/3dmodel.model'
+          with ZipFile(root+'native-v250-project.3mf') as a, ZipFile(root+'browser-prepare-translated-both.3mf') as b:
+              assert len(a.namelist())==len(b.namelist()) and set(a.namelist())==set(b.namelist())
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n!=main)
+              am,at=mask_build_transforms(a.read(main))
+              bm,bt=mask_build_transforms(b.read(main))
+              assert am==bm and len(at)==len(bt)==2
+              for old,new,delta in zip(at,bt,((12,-7,0),(8,4,0))):
+                  assert old[:9]==new[:9]
+                  assert all(isclose(new[9+i],old[9+i]+delta[i],rel_tol=0,abs_tol=1e-8) for i in range(3))
+          print('PASS: both Prepare build transforms and all non-target bytes match independent original archive')
+          PY
+
       - name: Independently audit browser rotation and scale against the offline reference
         shell: bash
         run: |
@@ -343,7 +365,7 @@ jobs:
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -406,7 +428,7 @@ jobs:
           const rotation=Object.hasOwn(rotations,key)?rotations[key]:null;
           const composite=variant==='browser-source-composite';
           const scale=variant==='browser-source-scaled'||composite?[1.25,0.8,1.1]:null;
-          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated'].includes(variant));
+          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both'].includes(variant));
           let expected;
           if(rotation||scale){
             // Keep original Core build order: offline edit selected index 0.
@@ -427,8 +449,9 @@ jobs:
             })));
             assert.ok(expected[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
               Math.abs(n-groups[0][i][j][k])>0.05))));
-          }else if(variant==='browser-prepare-translated'){
-            expected=groups.map((g,i)=>g.map(f=>f.map(([x,y,z])=>i===0?[x+12,y-7,z]:[x,y,z])));
+          }else if(variant==='browser-prepare-translated'||variant==='browser-prepare-translated-both'){
+            expected=groups.map((g,i)=>g.map(f=>f.map(([x,y,z])=>i===0?[x+12,y-7,z]:
+              variant==='browser-prepare-translated-both'?[x+8,y+4,z]:[x,y,z])));
           }else{
             groups.sort((a,b)=>minX(a)-minX(b));
             assert.ok(maxX(groups[0])+12<minX(groups[1]));

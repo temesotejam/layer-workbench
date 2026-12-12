@@ -158,3 +158,22 @@ export async function preserveNativeSourceComposite(source,{index,factors,axis,d
     return result;
   });
 }
+
+// Atomic translation of one or both distinct builds in the bounded source.
+// Validate the entire request before touching the original archive.
+export async function preserveNativeSourceTranslations(source,{changes,optIn}={}){
+  if(!Array.isArray(changes)||changes.length<1||changes.length>2)reject();
+  const validated=Array.from(changes,change=>{
+    if(!change||![0,1].includes(change.index)||!Array.isArray(change.delta)||
+       change.delta.length!==3||Array.from(change.delta).some(v=>
+         typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000)||
+       change.delta.every(v=>v===0))reject();
+    return {index:change.index,delta:[...change.delta]};
+  });
+  if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
+  return preserveNativeSource(source,optIn,xml=>{
+    let result=xml;
+    for(const {index,delta} of validated)result=translateMainXml(result,index,delta);
+    return result;
+  });
+}

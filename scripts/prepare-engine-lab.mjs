@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF translation test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move exactly one build with the Prepare controls. Rotation, scaling, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move one or both builds with the Prepare controls. Rotation, scaling, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -359,10 +359,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           const delta=[12,13,14].map(j=>after[j]-before[j]);
           if(delta.some(v=>v!==0))changed.push({index:i,delta});
         }
-        if(changed.length!==1)throw new Error('Move exactly one build');
-        const {preserveNativeSourceComposite}=await import('./preserve-native-source-translation.mjs');
-        const result=await preserveNativeSourceComposite(baseline.bytes,{...changed[0],
-          factors:[1,1,1],axis:'z',degrees:0,optIn:true});
+        if(!changed.length)throw new Error('Move at least one build');
+        const {preserveNativeSourceTranslations}=await import('./preserve-native-source-translation.mjs');
+        const result=await preserveNativeSourceTranslations(baseline.bytes,{changes:changed,optIn:true});
         const count=await verifySourceGeometry(result,current);
         if(!sameSourceSnapshot(current,sourceSnapshot(baseline)))
           throw new Error('Viewport changed while verifying save');
