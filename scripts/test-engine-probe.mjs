@@ -10206,39 +10206,51 @@ try {
     await prepare.close();
   }
   // Separate isolated, explicitly opted-in 3MF viewport acceptance gate.
-  // Use the ACTUAL two-cube 3MF emitted by the pinned WASM candidate above.
-  // The browser renders this via ThreeMFLoader: it does not edit a native
-  // C++ project, and the candidate exporter has already flattened objects.
+  // Candidate #45299832437 preserves the two distinct native resources.
+  // Require both browser build items and their independent placed bounds;
+  // a flattened single item must no longer satisfy this pinned gate.
   const mfPage = await browser.newPage({viewport:{width:1440,height:900}});
   try {
     const response = await mfPage.goto(base + '?engineLab=1', {waitUntil:'domcontentloaded'});
     assert.equal(response.status(),200);
     await mfPage.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+    assert.equal(multi3mf.supported,true,'Pinned candidate must preserve the distinct native 3MF resources and placements');
     await mfPage.locator('#model-file').setInputFiles({
       name:'wasm-multiobject-native.3mf',mimeType:'model/3mf',
       buffer:await readFile('parity-output/wasm-multiobject-3mf.3mf'),
     });
-    await mfPage.locator('#object-count').getByText('1 object').waitFor({timeout:30000});
+    await mfPage.locator('#object-count').getByText('2 objects',{exact:true}).waitFor({timeout:30000});
     assert.match(await mfPage.locator('#file-status').innerText(),/isolated 3MF build-item selection/);
     const bounds = await mfPage.evaluate(() => globalThis.__layer3mfViewportAudit?.());
-    assert.ok(Array.isArray(bounds) && bounds.length===1,'Isolated 3MF diagnostics missing');
-    const item=bounds[0];
-    assert.ok(item.meshCount>=1,'ThreeMFLoader produced no visible mesh');
-    assert.equal(item.mode,'isolated-3mf-plate-origin-only');
-    assert.ok(Math.abs(item.viewerPosition[0]+128)<1e-5);
-    assert.ok(Math.abs(item.viewerPosition[1]+128)<1e-5);
-    assert.ok(item.boundsMm.min.every(Number.isFinite) && item.boundsMm.max.every(Number.isFinite));
-    const xExtent=item.boundsMm.max[0]-item.boundsMm.min[0];
-    assert.ok(Math.abs(xExtent-80)<2,'Unexpected 3MF build transform X extent: '+xExtent);
-    assert.ok(item.boundsMm.min[0]<-30 && item.boundsMm.max[0]>30,
-      'Two WASM 3MF geometry clusters did not map to expected centered plate coordinates');
-    console.log('PASS: isolated 3MF viewport native build placement (80 mm X extent, lower-left to centered plate mapping); grouping limitation remains');
+    assert.ok(Array.isArray(bounds) && bounds.length===2,'Both native 3MF build items must be visible');
+    assert.deepEqual(bounds.map(item=>item.buildIndex),[1,2]);
+    const ordered=[...bounds].sort((a,b)=>a.boundsMm.min[0]-b.boundsMm.min[0]);
+    // Source fixture uses 20 mm and 10 mm tall meshes at (90,90) and
+    // (150,90), respectively. Only the viewer's -128 mm XY offset applies.
+    const expected=[
+      {min:[-38,-38,0],max:[-18,-18,20]},
+      {min:[22,-38,0],max:[42,-18,10]},
+    ];
+    for (const [i,item] of ordered.entries()) {
+      assert.ok(item.meshCount>=1,'ThreeMFLoader produced no visible mesh');
+      assert.equal(item.mode,'isolated-3mf-plate-origin-only');
+      assert.ok(Math.abs(item.viewerPosition[0]+128)<1e-5);
+      assert.ok(Math.abs(item.viewerPosition[1]+128)<1e-5);
+      for (const side of ['min','max']) for (let axis=0;axis<3;axis++) {
+        const value=item.boundsMm[side][axis];
+        assert.ok(Number.isFinite(value) && Math.abs(value-expected[i][side][axis])<=0.05,
+          'Native 3MF viewport item '+i+' '+side+' axis '+axis+': '+value);
+      }
+    }
+    console.log('PASS: isolated native 3MF viewport preserves two distinct build items and independent XYZ bounds; no desktop parity asserted');
 
-    // Independent 3MF Core fixture with TWO distinct <build> placements.
-    // Unlike the native exporter above, this scene preserves both build
-    // entries. Test opt-in viewer selection/transform on each separately.
+    // Clear both viewer entries independently; original archive is unchanged.
     await mfPage.locator('#remove-object').click();
-    await mfPage.locator('#object-count').getByText('0 objects').waitFor();
+    await mfPage.locator('#object-count').getByText('1 object',{exact:true}).waitFor();
+    await mfPage.locator('#remove-object').click();
+    await mfPage.locator('#object-count').getByText('0 objects',{exact:true}).waitFor();
+    assert.deepEqual(await mfPage.evaluate(()=>globalThis.__layer3mfViewportAudit?.()),[]);
+    // Independent Core fixture with two distinct build placements.
     await mfPage.locator('#model-file').setInputFiles({
       name:'synthetic-two-build.3mf',mimeType:'model/3mf',
       buffer:await readFile('parity-output/two-build-items.3mf'),
