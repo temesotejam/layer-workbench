@@ -11,15 +11,17 @@ import {auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding}
   from './audit-native-3mf-world-facets.mjs';
 
 const args=process.argv.slice(2);
-assert.ok(args.length===0||(args.length===1&&['--translated','--private-edit','--rotate-x','--rotate-y','--browser-rotate-x','--browser-rotate-y'].includes(args[0])));
+const rotationCases={x:['x',30],y:['y',-30],
+  'x-negative':['x',-15.5],'y-positive':['y',15.5],z:['z',30]};
+const rotationKey=args[0]?.match(/^--(?:browser-)?rotate-(.+)$/)?.[1];
+const browserRotation=args[0]?.startsWith('--browser-rotate-')===true;
+const rotation=Object.hasOwn(rotationCases,rotationKey)?rotationCases[rotationKey]:null;
 const translated=args[0]==='--translated';
 const privateEdit=args[0]==='--private-edit';
-const browserRotation=args[0]?.startsWith('--browser-rotate-')===true;
-const rotateX=['--rotate-x','--browser-rotate-x'].includes(args[0]),
-  rotateY=['--rotate-y','--browser-rotate-y'].includes(args[0]);
-const rotated=rotateX||rotateY;
-const variant=rotated?(rotateX?'rotated-x':'rotated-y'):
-  translated?'translated':null;
+const rotated=rotation!==null;
+const validRotation=rotated&&(browserRotation||['x','y'].includes(rotationKey));
+assert.ok(args.length===0||(args.length===1&&(translated||privateEdit||validRotation)));
+const variant=rotated?'rotated-'+rotationKey:translated?'translated':null;
 const source=await readFile('native-cli-output/'+
   (variant&&!browserRotation?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
 assert.ok(source.length>300 && source.length<=4_000_000);
@@ -49,8 +51,11 @@ function expectedVertex(vertex,index){
   if(index!==editedIndex)return vertex;
   if(rotated){
     const [x,y,z]=vertex.map((v,i)=>v-pivot[i]);
-    const c=Math.sqrt(3)/2, s=rotateX?0.5:-0.5;
-    const local=rotateX?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
+    const [axis,degrees]=rotation;
+    const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
+    // Independent Cartesian basis rotation of original world vertices.
+    const local=axis==='x'?[x,c*y-s*z,s*y+c*z]:
+      axis==='y'?[c*x+s*z,y,-s*x+c*z]:[c*x-s*y,s*x+c*y,z];
     return local.map((v,i)=>v+pivot[i]);
   }
   return vertex.map((v,i)=>v+((translated||privateEdit)?delta[i]:0));
@@ -87,12 +92,16 @@ try {
   assert.equal(capability.engine.version,'2.5.0');
   assert.equal(capability.api.version,'0.7.0');
   // Keep geometry conversion and untouched archive preservation independent.
-  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotateX})=>{
+  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotation})=>{
     let source=new Uint8Array(encoded);
     if(browserRotation){
       const {preserveNativeSourceRotation}=await import('./scripts/preserve-native-source-translation.mjs');
-      const options={index:editedIndex,axis:rotateX?'x':'y',degrees:rotateX?30:-30,optIn:true};
-      for(const invalid of [{...options,optIn:false},{...options,degrees:0},{...options,axis:'z'},{...options,index:2}]){
+      const options={index:editedIndex,axis:rotation[0],degrees:rotation[1],optIn:true};
+      for(const invalid of [{...options,optIn:false},{...options,degrees:0},
+        {...options,degrees:0.999},{...options,degrees:-0.999},
+        {...options,degrees:30.001},{...options,degrees:-30.001},
+        {...options,degrees:NaN},{...options,degrees:Infinity},{...options,degrees:'15'},
+        {...options,axis:'w'},{...options,index:2}]){
         let refused=false;
         try{await preserveNativeSourceRotation(source,invalid);}catch(_){refused=true;}
         if(!refused)throw new Error('Unsafe browser rotation accepted');
@@ -197,7 +206,7 @@ try {
         sourcePreservingStl:privateEdit?Array.from(sourcePreservingStl):null,
         browserRotatedArchive:browserRotation?Array.from(source):null};
     } finally { await session.dispose(); }
-  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotateX});
+  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotation});
   const stl=new Uint8Array(result.stl);
   const geometry=auditNative3mfWorldFacetGroups(stl,groups,0.05);
   const winding=auditNative3mfWorldFacetWinding(stl,groups.flat(),0.05);
