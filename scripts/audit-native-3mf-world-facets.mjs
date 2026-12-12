@@ -88,9 +88,15 @@ function nonDegenerateFacet(f, tolerance) {
     u[2]*v[0]-u[0]*v[2],
     u[0]*v[1]-u[1]*v[0],
   ];
-  // Refuse orientation claims on faces too tiny for the positional
-  // comparison tolerance to determine a stable clockwise order.
-  return Math.hypot(...cross)>4*tolerance*tolerance;
+  // Each matched vertex may move by tolerance on EACH coordinate.
+  // An edge can therefore change by at most e = 2*sqrt(3)*tolerance.
+  // Bound the cross-product perturbation by e*(|u|+|v|)+e^2.
+  // Use the longest edge for a cyclic-order-independent conservative bound.
+  // Area alone misses long, thin faces whose winding can flip within tolerance.
+  const w=f[2].map((x,i)=>x-f[1][i]);
+  const longest=Math.max(Math.hypot(...u),Math.hypot(...v),Math.hypot(...w));
+  const e=2*Math.sqrt(3)*tolerance;
+  return Math.hypot(...cross)>2*e*longest+e*e;
 }
 function fullWindingMatching(native,viewer,orders,tolerance) {
   const owner=Array(viewer.length).fill(-1);
