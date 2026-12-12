@@ -197,7 +197,9 @@ jobs:
         with:
           name: layer-workbench-orcaslicer-v2.5.0-wasm
           repository: temesotejam/layer-workbench
-          run-id: 43144590877
+          # Audited build 45299832437 (audit 45299832458); original artifact expired.
+          # Retain exact file-size gates; no public engine activation.
+          run-id: 45299832437
           github-token: ${{ github.token }}
           path: engine-test-artifacts
       - name: Verify artifact files are present
