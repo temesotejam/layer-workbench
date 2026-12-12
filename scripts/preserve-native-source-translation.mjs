@@ -89,6 +89,18 @@ export function rotateMainXml(xml,index,axis,degrees){
   });
 }
 
+// Bounded positive world-axis scaling about the original build anchor.
+export function scaleMainXml(xml,index,factors){
+  if(!Array.isArray(factors)||factors.length!==3||
+     Array.from(factors).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0.75||v>1.25)||
+     factors.every(v=>v===1))reject();
+  return editMainXml(xml,index,(tokens,numbers)=>{
+    for(let j=0;j<9;j++)tokens[j]=String(numbers[j]*factors[j%3]);
+    const [a,b,c,d,e,f,g,h,i]=tokens.slice(0,9).map(Number);
+    if(Math.abs(a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g))<1e-10)reject();
+  });
+}
+
 async function preserveNativeSource(source,optIn,edit){
   if(optIn!==true||globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1'].includes(globalThis.location?.hostname))reject();
@@ -119,4 +131,8 @@ export async function preserveNativeSourceTranslation(source,{index,before,after
 
 export async function preserveNativeSourceRotation(source,{index,axis,degrees,optIn}={}){
   return preserveNativeSource(source,optIn,xml=>rotateMainXml(xml,index,axis,degrees));
+}
+
+export async function preserveNativeSourceScale(source,{index,factors,optIn}={}){
+  return preserveNativeSource(source,optIn,xml=>scaleMainXml(xml,index,factors));
 }
