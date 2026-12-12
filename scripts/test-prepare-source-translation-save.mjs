@@ -62,11 +62,39 @@ try{
   assert.equal(download.suggestedFilename(),'verified-moved-source.3mf');
   await download.saveAs('native-cli-output/browser-prepare-translated.3mf');
   assert.equal(downloads,1);
+  // The next save starts from the original archive, not the first download.
+  // Both displayed builds now have independent translation deltas.
+  await page.locator('#object-tree [data-object-id]').nth(1).click();
+  const x2=Number(await page.locator('#transform-x').inputValue());
+  const y2=Number(await page.locator('#transform-y').inputValue());
+  assert.ok(Number.isFinite(x2)&&Number.isFinite(y2));
+  await edit('#transform-x',x2+8);
+  await edit('#transform-y',y2+4);
+  const bothDownloaded=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await bothDownloaded).saveAs('native-cli-output/browser-prepare-translated-both.3mf');
+  assert.equal(downloads,2);
+  const invalid=await page.evaluate(async()=>{
+    const {preserveNativeSourceTranslations}=await import('/scripts/preserve-native-source-translation.mjs');
+    const a={index:0,delta:[1,0,0]};
+    const cases=[[],[a,a],[a,{index:1,delta:[0,0,0]}],
+      [a,{index:1,delta:[1,,0]}],[a,{index:2,delta:[1,0,0]}],
+      [a,{index:1,delta:[1001,0,0]}],new Array(1)];
+    let refused=0;
+    for(const changes of cases){
+      try{await preserveNativeSourceTranslations(new Uint8Array(),{changes,optIn:true});}
+      catch(e){if(e.message==='Unsupported source-preserving 3MF build edit')refused++;}
+    }
+    return refused;
+  });
+  assert.equal(invalid,7);
   const rz=Number(await page.locator('#transform-rz').inputValue());
   await edit('#transform-rz',rz+15);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,1);
-  console.log('PASS: actual Prepare numeric translation -> verified download; no-op and rotation refused');
+  assert.equal(downloads,2);
+  console.log('PASS: actual Prepare one- and two-build numeric translations -> verified downloads; no-op, invalid batches and rotation refused');
 }finally{await browser.close();}
