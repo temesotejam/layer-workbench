@@ -223,6 +223,8 @@ jobs:
           node scripts/test-native-cli-3mf-to-wasm.mjs --private-edit
           node scripts/test-native-cli-3mf-to-wasm.mjs --rotate-x
           node scripts/test-native-cli-3mf-to-wasm.mjs --rotate-y
+          node scripts/test-native-cli-3mf-to-wasm.mjs --browser-rotate-x
+          node scripts/test-native-cli-3mf-to-wasm.mjs --browser-rotate-y
 
       - name: Quantify native config and package loss without printing settings
         shell: bash
@@ -266,12 +268,38 @@ jobs:
             --candidate native-cli-output/browser-source-preserving-edited.3mf \
             --require-identical-config
 
+      - name: Independently audit browser rotation against the offline reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python3 - <<'PY'
+          from zipfile import ZipFile
+          from compare_3mf_build_preservation import mask_build_transforms
+          from edit_native_3mf_build_transform import compare_native_build_edit
+          from verify_native_3mf_package import MAIN_PART
+          from math import isclose
+          root='native-cli-output/'
+          original=root+'native-v250-project.3mf'
+          for axis in ('x','y'):
+              browser=root+'browser-source-rotated-'+axis+'.3mf'
+              offline=root+'native-v250-project-rotated-'+axis+'.3mf'
+              assert compare_native_build_edit(original,browser,0)['match']
+              with ZipFile(browser) as b, ZipFile(offline) as o:
+                  _, bt=mask_build_transforms(b.read(MAIN_PART))
+                  _, ot=mask_build_transforms(o.read(MAIN_PART))
+                  assert len(bt)==len(ot)==2
+                  assert all(isclose(x,y,rel_tol=1e-12,abs_tol=1e-10)
+                             for x,y in zip(bt[0],ot[0]))
+                  assert bt[1]==ot[1]
+              print('PASS: browser rotation '+axis+' preserves non-target bytes and matches independent offline matrix')
+          PY
+
       - name: Reopen browser-edited and offline rotated 3MF variants in official native v2.5.0 CLI
         shell: bash
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -329,9 +357,10 @@ jobs:
           const maxX=g=>Math.max(...g.flat().map(v=>v[0]));
           const variant=process.env.REOPEN_VARIANT;
           assert.ok(['wasm-private-edited','browser-source-preserving-edited',
-            'native-v250-project-rotated-x','native-v250-project-rotated-y'].includes(variant));
-          const rotateX=variant==='native-v250-project-rotated-x';
-          const rotateY=variant==='native-v250-project-rotated-y';
+            'native-v250-project-rotated-x','native-v250-project-rotated-y',
+            'browser-source-rotated-x','browser-source-rotated-y'].includes(variant));
+          const rotateX=variant.endsWith('-rotated-x');
+          const rotateY=variant.endsWith('-rotated-y');
           let expected;
           if(rotateX||rotateY){
             // Keep original Core build order: offline rotation selected index 0.
@@ -355,7 +384,7 @@ jobs:
           const stl=await readFile(root+variant+'-native-world.stl');
           const geometry=auditNative3mfWorldFacetGroups(stl,expected,0.05);
           const winding=auditNative3mfWorldFacetWinding(stl,expected.flat(),0.05);
-          console.log((rotateX||rotateY?'OFFLINE_ROTATION_TO_NATIVE_CLI ':'WASM_EDIT_TO_NATIVE_CLI ')+JSON.stringify({variant,geometry,winding,
+          console.log((rotateX||rotateY?'ROTATION_TO_NATIVE_CLI ':'WASM_EDIT_TO_NATIVE_CLI ')+JSON.stringify({variant,geometry,winding,
             toleranceMm:0.05,metadataParity:false,printSafety:false}));
           assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
           assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
