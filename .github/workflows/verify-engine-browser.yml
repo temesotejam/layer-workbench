@@ -198,7 +198,7 @@ jobs:
           name: layer-workbench-orcaslicer-v2.5.0-wasm
           repository: temesotejam/layer-workbench
           # Audited build 45299832437 (audit 45299832458); original artifact expired.
-          # Retain exact file-size gates; no public engine activation.
+          # Pin exact sizes and per-file hashes; no public engine activation.
           run-id: 45299832437
           github-token: ${{ github.token }}
           path: engine-test-artifacts
@@ -208,8 +208,18 @@ jobs:
           set -euo pipefail
           test -s engine-test-artifacts/slicer-mt.js
           test -s engine-test-artifacts/slicer-mt.wasm
-          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150560
-          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31294942
+          # Candidate #45299832437 is a different build (3MF export changes).
+          # Sizes and per-file SHA256 measured from artifact 14880258925;
+          # its ZIP digest matches the successful build's upload log.
+          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150794
+          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31325975
+          (
+            cd engine-test-artifacts
+            printf '%s\n' \
+              'b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af  slicer-mt.js' \
+              '45bcad8844343c6e63843d6fdf24d7eb99094f68ac76f181d721af57e870b2ef  slicer-mt.wasm' \
+              | sha256sum -c --strict
+          )
           node scripts/test-transform-matrix.mjs
           node scripts/test-multi-stl.mjs
           node scripts/test-obj-to-stl.mjs
