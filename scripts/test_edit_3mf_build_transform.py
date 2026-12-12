@@ -6,7 +6,7 @@ import zipfile
 
 from audit_3mf_scene import audit
 from compare_3mf_metadata import inventory
-from edit_3mf_build_transform import edit_core_build_item, translate_core_build_item, rotate_core_build_item_z, scale_core_build_item_local
+from edit_3mf_build_transform import edit_core_build_item, translate_core_build_item, rotate_core_build_item_z, rotate_core_build_item_axis, scale_core_build_item_local
 from make_3mf_two_build_fixture import make_file
 
 IDENTITY_180 = '1 0 0 0 1 0 0 0 1 180 90 0'
@@ -215,6 +215,50 @@ class Core3MFBuildTransformTests(unittest.TestCase):
             self.assertEqual(before[1]['transform3mf'][9:], after[1]['transform3mf'][9:])
             for value, expected in zip(after[1]['transform3mf'][:9], (-2, 0, 0, 0, -1, 0, 0, 0, 1)):
                 self.assertAlmostEqual(value, expected, places=10)
+
+    def test_world_x_y_rotation_preserves_archive_and_sibling(self):
+        from compare_3mf_build_preservation import compare_build_preservation
+        cases = (
+            ('x', 90, (1,0,0, 0,0,1, 0,-1,0), (150,70,0), (170,90,20)),
+            ('y', -90, (0,0,1, 0,1,0, -1,0,0), (130,90,0), (150,110,20)),
+        )
+        for axis, angle, linear, minimum, maximum in cases:
+            with self.subTest(axis=axis), tempfile.TemporaryDirectory() as folder:
+                source, dest = self.paths(folder)
+                with zipfile.ZipFile(source, 'a') as archive:
+                    archive.writestr('Metadata/vendor.bin', b'keep-opaque')
+                original = source.read_bytes()
+                report = rotate_core_build_item_axis(source, dest, 1, axis, angle)
+                self.assertEqual(report['relativeRotation' + axis.upper() + 'Degrees'], angle)
+                self.assertEqual(source.read_bytes(), original)
+                self.assertTrue(compare_build_preservation(source, dest)['match'])
+                before, after = audit(source)['scenes'][0], audit(dest)['scenes'][0]
+                self.assertEqual(before['buildItems'][0], after['buildItems'][0])
+                for actual, expected in zip(after['buildItems'][1]['transform3mf'],
+                                            (*linear, 150, 90, 0)):
+                    self.assertAlmostEqual(actual, expected, places=9)
+                bounds = after['resolvedMeshInstances'][1]['conservativeWorldBounds']
+                for side, expected in [('min', minimum), ('max', maximum)]:
+                    for actual, wanted in zip(bounds[side], expected):
+                        self.assertAlmostEqual(actual, wanted, places=9)
+
+    def test_world_x_rotation_composes_existing_nonuniform_transform(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, dest = self.paths(folder)
+            self.rewrite_core_model(source, [(b'1 0 0 0 1 0 0 0 1 150 90 0',
+                                              b'0 2 0 -1 0 0 0 0 1 150 90 0')])
+            rotate_core_build_item_axis(source, dest, 1, 'x', 90)
+            actual = audit(dest)['scenes'][0]['buildItems'][1]['transform3mf']
+            for value, expected in zip(actual, (0,0,2, -1,0,0, 0,-1,0, 150,90,0)):
+                self.assertAlmostEqual(value, expected, places=9)
+
+    def test_world_rotation_rejects_unknown_axis(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, dest = self.paths(folder)
+            for axis in ('X', 'invalid', None, 1):
+                with self.subTest(axis=axis), self.assertRaises(ValueError):
+                    rotate_core_build_item_axis(source, dest, 1, axis, 90)
+                self.assertFalse(dest.exists())
 
     def test_relative_z_rotation_rejects_invalid_and_noop(self):
         with tempfile.TemporaryDirectory() as folder:
