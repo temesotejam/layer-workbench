@@ -4801,7 +4801,11 @@ try {
     // Same remaining controls as the three spacing samples; vary only diameter.
     {diameter:3.501,distance:3.501,maximum:41.25,preferred:26.25,tip:0.85,density:5},
     {diameter:4.25,distance:4.25,maximum:44.375,preferred:29.125,tip:1.025,density:17.125},
-    {diameter:5,distance:5,maximum:47.5,preferred:25.25,tip:0.95,density:35}
+    {diameter:5,distance:5,maximum:47.5,preferred:25.25,tip:0.95,density:35},
+    // Same remaining controls as the diameter samples; vary only maximum angle.
+    {diameter:3.501,distance:3.501,maximum:47.501,preferred:26.25,tip:0.85,density:5},
+    {diameter:4.25,distance:4.25,maximum:51.25,preferred:29.125,tip:1.025,density:17.125},
+    {diameter:5,distance:5,maximum:55,preferred:25.25,tip:0.95,density:35}
   ];
   const organicFractionalCases=[],organicFractionalMeasurements=[];
   for(const tuple of organicFractionalTuples){

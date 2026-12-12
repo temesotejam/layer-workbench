@@ -2154,7 +2154,10 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
     ["3.25","5","47.5","25.25","0.95","35%"],
     ["3.501","3.501","41.25","26.25","0.85","5%"],
     ["4.25","4.25","44.375","29.125","1.025","17.125%"],
-    ["5","5","47.5","25.25","0.95","35%"]];
+    ["5","5","47.5","25.25","0.95","35%"],
+    ["3.501","3.501","47.501","26.25","0.85","5%"],
+    ["4.25","4.25","51.25","29.125","1.025","17.125%"],
+    ["5","5","55","25.25","0.95","35%"]];
   for(const tuple of tuples){
     const settings={...base,...Object.fromEntries(keys.map((key,i)=>[key,tuple[i]]))};
     const {engine,calls}=mockedEngine();
@@ -2173,7 +2176,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
       assert.equal(calls.length,0);
     }
     for(const changes of [{tree_support_top_rate:"35.001%"},{tree_support_branch_diameter_organic:"5.001"},{tree_support_branch_distance_organic:"5.001"},{tree_support_tip_diameter:"1.2"},
-      {tree_support_branch_angle_organic:"30"},{tree_support_angle_slow:"10"},
+      {tree_support_branch_angle_organic:"30"},{tree_support_branch_angle_organic:"55.001"},{tree_support_angle_slow:"10"},
       {tree_support_branch_diameter:"5"},{support_interface_top_layers:"1"}]){
       const {engine,calls}=mockedEngine();
       await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...settings,...changes}),/support_style|tree_support_/);
