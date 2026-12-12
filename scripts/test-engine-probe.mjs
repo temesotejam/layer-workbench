@@ -4811,7 +4811,16 @@ try {
     {diameter:4.25,distance:4.25,maximum:51.25,preferred:17.125,tip:1.025,density:17.125},
     {diameter:5,distance:5,maximum:55,preferred:35,tip:0.95,density:35},
     {diameter:3.501,distance:3.501,maximum:47.501,preferred:24.999,tip:0.85,density:5},
-    {diameter:4.25,distance:4.25,maximum:51.25,preferred:32.501,tip:1.025,density:17.125}
+    {diameter:4.25,distance:4.25,maximum:51.25,preferred:32.501,tip:1.025,density:17.125},
+    // Vary only the tip diameter, crossing both old edges.
+    {diameter:3.501,distance:3.501,maximum:47.501,preferred:10,tip:0.6,density:5},
+    {diameter:4.25,distance:4.25,maximum:51.25,preferred:17.125,tip:0.725,density:17.125},
+    {diameter:5,distance:5,maximum:55,preferred:35,tip:1.2,density:35},
+    {diameter:3.501,distance:3.501,maximum:47.501,preferred:24.999,tip:0.799,density:5},
+    {diameter:4.25,distance:4.25,maximum:51.25,preferred:32.501,tip:1.101,density:17.125},
+    // Previously rejected cross-pairs now fall within the complete bounded tuple.
+    {diameter:2,distance:1,maximum:40,preferred:25,tip:0.6,density:35},
+    {diameter:2,distance:1,maximum:40,preferred:25,tip:1.2,density:5}
   ];
   const organicFractionalCases=[],organicFractionalMeasurements=[];
   for(const tuple of organicFractionalTuples){

@@ -973,12 +973,17 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
     ["4.25","4.25","51.25","17.125","1.025","17.125%"],
     ["5","5","55","35","0.95","35%"],
     ["3.501","3.501","47.501","24.999","0.85","5%"],
-    ["4.25","4.25","51.25","32.501","1.025","17.125%"]]) {
+    ["4.25","4.25","51.25","32.501","1.025","17.125%"],
+    ["3.501","3.501","47.501","10","0.6","5%"],
+    ["4.25","4.25","51.25","17.125","0.725","17.125%"],
+    ["5","5","55","35","1.2","35%"],
+    ["3.501","3.501","47.501","24.999","0.799","5%"],
+    ["4.25","4.25","51.25","32.501","1.101","17.125%"]]) {
     const candidate=make(values);
     assert.deepEqual(boundedOrganicFractionalTuple(candidate),candidate);
     assert.deepEqual(parseTestProcessOverrides(candidate),candidate);
   }
-  const outside=[["1.999","5.001"],["0.999","5.001"],["39.999","55.001"],["9.999","35.001"],["0.799","1.101"],["4.999%","35.001%"]];
+  const outside=[["1.999","5.001"],["0.999","5.001"],["39.999","55.001"],["9.999","35.001"],["0.599","1.201"],["4.999%","35.001%"]];
   for(const [i,key] of keys.entries()) for(const value of outside[i]) {
     const candidate={...interior,[key]:value};
     // Spacing below 1 mm, preferred angle below 10 degrees and density outside 5–35% are invalid upstream;
