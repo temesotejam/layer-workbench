@@ -178,7 +178,7 @@ export async function preserveNativeSourceTranslations(source,{changes,optIn}={}
   });
 }
 
-// Bounded Prepare world-Z rigid edit: require the viewer's original pivot
+// Bounded Prepare world-Z rotation and optional uniform scale: require the viewer's original pivot
 // to agree with the source build anchor before composing a rotation.
 // Translations alone retain the previous lexical path.
 export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
@@ -189,21 +189,23 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
     if(!change||![0,1].includes(change.index)||!vector(change.delta,1000)||
        !vector(change.pivot,1e6)||typeof change.degrees!=='number'||
        !Number.isFinite(change.degrees)||
+       (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.75||change.factor>1.25))||
        (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
-       (change.degrees===0&&change.delta.every(v=>v===0)))reject();
-    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],degrees:change.degrees};
+       (change.degrees===0&&(change.factor??1)===1&&change.delta.every(v=>v===0)))reject();
+    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],degrees:change.degrees,factor:change.factor??1};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
   return preserveNativeSource(source,optIn,xml=>{
     let result=xml;
-    for(const {index,delta,pivot,degrees} of validated){
-      if(degrees!==0){
+    for(const {index,delta,pivot,degrees,factor} of validated){
+      if(degrees!==0||factor!==1){
         // Inspect the original XML anchor; do not infer it from mesh bounds.
         editMainXml(result,index,(_tokens,numbers)=>{
           if(pivot.some((v,i)=>Math.abs(v-numbers[9+i])>1e-6))reject();
         });
-        result=rotateMainXml(result,index,'z',degrees);
       }
+      if(factor!==1)result=scaleMainXml(result,index,[factor,factor,factor]);
+      if(degrees!==0)result=rotateMainXml(result,index,'z',degrees);
       if(delta.some(v=>v!==0))result=translateMainXml(result,index,delta);
     }
     return result;
