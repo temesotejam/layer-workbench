@@ -266,12 +266,12 @@ jobs:
             --candidate native-cli-output/browser-source-preserving-edited.3mf \
             --require-identical-config
 
-      - name: Reopen both browser-edited 3MF variants in official native v2.5.0 CLI
+      - name: Reopen browser-edited and offline rotated 3MF variants in official native v2.5.0 CLI
         shell: bash
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -322,21 +322,40 @@ jobs:
             from './scripts/audit-native-3mf-world-facets.mjs';
           const root='native-cli-output/';
           // Oracle comes only from the original official 3MF Core XML,
-          // not from the WASM-edited archive or its reimported STL.
+          // not from the edited archive or its reimported STL.
           const groups=JSON.parse(await readFile(root+'native-world-facets.json','utf8'));
           assert.deepEqual(groups.map(g=>g.length),[12,12]);
           const minX=g=>Math.min(...g.flat().map(v=>v[0]));
           const maxX=g=>Math.max(...g.flat().map(v=>v[0]));
-          groups.sort((a,b)=>minX(a)-minX(b));
-          assert.ok(maxX(groups[0])+12<minX(groups[1]));
-          const expected=groups.map((g,i)=>g.map(f=>f.map(([x,y,z])=>
-            i===0?[x+12,y-7,z]:[x,y,z])));
           const variant=process.env.REOPEN_VARIANT;
-          assert.ok(['wasm-private-edited','browser-source-preserving-edited'].includes(variant));
+          assert.ok(['wasm-private-edited','browser-source-preserving-edited',
+            'native-v250-project-rotated-x','native-v250-project-rotated-y'].includes(variant));
+          const rotateX=variant==='native-v250-project-rotated-x';
+          const rotateY=variant==='native-v250-project-rotated-y';
+          let expected;
+          if(rotateX||rotateY){
+            // Keep original Core build order: offline rotation selected index 0.
+            const pivot=JSON.parse(await readFile(root+'native-first-build-pivot.json','utf8'));
+            assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
+            const c=Math.sqrt(3)/2, s=rotateX?0.5:-0.5;
+            expected=groups.map((g,i)=>g.map(f=>f.map(v=>{
+              if(i!==0)return v;
+              const [x,y,z]=v.map((n,k)=>n-pivot[k]);
+              const p=rotateX?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
+              return p.map((n,k)=>n+pivot[k]);
+            })));
+            assert.ok(expected[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
+              Math.abs(n-groups[0][i][j][k])>0.05))));
+          }else{
+            groups.sort((a,b)=>minX(a)-minX(b));
+            assert.ok(maxX(groups[0])+12<minX(groups[1]));
+            expected=groups.map((g,i)=>g.map(f=>f.map(([x,y,z])=>
+              i===0?[x+12,y-7,z]:[x,y,z])));
+          }
           const stl=await readFile(root+variant+'-native-world.stl');
           const geometry=auditNative3mfWorldFacetGroups(stl,expected,0.05);
           const winding=auditNative3mfWorldFacetWinding(stl,expected.flat(),0.05);
-          console.log('WASM_EDIT_TO_NATIVE_CLI '+JSON.stringify({variant,geometry,winding,
+          console.log((rotateX||rotateY?'OFFLINE_ROTATION_TO_NATIVE_CLI ':'WASM_EDIT_TO_NATIVE_CLI ')+JSON.stringify({variant,geometry,winding,
             toleranceMm:0.05,metadataParity:false,printSafety:false}));
           assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
           assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
