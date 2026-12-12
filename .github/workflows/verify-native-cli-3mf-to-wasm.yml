@@ -170,6 +170,35 @@ jobs:
             --baseline native-cli-output/native-v250-project.3mf \
             --candidate native-cli-output/native-v250-project-translated.3mf \
             --build-index 0 --translate-mm 12 -7 0
+      - name: Rotate original native build offline about its original anchor (X and Y)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import math
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from zipfile import ZipFile
+          root = Path('native-cli-output')
+          ns = {'c': 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02'}
+          with ZipFile(root / 'native-v250-project.3mf') as archive:
+              model = ET.fromstring(archive.read('3D/3dmodel.model'))
+          assert model.get('unit', 'millimeter') == 'millimeter'
+          items = model.findall('c:build/c:item', ns)
+          assert len(items) == 2
+          matrix = [float(v) for v in items[0].get('transform', '').split()]
+          assert len(matrix) == 12 and all(math.isfinite(v) for v in matrix)
+          (root / 'native-first-build-pivot.json').write_text(json.dumps(matrix[9:12]))
+          PY
+          python3 scripts/edit_native_3mf_build_transform.py \
+            --input native-cli-output/native-v250-project.3mf \
+            --output native-cli-output/native-v250-project-rotated-x.3mf \
+            --build-index 0 --rotate-x-deg 30
+          python3 scripts/edit_native_3mf_build_transform.py \
+            --input native-cli-output/native-v250-project.3mf \
+            --output native-cli-output/native-v250-project-rotated-y.3mf \
+            --build-index 0 --rotate-y-deg -30
       - name: Fetch accepted WASM candidate (no rebuild)
         uses: actions/download-artifact@v4
         with:
@@ -192,6 +221,8 @@ jobs:
           node scripts/test-native-cli-3mf-to-wasm.mjs
           node scripts/test-native-cli-3mf-to-wasm.mjs --translated
           node scripts/test-native-cli-3mf-to-wasm.mjs --private-edit
+          node scripts/test-native-cli-3mf-to-wasm.mjs --rotate-x
+          node scripts/test-native-cli-3mf-to-wasm.mjs --rotate-y
 
       - name: Quantify native config and package loss without printing settings
         shell: bash
