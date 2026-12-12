@@ -177,3 +177,35 @@ export async function preserveNativeSourceTranslations(source,{changes,optIn}={}
     return result;
   });
 }
+
+// Bounded Prepare world-Z rigid edit: require the viewer's original pivot
+// to agree with the source build anchor before composing a rotation.
+// Translations alone retain the previous lexical path.
+export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
+  if(!Array.isArray(changes)||changes.length<1||changes.length>2)reject();
+  const vector=(v,limit)=>Array.isArray(v)&&v.length===3&&
+    Array.from(v).every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=limit);
+  const validated=Array.from(changes,change=>{
+    if(!change||![0,1].includes(change.index)||!vector(change.delta,1000)||
+       !vector(change.pivot,1e6)||typeof change.degrees!=='number'||
+       !Number.isFinite(change.degrees)||
+       (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
+       (change.degrees===0&&change.delta.every(v=>v===0)))reject();
+    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],degrees:change.degrees};
+  });
+  if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
+  return preserveNativeSource(source,optIn,xml=>{
+    let result=xml;
+    for(const {index,delta,pivot,degrees} of validated){
+      if(degrees!==0){
+        // Inspect the original XML anchor; do not infer it from mesh bounds.
+        editMainXml(result,index,(_tokens,numbers)=>{
+          if(pivot.some((v,i)=>Math.abs(v-numbers[9+i])>1e-6))reject();
+        });
+        result=rotateMainXml(result,index,'z',degrees);
+      }
+      if(delta.some(v=>v!==0))result=translateMainXml(result,index,delta);
+    }
+    return result;
+  });
+}
