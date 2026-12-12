@@ -16,14 +16,16 @@ const rotationCases={x:['x',30],y:['y',-30],
 const rotationKey=args[0]?.match(/^--(?:browser-)?rotate-(.+)$/)?.[1];
 const browserRotation=args[0]?.startsWith('--browser-rotate-')===true;
 const rotation=Object.hasOwn(rotationCases,rotationKey)?rotationCases[rotationKey]:null;
+const browserScale=args[0]==='--browser-scale';
+const scaleFactors=browserScale?[1.25,0.8,1.1]:null;
 const translated=args[0]==='--translated';
 const privateEdit=args[0]==='--private-edit';
 const rotated=rotation!==null;
 const validRotation=rotated&&(browserRotation||['x','y'].includes(rotationKey));
-assert.ok(args.length===0||(args.length===1&&(translated||privateEdit||validRotation)));
-const variant=rotated?'rotated-'+rotationKey:translated?'translated':null;
+assert.ok(args.length===0||(args.length===1&&(translated||privateEdit||validRotation||browserScale)));
+const variant=rotated?'rotated-'+rotationKey:browserScale?'scaled':translated?'translated':null;
 const source=await readFile('native-cli-output/'+
-  (variant&&!browserRotation?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
+  (variant&&!browserRotation&&!browserScale?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
 assert.ok(source.length>300 && source.length<=4_000_000);
 assert.equal(source.readUInt32LE(0),0x04034b50);
 const baselineGroups=JSON.parse(await readFile('native-cli-output/native-world-facets.json','utf8'));
@@ -45,10 +47,11 @@ const editedIndex=privateEdit?left:0;
 // The pivot is taken from the ORIGINAL native Core build XML in CI,
 // not from the candidate. Apply an independent Cartesian rotation to
 // original world facets, rather than reusing the editor's matrix composer.
-const pivot=rotated?JSON.parse(await readFile('native-cli-output/native-first-build-pivot.json','utf8')):null;
-if(rotated)assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
+const pivot=(rotated||browserScale)?JSON.parse(await readFile('native-cli-output/native-first-build-pivot.json','utf8')):null;
+if(rotated||browserScale)assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
 function expectedVertex(vertex,index){
   if(index!==editedIndex)return vertex;
+  if(browserScale)return vertex.map((v,i)=>pivot[i]+(v-pivot[i])*scaleFactors[i]);
   if(rotated){
     const [x,y,z]=vertex.map((v,i)=>v-pivot[i]);
     const [axis,degrees]=rotation;
@@ -62,9 +65,9 @@ function expectedVertex(vertex,index){
 }
 const groups=baselineGroups.map((group,index)=>group.map(facet=>
   facet.map(vertex=>expectedVertex(vertex,index))));
-if(rotated){
+if(rotated||browserScale){
   assert.ok(groups[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
-    Math.abs(n-baselineGroups[0][i][j][k])>0.05))),'Rotation must change world facets');
+    Math.abs(n-baselineGroups[0][i][j][k])>0.05))),'Edit must change world facets');
 }
 const browser=await chromium.launch({channel:'chrome',headless:true,
   args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -92,7 +95,7 @@ try {
   assert.equal(capability.engine.version,'2.5.0');
   assert.equal(capability.api.version,'0.7.0');
   // Keep geometry conversion and untouched archive preservation independent.
-  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotation})=>{
+  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,scaleFactors})=>{
     let source=new Uint8Array(encoded);
     if(browserRotation){
       const {preserveNativeSourceRotation}=await import('./scripts/preserve-native-source-translation.mjs');
@@ -107,6 +110,21 @@ try {
         if(!refused)throw new Error('Unsafe browser rotation accepted');
       }
       source=await preserveNativeSourceRotation(source,options);
+    }
+    if(browserScale){
+      const {preserveNativeSourceScale}=await import('./scripts/preserve-native-source-translation.mjs');
+      const options={index:editedIndex,factors:scaleFactors,optIn:true};
+      for(const invalid of [{...options,optIn:false},{...options,index:2},
+        {...options,factors:[1,1,1]},{...options,factors:[0.749,1,1]},
+        {...options,factors:[1,1.251,1]},{...options,factors:[-1,1,1]},
+        {...options,factors:[NaN,1,1]},{...options,factors:[1,Infinity,1]},
+        {...options,factors:['1.1',1,1]},{...options,factors:[1,1]},
+        {...options,factors:[1,,1]},{...options,factors:null}]){
+        let refused=false;
+        try{await preserveNativeSourceScale(source,invalid);}catch(_){refused=true;}
+        if(!refused)throw new Error('Unsafe browser scaling accepted');
+      }
+      source=await preserveNativeSourceScale(source,options);
     }
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     if(!crossOriginIsolated||!engine?.createSession||!engine?.threeMfToStl)
@@ -204,14 +222,14 @@ try {
         privateEditedArchive:privateEdit?Array.from(geometrySource):null,
         sourcePreservingArchive:privateEdit?Array.from(sourcePreservingArchive):null,
         sourcePreservingStl:privateEdit?Array.from(sourcePreservingStl):null,
-        browserRotatedArchive:browserRotation?Array.from(source):null};
+        browserEditedArchive:(browserRotation||browserScale)?Array.from(source):null};
     } finally { await session.dispose(); }
-  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotation});
+  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,scaleFactors});
   const stl=new Uint8Array(result.stl);
   const geometry=auditNative3mfWorldFacetGroups(stl,groups,0.05);
   const winding=auditNative3mfWorldFacetWinding(stl,groups.flat(),0.05);
   console.log('NATIVE_CLI_TO_WASM_3MF '+JSON.stringify({
-    fixture:privateEdit?'private-left-build-translation':variant?(browserRotation?'browser-first-build-':'offline-first-build-')+variant:'untouched-native',
+    fixture:privateEdit?'private-left-build-translation':variant?((browserRotation||browserScale)?'browser-first-build-':'offline-first-build-')+variant:'untouched-native',
     sourceSha256:createHash('sha256').update(source).digest('hex'),
     manifest:result.manifest,geometry,winding,
     untouchedByteIdentical:result.untouchedByteIdentical,
@@ -222,18 +240,18 @@ try {
   assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
   assert.equal(result.manifest.schemaVersion,'0.7.0');
   assert.equal(result.manifest.instances,2);
-  if(rotated){
+  if(rotated||browserScale){
     assert.equal(result.manifest.objects,2);
     assert.equal(result.manifest.meshes,2);
     assert.equal(result.manifest.plates,1);
   }
   assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
   assert.equal(result.untouchedByteIdentical,true);
-  if(browserRotation){
-    const archive=Buffer.from(result.browserRotatedArchive);
+  if(browserRotation||browserScale){
+    const archive=Buffer.from(result.browserEditedArchive);
     assert.ok(archive.length>300&&archive.length<=4_000_000);
     await writeFile(`native-cli-output/browser-source-${variant}.3mf`,archive,{flag:'wx'});
-    console.log('PASS: browser source-preserving rotation and isolated WASM world geometry');
+    console.log('PASS: browser source-preserving '+variant+' and isolated WASM world geometry');
   }
   if(privateEdit){
     assert.equal(result.strictRejected,true);
@@ -257,7 +275,7 @@ try {
     console.log('WASM_PRIVATE_EDITED_SHA256 '+createHash('sha256').update(editedArchive).digest('hex'));
     console.log('PASS: private in-session manifest translation of official CLI project -> best-effort 3MF reimport and oriented geometry; strict preservation rejected; not persistent native Model mutation or metadata parity');
   }else{
-    console.log('PASS: '+(variant?(browserRotation?'browser ':'offline ')+variant+' native CLI project':'untouched native CLI project')+
+    console.log('PASS: '+(variant?((browserRotation||browserScale)?'browser ':'offline ')+variant+' native CLI project':'untouched native CLI project')+
       ' -> isolated WASM geometry and byte preservation; not in-session edit or desktop metadata parity');
   }
 } finally {await browser.close();}
