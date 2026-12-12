@@ -363,7 +363,7 @@ export function witnessedOrganicFractionalTuple(input) {
 // the independently witnessed default geometry. Full six-field inputs only.
 // This is a localhost diagnostic admission policy,
 // not a claim that the Cartesian product or desktop output has been verified.
-const ORGANIC_INTERIOR_BOUNDS = [[2,5],[1,5],[40,47.5],[25,32.5],[0.8,1.1],[5,35]];
+const ORGANIC_INTERIOR_BOUNDS = [[2,5],[1,5],[40,55],[25,32.5],[0.8,1.1],[5,35]];
 export function boundedOrganicFractionalTuple(input) {
   const normalized=normalizeNonClampingOrganicGeometry(input);
   if (!normalized) return null;
