@@ -133,18 +133,43 @@ try {
       source=await preserveNativeSourceScale(source,options);
     }
     if(browserComposite){
-      const {preserveNativeSourceComposite}=await import('./scripts/preserve-native-source-translation.mjs');
+      const {preserveNativeSourceComposite,scaleMainXml,rotateMainXml,translateMainXml}=await import('./scripts/preserve-native-source-translation.mjs');
+      const {unzipSync}=await import('./node_modules/fflate/esm/browser.js');
       const options={index:editedIndex,factors:scaleFactors,axis:'z',degrees:15.5,delta,optIn:true};
       const baseline=source.slice();
       for(const invalid of [{...options,optIn:false},{...options,index:2},
         {...options,factors:[1,0,1]},{...options,degrees:31},
-        {...options,axis:'w'},{...options,delta:[0,0,0]},
+        {...options,axis:'w'},{...options,factors:[1,1,1],degrees:0,delta:[0,0,0]},
         {...options,delta:[1,,1]},{...options,delta:[1,NaN,1]},
-        {...options,delta:[1001,0,0]}]){
+        {...options,delta:[1001,0,0]},{...options,factors:[1,,1]},
+        {...options,degrees:0.5},{...options,degrees:'0'},
+        {...options,axis:'w',degrees:0},{...options,delta:undefined}]){
         let refused=false;
         try{await preserveNativeSourceComposite(source,invalid);}catch(_){refused=true;}
         if(!refused)throw new Error('Unsafe browser composite accepted');
       }
+      // Exercise every nonempty subset against the previously accepted
+      // individual lexical operations, preserving all sibling member bytes.
+      const members=unzipSync(source),main='3D/3dmodel.model';
+      const original=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(members[main]);
+      for(let mask=1;mask<8;mask++){
+        const request={...options,factors:mask&1?options.factors:[1,1,1],
+          degrees:mask&2?options.degrees:0,delta:mask&4?options.delta:[0,0,0]};
+        let expected=original;
+        if(mask&1)expected=scaleMainXml(expected,editedIndex,options.factors);
+        if(mask&2)expected=rotateMainXml(expected,editedIndex,options.axis,options.degrees);
+        if(mask&4)expected=translateMainXml(expected,editedIndex,options.delta);
+        const actual=unzipSync(await preserveNativeSourceComposite(source,request));
+        if(Object.keys(actual).length!==Object.keys(members).length)
+          throw new Error('Composite subset changed member count');
+        for(const [name,bytes] of Object.entries(members)){
+          const want=name===main?new TextEncoder().encode(expected):bytes;
+          const got=actual[name];
+          if(!got||got.length!==want.length||!got.every((v,i)=>v===want[i]))
+            throw new Error('Composite subset differs from individual edits');
+        }
+      }
+      console.log('PASS: seven nonempty browser composite operation subsets');
       const edited=await preserveNativeSourceComposite(source,options);
       if(source.length!==baseline.length||!source.every((v,i)=>v===baseline[i]))
         throw new Error('Composite mutated original source');
