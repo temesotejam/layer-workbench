@@ -4797,7 +4797,11 @@ try {
     // Connect bounded spacing to the previously witnessed 5 mm value.
     {diameter:2.25,distance:3.501,maximum:41.25,preferred:26.25,tip:0.85,density:5},
     {diameter:3.125,distance:4.25,maximum:44.375,preferred:29.125,tip:1.025,density:17.125},
-    {diameter:3.25,distance:5,maximum:47.5,preferred:25.25,tip:0.95,density:35}
+    {diameter:3.25,distance:5,maximum:47.5,preferred:25.25,tip:0.95,density:35},
+    // Same remaining controls as the three spacing samples; vary only diameter.
+    {diameter:3.501,distance:3.501,maximum:41.25,preferred:26.25,tip:0.85,density:5},
+    {diameter:4.25,distance:4.25,maximum:44.375,preferred:29.125,tip:1.025,density:17.125},
+    {diameter:5,distance:5,maximum:47.5,preferred:25.25,tip:0.95,density:35}
   ];
   const organicFractionalCases=[],organicFractionalMeasurements=[];
   for(const tuple of organicFractionalTuples){
