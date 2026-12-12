@@ -90,11 +90,38 @@ try{
     return refused;
   });
   assert.equal(invalid,7);
+  // Rotate build 0 about its original source anchor while preserving both moves.
+  await page.locator('#object-tree [data-object-id]').nth(0).click();
   const rz=Number(await page.locator('#transform-rz').inputValue());
+  assert.ok(Number.isFinite(rz));
   await edit('#transform-rz',rz+15);
+  const rigidDownloaded=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await rigidDownloaded).saveAs('native-cli-output/browser-prepare-rigid-z.3mf');
+  assert.equal(downloads,3);
+  // Undo rotation, then redo it. Both saves must still use original source.
+  for(const [button,name] of [['#undo-viewer','undo'],['#redo-viewer','redo']]){
+    await page.locator(button).click();
+    const d=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await d).saveAs('native-cli-output/browser-prepare-rigid-'+name+'.3mf');
+  }
+  assert.equal(downloads,5);
+  // Scale and excessive rotation remain refused.
+  const sx=Number(await page.locator('#transform-sx').inputValue());
+  await edit('#transform-sx',sx*1.1);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,2);
-  console.log('PASS: actual Prepare one- and two-build numeric translations -> verified downloads; no-op, invalid batches and rotation refused');
+  await page.locator('#undo-viewer').click();
+  await edit('#transform-rz',rz+45);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,5);
+  console.log('PASS: actual Prepare translations, bounded Z rotation and Undo/Redo -> verified downloads; no-op, invalid batches, scaling and excessive rotation refused');
 }finally{await browser.close();}

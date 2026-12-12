@@ -334,6 +334,42 @@ jobs:
           print('PASS: both Prepare build transforms and all non-target bytes match independent original archive')
           PY
 
+      - name: Independently audit Prepare rigid Z edit and Undo/Redo
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python3 - <<'PY'
+          from zipfile import ZipFile
+          from compare_3mf_build_preservation import mask_build_transforms
+          from math import cos, sin, radians, isclose
+          root='native-cli-output/'
+          main='3D/3dmodel.model'
+          def members(name):
+              with ZipFile(root+name+'.3mf') as z:
+                  return {n:z.read(n) for n in z.namelist()}
+          a=members('native-v250-project')
+          b=members('browser-prepare-rigid-z')
+          undo=members('browser-prepare-rigid-undo')
+          redo=members('browser-prepare-rigid-redo')
+          assert undo==members('browser-prepare-translated-both')
+          assert redo==b
+          assert a.keys()==b.keys()
+          assert all(a[n]==b[n] for n in a if n!=main)
+          am,at=mask_build_transforms(a[main])
+          bm,bt=mask_build_transforms(b[main])
+          assert am==bm and len(at)==len(bt)==2
+          c,s=cos(radians(15)),sin(radians(15))
+          for i,(old,new,delta) in enumerate(zip(at,bt,((12,-7,0),(8,4,0)))):
+              expected=list(old[:9])
+              if i==0:
+                  for j in (0,3,6):
+                      x,y=old[j:j+2]
+                      expected[j:j+2]=[c*x-s*y,s*x+c*y]
+              expected.extend(old[9+k]+delta[k] for k in range(3))
+              assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,new))
+          print('PASS: Prepare rigid Z matrix, untouched members and Undo/Redo match independent expectations')
+          PY
+
       - name: Independently audit browser rotation and scale against the offline reference
         shell: bash
         run: |
@@ -365,7 +401,7 @@ jobs:
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both browser-prepare-rigid-z; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -428,7 +464,7 @@ jobs:
           const rotation=Object.hasOwn(rotations,key)?rotations[key]:null;
           const composite=variant==='browser-source-composite';
           const scale=variant==='browser-source-scaled'||composite?[1.25,0.8,1.1]:null;
-          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both'].includes(variant));
+          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both','browser-prepare-rigid-z'].includes(variant));
           let expected;
           if(rotation||scale){
             // Keep original Core build order: offline edit selected index 0.
@@ -449,6 +485,15 @@ jobs:
             })));
             assert.ok(expected[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
               Math.abs(n-groups[0][i][j][k])>0.05))));
+          }else if(variant==='browser-prepare-rigid-z'){
+            const pivot=JSON.parse(await readFile(root+'native-first-build-pivot.json','utf8'));
+            assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
+            const c=Math.cos(Math.PI/12),s=Math.sin(Math.PI/12);
+            expected=groups.map((g,i)=>g.map(f=>f.map(v=>{
+              if(i===1)return [v[0]+8,v[1]+4,v[2]];
+              const [x,y,z]=v.map((n,k)=>n-pivot[k]);
+              return [c*x-s*y,s*x+c*y,z].map((n,k)=>n+pivot[k]+[12,-7,0][k]);
+            })));
           }else if(variant==='browser-prepare-translated'||variant==='browser-prepare-translated-both'){
             expected=groups.map((g,i)=>g.map(f=>f.map(([x,y,z])=>i===0?[x+12,y-7,z]:
               variant==='browser-prepare-translated-both'?[x+8,y+4,z]:[x,y,z])));
