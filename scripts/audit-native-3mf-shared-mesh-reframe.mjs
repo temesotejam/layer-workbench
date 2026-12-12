@@ -91,5 +91,10 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
       return Object.freeze({reframe:'hypothesis-mismatch',comparedInstances:group.length});
     compared+=group.length;
   }
-  return Object.freeze({reframe:compared?'hypothesis-consistent':'underdetermined',comparedInstances:compared});
+  // Do not advertise a consistent hypothesis for all eligible meshes if
+  // only some groups supplied a bounded, full-rank solution.
+  const eligibleInstances=eligible.reduce((sum,group)=>sum+group.length,0);
+  const reframe=compared===0?'underdetermined':
+    compared===eligibleInstances?'hypothesis-consistent':'hypothesis-partial';
+  return Object.freeze({reframe,comparedInstances:compared});
 }

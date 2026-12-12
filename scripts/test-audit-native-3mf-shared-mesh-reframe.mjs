@@ -56,3 +56,32 @@ assert.equal(audit(inconsistent,stackedViewer).reframe,'hypothesis-mismatch');
 const [yawOnly,yawViewer]=rotationFixture([lin[0],rz,rz2]);
 assert.deepEqual(audit(yawOnly,yawViewer),{reframe:'underdetermined',comparedInstances:0});
 console.log('PASS: stacked relative rotations identify a shared-origin hypothesis only at full rank; reject drift and retain underdetermined single-axis result');
+
+// Coverage must not silently become "consistent" when a different eligible
+// mesh has only rank-deficient observations. Give the second mesh distinct
+// linear terms so the existing unique pairing guard is exercised too.
+function combineFixtures(first,second){
+  const [a,av]=first,[b,bv]=second;
+  return [{meshes:[...a.meshes,{id:'m2'}],objects:[...a.objects,{id:'o2',meshId:'m2'}],
+    instances:[...a.instances,...b.instances.map(i=>({...i,objectId:'o2'}))]},
+    [...av,...bv]];
+}
+const scaled=linears=>linears.map(l=>l.map(x=>2*x));
+const [partial,partialViewer]=combineFixtures([stacked,stackedViewer],
+  rotationFixture(scaled([lin[0],rz,rz2])));
+assert.deepEqual(audit(partial,partialViewer),
+  {reframe:'hypothesis-partial',comparedInstances:3});
+assert.deepEqual(audit({...partial,instances:[...partial.instances].reverse()},
+  [...partialViewer].reverse()),{reframe:'hypothesis-partial',comparedInstances:3});
+const [bothSolved,bothSolvedViewer]=combineFixtures([stacked,stackedViewer],
+  rotationFixture(scaled([lin[0],rx,ry])));
+assert.deepEqual(audit(bothSolved,bothSolvedViewer),
+  {reframe:'hypothesis-consistent',comparedInstances:6});
+const [neither,neitherViewer]=combineFixtures([yawOnly,yawViewer],
+  rotationFixture(scaled([lin[0],rz,rz2])));
+assert.deepEqual(audit(neither,neitherViewer),
+  {reframe:'underdetermined',comparedInstances:0});
+const mixedMismatch=structuredClone(bothSolved);
+mixedMismatch.instances[4].transform.matrix[3]+=2;
+assert.equal(audit(mixedMismatch,bothSolvedViewer).reframe,'hypothesis-mismatch');
+console.log('PASS: shared-origin diagnostic distinguishes partial, full, undetermined and mismatching eligible groups');
