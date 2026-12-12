@@ -373,7 +373,7 @@ jobs:
           assert all(a[n]==scaled[n] for n in a if n!=main)
           sm,st=mask_build_transforms(scaled[main])
           assert sm==am and len(st)==2 and st[1]==bt[1]
-          expected=[v*1.1 for v in bt[0][:9]]+bt[0][9:]
+          expected=tuple(v*1.1 for v in bt[0][:9])+bt[0][9:]
           assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,st[0]))
           print('PASS: Prepare uniform scale preserves original non-target members and matches independent rigid/scale matrix')
           PY
