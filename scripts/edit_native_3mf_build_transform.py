@@ -111,11 +111,11 @@ def translate_native_build_item(source, destination, index, delta_mm):
 
 
 
-def rotate_native_build_item_z(source, destination, index, angle_degrees):
-    """World-axis Z rotation of one native build item about its existing origin.
+def rotate_native_build_item_axis(source, destination, index, axis, angle_degrees):
+    """World-axis X/Y/Z rotation of one native build item about its existing origin.
 
     Core 3MF uses row-vector affine transforms. Post-multiply the existing
-    linear part by Rz, but restore its translation so only orientation changes.
+    linear part by the rotation, but restore its translation so the anchor stays fixed.
     Neither the external mesh parts nor opaque project metadata are rewritten.
     """
     source, destination = Path(source), Path(destination)
@@ -123,11 +123,13 @@ def rotate_native_build_item_z(source, destination, index, angle_degrees):
         raise ValueError("Destination must be a new, different archive")
     if isinstance(index, bool) or not isinstance(index, int) or index < 0:
         raise ValueError("Build item index must be nonnegative")
+    if axis not in ("x", "y", "z"):
+        raise ValueError("Rotation axis must be x, y or z")
     if (isinstance(angle_degrees, bool) or
         not isinstance(angle_degrees, (int, float)) or
         not math.isfinite(angle_degrees) or abs(angle_degrees) > 360 or
         angle_degrees % 360 == 0):
-        raise ValueError("Expected nonzero finite Z rotation within -360..360 degrees")
+        raise ValueError("Expected nonzero finite rotation within -360..360 degrees")
     audit_native_package(source)
     with zipfile.ZipFile(source) as archive:
         original = archive.read(MAIN_PART)
@@ -137,7 +139,11 @@ def rotate_native_build_item_z(source, destination, index, angle_degrees):
         matrix = list(transforms[index] if transforms[index] is not None else IDENTITY)
         radians = math.radians(angle_degrees)
         c, s = math.cos(radians), math.sin(radians)
-        rotation = [c, s, 0, -s, c, 0, 0, 0, 1, 0, 0, 0]
+        rotation = {
+            "x": [1, 0, 0, 0, c, s, 0, -s, c, 0, 0, 0],
+            "y": [c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0],
+            "z": [c, s, 0, -s, c, 0, 0, 0, 1, 0, 0, 0],
+        }[axis]
         rotated = compose_3mf(matrix, rotation)
         rotated[9:12] = matrix[9:12]
         raw = " ".join(format(value, ".17g") for value in rotated)
@@ -159,9 +165,14 @@ def rotate_native_build_item_z(source, destination, index, angle_degrees):
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
-    report["rotation_z_degrees"] = angle_degrees
+    report[f"rotation_{axis}_degrees"] = angle_degrees
     report["pivot"] = "existing build translation (not mesh center)"
     return report
+
+
+def rotate_native_build_item_z(source, destination, index, angle_degrees):
+    """Compatibility wrapper for the existing Z-axis editor."""
+    return rotate_native_build_item_axis(source, destination, index, "z", angle_degrees)
 
 
 def scale_native_build_item_xyz(source, destination, index, factors):
@@ -221,6 +232,8 @@ def main():
     parser.add_argument("--build-index", required=True, type=int)
     edits = parser.add_mutually_exclusive_group(required=True)
     edits.add_argument("--translate-mm", nargs=3, type=float)
+    edits.add_argument("--rotate-x-deg", type=float)
+    edits.add_argument("--rotate-y-deg", type=float)
     edits.add_argument("--rotate-z-deg", type=float)
     edits.add_argument("--scale-xyz", nargs=3, type=float)
     parser.add_argument("--report", type=Path)
@@ -229,6 +242,12 @@ def main():
         if args.translate_mm is not None:
             report = translate_native_build_item(
                 args.input, args.output, args.build_index, args.translate_mm)
+        elif args.rotate_x_deg is not None:
+            report = rotate_native_build_item_axis(
+                args.input, args.output, args.build_index, "x", args.rotate_x_deg)
+        elif args.rotate_y_deg is not None:
+            report = rotate_native_build_item_axis(
+                args.input, args.output, args.build_index, "y", args.rotate_y_deg)
         elif args.rotate_z_deg is not None:
             report = rotate_native_build_item_z(
                 args.input, args.output, args.build_index, args.rotate_z_deg)
