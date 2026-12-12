@@ -72,16 +72,18 @@ export function translateMainXml(xml,index,delta){
   });
 }
 
-// Restricted to the two independently witnessed rotation conditions.
+// Bounded world-axis rotation for the two-build CLI fixture only.
 // Core stores a row-vector 4x3 affine matrix. Rotate its linear rows in
 // world space, leaving the original translation tokens exactly untouched.
 export function rotateMainXml(xml,index,axis,degrees){
-  if(!((axis==='x'&&degrees===30)||(axis==='y'&&degrees===-30)))reject();
+  if(!['x','y','z'].includes(axis)||typeof degrees!=='number'||
+     !Number.isFinite(degrees)||Math.abs(degrees)<1||Math.abs(degrees)>30)reject();
   const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
   return editMainXml(xml,index,(tokens,numbers)=>{
     for(let row=0;row<3;row++){
       const j=row*3,[x,y,z]=numbers.slice(j,j+3);
-      const v=axis==='x'?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
+      const v=axis==='x'?[x,c*y-s*z,s*y+c*z]:
+        axis==='y'?[c*x+s*z,y,-s*x+c*z]:[c*x-s*y,s*x+c*y,z];
       for(let k=0;k<3;k++)tokens[j+k]=String(v[k]);
     }
   });
