@@ -18,14 +18,18 @@ const fromViewer = m => validAffine(m,true) ?
 const near=(a,b,t)=>a.every((v,i)=>Math.abs(v-b[i])<=t);
 const difference=(a,b)=>a.map((v,i)=>v-b[i]);
 const multiply=(matrix,vector)=>[0,1,2].map(r=>[0,1,2].reduce((s,c)=>s+matrix[r*3+c]*vector[c],0));
-function solve3(matrix,vector) {
-  const rows=[0,1,2].map(r=>[...matrix.slice(r*3,r*3+3),vector[r]]);
+// Solve from independent rows across ALL relative transforms. Individual
+// rotation differences are rank two (the rotation axis is invariant), but
+// rotations about different axes can jointly determine all three components.
+function solve3(rows) {
+  rows=rows.map(row=>row.slice());
+  const threshold=Math.max(1e-6,1e-8*Math.max(...rows.flatMap(row=>row.slice(0,3).map(Math.abs))));
   for(let k=0;k<3;k++){
     let pivot=k;
-    for(let r=k+1;r<3;r++)if(Math.abs(rows[r][k])>Math.abs(rows[pivot][k]))pivot=r;
-    if(Math.abs(rows[pivot][k])<1e-6)return null;
+    for(let r=k+1;r<rows.length;r++)if(Math.abs(rows[r][k])>Math.abs(rows[pivot][k]))pivot=r;
+    if(Math.abs(rows[pivot][k])<threshold)return null;
     [rows[k],rows[pivot]]=[rows[pivot],rows[k]];
-    for(let r=k+1;r<3;r++) {
+    for(let r=k+1;r<rows.length;r++) {
       const ratio=rows[r][k]/rows[k][k];
       for(let c=k;c<=3;c++)rows[r][c]-=ratio*rows[k][c];
     }
@@ -68,20 +72,20 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
     groups.get(mesh).push(i);
   }
   // Two instances always admit an exact-fit candidate when linear differences
-  // are invertible. Require three independent observations for a residual.
+  // are invertible. Require at least three observations and full stacked rank.
   const eligible=[...groups.values()].filter(g=>g.length>=3);
   if(!eligible.length)return Object.freeze({reframe:'insufficient-shared-instances',comparedInstances:0});
   let compared=0;
   for(const group of eligible){
     const delta=i=>difference(a[i].translation,b[pairs[i][0]].translation);
     const base=group[0];
-    let solution=null;
-    for(const index of group.slice(1)){
-      const shift=solve3(difference(a[index].linear,a[base].linear),
-        difference(delta(index),delta(base)));
-      if(shift && shift.every(n=>Math.abs(n)<=1e4)){solution=shift;break;}
-    }
-    if(!solution)continue;
+    const rows=group.slice(1).flatMap(index=>{
+      const linear=difference(a[index].linear,a[base].linear);
+      const translation=difference(delta(index),delta(base));
+      return [0,1,2].map(r=>[...linear.slice(3*r,3*r+3),translation[r]]);
+    });
+    const solution=solve3(rows);
+    if(!solution || solution.some(n=>Math.abs(n)>1e4))continue;
     const offset=difference(delta(base),multiply(a[base].linear,solution));
     if(!group.every(i=>near(difference(delta(i),multiply(a[i].linear,solution)),offset,toleranceMm)))
       return Object.freeze({reframe:'hypothesis-mismatch',comparedInstances:group.length});
