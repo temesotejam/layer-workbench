@@ -335,7 +335,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         const baseline=sourceSnapshot();
         const bytes=new Uint8Array(await baseline.file.arrayBuffer());
         const {preflight3mfZipVerified}=await import('./preflight-3mf-zip.mjs');
-        await preflight3mfZipVerified(bytes);
+        const summary=await preflight3mfZipVerified(bytes);
+        if(summary.expandedBytes>8_000_000||summary.entries>32)
+          throw new Error('Source exceeds bounded archive limits');
         const count=await verifySourceGeometry(bytes,baseline);
         if(!sameSourceSnapshot(baseline,sourceSnapshot(baseline)))
           throw new Error('Viewport changed while verifying');
