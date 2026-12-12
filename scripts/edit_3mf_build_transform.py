@@ -203,19 +203,21 @@ def translate_core_build_item(source, destination, item_index, delta_mm):
     return result
 
 
-def rotate_core_build_item_z(source, destination, item_index, angle_degrees):
+def rotate_core_build_item_axis(source, destination, item_index, axis, angle_degrees):
     """Rotate one Core build placement around its own translation anchor.
 
-    This is a WORLD-axis Z rotation using 3MF row-vector composition. The
-    existing linear matrix is post-multiplied by Rz; its translation is
+    This is a WORLD-axis X/Y/Z rotation using 3MF row-vector composition. The
+    existing linear matrix is post-multiplied by the rotation; its translation is
     restored so the pivot stays at the build item's current origin, NOT the
     mesh center. A source STL is not recentered or edited in this operation.
     """
     if not isinstance(item_index, int) or isinstance(item_index, bool) or item_index < 0:
         raise ValueError('Build item index must be zero-based nonnegative integer')
+    if axis not in ('x', 'y', 'z'):
+        raise ValueError('Rotation axis must be x, y or z')
     if isinstance(angle_degrees, bool) or not isinstance(angle_degrees, (int, float)) or \
        not math.isfinite(angle_degrees) or abs(angle_degrees) > 360:
-        raise ValueError('Z rotation requires a finite angle within -360..360 degrees')
+        raise ValueError('Rotation requires a finite angle within -360..360 degrees')
     if angle_degrees % 360 == 0:
         raise ValueError('No relative rotation requested')
     scene = audit(source)
@@ -227,16 +229,25 @@ def rotate_core_build_item_z(source, destination, item_index, angle_degrees):
     original = items[item_index]['transform3mf']
     radians = math.radians(angle_degrees)
     cosine, sine = math.cos(radians), math.sin(radians)
-    # Core 3MF uses row vectors: (x,y) -> (x*cos-y*sin, x*sin+y*cos).
-    rotation = [cosine, sine, 0, -sine, cosine, 0, 0, 0, 1, 0, 0, 0]
+    # Right-handed rotations, transposed from column-vector convention.
+    rotation = {
+        'x': [1, 0, 0, 0, cosine, sine, 0, -sine, cosine, 0, 0, 0],
+        'y': [cosine, 0, -sine, 0, 1, 0, sine, 0, cosine, 0, 0, 0],
+        'z': [cosine, sine, 0, -sine, cosine, 0, 0, 0, 1, 0, 0, 0],
+    }[axis]
     rotated = compose_3mf(original, rotation)
     rotated[9:12] = original[9:12]  # Rotation about the existing origin.
     serialized = ' '.join(format(value, '.17g') for value in rotated)
     validated_matrix(serialized)
     result = edit_core_build_item(source, destination, item_index, serialized)
-    result['relativeRotationZDegrees'] = angle_degrees
+    result['relativeRotation' + axis.upper() + 'Degrees'] = angle_degrees
     result['pivot'] = 'existing build translation (not mesh center)'
     return result
+
+
+def rotate_core_build_item_z(source, destination, item_index, angle_degrees):
+    """Compatibility wrapper for the existing Z-only interface."""
+    return rotate_core_build_item_axis(source, destination, item_index, 'z', angle_degrees)
 
 
 def scale_core_build_item_local(source, destination, item_index, factors):
@@ -285,6 +296,10 @@ def main():
     edits.add_argument('--transform', help='12 numbers in Core 3MF row-vector order (source model units)')
     edits.add_argument('--translate-mm', nargs=3, type=float, metavar=('DX','DY','DZ'),
                        help='Relative world-axis mm move; preserve existing rotation and scale')
+    edits.add_argument('--rotate-x-deg', type=float,
+                       help='World-axis X rotation around existing build translation (not mesh center)')
+    edits.add_argument('--rotate-y-deg', type=float,
+                       help='World-axis Y rotation around existing build translation (not mesh center)')
     edits.add_argument('--rotate-z-deg', type=float,
                        help='World-axis Z rotation around existing build translation (not mesh center)')
     edits.add_argument('--scale-local', nargs=3, type=float, metavar=('SX','SY','SZ'),
@@ -294,6 +309,12 @@ def main():
         if args.translate_mm is not None:
             result = translate_core_build_item(args.input, args.output,
                                                args.build_index, args.translate_mm)
+        elif args.rotate_x_deg is not None:
+            result = rotate_core_build_item_axis(args.input, args.output,
+                                                 args.build_index, 'x', args.rotate_x_deg)
+        elif args.rotate_y_deg is not None:
+            result = rotate_core_build_item_axis(args.input, args.output,
+                                                 args.build_index, 'y', args.rotate_y_deg)
         elif args.rotate_z_deg is not None:
             result = rotate_core_build_item_z(args.input, args.output,
                                               args.build_index, args.rotate_z_deg)
