@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from test_verify_native_3mf_package import archive_parts
 from edit_native_3mf_build_transform import (
     compare_native_build_edit, translate_native_build_item, rotate_native_build_item_z,
-    scale_native_build_item_xyz,
+    scale_native_build_item_xyz, rotate_native_build_item_axis,
 )
 from compare_3mf_build_preservation import mask_build_transforms
 
@@ -107,6 +107,64 @@ class NativeBuildEditTests(unittest.TestCase):
                                     [-2, 0, 0, 0, -1, 0, 0, 0, 1]):
             self.assertAlmostEqual(actual, expected, places=12)
         self.assertEqual(transforms[0][9:12], (90, 90, 0))
+
+    def test_native_xy_rotation_preserves_sibling_and_external_payloads(self):
+        cases = (
+            ("x", 90, (1, 0, 0, 0, 0, 1, 0, -1, 0)),
+            ("y", -90, (0, 0, 1, 0, 1, 0, -1, 0, 0)),
+        )
+        self.write(self.base, contents())
+        source_bytes = self.base.read_bytes()
+        for axis, angle, linear in cases:
+            with self.subTest(axis=axis):
+                report = rotate_native_build_item_axis(
+                    self.base, self.output, 1, axis, angle)
+                self.assertTrue(report["match"])
+                self.assertEqual(report["changed_build_indices"], [1])
+                self.assertEqual(report[f"rotation_{axis}_degrees"], angle)
+                self.assertEqual(self.base.read_bytes(), source_bytes)
+                with ZipFile(self.base) as old_zip, ZipFile(self.output) as new_zip:
+                    for member in old_zip.namelist():
+                        if member != MAIN:
+                            self.assertEqual(old_zip.read(member), new_zip.read(member))
+                    old_mask, old = mask_build_transforms(old_zip.read(MAIN))
+                    new_mask, new = mask_build_transforms(new_zip.read(MAIN))
+                self.assertEqual(old_mask, new_mask)
+                self.assertEqual(old[0], new[0])
+                for actual, expected in zip(new[1], (*linear, 150, 90, 0)):
+                    self.assertAlmostEqual(actual, expected, places=12)
+                self.output.unlink()
+
+    def test_native_x_rotation_composes_nonuniform_matrix(self):
+        parts = contents()
+        parts[MAIN] = parts[MAIN].replace(
+            ONE.encode(), b"0 2 0 -1 0 0 0 0 1 90 90 0")
+        self.write(self.base, parts)
+        self.assertTrue(rotate_native_build_item_axis(
+            self.base, self.output, 0, "x", 90)["match"])
+        with ZipFile(self.output) as archive:
+            _, matrices = mask_build_transforms(archive.read(MAIN))
+        for actual, expected in zip(matrices[0],
+                                    (0, 0, 2, -1, 0, 0, 0, -1, 0, 90, 90, 0)):
+            self.assertAlmostEqual(actual, expected, places=12)
+
+    def test_native_y_rotation_materializes_implicit_identity(self):
+        self.write(self.base, contents(implicit=True))
+        self.assertTrue(rotate_native_build_item_axis(
+            self.base, self.output, 0, "y", 90)["match"])
+        with ZipFile(self.output) as archive:
+            _, matrices = mask_build_transforms(archive.read(MAIN))
+        for actual, expected in zip(matrices[0],
+                                    (0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0)):
+            self.assertAlmostEqual(actual, expected, places=12)
+
+    def test_native_rotation_rejects_invalid_axis(self):
+        self.write(self.base, contents())
+        for axis in ("X", "invalid", None, 1):
+            with self.subTest(axis=axis):
+                with self.assertRaisesRegex(ValueError, "axis"):
+                    rotate_native_build_item_axis(self.base, self.output, 0, axis, 90)
+                self.assertFalse(self.output.exists())
 
     def test_native_rotation_rejects_invalid_and_noop_angles(self):
         self.write(self.base, contents())
