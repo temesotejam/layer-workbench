@@ -74,3 +74,22 @@ assert.equal(auditWinding(input,sameWinding,0.11).winding,'unavailable');
 assert.equal(Object.isFrozen(auditWinding(input,sameWinding)),true);
 assert.equal(JSON.stringify(auditWinding(input,sameWinding)).includes('150'),false);
 console.log('PASS: bounded 3MF facet winding distinguishes cyclic orientation, reversed, mixed, mismatch, degenerate and unavailable without claiming native instance identity');
+
+const thin=[[0,0,0],[100,0,0],[50,0.01,0]];
+const thinFlipped=[[0,0,0],[100,0,0],[50,-0.01,0]];
+assert.equal(audit(makeStl([thin]),[thinFlipped]).facets,'consistent',
+  'A tolerance-scale displacement can preserve the unoriented position match');
+assert.equal(auditWinding(makeStl([thin]),[thinFlipped]).winding,'unavailable',
+  'A long thin face may flip orientation within the position tolerance');
+assert.equal(auditWinding(makeStl([thin]),[thin]).winding,'unavailable',
+  'Even exact agreement cannot establish tolerance-robust winding for a thin face');
+for (const order of [[0,1,2],[1,2,0],[2,0,1]]) {
+  const face=order.map(i=>thin[i]);
+  assert.equal(auditWinding(makeStl([face]),[face]).winding,'unavailable');
+}
+assert.equal(auditWinding(makeStl([thin]),[thin],0.0001).winding,'consistent',
+  'A sufficiently tighter tolerance can resolve the same face');
+const stable=[[0,0,0],[100,0,0],[50,2,0]];
+assert.equal(auditWinding(makeStl([stable]),[stable]).winding,'consistent');
+assert.equal(auditWinding(makeStl([stable]),[[stable[0],stable[2],stable[1]]]).winding,'reversed');
+console.log('PASS: winding uncertainty scales with edge length, not only triangle area');
