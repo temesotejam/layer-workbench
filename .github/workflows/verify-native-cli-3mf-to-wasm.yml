@@ -210,6 +210,14 @@ jobs:
             --input native-cli-output/native-v250-project.3mf \
             --output native-cli-output/native-v250-project-scaled.3mf \
             --build-index 0 --scale-xyz 1.25 0.8 1.1
+          python3 scripts/edit_native_3mf_build_transform.py \
+            --input native-cli-output/native-v250-project-scaled.3mf \
+            --output native-cli-output/native-v250-project-composite-intermediate.3mf \
+            --build-index 0 --rotate-z-deg 15.5
+          python3 scripts/edit_native_3mf_build_transform.py \
+            --input native-cli-output/native-v250-project-composite-intermediate.3mf \
+            --output native-cli-output/native-v250-project-composite.3mf \
+            --build-index 0 --translate-mm 12 -7 0
       - name: Fetch accepted WASM candidate (no rebuild)
         uses: actions/download-artifact@v4
         with:
@@ -240,6 +248,7 @@ jobs:
           node scripts/test-native-cli-3mf-to-wasm.mjs --browser-rotate-y-positive
           node scripts/test-native-cli-3mf-to-wasm.mjs --browser-rotate-z
           node scripts/test-native-cli-3mf-to-wasm.mjs --browser-scale
+          node scripts/test-native-cli-3mf-to-wasm.mjs --browser-composite
 
       - name: Quantify native config and package loss without printing settings
         shell: bash
@@ -295,7 +304,7 @@ jobs:
           from math import isclose
           root='native-cli-output/'
           original=root+'native-v250-project.3mf'
-          for variant in ('rotated-x','rotated-y','rotated-x-negative','rotated-y-positive','rotated-z','scaled'):
+          for variant in ('rotated-x','rotated-y','rotated-x-negative','rotated-y-positive','rotated-z','scaled','composite'):
               browser=root+'browser-source-'+variant+'.3mf'
               offline=root+'native-v250-project-'+variant+'.3mf'
               assert compare_native_build_edit(original,browser,0)['match']
@@ -314,7 +323,7 @@ jobs:
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -375,18 +384,23 @@ jobs:
             'x-negative':['x',-15.5],'y-positive':['y',15.5],z:['z',30]};
           const key=variant.match(/^(?:native-v250-project|browser-source)-rotated-(.+)$/)?.[1];
           const rotation=Object.hasOwn(rotations,key)?rotations[key]:null;
-          const scale=variant==='browser-source-scaled'?[1.25,0.8,1.1]:null;
+          const composite=variant==='browser-source-composite';
+          const scale=variant==='browser-source-scaled'||composite?[1.25,0.8,1.1]:null;
           assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited'].includes(variant));
           let expected;
           if(rotation||scale){
             // Keep original Core build order: offline edit selected index 0.
             const pivot=JSON.parse(await readFile(root+'native-first-build-pivot.json','utf8'));
             assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
-            const [axis,degrees]=rotation??['x',0];
+            const [axis,degrees]=composite?['z',15.5]:rotation??['x',0];
             const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
             expected=groups.map((g,i)=>g.map(f=>f.map(v=>{
               if(i!==0)return v;
               const [x,y,z]=v.map((n,k)=>n-pivot[k]);
+              if(composite){
+                const [u,w,t]=[x*scale[0],y*scale[1],z*scale[2]];
+                return [c*u-s*w,s*u+c*w,t].map((n,k)=>n+pivot[k]+[12,-7,0][k]);
+              }
               const p=scale?[x*scale[0],y*scale[1],z*scale[2]]:axis==='x'?[x,c*y-s*z,s*y+c*z]:
                 axis==='y'?[c*x+s*z,y,-s*x+c*z]:[c*x-s*y,s*x+c*y,z];
               return p.map((n,k)=>n+pivot[k]);
@@ -402,7 +416,7 @@ jobs:
           const stl=await readFile(root+variant+'-native-world.stl');
           const geometry=auditNative3mfWorldFacetGroups(stl,expected,0.05);
           const winding=auditNative3mfWorldFacetWinding(stl,expected.flat(),0.05);
-          console.log((scale?'SCALE_TO_NATIVE_CLI ':rotation?'ROTATION_TO_NATIVE_CLI ':'WASM_EDIT_TO_NATIVE_CLI ')+JSON.stringify({variant,geometry,winding,
+          console.log((composite?'COMPOSITE_TO_NATIVE_CLI ':scale?'SCALE_TO_NATIVE_CLI ':rotation?'ROTATION_TO_NATIVE_CLI ':'WASM_EDIT_TO_NATIVE_CLI ')+JSON.stringify({variant,geometry,winding,
             toleranceMm:0.05,metadataParity:false,printSafety:false}));
           assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
           assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});

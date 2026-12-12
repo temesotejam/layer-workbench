@@ -17,15 +17,16 @@ const rotationKey=args[0]?.match(/^--(?:browser-)?rotate-(.+)$/)?.[1];
 const browserRotation=args[0]?.startsWith('--browser-rotate-')===true;
 const rotation=Object.hasOwn(rotationCases,rotationKey)?rotationCases[rotationKey]:null;
 const browserScale=args[0]==='--browser-scale';
-const scaleFactors=browserScale?[1.25,0.8,1.1]:null;
+const browserComposite=args[0]==='--browser-composite';
+const scaleFactors=(browserScale||browserComposite)?[1.25,0.8,1.1]:null;
 const translated=args[0]==='--translated';
 const privateEdit=args[0]==='--private-edit';
 const rotated=rotation!==null;
 const validRotation=rotated&&(browserRotation||['x','y'].includes(rotationKey));
-assert.ok(args.length===0||(args.length===1&&(translated||privateEdit||validRotation||browserScale)));
-const variant=rotated?'rotated-'+rotationKey:browserScale?'scaled':translated?'translated':null;
+assert.ok(args.length===0||(args.length===1&&(translated||privateEdit||validRotation||browserScale||browserComposite)));
+const variant=rotated?'rotated-'+rotationKey:browserScale?'scaled':browserComposite?'composite':translated?'translated':null;
 const source=await readFile('native-cli-output/'+
-  (variant&&!browserRotation&&!browserScale?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
+  (variant&&!browserRotation&&!browserScale&&!browserComposite?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
 assert.ok(source.length>300 && source.length<=4_000_000);
 assert.equal(source.readUInt32LE(0),0x04034b50);
 const baselineGroups=JSON.parse(await readFile('native-cli-output/native-world-facets.json','utf8'));
@@ -47,10 +48,15 @@ const editedIndex=privateEdit?left:0;
 // The pivot is taken from the ORIGINAL native Core build XML in CI,
 // not from the candidate. Apply an independent Cartesian rotation to
 // original world facets, rather than reusing the editor's matrix composer.
-const pivot=(rotated||browserScale)?JSON.parse(await readFile('native-cli-output/native-first-build-pivot.json','utf8')):null;
-if(rotated||browserScale)assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
+const pivot=(rotated||browserScale||browserComposite)?JSON.parse(await readFile('native-cli-output/native-first-build-pivot.json','utf8')):null;
+if(rotated||browserScale||browserComposite)assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
 function expectedVertex(vertex,index){
   if(index!==editedIndex)return vertex;
+  if(browserComposite){
+    const [x,y,z]=vertex.map((v,i)=>(v-pivot[i])*scaleFactors[i]);
+    const a=15.5*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    return [c*x-s*y,s*x+c*y,z].map((v,i)=>v+pivot[i]+delta[i]);
+  }
   if(browserScale)return vertex.map((v,i)=>pivot[i]+(v-pivot[i])*scaleFactors[i]);
   if(rotated){
     const [x,y,z]=vertex.map((v,i)=>v-pivot[i]);
@@ -65,7 +71,7 @@ function expectedVertex(vertex,index){
 }
 const groups=baselineGroups.map((group,index)=>group.map(facet=>
   facet.map(vertex=>expectedVertex(vertex,index))));
-if(rotated||browserScale){
+if(rotated||browserScale||browserComposite){
   assert.ok(groups[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
     Math.abs(n-baselineGroups[0][i][j][k])>0.05))),'Edit must change world facets');
 }
@@ -95,7 +101,7 @@ try {
   assert.equal(capability.engine.version,'2.5.0');
   assert.equal(capability.api.version,'0.7.0');
   // Keep geometry conversion and untouched archive preservation independent.
-  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,scaleFactors})=>{
+  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,browserComposite,scaleFactors})=>{
     let source=new Uint8Array(encoded);
     if(browserRotation){
       const {preserveNativeSourceRotation}=await import('./scripts/preserve-native-source-translation.mjs');
@@ -125,6 +131,24 @@ try {
         if(!refused)throw new Error('Unsafe browser scaling accepted');
       }
       source=await preserveNativeSourceScale(source,options);
+    }
+    if(browserComposite){
+      const {preserveNativeSourceComposite}=await import('./scripts/preserve-native-source-translation.mjs');
+      const options={index:editedIndex,factors:scaleFactors,axis:'z',degrees:15.5,delta,optIn:true};
+      const baseline=source.slice();
+      for(const invalid of [{...options,optIn:false},{...options,index:2},
+        {...options,factors:[1,0,1]},{...options,degrees:31},
+        {...options,axis:'w'},{...options,delta:[0,0,0]},
+        {...options,delta:[1,,1]},{...options,delta:[1,NaN,1]},
+        {...options,delta:[1001,0,0]}]){
+        let refused=false;
+        try{await preserveNativeSourceComposite(source,invalid);}catch(_){refused=true;}
+        if(!refused)throw new Error('Unsafe browser composite accepted');
+      }
+      const edited=await preserveNativeSourceComposite(source,options);
+      if(source.length!==baseline.length||!source.every((v,i)=>v===baseline[i]))
+        throw new Error('Composite mutated original source');
+      source=edited;
     }
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     if(!crossOriginIsolated||!engine?.createSession||!engine?.threeMfToStl)
@@ -222,14 +246,14 @@ try {
         privateEditedArchive:privateEdit?Array.from(geometrySource):null,
         sourcePreservingArchive:privateEdit?Array.from(sourcePreservingArchive):null,
         sourcePreservingStl:privateEdit?Array.from(sourcePreservingStl):null,
-        browserEditedArchive:(browserRotation||browserScale)?Array.from(source):null};
+        browserEditedArchive:(browserRotation||browserScale||browserComposite)?Array.from(source):null};
     } finally { await session.dispose(); }
-  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,scaleFactors});
+  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotation,browserScale,browserComposite,scaleFactors});
   const stl=new Uint8Array(result.stl);
   const geometry=auditNative3mfWorldFacetGroups(stl,groups,0.05);
   const winding=auditNative3mfWorldFacetWinding(stl,groups.flat(),0.05);
   console.log('NATIVE_CLI_TO_WASM_3MF '+JSON.stringify({
-    fixture:privateEdit?'private-left-build-translation':variant?((browserRotation||browserScale)?'browser-first-build-':'offline-first-build-')+variant:'untouched-native',
+    fixture:privateEdit?'private-left-build-translation':variant?((browserRotation||browserScale||browserComposite)?'browser-first-build-':'offline-first-build-')+variant:'untouched-native',
     sourceSha256:createHash('sha256').update(source).digest('hex'),
     manifest:result.manifest,geometry,winding,
     untouchedByteIdentical:result.untouchedByteIdentical,
@@ -240,14 +264,14 @@ try {
   assert.deepEqual(geometry,{partition:'separable',comparedBuilds:2,comparedTriangles:24});
   assert.equal(result.manifest.schemaVersion,'0.7.0');
   assert.equal(result.manifest.instances,2);
-  if(rotated||browserScale){
+  if(rotated||browserScale||browserComposite){
     assert.equal(result.manifest.objects,2);
     assert.equal(result.manifest.meshes,2);
     assert.equal(result.manifest.plates,1);
   }
   assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
   assert.equal(result.untouchedByteIdentical,true);
-  if(browserRotation||browserScale){
+  if(browserRotation||browserScale||browserComposite){
     const archive=Buffer.from(result.browserEditedArchive);
     assert.ok(archive.length>300&&archive.length<=4_000_000);
     await writeFile(`native-cli-output/browser-source-${variant}.3mf`,archive,{flag:'wx'});
@@ -275,7 +299,7 @@ try {
     console.log('WASM_PRIVATE_EDITED_SHA256 '+createHash('sha256').update(editedArchive).digest('hex'));
     console.log('PASS: private in-session manifest translation of official CLI project -> best-effort 3MF reimport and oriented geometry; strict preservation rejected; not persistent native Model mutation or metadata parity');
   }else{
-    console.log('PASS: '+(variant?((browserRotation||browserScale)?'browser ':'offline ')+variant+' native CLI project':'untouched native CLI project')+
+    console.log('PASS: '+(variant?((browserRotation||browserScale||browserComposite)?'browser ':'offline ')+variant+' native CLI project':'untouched native CLI project')+
       ' -> isolated WASM geometry and byte preservation; not in-session edit or desktop metadata parity');
   }
 } finally {await browser.close();}

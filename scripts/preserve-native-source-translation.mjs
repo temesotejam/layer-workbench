@@ -136,3 +136,17 @@ export async function preserveNativeSourceRotation(source,{index,axis,degrees,op
 export async function preserveNativeSourceScale(source,{index,factors,optIn}={}){
   return preserveNativeSource(source,optIn,xml=>scaleMainXml(xml,index,factors));
 }
+
+// Atomic bounded composition in the fixed order scale -> rotate -> translate.
+// Every intermediate XML edit is validated; ZIP is rebuilt only after all
+// operations succeed. Original source bytes and sibling build stay untouched.
+export async function preserveNativeSourceComposite(source,{index,factors,axis,degrees,delta,optIn}={}){
+  if(!Array.isArray(delta)||delta.length!==3||
+     Array.from(delta).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000)||
+     delta.every(v=>v===0))reject();
+  return preserveNativeSource(source,optIn,xml=>{
+    const scaled=scaleMainXml(xml,index,factors);
+    const rotated=rotateMainXml(scaled,index,axis,degrees);
+    return translateMainXml(rotated,index,delta);
+  });
+}
