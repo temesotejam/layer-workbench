@@ -1,0 +1,72 @@
+// Actual Prepare controls -> source-preserving translation download.
+// Only the CI-authored official native multipart fixture is exercised.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {chromium} from 'playwright';
+
+const original=await readFile('native-cli-output/native-v250-project.3mf');
+const browser=await chromium.launch({channel:'chrome',headless:true,
+  args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl',
+    '--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try{
+  const page=await browser.newPage({acceptDownloads:true});
+  // Keep the same pinned Three.js version as index.html without CDN variability.
+  await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/**',async route=>{
+    const path=new URL(route.request().url()).pathname.slice('/npm/three@0.180.0/'.length);
+    if(!/^[A-Za-z0-9_./-]+\.js$/.test(path)||path.split('/').includes('..'))return route.abort();
+    await route.fulfill({path:resolve('node_modules/three',path),
+      contentType:'application/javascript',headers:{'access-control-allow-origin':'*',
+        'cross-origin-resource-policy':'cross-origin'}});
+  });
+  const base='http://127.0.0.1:8766/';
+  await page.goto(base+'?engineLab=1');
+  await page.locator('#lab-load').waitFor();
+  assert.equal(await page.locator('#lab-source-save').count(),0);
+  await page.goto(base+'?engineLab=1&source3mfSave=1');
+  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+  await page.locator('#lab-source-capture').waitFor();
+  await page.locator('#model-file').setInputFiles({name:'official.3mf',mimeType:'model/3mf',buffer:original});
+  await page.waitForFunction(()=>document.querySelectorAll('#object-tree [data-object-id]').length===2);
+  for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],
+    ['#lab-wasm','slicer-mt.wasm','application/wasm']]){
+    await page.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile('engine-test-artifacts/'+name)});
+  }
+  await page.locator('#lab-load').click();
+  await page.waitForFunction(()=>!document.querySelector('#lab-source-capture')?.disabled,null,{timeout:90000});
+  const waitResult=()=>page.waitForFunction(()=>/^(PASS|FAILED):/.test(document.querySelector('#lab-source-status')?.textContent??''));
+  await page.locator('#lab-source-capture').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: original source verified; 24 triangles/);
+  let downloads=0;
+  page.on('download',()=>downloads++);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,0);
+  await page.locator('#object-tree [data-object-id]').nth(0).click();
+  const edit=async(id,value)=>{
+    await page.locator(id).fill(String(value));
+    await page.locator(id).press('Tab');
+  };
+  const x=Number(await page.locator('#transform-x').inputValue());
+  const y=Number(await page.locator('#transform-y').inputValue());
+  assert.ok(Number.isFinite(x)&&Number.isFinite(y));
+  await edit('#transform-x',x+12);
+  await edit('#transform-y',y-7);
+  const downloaded=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  const download=await downloaded;
+  assert.equal(download.suggestedFilename(),'verified-moved-source.3mf');
+  await download.saveAs('native-cli-output/browser-prepare-translated.3mf');
+  assert.equal(downloads,1);
+  const rz=Number(await page.locator('#transform-rz').inputValue());
+  await edit('#transform-rz',rz+15);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,1);
+  console.log('PASS: actual Prepare numeric translation -> verified download; no-op and rotation refused');
+}finally{await browser.close();}

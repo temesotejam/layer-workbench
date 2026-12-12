@@ -11,7 +11,7 @@ import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
 import {openPrivateViewerEditSession} from "./bridge-viewer-centered-transform.mjs";
-import {MAX_WORLD_FACETS} from "./audit-native-3mf-world-facets.mjs";
+import {MAX_WORLD_FACETS,auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding} from "./audit-native-3mf-world-facets.mjs";
 import * as THREE from "three";
 
 // Only the opt-in isolated viewer uses this bounded geometry witness. The
@@ -147,6 +147,18 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const privateEnabled=checkIsolation() &&
     ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
     new URLSearchParams(location.search).get('private3mfEdit')==='1';
+  const sourceSaveEnabled=checkIsolation() && !privateEnabled &&
+    ['localhost','127.0.0.1'].includes(location.hostname) &&
+    new URLSearchParams(location.search).get('source3mfSave')==='1';
+  if(sourceSaveEnabled){
+    const controls=document.createElement('section');
+    controls.innerHTML=`<h4>Local source-preserving 3MF translation test</h4>
+      <button id="lab-source-capture" disabled>Verify original 3MF</button>
+      <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move exactly one build with the Prepare controls. Rotation, scaling, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <p id="lab-source-status" role="status">No verified source.</p>`;
+    root.appendChild(controls);
+  }
   const syntheticEnabled=privateEnabled&&new URLSearchParams(location.search).get('private3mfSlice')==='1';
   const prismEnabled=syntheticEnabled&&new URLSearchParams(location.search).get('privatePrismSlice')==='1';
   const directPrismEnabled=prismEnabled&&new URLSearchParams(location.search).get('privateDirectPrismSlice')==='1';
@@ -196,6 +208,44 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const privateOpen=$("#lab-private-open"),privateSync=$("#lab-private-sync"),
     privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status"),
     privateAuto=$("#lab-private-auto"),privateReslice=$("#lab-private-reslice");
+  const sourceCapture=$("#lab-source-capture"),sourceSave=$("#lab-source-save"),
+    sourceStatus=$("#lab-source-status");
+  let sourceBaseline=null;
+  // Unlike the direct-mesh private manifest path, nested external components
+  // may be present here. The full oriented geometry must independently agree.
+  function sourceSnapshot(baseline=null){
+    const entries=getEntries(),first=entries[0],parent=first?.sourceRoot;
+    if(entries.length!==2||!parent||!first.file||first.file.size>8*1024*1024||
+       parent.children.length!==2||
+       entries.some((e,i)=>e.format!=='3mf'||e.file!==first.file||
+         e.sourceRoot!==parent||e.object!==parent.children[i]||e.buildIndex!==i+1||
+         (!baseline&&e.modified))||
+       !parent.position.toArray().every((v,i)=>v===[-128,-128,0][i])||
+       (baseline&&(baseline.file!==first.file||baseline.parent!==parent||
+         entries.some((e,i)=>e.id!==baseline.ids[i]||e.object!==baseline.objects[i]))))
+      throw new Error('Unsupported or changed 3MF source');
+    const geometry=collectUnedited3mfWorldFacets(entries,!!baseline);
+    if(!geometry)throw new Error('Unsupported source geometry');
+    const matrices=entries.map(e=>Array.from(e.object.matrixWorld.elements));
+    if(matrices.some(m=>m.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)||
+      m[3]!==0||m[7]!==0||m[11]!==0||m[15]!==1))throw new Error('Invalid viewport affine matrix');
+    return {file:first.file,parent,ids:entries.map(e=>e.id),objects:entries.map(e=>e.object),
+      matrices,geometry};
+  }
+  function sameSourceSnapshot(a,b){
+    return JSON.stringify(a.matrices)===JSON.stringify(b.matrices)&&
+      JSON.stringify(a.geometry.groups)===JSON.stringify(b.geometry.groups);
+  }
+  async function verifySourceGeometry(bytes,snapshot){
+    const stl=await loaded.engine.threeMfToStl(bytes);
+    const groups=auditNative3mfWorldFacetGroups(stl,snapshot.geometry.groups,0.05);
+    const winding=auditNative3mfWorldFacetWinding(stl,snapshot.geometry.facets,0.05);
+    if(groups.partition!=='separable'||groups.comparedBuilds!==2||
+       groups.comparedTriangles!==snapshot.geometry.facets.length||
+       winding.winding!=='consistent'||winding.comparedTriangles!==groups.comparedTriangles)
+      throw new Error('Source geometry does not match viewport');
+    return groups.comparedTriangles;
+  }
   function privateSnapshot(baseline=null){
     const entries=getEntries(),first=entries[0],root=first?.sourceRoot;
     if(entries.length<2||entries.length>64||!root||!first.file||
@@ -231,6 +281,10 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     load.disabled = busy || !isolated || !js.files?.length || !wasm.files?.length || !!loaded;
     const entries = getEntries();
     inspect.disabled = busy || !!privateEdit || !loaded || getSelection()?.format !== "3mf";
+    if(sourceSaveEnabled){
+      sourceCapture.disabled=busy||!loaded||entries.length!==2||entries.some(e=>e.format!=='3mf'||e.modified);
+      sourceSave.disabled=busy||!loaded||!sourceBaseline;
+    }
     if(privateEnabled){
       privateOpen.disabled=busy||!loaded||!!privateEdit||entries.length<2||entries.some(e=>e.format!=="3mf"||e.modified);
       privateSync.disabled=busy||!privateEdit;
@@ -272,6 +326,56 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       refresh();
     }
   });
+  if(sourceSaveEnabled){
+    sourceCapture.addEventListener('click',async()=>{
+      if(busy||!loaded)return;
+      sourceBaseline=null;
+      busy=true;refresh();sourceStatus.textContent='Verifying original source…';
+      try{
+        const baseline=sourceSnapshot();
+        const bytes=new Uint8Array(await baseline.file.arrayBuffer());
+        const {preflight3mfZipVerified}=await import('./preflight-3mf-zip.mjs');
+        const summary=await preflight3mfZipVerified(bytes);
+        if(summary.expandedBytes>8_000_000||summary.entries>32)
+          throw new Error('Source exceeds bounded archive limits');
+        const count=await verifySourceGeometry(bytes,baseline);
+        if(!sameSourceSnapshot(baseline,sourceSnapshot(baseline)))
+          throw new Error('Viewport changed while verifying');
+        sourceBaseline={...baseline,bytes};
+        sourceStatus.textContent='PASS: original source verified; '+count+' triangles.';
+      }catch(_error){sourceStatus.textContent='FAILED: original source not verified.';}
+      finally{busy=false;refresh();}
+    });
+    sourceSave.addEventListener('click',async()=>{
+      if(busy||!loaded||!sourceBaseline)return;
+      busy=true;refresh();sourceStatus.textContent='Verifying moved source…';
+      try{
+        const baseline=sourceBaseline,current=sourceSnapshot(baseline);
+        const changed=[];
+        for(let i=0;i<2;i++){
+          const before=baseline.matrices[i],after=current.matrices[i];
+          if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j]))
+            throw new Error('Only world translation is supported');
+          const delta=[12,13,14].map(j=>after[j]-before[j]);
+          if(delta.some(v=>v!==0))changed.push({index:i,delta});
+        }
+        if(changed.length!==1)throw new Error('Move exactly one build');
+        const {preserveNativeSourceComposite}=await import('./preserve-native-source-translation.mjs');
+        const result=await preserveNativeSourceComposite(baseline.bytes,{...changed[0],
+          factors:[1,1,1],axis:'z',degrees:0,optIn:true});
+        const count=await verifySourceGeometry(result,current);
+        if(!sameSourceSnapshot(current,sourceSnapshot(baseline)))
+          throw new Error('Viewport changed while verifying save');
+        const url=URL.createObjectURL(new Blob([result],{type:'model/3mf'}));
+        const link=document.createElement('a');
+        link.href=url;link.download='verified-moved-source.3mf';
+        root.appendChild(link);
+        try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+        sourceStatus.textContent='PASS: moved source verified; '+count+' triangles; download requested.';
+      }catch(_error){sourceStatus.textContent='FAILED: no verified 3MF download.';}
+      finally{busy=false;refresh();}
+    });
+  }
   if(privateEnabled){
     privateOpen.addEventListener('click',async()=>{
       if(busy||!loaded||privateEdit)return;
