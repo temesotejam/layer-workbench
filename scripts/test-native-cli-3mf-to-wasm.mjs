@@ -11,15 +11,17 @@ import {auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding}
   from './audit-native-3mf-world-facets.mjs';
 
 const args=process.argv.slice(2);
-assert.ok(args.length===0||(args.length===1&&['--translated','--private-edit','--rotate-x','--rotate-y'].includes(args[0])));
+assert.ok(args.length===0||(args.length===1&&['--translated','--private-edit','--rotate-x','--rotate-y','--browser-rotate-x','--browser-rotate-y'].includes(args[0])));
 const translated=args[0]==='--translated';
 const privateEdit=args[0]==='--private-edit';
-const rotateX=args[0]==='--rotate-x', rotateY=args[0]==='--rotate-y';
+const browserRotation=args[0]?.startsWith('--browser-rotate-')===true;
+const rotateX=['--rotate-x','--browser-rotate-x'].includes(args[0]),
+  rotateY=['--rotate-y','--browser-rotate-y'].includes(args[0]);
 const rotated=rotateX||rotateY;
 const variant=rotated?(rotateX?'rotated-x':'rotated-y'):
   translated?'translated':null;
 const source=await readFile('native-cli-output/'+
-  (variant?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
+  (variant&&!browserRotation?`native-v250-project-${variant}.3mf`:'native-v250-project.3mf'));
 assert.ok(source.length>300 && source.length<=4_000_000);
 assert.equal(source.readUInt32LE(0),0x04034b50);
 const baselineGroups=JSON.parse(await readFile('native-cli-output/native-world-facets.json','utf8'));
@@ -85,8 +87,18 @@ try {
   assert.equal(capability.engine.version,'2.5.0');
   assert.equal(capability.api.version,'0.7.0');
   // Keep geometry conversion and untouched archive preservation independent.
-  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex})=>{
-    const source=new Uint8Array(encoded);
+  const result=await page.evaluate(async ({encoded,privateEdit,delta,editedIndex,browserRotation,rotateX})=>{
+    let source=new Uint8Array(encoded);
+    if(browserRotation){
+      const {preserveNativeSourceRotation}=await import('./scripts/preserve-native-source-translation.mjs');
+      const options={index:editedIndex,axis:rotateX?'x':'y',degrees:rotateX?30:-30,optIn:true};
+      for(const invalid of [{...options,optIn:false},{...options,degrees:0},{...options,axis:'z'},{...options,index:2}]){
+        let refused=false;
+        try{await preserveNativeSourceRotation(source,invalid);}catch(_){refused=true;}
+        if(!refused)throw new Error('Unsafe browser rotation accepted');
+      }
+      source=await preserveNativeSourceRotation(source,options);
+    }
     const engine=globalThis.__layerDiagnosticEngine?.engine;
     if(!crossOriginIsolated||!engine?.createSession||!engine?.threeMfToStl)
       throw new Error('Isolated diagnostic engine unavailable');
@@ -182,14 +194,15 @@ try {
       },untouchedByteIdentical,strictRejected,manifestOnlyTargetChanged,
         privateEditedArchive:privateEdit?Array.from(geometrySource):null,
         sourcePreservingArchive:privateEdit?Array.from(sourcePreservingArchive):null,
-        sourcePreservingStl:privateEdit?Array.from(sourcePreservingStl):null};
+        sourcePreservingStl:privateEdit?Array.from(sourcePreservingStl):null,
+        browserRotatedArchive:browserRotation?Array.from(source):null};
     } finally { await session.dispose(); }
-  },{encoded:Array.from(source),privateEdit,delta,editedIndex});
+  },{encoded:Array.from(source),privateEdit,delta,editedIndex,browserRotation,rotateX});
   const stl=new Uint8Array(result.stl);
   const geometry=auditNative3mfWorldFacetGroups(stl,groups,0.05);
   const winding=auditNative3mfWorldFacetWinding(stl,groups.flat(),0.05);
   console.log('NATIVE_CLI_TO_WASM_3MF '+JSON.stringify({
-    fixture:privateEdit?'private-left-build-translation':variant?'offline-first-build-'+variant:'untouched-native',
+    fixture:privateEdit?'private-left-build-translation':variant?(browserRotation?'browser-first-build-':'offline-first-build-')+variant:'untouched-native',
     sourceSha256:createHash('sha256').update(source).digest('hex'),
     manifest:result.manifest,geometry,winding,
     untouchedByteIdentical:result.untouchedByteIdentical,
@@ -207,6 +220,12 @@ try {
   }
   assert.deepEqual(winding,{winding:'consistent',comparedTriangles:24});
   assert.equal(result.untouchedByteIdentical,true);
+  if(browserRotation){
+    const archive=Buffer.from(result.browserRotatedArchive);
+    assert.ok(archive.length>300&&archive.length<=4_000_000);
+    await writeFile(`native-cli-output/browser-source-${variant}.3mf`,archive,{flag:'wx'});
+    console.log('PASS: browser source-preserving rotation and isolated WASM world geometry');
+  }
   if(privateEdit){
     assert.equal(result.strictRejected,true);
     assert.equal(result.manifestOnlyTargetChanged,true);
@@ -229,7 +248,7 @@ try {
     console.log('WASM_PRIVATE_EDITED_SHA256 '+createHash('sha256').update(editedArchive).digest('hex'));
     console.log('PASS: private in-session manifest translation of official CLI project -> best-effort 3MF reimport and oriented geometry; strict preservation rejected; not persistent native Model mutation or metadata parity');
   }else{
-    console.log('PASS: '+(variant?'offline '+variant+' native CLI project':'untouched native CLI project')+
+    console.log('PASS: '+(variant?(browserRotation?'browser ':'offline ')+variant+' native CLI project':'untouched native CLI project')+
       ' -> isolated WASM geometry and byte preservation; not in-session edit or desktop metadata parity');
   }
 } finally {await browser.close();}

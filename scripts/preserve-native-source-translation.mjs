@@ -7,7 +7,7 @@ import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
 
 const CORE='http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
 const MAIN='3D/3dmodel.model';
-const reject=()=>{throw new Error('Unsupported source-preserving 3MF translation');};
+const reject=()=>{throw new Error('Unsupported source-preserving 3MF build edit');};
 const equalBytes=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 
 export function translationDelta(before,after){
@@ -25,12 +25,10 @@ export function translationDelta(before,after){
 // Deliberately narrow lexical edit for the pinned two-build CLI fixture.
 // DOM validation checks the lexical match; do not serialize the document,
 // as doing so would change opaque XML, namespace declarations and whitespace.
-export function translateMainXml(xml,index,delta){
+function editMainXml(xml,index,edit){
   if(typeof xml!=='string'||xml.length>2_000_000||
      /<!DOCTYPE|<!ENTITY|<!--|<!\[CDATA\[/i.test(xml)||
-     ![0,1].includes(index)||!Array.isArray(delta)||delta.length!==3||
-     delta.some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000)||
-     delta.every(v=>v===0))reject();
+     ![0,1].includes(index))reject();
   const doc=new DOMParser().parseFromString(xml,'application/xml');
   const root=doc.documentElement;
   if(root.localName!=='model'||root.namespaceURI!==CORE||
@@ -59,15 +57,39 @@ export function translateMainXml(xml,index,delta){
   if(numbers.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6))reject();
   const [a,b,c,d,e,f,g,h,i]=numbers;
   if(Math.abs(a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g))<1e-10)reject();
-  for(let axis=0;axis<3;axis++)tokens[9+axis]=String(numbers[9+axis]+delta[axis]);
+  edit(tokens,numbers);
+  if(tokens.some(v=>!Number.isFinite(Number(v))||Math.abs(Number(v))>1e6))reject();
   const valueStart=block.index+tag.index+match.index+match[0].indexOf(match[1])+1;
   return xml.slice(0,valueStart)+tokens.join(' ')+xml.slice(valueStart+match[2].length);
 }
 
-export async function preserveNativeSourceTranslation(source,{index,before,after,optIn}={}){
+export function translateMainXml(xml,index,delta){
+  if(!Array.isArray(delta)||delta.length!==3||
+     delta.some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1000)||
+     delta.every(v=>v===0))reject();
+  return editMainXml(xml,index,(tokens,numbers)=>{
+    for(let axis=0;axis<3;axis++)tokens[9+axis]=String(numbers[9+axis]+delta[axis]);
+  });
+}
+
+// Restricted to the two independently witnessed rotation conditions.
+// Core stores a row-vector 4x3 affine matrix. Rotate its linear rows in
+// world space, leaving the original translation tokens exactly untouched.
+export function rotateMainXml(xml,index,axis,degrees){
+  if(!((axis==='x'&&degrees===30)||(axis==='y'&&degrees===-30)))reject();
+  const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
+  return editMainXml(xml,index,(tokens,numbers)=>{
+    for(let row=0;row<3;row++){
+      const j=row*3,[x,y,z]=numbers.slice(j,j+3);
+      const v=axis==='x'?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
+      for(let k=0;k<3;k++)tokens[j+k]=String(v[k]);
+    }
+  });
+}
+
+async function preserveNativeSource(source,optIn,edit){
   if(optIn!==true||globalThis.crossOriginIsolated!==true||
      !['localhost','127.0.0.1'].includes(globalThis.location?.hostname))reject();
-  const delta=translationDelta(before,after);
   const summary=await preflight3mfZipVerified(source);
   if(summary.expandedBytes>8_000_000||summary.entries>32)reject();
   const members=unzipSync(source);
@@ -81,9 +103,18 @@ export async function preserveNativeSourceTranslation(source,{index,before,after
   const encode=new TextEncoder();
   const original=decode.decode(members[MAIN]);
   if(!equalBytes(encode.encode(original),members[MAIN]))reject();
-  members[MAIN]=encode.encode(translateMainXml(original,index,delta));
+  members[MAIN]=encode.encode(edit(original));
   const result=zipSync(members,{level:6});
   const checked=await preflight3mfZipVerified(result);
   if(checked.entries!==summary.entries)reject();
   return result;
+}
+
+export async function preserveNativeSourceTranslation(source,{index,before,after,optIn}={}){
+  translationDelta(before,after);
+  return preserveNativeSource(source,optIn,xml=>translateMainXml(xml,index,translationDelta(before,after)));
+}
+
+export async function preserveNativeSourceRotation(source,{index,axis,degrees,optIn}={}){
+  return preserveNativeSource(source,optIn,xml=>rotateMainXml(xml,index,axis,degrees));
 }
