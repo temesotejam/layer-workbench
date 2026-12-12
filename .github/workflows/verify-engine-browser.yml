@@ -197,7 +197,9 @@ jobs:
         with:
           name: layer-workbench-orcaslicer-v2.5.0-wasm
           repository: temesotejam/layer-workbench
-          run-id: 43144590877
+          # Audited build 45299832437 (audit 45299832458); original artifact expired.
+          # Pin exact sizes and per-file hashes; no public engine activation.
+          run-id: 45299832437
           github-token: ${{ github.token }}
           path: engine-test-artifacts
       - name: Verify artifact files are present
@@ -206,8 +208,18 @@ jobs:
           set -euo pipefail
           test -s engine-test-artifacts/slicer-mt.js
           test -s engine-test-artifacts/slicer-mt.wasm
-          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150560
-          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31294942
+          # Candidate #45299832437 is a different build (3MF export changes).
+          # Sizes and per-file SHA256 measured from artifact 14880258925;
+          # its ZIP digest matches the successful build's upload log.
+          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150794
+          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31325975
+          (
+            cd engine-test-artifacts
+            printf '%s\n' \
+              'b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af  slicer-mt.js' \
+              '45bcad8844343c6e63843d6fdf24d7eb99094f68ac76f181d721af57e870b2ef  slicer-mt.wasm' \
+              | sha256sum -c --strict
+          )
           node scripts/test-transform-matrix.mjs
           node scripts/test-multi-stl.mjs
           node scripts/test-obj-to-stl.mjs
@@ -339,12 +351,11 @@ jobs:
             --input parity-output/wasm-native-3mf.3mf \
             --stl parity-output/wasm-3mf-converted.stl \
             --report parity-output/browser-3mf-stl-bounds.json
-          # Two input objects retain both 12-triangle geometric clusters but
-          # current 3MF exporter flattens hierarchy into one build item.
-          # This is a diagnostic only, NOT an object-preservation parity PASS.
+          # The replacement candidate preserves two distinct build items.
+          # Require both source mesh resources and placements; not desktop parity.
           python3 scripts/audit_3mf_scene.py \
             --input parity-output/wasm-multiobject-3mf.3mf \
-            --min-triangles 24 \
+            --expected-build-items 2 --min-triangles 24 \
             --report parity-output/browser-multiobject-3mf-scene.json
           python3 scripts/check_3mf_stl_bounds.py \
             --input parity-output/wasm-multiobject-3mf.3mf \
@@ -359,10 +370,24 @@ jobs:
           # Shared-input mesh with two placed native instances. Record BOTH
           # effective geometry and exported Core 3MF hierarchy; matching
           # triangle counts alone cannot prove preservation of instancing.
+          # A shared 12-triangle mesh placed twice has 12 resource triangles
+          # and 24 resolved triangle instances, not 24 resource triangles.
           python3 scripts/audit_3mf_scene.py \
             --input parity-output/wasm-sharedmesh-3mf.3mf \
-            --min-triangles 24 \
+            --expected-build-items 2 --min-triangles 12 \
             --report parity-output/browser-sharedmesh-3mf-scene.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          scene = json.loads(Path("parity-output/browser-sharedmesh-3mf-scene.json").read_text())
+          expected = {"modelParts": 1, "totalBuildItems": 2,
+                      "totalMeshTriangles": 12, "totalResolvedMeshInstances": 2,
+                      "totalResolvedTriangleInstances": 24}
+          for key, count in expected.items():
+              if type(scene.get(key)) is not int or scene[key] != count:
+                  raise SystemExit(f"Shared Core regression: {key}={scene.get(key)!r}, expected {count}")
+          print("PASS: one 12-triangle resource, two builds, 24 resolved triangles")
+          PY
           python3 scripts/check_3mf_stl_bounds.py \
             --input parity-output/wasm-sharedmesh-3mf.3mf \
             --stl parity-output/wasm-sharedmesh-converted.stl \
@@ -371,6 +396,22 @@ jobs:
             --summary parity-output/wasm-sharedmesh-3mf-summary.json \
             --scene parity-output/browser-sharedmesh-3mf-scene.json \
             --report parity-output/browser-sharedmesh-hierarchy-stage.json
+          # Count classifier alone is diagnostic; explicitly require the
+          # expected resource cardinality and reimport retention in this fixture.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for name, resources in (("multiobject", 2), ("sharedmesh", 1)):
+              report = json.loads(Path(f"parity-output/browser-{name}-hierarchy-stage.json").read_text())
+              core = report["exportedCore"]
+              expected = {"DistinctBuildRoots": resources, "DistinctResolvedMeshResources": resources,
+                          "ResolvedMeshInstances": 2, "BuildItems": 2, "ResolvedTriangleInstances": 24}
+              if report["firstObservedGap"] != "counts-retained-placement-unverified" or any(
+                  type(core.get(key)) is not int or core[key] != count for key, count in expected.items()
+              ):
+                  raise SystemExit(f"Unexpected {name} Core/reimport hierarchy: {report}")
+              print(f"PASS: {name} Core/reimport counts retained; separate geometry gate required")
+          PY
       - name: Archive actual WASM G-code diagnostic output
         if: always()
         uses: actions/upload-artifact@v4
