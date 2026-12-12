@@ -2119,7 +2119,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,overrides),/support_style|tree_support_branch_(diameter|distance|angle)_organic|tree_support_angle_slow|tree_support_tip_diameter|tree_support_top_rate/);
     assert.equal(calls.length,0);
   }
-  for(const changes of [{enable_support:"0"},{support_type:"normal(auto)"},{support_style:"tree_strong"},{tree_support_branch_diameter_organic:"5.001"},{tree_support_branch_distance_organic:"5.001"},{tree_support_branch_angle_organic:"30"},{tree_support_angle_slow:"10"},{tree_support_angle_slow:"35"},{support_interface_top_layers:"1"},{support_interface_bottom_layers:"1"},{support_base_pattern:"honeycomb"},{support_base_pattern_spacing:"3"},{support_line_width:"0.45"},{tree_support_branch_angle:"40"},{tree_support_tip_diameter:"0.6"},{tree_support_tip_diameter:"1.2"},{[key]:30},{[key]:"4.999%"},{[key]:["30%"]}]){
+  for(const changes of [{enable_support:"0"},{support_type:"normal(auto)"},{support_style:"tree_strong"},{tree_support_branch_diameter_organic:"5.001"},{tree_support_branch_distance_organic:"5.001"},{tree_support_branch_angle_organic:"30"},{tree_support_angle_slow:"9.999"},{tree_support_angle_slow:"35.001"},{support_interface_top_layers:"1"},{support_interface_bottom_layers:"1"},{support_base_pattern:"honeycomb"},{support_base_pattern_spacing:"3"},{support_line_width:"0.45"},{tree_support_branch_angle:"40"},{tree_support_tip_diameter:"0.6"},{tree_support_tip_diameter:"1.2"},{[key]:30},{[key]:"4.999%"},{[key]:["30%"]}]){
     const {engine,calls}=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...organic,[key]:"30%",...changes}),/support_style|tree_support_branch_(diameter|distance|angle)|tree_support_angle_slow|tree_support_tip_diameter|tree_support_top_rate|Unsupported|Invalid/);
     assert.equal(calls.length,0);
@@ -2157,7 +2157,12 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
     ["5","5","47.5","25.25","0.95","35%"],
     ["3.501","3.501","47.501","26.25","0.85","5%"],
     ["4.25","4.25","51.25","29.125","1.025","17.125%"],
-    ["5","5","55","25.25","0.95","35%"]];
+    ["5","5","55","25.25","0.95","35%"],
+    ["3.501","3.501","47.501","10","0.85","5%"],
+    ["4.25","4.25","51.25","17.125","1.025","17.125%"],
+    ["5","5","55","35","0.95","35%"],
+    ["3.501","3.501","47.501","24.999","0.85","5%"],
+    ["4.25","4.25","51.25","32.501","1.025","17.125%"]];
   for(const tuple of tuples){
     const settings={...base,...Object.fromEntries(keys.map((key,i)=>[key,tuple[i]]))};
     const {engine,calls}=mockedEngine();
@@ -2176,7 +2181,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
       assert.equal(calls.length,0);
     }
     for(const changes of [{tree_support_top_rate:"35.001%"},{tree_support_branch_diameter_organic:"5.001"},{tree_support_branch_distance_organic:"5.001"},{tree_support_tip_diameter:"1.2"},
-      {tree_support_branch_angle_organic:"30"},{tree_support_branch_angle_organic:"55.001"},{tree_support_angle_slow:"10"},
+      {tree_support_branch_angle_organic:"30"},{tree_support_branch_angle_organic:"55.001"},{tree_support_angle_slow:"9.999"},{tree_support_angle_slow:"35.001"},
       {tree_support_branch_diameter:"5"},{support_interface_top_layers:"1"}]){
       const {engine,calls}=mockedEngine();
       await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{...settings,...changes}),/support_style|tree_support_/);

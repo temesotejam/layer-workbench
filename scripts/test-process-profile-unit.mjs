@@ -968,17 +968,22 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
     ["5","5","47.5","25.25","0.95","35%"],
     ["3.501","3.501","47.501","26.25","0.85","5%"],
     ["4.25","4.25","51.25","29.125","1.025","17.125%"],
-    ["5","5","55","25.25","0.95","35%"]]) {
+    ["5","5","55","25.25","0.95","35%"],
+    ["3.501","3.501","47.501","10","0.85","5%"],
+    ["4.25","4.25","51.25","17.125","1.025","17.125%"],
+    ["5","5","55","35","0.95","35%"],
+    ["3.501","3.501","47.501","24.999","0.85","5%"],
+    ["4.25","4.25","51.25","32.501","1.025","17.125%"]]) {
     const candidate=make(values);
     assert.deepEqual(boundedOrganicFractionalTuple(candidate),candidate);
     assert.deepEqual(parseTestProcessOverrides(candidate),candidate);
   }
-  const outside=[["1.999","5.001"],["0.999","5.001"],["39.999","55.001"],["24.999","32.501"],["0.799","1.101"],["4.999%","35.001%"]];
+  const outside=[["1.999","5.001"],["0.999","5.001"],["39.999","55.001"],["9.999","35.001"],["0.799","1.101"],["4.999%","35.001%"]];
   for(const [i,key] of keys.entries()) for(const value of outside[i]) {
     const candidate={...interior,[key]:value};
-    // Spacing below 1 mm and density outside 5–35% are invalid upstream;
+    // Spacing below 1 mm, preferred angle below 10 degrees and density outside 5–35% are invalid upstream;
     // the remaining edges are valid upstream but outside the local policy.
-    if ((i===1 && value==="0.999") || i===5) assert.equal(normalizeNonClampingOrganicGeometry(candidate),null);
+    if ((i===1 && value==="0.999") || (i===3 && value==="9.999") || i===5) assert.equal(normalizeNonClampingOrganicGeometry(candidate),null);
     else assert.ok(normalizeNonClampingOrganicGeometry(candidate));
     assert.equal(boundedOrganicFractionalTuple(candidate),null);
     assert.throws(()=>parseTestProcessOverrides(candidate),/Invalid/);
