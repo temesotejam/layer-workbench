@@ -248,5 +248,23 @@ try{
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,15);
-  console.log('PASS: actual Prepare bounded single-axis, XY and XYZ rotations with and without scale, translations and history; excessive angles and scale refused');
+  // Both formerly unsupported two-axis pairs, with the same anisotropic scale.
+  await edit('#transform-sz',1.1);
+  for(const [ax,ay,name] of [[10,0,'xz'],[0,-10,'yz']]){
+    await edit('#transform-rx',rx+ax);
+    await edit('#transform-ry',ry+ay);
+    const pair=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await pair).saveAs('native-cli-output/browser-prepare-scaled-rotated-'+name+'.3mf');
+  }
+  assert.equal(downloads,17);
+  // The new path must still refuse a YZ pair beyond the combined-angle bound.
+  await edit('#transform-ry',ry-28);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,17);
+  console.log('PASS: actual Prepare bounded single-axis, XY, XZ, YZ and XYZ rotations, translations and history; excessive angles and scale refused');
 }finally{await browser.close();}

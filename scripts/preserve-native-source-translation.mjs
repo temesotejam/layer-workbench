@@ -202,7 +202,8 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        Math.abs(xy[0])+Math.abs(xy[1])>30||change.degrees!==0||axis!=='z'))reject();
     const xyz=change.rotationXYZ;
     if(xyz!==undefined&&(!Array.isArray(xyz)||xyz.length!==3||
-       Array.from(xyz).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)<1)||
+       Array.from(xyz).some(v=>typeof v!=='number'||!Number.isFinite(v)||(v!==0&&Math.abs(v)<1))||
+       xyz.filter(v=>v!==0).length<2||
        xyz.reduce((sum,v)=>sum+Math.abs(v),0)>30||xy!==undefined||
        change.degrees!==0||axis!=='z'))reject();
     return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy],rotationXYZ:xyz===undefined?null:[...xyz]};
@@ -227,7 +228,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
       }
       // Column-vector Rx * Ry * Rz: apply Z, Y, X in that order.
       if(rotationXYZ){
-        for(const k of [2,1,0])result=rotateMainXml(result,index,['x','y','z'][k],rotationXYZ[k]);
+        for(const k of [2,1,0])if(rotationXYZ[k]!==0)result=rotateMainXml(result,index,['x','y','z'][k],rotationXYZ[k]);
       }
       if(delta.some(v=>v!==0))result=translateMainXml(result,index,delta);
     }
