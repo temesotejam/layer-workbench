@@ -347,5 +347,36 @@ try{
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,48);
+  // Separate explicit opt-in, leaving all original bounded-path assertions intact.
+  await page.goto(base+'?engineLab=1&source3mfSave=1&source3mfFullRotation=1');
+  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+  await page.locator('#lab-source-capture').waitFor();
+  await page.locator('#model-file').setInputFiles({name:'official.3mf',mimeType:'model/3mf',buffer:original});
+  await page.waitForFunction(()=>document.querySelectorAll('#object-tree [data-object-id]').length===2);
+  for(const [id,name,type] of [['#lab-js','slicer-mt.js','text/javascript'],['#lab-wasm','slicer-mt.wasm','application/wasm']])
+    await page.locator(id).setInputFiles({name,mimeType:type,buffer:await readFile('engine-test-artifacts/'+name)});
+  await page.locator('#lab-load').click();
+  await page.waitForFunction(()=>!document.querySelector('#lab-source-capture')?.disabled,null,{timeout:90000});
+  await page.locator('#lab-source-capture').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: original source verified; 24 triangles/);
+  await page.locator('#object-tree [data-object-id]').nth(1).click();
+  await edit('#transform-x',x2+8);await edit('#transform-y',y2+4);
+  await page.locator('#object-tree [data-object-id]').nth(0).click();
+  await edit('#transform-x',x+12);await edit('#transform-y',y-7);
+  for(const [key,value] of [['sx',0.5],['sy',1.5],['sz',1]])await edit('#transform-'+key,value);
+  for(const [name,ax,ay,az] of [["full-gimbal-positive",20,90,10],["full-gimbal-negative",-20,-90,10],["full-near-gimbal",20,89.9,-10],["full-large",120,-110,145]]){
+    for(const [key,value] of [['rx',rx+ax],['ry',ry+ay],['rz',rz+az]])await edit('#transform-'+key,value);
+    const rotated=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await rotated).saveAs('native-cli-output/browser-prepare-scaled-rotated-'+name+'.3mf');
+  }
+  assert.equal(downloads,52);
+  await edit('#transform-sx',0.499);
+  await page.locator('#lab-source-save').click();await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,52);
+  console.log('PASS: explicit direct-matrix Prepare gimbal-lock and wide rotations, invalid scale refusal');
   console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, fine principal endpoints, below-minimum and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}

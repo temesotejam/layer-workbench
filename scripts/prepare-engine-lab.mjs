@@ -13,6 +13,7 @@ import {inspectNative3mf} from "./inspect-native-3mf.mjs";
 import {openPrivateViewerEditSession} from "./bridge-viewer-centered-transform.mjs";
 import {MAX_WORLD_FACETS,auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding} from "./audit-native-3mf-world-facets.mjs";
 import * as THREE from "three";
+import {validatePrepareRelativeLinear} from "./prepare-relative-linear.mjs";
 
 // Only the opt-in isolated viewer uses this bounded geometry witness. The
 // importer applies a *translation-only* -128 mm root mapping. Undo exactly
@@ -150,12 +151,14 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const sourceSaveEnabled=checkIsolation() && !privateEnabled &&
     ['localhost','127.0.0.1'].includes(location.hostname) &&
     new URLSearchParams(location.search).get('source3mfSave')==='1';
+  const fullRotationEnabled=sourceSaveEnabled&&new URLSearchParams(location.search).get('source3mfFullRotation')==='1';
   if(sourceSaveEnabled){
     const controls=document.createElement('section');
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
       <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (X/Y/Z: 0.1–180 degrees principal rotation from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 60 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      ${fullRotationEnabled?'<small>Experimental direct matrix rotation enabled: arbitrary proper rotation with 50–150% positive axis scale. No shear or reflection; same source/geometry checks.</small>':''}
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -356,7 +359,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           const before=baseline.matrices[i],after=current.matrices[i];
           const delta=[12,13,14].map(j=>after[j]-before[j]);
           const pivot=[before[12]+128,before[13]+128,before[14]];
-          let axis="z",degrees=0,factors=[1,1,1],rotationXY,rotationXYZ;
+          let axis="z",degrees=0,factors=[1,1,1],rotationXY,rotationXYZ,relativeLinear;
           if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
             // Derive B A^-1 from the two linear blocks (no translation).
             // Accept a bounded rotation times positive diagonal scale.
@@ -364,6 +367,12 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             const original=linear(before),edited=linear(after);
             if(Math.abs(original.determinant())<1e-10)throw new Error('Degenerate source linear block');
             const relative=edited.clone().multiply(original.clone().invert()).elements;
+            if(fullRotationEnabled){
+              relativeLinear=validatePrepareRelativeLinear([0,1,2,4,5,6,8,9,10].map(j=>relative[j]));
+              const reconstructed=new THREE.Matrix4().fromArray(relative).multiply(original).elements;
+              if(reconstructed.some((v,j)=>![12,13,14].includes(j)&&Math.abs(v-after[j])>1e-8))
+                throw new Error('Source affine reconstruction mismatch');
+            }else{
             // Only snap floating-point noise at existing inclusive limits.
             // The strict archive validator and full affine/geometry checks remain.
             const snap=(v,limits)=>limits.find(n=>Math.abs(v-n)<1e-10)??v;
@@ -420,12 +429,13 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
               throw new Error('Source affine reconstruction mismatch');
             if(degrees!==0&&(Math.abs(degrees)<0.1||Math.abs(degrees)>180))
               throw new Error('Unsupported rotation angle');
+            }
           }
-          if(rotationXY||rotationXYZ||degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ});
+          if(relativeLinear||rotationXY||rotationXYZ||degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ,relativeLinear});
         }
         if(!changed.length)throw new Error('Edit at least one build');
         const {preserveNativeSourceRigidZ}=await import('./preserve-native-source-translation.mjs');
-        const result=await preserveNativeSourceRigidZ(baseline.bytes,{changes:changed,optIn:true});
+        const result=await preserveNativeSourceRigidZ(baseline.bytes,{changes:changed,optIn:true,fullRotation:fullRotationEnabled});
         const count=await verifySourceGeometry(result,current);
         if(!sameSourceSnapshot(current,sourceSnapshot(baseline)))
           throw new Error('Viewport changed while verifying save');
