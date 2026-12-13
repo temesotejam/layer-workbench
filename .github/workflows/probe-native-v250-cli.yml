@@ -1182,6 +1182,77 @@ jobs:
           grep -q '"parity_pass": false' native-cli-output/native-wasm-shared-cube-diagnostic.log
           echo "PASS: real native/WASM G-code differences quantified; parity NOT ESTABLISHED"
 
+      - name: Isolate native outer-wall line-width effect on the aligned cube
+        if: steps.browser_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A single process option intervention, not a claimed WASM setting.
+          # The official CR-10 preset specifies 0.42 mm; test 0.45 mm because
+          # the observed regular-layer span difference is -0.03 mm.
+          # Keep the original profiles, container, placement and engine fixed.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          original = json.loads(source.read_text(encoding="utf-8"))
+          if original.get("outer_wall_line_width") != "0.42":
+              raise SystemExit("Unexpected pinned native outer-wall width")
+          altered = dict(original, outer_wall_line_width="0.45")
+          if {k for k in original if original[k] != altered[k]} != {"outer_wall_line_width"}:
+              raise SystemExit("Expected exactly one changed process option")
+          target = source.with_name("process-outer-width-045.json")
+          with target.open("x", encoding="utf-8") as out:
+              json.dump(altered, out)
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-parity-cube-width-045
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process-outer-width-045.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-parity-cube-width-045 \
+            > "${RUNNER_TEMP}/native-width-045-slice.log" 2>&1
+          test -s native-cli-output/native-parity-cube-width-045/plate_1.gcode
+          python3 - <<'PY' | tee native-cli-output/native-outer-width-intervention.log
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from compare_gcode import compare
+          from diagnose_live_cube_pair import diagnostic
+          root = Path("native-cli-output")
+          baseline = root / "native-parity-cube-gcode/plate_1.gcode"
+          altered = root / "native-parity-cube-width-045/plate_1.gcode"
+          wasm = root / "wasm-baseline/wasm.gcode"
+          summary = root / "wasm-baseline/wasm-gcode-summary.json"
+          source = root / "parity-cube.stl"
+          key = "outer_wall_planar_g1_bounds"
+          direct = compare(baseline, altered, min_extrusion_moves=100)
+          if direct["input_issues"]:
+              raise SystemExit("Native width intervention lacks valid deposition")
+          effect = direct[key]
+          if not effect or effect["shared_tagged_z_levels"] < 2 or not effect["different_shared_bounds_z_levels"]:
+              raise SystemExit("No measurable native outer-wall span/centre change")
+          if effect["max_abs_span_axis_delta_mm"] in (None, "0"):
+              raise SystemExit("Native width intervention did not change span")
+          before = json.loads((root / "native-wasm-shared-cube-diagnostic.log").read_text(encoding="utf-8"))
+          after = diagnostic(altered, wasm, summary, source, minimum=100)
+          print(json.dumps({
+              "status": "DIAGNOSTIC_ONLY",
+              "only_native_process_override": {"outer_wall_line_width_mm": ["0.42", "0.45"]},
+              "native_baseline_vs_native_altered": effect,
+              "wasm_vs_native_baseline": before["metrics"][key],
+              "wasm_vs_native_altered": after["metrics"][key],
+              "baseline_command_mismatches": before["metrics"]["mismatched_commands"],
+              "altered_command_mismatches": after["metrics"]["mismatched_commands"],
+              "parity_pass": False,
+              "wasm_effective_width_proven": False,
+              "usable_for_printing": False,
+          }, indent=2))
+          print("PASS: single-option native width intervention measured; parity NOT ESTABLISHED")
+          PY
+
       - name: Verify repeated native full-profile slice has stable ordered G-code commands
         shell: bash
         run: |
