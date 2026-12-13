@@ -193,21 +193,26 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.75||change.factor>1.25))||
        (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.25)||change.factors.some(v=>v<0.75)))||
        (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
-       (change.rotationXY===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
+       (change.rotationXY===undefined&&change.rotationXYZ===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
     const axis=change.axis??"z";
     const xy=change.rotationXY;
     if(xy!==undefined&&(!Array.isArray(xy)||xy.length!==2||
        Array.from(xy).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)<1)||
        Math.abs(xy[0])+Math.abs(xy[1])>30||change.degrees!==0||axis!=='z'))reject();
-    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy]};
+    const xyz=change.rotationXYZ;
+    if(xyz!==undefined&&(!Array.isArray(xyz)||xyz.length!==3||
+       Array.from(xyz).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)<1)||
+       xyz.reduce((sum,v)=>sum+Math.abs(v),0)>30||xy!==undefined||
+       change.degrees!==0||axis!=='z'||factors.some(v=>v!==1)))reject();
+    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy],rotationXYZ:xyz===undefined?null:[...xyz]};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
   return preserveNativeSource(source,optIn,xml=>{
     let result=xml;
-    for(const {index,delta,pivot,axis,degrees,factors,rotationXY} of validated){
+    for(const {index,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ} of validated){
       const scale=factors.some(v=>v!==1);
-      if(degrees!==0||scale||rotationXY){
+      if(degrees!==0||scale||rotationXY||rotationXYZ){
         // Inspect the original XML anchor; do not infer it from mesh bounds.
         editMainXml(result,index,(_tokens,numbers)=>{
           if(pivot.some((v,i)=>Math.abs(v-numbers[9+i])>1e-6))reject();
@@ -219,6 +224,10 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
       if(rotationXY){
         result=rotateMainXml(result,index,'y',rotationXY[1]);
         result=rotateMainXml(result,index,'x',rotationXY[0]);
+      }
+      // Column-vector Rx * Ry * Rz: apply Z, Y, X in that order.
+      if(rotationXYZ){
+        for(const k of [2,1,0])result=rotateMainXml(result,index,['x','y','z'][k],rotationXYZ[k]);
       }
       if(delta.some(v=>v!==0))result=translateMainXml(result,index,delta);
     }

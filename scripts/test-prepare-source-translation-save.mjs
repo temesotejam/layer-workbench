@@ -172,14 +172,14 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
   await (await xy).saveAs('native-cli-output/browser-prepare-rotated-xy.3mf');
   assert.equal(downloads,10);
-  // Over-budget pure XY and three-axis rotation remain refused.
+  // Over-budget pure XY and over-budget three-axis rotation remain refused.
   await edit('#transform-rx',rx+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,10);
   await edit('#transform-rx',rx+10);
-  await edit('#transform-rz',rz+10);
+  await edit('#transform-rz',rz+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -226,5 +226,14 @@ try{
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,13);
-  console.log('PASS: actual Prepare bounded single-axis and XY rotations with and without scale, translations and history; excessive angles, three-axis rotation and excessive scale refused');
+  // Pure XYZ relative rotation, retaining both original-source translations.
+  for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1);
+  await edit('#transform-rz',rz+5);
+  const xyz=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await xyz).saveAs('native-cli-output/browser-prepare-rotated-xyz.3mf');
+  assert.equal(downloads,14);
+  console.log('PASS: actual Prepare bounded single-axis and XY rotations with and without scale, pure XYZ, translations and history; excessive angles, scaled XYZ and excessive scale refused');
 }finally{await browser.close();}
