@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined X/Y rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; Pure bounded XYZ rotation is also supported without scale; other combined rotation, shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined X/Y rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; Bounded XYZ rotation after the same world-axis scale is also supported; other combined rotation, shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -393,15 +393,15 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                    Math.abs(angles[0])+Math.abs(angles[1])<=30){
                   rotationXY=angles;angle=0;expected=xy;
                 }else{
-                  // Pure relative Rx * Ry * Rz, deliberately no scale or
-                  // near-gimbal-lock poses; validate all matrix entries.
-                  if(factors.some(v=>v!==1))throw new Error('Unsupported combined rotation with scale');
+                  // Relative Rx * Ry * Rz * S: normalize the column
+                  // containing sin(Y), then verify the full scaled matrix.
+                  // The bounded angles exclude near-gimbal-lock poses.
                   const x3=Math.atan2(-relative[9],relative[10]);
-                  const y3=Math.asin(Math.max(-1,Math.min(1,relative[8])));
-                  const z3=Math.atan2(-relative[4],relative[0]);
+                  const y3=Math.asin(Math.max(-1,Math.min(1,relative[8]/sz)));
+                  const z3=Math.atan2(-relative[4]/sy,relative[0]/sx);
                   const xyz=new THREE.Matrix4().makeRotationX(x3)
                     .multiply(new THREE.Matrix4().makeRotationY(y3))
-                    .multiply(new THREE.Matrix4().makeRotationZ(z3));
+                    .multiply(new THREE.Matrix4().makeRotationZ(z3)).scale(new THREE.Vector3(sx,sy,sz));
                   const a3=[x3,y3,z3].map(v=>v*180/Math.PI);
                   if(!matches(xyz)||a3.some(v=>!Number.isFinite(v)||Math.abs(v)<1)||
                      a3.reduce((sum,v)=>sum+Math.abs(v),0)>30)

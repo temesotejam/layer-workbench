@@ -208,14 +208,14 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
   await (await scaledXY).saveAs('native-cli-output/browser-prepare-scaled-rotated-xy.3mf');
   assert.equal(downloads,13);
-  // Scale must not bypass the combined angle or three-axis gates.
+  // Scale must not bypass the combined angle gates.
   await edit('#transform-rx',rx+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,13);
   await edit('#transform-rx',rx+10);
-  await edit('#transform-rz',rz+10);
+  await edit('#transform-rz',rz+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -235,5 +235,18 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
   await (await xyz).saveAs('native-cli-output/browser-prepare-rotated-xyz.3mf');
   assert.equal(downloads,14);
-  console.log('PASS: actual Prepare bounded single-axis and XY rotations with and without scale, pure XYZ, translations and history; excessive angles, scaled XYZ and excessive scale refused');
+  // The same three-axis pose with anisotropic world-axis scale.
+  for(const [key,value] of [['sx',1.2],['sy',0.8],['sz',1.1]])await edit('#transform-'+key,value);
+  const scaledXYZ=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await scaledXYZ).saveAs('native-cli-output/browser-prepare-scaled-rotated-xyz.3mf');
+  assert.equal(downloads,15);
+  await edit('#transform-sz',1.3);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,15);
+  console.log('PASS: actual Prepare bounded single-axis, XY and XYZ rotations with and without scale, translations and history; excessive angles and scale refused');
 }finally{await browser.close();}
