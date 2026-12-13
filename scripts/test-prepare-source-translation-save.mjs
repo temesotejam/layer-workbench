@@ -115,7 +115,7 @@ try{
   // scale on the same rotated build and require a verified source download.
   const scales=await Promise.all(['sx','sy','sz'].map(async key=>Number(await page.locator('#transform-'+key).inputValue())));
   assert.deepEqual(scales,[1,1,1]);
-  await edit('#transform-sx',1.3);
+  await edit('#transform-sx',1.6);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -138,7 +138,7 @@ try{
   await (await nonuniform).saveAs('native-cli-output/browser-prepare-nonuniform-scale.3mf');
   assert.equal(downloads,7);
   // Reject an otherwise uniform factor outside the supported range.
-  for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1.3);
+  for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1.6);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -221,7 +221,7 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,13);
   await edit('#transform-rz',rz);
-  await edit('#transform-sz',1.3);
+  await edit('#transform-sz',1.6);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -243,7 +243,7 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
   await (await scaledXYZ).saveAs('native-cli-output/browser-prepare-scaled-rotated-xyz.3mf');
   assert.equal(downloads,15);
-  await edit('#transform-sz',1.3);
+  await edit('#transform-sz',1.6);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -279,14 +279,23 @@ try{
     await (await edge).saveAs('native-cli-output/browser-prepare-boundary-'+name+'.3mf');
   }
   assert.equal(downloads,19);
-  // Clearly outside the original limits, not roundoff, must still be refused.
-  for(const [key,value,restore] of [['sx',0.749,0.75],['sy',1.251,1.25],['rz',rz-30.01,rz-30],['rz',rz+0.99,rz-30]]){
+  // The wider Prepare-only endpoints must also survive a real GUI edit.
+  for(const [key,value] of [['sx',0.5],['sy',1.5],['sz',1]])await edit('#transform-'+key,value);
+  await edit('#transform-rz',rz+15);
+  const wide=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await wide).saveAs('native-cli-output/browser-prepare-wide-scale.3mf');
+  assert.equal(downloads,20);
+  // Clearly outside the widened scale or unchanged rotation limits must be refused.
+  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-30.01,rz+15],['rz',rz+0.99,rz+15]]){
     await edit('#transform-'+key,value);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,19);
+    assert.equal(downloads,20);
     await edit('#transform-'+key,restore);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints, just-outside refusal, bounded rotations, translations and history');
+  console.log('PASS: actual Prepare rotation/scale endpoints and wider scale, just-outside refusal, bounded rotations, translations and history');
 }finally{await browser.close();}

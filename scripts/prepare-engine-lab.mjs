@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -369,8 +369,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             const snap=(v,limits)=>limits.find(n=>Math.abs(v-n)<1e-10)??v;
             const degreesFromRadians=v=>snap(v*180/Math.PI,[-30,-1,0,1,30]);
             factors=[0,4,8].map(j=>Math.hypot(...relative.slice(j,j+3)))
-              .map(v=>snap(v,[0.75,1,1.25]));
-            if(factors.some(v=>!Number.isFinite(v)||v<0.75||v>1.25))
+              .map(v=>snap(v,[0.5,1,1.5]));
+            if(factors.some(v=>!Number.isFinite(v)||v<0.5||v>1.5))
               throw new Error('Unsupported scale factor');
             const [sx,sy,sz]=factors;
             const matches=m=>m.elements.every((v,j)=>Math.abs(v-relative[j])<=1e-8);

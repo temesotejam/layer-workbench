@@ -91,8 +91,12 @@ export function rotateMainXml(xml,index,axis,degrees){
 
 // Bounded positive world-axis scaling about the original build anchor.
 export function scaleMainXml(xml,index,factors){
+  return scaleMainXmlWithin(xml,index,factors,0.75,1.25);
+}
+
+function scaleMainXmlWithin(xml,index,factors,min,max){
   if(!Array.isArray(factors)||factors.length!==3||
-     Array.from(factors).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0.75||v>1.25)||
+     Array.from(factors).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)||
      factors.every(v=>v===1))reject();
   return editMainXml(xml,index,(tokens,numbers)=>{
     for(let j=0;j<9;j++)tokens[j]=String(numbers[j]*factors[j%3]);
@@ -190,8 +194,8 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        !vector(change.pivot,1e6)||typeof change.degrees!=='number'||
        !Number.isFinite(change.degrees)||
        (change.axis!==undefined&&!['x','y','z'].includes(change.axis))||
-       (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.75||change.factor>1.25))||
-       (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.25)||change.factors.some(v=>v<0.75)))||
+       (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.5||change.factor>1.5))||
+       (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.5)||change.factors.some(v=>v<0.5)))||
        (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
        (change.rotationXY===undefined&&change.rotationXYZ===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
@@ -219,7 +223,8 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
           if(pivot.some((v,i)=>Math.abs(v-numbers[9+i])>1e-6))reject();
         });
       }
-      if(scale)result=scaleMainXml(result,index,factors);
+      // Only this verified Prepare path admits the wider experimental bounds.
+      if(scale)result=scaleMainXmlWithin(result,index,factors,0.5,1.5);
       if(degrees!==0)result=rotateMainXml(result,index,axis,degrees);
       // Column-vector Rx * Ry: apply world Y first, then world X.
       if(rotationXY){

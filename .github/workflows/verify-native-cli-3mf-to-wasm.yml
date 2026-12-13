@@ -423,8 +423,7 @@ jobs:
               expected.extend(bt[0][9:])
               assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,xt[0]))
               print('PASS: '+variant+' matches independent matrix and preserves non-target members')
-          for name,angle in [('min',1),('max',-30)]:
-              variant='browser-prepare-boundary-'+name
+          for variant,angle,factors in [('browser-prepare-boundary-min',1,(0.75,1.25,1)),('browser-prepare-boundary-max',-30,(0.75,1.25,1)),('browser-prepare-wide-scale',15,(0.5,1.5,1))]:
               edge=members(variant)
               assert a.keys()==edge.keys() and all(a[n]==edge[n] for n in a if n!=main)
               em,et=mask_build_transforms(edge[main])
@@ -432,7 +431,7 @@ jobs:
               co,si=cos(radians(angle)),sin(radians(angle))
               expected=[]
               for j in (0,3,6):
-                  x,y,z=(v*f for v,f in zip(at[0][j:j+3],(0.75,1.25,1)))
+                  x,y,z=(v*f for v,f in zip(at[0][j:j+3],factors))
                   expected.extend((co*x-si*y,si*x+co*y,z))
               expected.extend(bt[0][9:])
               assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,et[0]))
@@ -470,7 +469,7 @@ jobs:
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both browser-prepare-rigid-z browser-prepare-uniform-scale browser-prepare-nonuniform-scale browser-prepare-rotated-x browser-prepare-rotated-y browser-prepare-scaled-rotated-x browser-prepare-scaled-rotated-y browser-prepare-rotated-xy browser-prepare-scaled-rotated-xy browser-prepare-rotated-xyz browser-prepare-scaled-rotated-xyz browser-prepare-scaled-rotated-xz browser-prepare-scaled-rotated-yz browser-prepare-boundary-min browser-prepare-boundary-max; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both browser-prepare-rigid-z browser-prepare-uniform-scale browser-prepare-nonuniform-scale browser-prepare-rotated-x browser-prepare-rotated-y browser-prepare-scaled-rotated-x browser-prepare-scaled-rotated-y browser-prepare-rotated-xy browser-prepare-scaled-rotated-xy browser-prepare-rotated-xyz browser-prepare-scaled-rotated-xyz browser-prepare-scaled-rotated-xz browser-prepare-scaled-rotated-yz browser-prepare-boundary-min browser-prepare-boundary-max browser-prepare-wide-scale; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -533,7 +532,7 @@ jobs:
           const rotation=Object.hasOwn(rotations,key)?rotations[key]:null;
           const composite=variant==='browser-source-composite';
           const scale=variant==='browser-source-scaled'||composite?[1.25,0.8,1.1]:null;
-          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both','browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-rotated-x','browser-prepare-rotated-y','browser-prepare-scaled-rotated-x','browser-prepare-scaled-rotated-y','browser-prepare-rotated-xy','browser-prepare-scaled-rotated-xy','browser-prepare-rotated-xyz','browser-prepare-scaled-rotated-xyz','browser-prepare-scaled-rotated-xz','browser-prepare-scaled-rotated-yz','browser-prepare-boundary-min','browser-prepare-boundary-max'].includes(variant));
+          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both','browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-rotated-x','browser-prepare-rotated-y','browser-prepare-scaled-rotated-x','browser-prepare-scaled-rotated-y','browser-prepare-rotated-xy','browser-prepare-scaled-rotated-xy','browser-prepare-rotated-xyz','browser-prepare-scaled-rotated-xyz','browser-prepare-scaled-rotated-xz','browser-prepare-scaled-rotated-yz','browser-prepare-boundary-min','browser-prepare-boundary-max','browser-prepare-wide-scale'].includes(variant));
           let expected;
           if(rotation||scale){
             // Keep original Core build order: offline edit selected index 0.
@@ -580,12 +579,12 @@ jobs:
               const p=isX?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
               return p.map((n,k)=>n+pivot[k]+[12,-7,0][k]);
             })));
-          }else if(['browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-boundary-min','browser-prepare-boundary-max'].includes(variant)){
+          }else if(['browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-boundary-min','browser-prepare-boundary-max','browser-prepare-wide-scale'].includes(variant)){
             const pivot=JSON.parse(await readFile(root+'native-first-build-pivot.json','utf8'));
             assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
             const angle=(variant==='browser-prepare-boundary-min'?1:variant==='browser-prepare-boundary-max'?-30:15)*Math.PI/180;
             const c=Math.cos(angle),s=Math.sin(angle);
-            const factors=variant.startsWith('browser-prepare-boundary-')?[0.75,1.25,1]:variant==='browser-prepare-nonuniform-scale'?[1.2,0.8,1.1]:Array(3).fill(variant==='browser-prepare-uniform-scale'?1.1:1);
+            const factors=variant==='browser-prepare-wide-scale'?[0.5,1.5,1]:variant.startsWith('browser-prepare-boundary-')?[0.75,1.25,1]:variant==='browser-prepare-nonuniform-scale'?[1.2,0.8,1.1]:Array(3).fill(variant==='browser-prepare-uniform-scale'?1.1:1);
             expected=groups.map((g,i)=>g.map(f=>f.map(v=>{
               if(i===1)return [v[0]+8,v[1]+4,v[2]];
               const [x,y,z]=v.map((n,k)=>(n-pivot[k])*factors[k]);
