@@ -377,6 +377,61 @@ try{
   await page.locator('#lab-source-save').click();await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,52);
+  // Exercise the archive API itself with the real source, not an invalid ZIP
+  // that could mask a broken transform guard. Compare unpacked member bytes.
+  const directAudit=await page.evaluate(async(encoded)=>{
+    const {preserveNativeSourceRigidZ, preserveNativeSourceTranslations}=await import('/scripts/preserve-native-source-translation.mjs');
+    const {unzipSync}=await import('/node_modules/fflate/esm/browser.js');
+    const source=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    const originalMembers=unzipSync(source), main='3D/3dmodel.model';
+    const matrices=members=>{
+      const doc=new DOMParser().parseFromString(new TextDecoder().decode(members[main]),'application/xml');
+      const build=[...doc.documentElement.children].find(e=>e.localName==='build');
+      return [...build.children].map(e=>e.getAttribute('transform').trim().split(/\s+/).map(Number));
+    };
+    const before=matrices(originalMembers);
+    const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+    const sameMembers=(a,b,skipMain=false)=>Object.keys(a).length===Object.keys(b).length&&
+      Object.keys(a).every(k=>Object.hasOwn(b,k)&&((skipMain&&k===main)||same(a[k],b[k])));
+    const identity=[1,0,0,0,1,0,0,0,1];
+    const item=(index,matrix,delta=[0,0,0])=>({index,delta,pivot:before[index].slice(9),degrees:0,relativeLinear:matrix});
+    const translated=item(0,identity,[1,2,3]);
+    const actual=await preserveNativeSourceRigidZ(source,{changes:[translated],optIn:true,fullRotation:true});
+    const control=await preserveNativeSourceTranslations(source,{changes:[{index:0,delta:[1,2,3]}],optIn:true});
+    if(!sameMembers(unzipSync(actual),unzipSync(control)))throw new Error('Identity translation changed archive payload');
+    const matrix=(deg,sx,sy)=>{const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return [c*sx,s*sx,0,-s*sy,c*sy,0,0,0,1];};
+    const specs=[[.01,1,1],[-15,.8,1.2]];
+    const both=await preserveNativeSourceRigidZ(source,{changes:specs.map(([d,x,y],i)=>item(i,matrix(d,x,y))),optIn:true,fullRotation:true});
+    const afterMembers=unzipSync(both),after=matrices(afterMembers);
+    if(!sameMembers(originalMembers,afterMembers,true))throw new Error('Unrelated member changed');
+    for(let i=0;i<2;i++){
+      const [deg,sx,sy]=specs[i],a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+      const expected=[];
+      for(let j=0;j<9;j+=3){const [x,y,z]=before[i].slice(j,j+3);expected.push(c*sx*x-s*sy*y,s*sx*x+c*sy*y,z);}
+      expected.push(...before[i].slice(9));
+      if(!after[i].every((v,j)=>Math.abs(v-expected[j])<1e-10)||same(after[i],before[i]))throw new Error('Independent direct transform mismatch');
+    }
+    const valid=item(0,matrix(15,1,1));
+    const badCases=[
+      {changes:[item(0,identity)],fullRotation:true},
+      {changes:[valid],fullRotation:false},
+      {changes:[item(0,[1,0,0,.1,1,0,0,0,1])],fullRotation:true},
+      {changes:[item(0,[-1,0,0,0,1,0,0,0,1])],fullRotation:true},
+      {changes:[{...valid,factors:[1.2,1,1]}],fullRotation:true},
+      {changes:[valid,valid],fullRotation:true},
+      {changes:[valid,item(1,identity)],fullRotation:true},
+      {changes:[valid],fullRotation:true,optIn:false}
+    ];
+    let refused=0;
+    for(const request of badCases){
+      try{await preserveNativeSourceRigidZ(source,{optIn:true,...request});}
+      catch(e){if(/Unsupported/.test(e.message))refused++;}
+    }
+    if(!sameMembers(originalMembers,unzipSync(source)))throw new Error('Original archive changed');
+    return {refused,comparedBuilds:2};
+  },original.toString('base64'));
+  assert.deepEqual(directAudit,{refused:8,comparedBuilds:2});
+  console.log('PASS: direct API identity translation parity, two independent rotations including 0.01 degree, 8 invalid real-archive requests refused');
   console.log('PASS: explicit direct-matrix Prepare gimbal-lock and wide rotations, invalid scale refusal');
   console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, fine principal endpoints, below-minimum and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}

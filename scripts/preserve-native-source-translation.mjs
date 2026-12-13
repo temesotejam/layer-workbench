@@ -219,6 +219,13 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn,fullRotat
     if(change.relativeLinear!==undefined){
       if(fullRotation!==true||axis!=='z'||change.degrees!==0||xy!==undefined||xyz!==undefined||factors.some(v=>v!==1))reject();
       relativeLinear=validatePrepareRelativeLinear(change.relativeLinear);
+      // Exact identity is not a linear edit. Do not rewrite the original
+      // linear tokens for a translation-only request, or accept a no-op.
+      // No epsilon here: small real rotations must not be discarded.
+      if(relativeLinear.every((v,i)=>v===(i%4===0?1:0))){
+        if(change.delta.every(v=>v===0))reject();
+        relativeLinear=null;
+      }
     }
     return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy],rotationXYZ:xyz===undefined?null:[...xyz],relativeLinear};
   });
