@@ -4,6 +4,7 @@
 // This is not the native session export API or a general 3MF editor.
 import {unzipSync,zipSync} from '../node_modules/fflate/esm/browser.js';
 import {preflight3mfZipVerified} from './preflight-3mf-zip.mjs';
+import {validatePrepareRelativeLinear,applyPrepareRelativeLinear} from './prepare-relative-linear.mjs';
 
 const CORE='http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
 const MAIN='3D/3dmodel.model';
@@ -189,7 +190,7 @@ export async function preserveNativeSourceTranslations(source,{changes,optIn}={}
 // Bounded Prepare single-axis rotation after optional world-axis scale: require the viewer's original pivot
 // to agree with the source build anchor before composing a rotation.
 // Translations alone retain the previous lexical path.
-export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
+export async function preserveNativeSourceRigidZ(source,{changes,optIn,fullRotation=false}={}){
   if(!Array.isArray(changes)||changes.length<1||changes.length>2)reject();
   const vector=(v,limit)=>Array.isArray(v)&&v.length===3&&
     Array.from(v).every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=limit);
@@ -201,7 +202,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.5||change.factor>1.5))||
        (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.5)||change.factors.some(v=>v<0.5)))||
        (change.degrees!==0&&(Math.abs(change.degrees)<0.1||Math.abs(change.degrees)>180))||
-       (change.rotationXY===undefined&&change.rotationXYZ===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
+       (change.relativeLinear===undefined&&change.rotationXY===undefined&&change.rotationXYZ===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
     const axis=change.axis??"z";
     const xy=change.rotationXY;
@@ -214,20 +215,33 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        xyz.filter(v=>v!==0).length<2||
        xyz.reduce((sum,v)=>sum+Math.abs(v),0)>60||xy!==undefined||
        change.degrees!==0||axis!=='z'))reject();
-    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy],rotationXYZ:xyz===undefined?null:[...xyz]};
+    let relativeLinear=null;
+    if(change.relativeLinear!==undefined){
+      if(fullRotation!==true||axis!=='z'||change.degrees!==0||xy!==undefined||xyz!==undefined||factors.some(v=>v!==1))reject();
+      relativeLinear=validatePrepareRelativeLinear(change.relativeLinear);
+    }
+    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy],rotationXYZ:xyz===undefined?null:[...xyz],relativeLinear};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
   return preserveNativeSource(source,optIn,xml=>{
     let result=xml;
-    for(const {index,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ} of validated){
+    for(const {index,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ,relativeLinear} of validated){
       const scale=factors.some(v=>v!==1);
-      if(degrees!==0||scale||rotationXY||rotationXYZ){
+      if(degrees!==0||scale||rotationXY||rotationXYZ||relativeLinear){
         // Inspect the original XML anchor; do not infer it from mesh bounds.
         editMainXml(result,index,(_tokens,numbers)=>{
           if(pivot.some((v,i)=>Math.abs(v-numbers[9+i])>1e-6))reject();
         });
       }
       // Only this verified Prepare path admits the wider experimental bounds.
+      if(relativeLinear)result=editMainXml(result,index,(tokens,numbers)=>{
+        for(let j=0;j<9;j+=3){
+          const values=applyPrepareRelativeLinear(relativeLinear,numbers.slice(j,j+3));
+          for(let k=0;k<3;k++)tokens[j+k]=String(values[k]);
+        }
+        const [a,b,c,d,e,f,g,h,i]=tokens.slice(0,9).map(Number);
+        if(Math.abs(a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g))<1e-10)reject();
+      });
       if(scale)result=scaleMainXmlWithin(result,index,factors,0.5,1.5);
       if(degrees!==0)result=rotateMainXmlWithin(result,index,axis,degrees,180,0.1);
       // Column-vector Rx * Ry: apply world Y first, then world X.
