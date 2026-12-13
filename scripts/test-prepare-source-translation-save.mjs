@@ -149,5 +149,32 @@ try{
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,7);
-  console.log('PASS: actual Prepare translations, bounded Z rotation, Undo/Redo and uniform/nonuniform scale -> verified downloads; no-op, invalid batches, excessive scaling and excessive rotation refused');
+  // Restore original Z pose and exercise single-axis tilt via real numeric controls.
+  await edit('#transform-rz',rz);
+  const rx=Number(await page.locator('#transform-rx').inputValue());
+  const ry=Number(await page.locator('#transform-ry').inputValue());
+  assert.ok(Number.isFinite(rx)&&Number.isFinite(ry));
+  for(const [key,value,name] of [['rx',rx+15,'x'],['ry',ry-15,'y']]){
+    await edit('#transform-'+key,value);
+    const tilted=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await tilted).saveAs('native-cli-output/browser-prepare-rotated-'+name+'.3mf');
+    await edit('#transform-'+key,key==='rx'?rx:ry);
+  }
+  assert.equal(downloads,9);
+  await edit('#transform-rx',rx+15);
+  await edit('#transform-ry',ry-15);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,9);
+  await edit('#transform-ry',ry);
+  await edit('#transform-sx',1.1);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,9);
+  console.log('PASS: actual Prepare bounded XYZ single-axis rotation, translations, history and Z scaling; mixed tilt and tilt with scale refused');
 }finally{await browser.close();}

@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about world Z (1–30 degrees from original pose), or scale (75–125% per world axis before relative Z rotation) either build about its matching source pivot. Unrepresentable scaling, shear, tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose; X/Y without relative scaling), or scale (75–125% per world axis before relative Z rotation) either build about its matching source pivot. Unrepresentable scaling, shear, combined-axis tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -356,10 +356,10 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           const before=baseline.matrices[i],after=current.matrices[i];
           const delta=[12,13,14].map(j=>after[j]-before[j]);
           const pivot=[before[12]+128,before[13]+128,before[14]];
-          let degrees=0,factors=[1,1,1];
+          let axis="z",degrees=0,factors=[1,1,1];
           if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
             // Derive B A^-1 from the two linear blocks (no translation).
-            // Accept only Rz * diag(sx,sy,sz), never arbitrary shear or tilt.
+            // Accept Rz * diag(sx,sy,sz), or a pure single-axis X/Y rotation.
             const linear=m=>new THREE.Matrix4().fromArray(m).setPosition(0,0,0);
             const original=linear(before),edited=linear(after);
             if(Math.abs(original.determinant())<1e-10)throw new Error('Degenerate source linear block');
@@ -368,20 +368,29 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
               .map(v=>Math.abs(v-1)<1e-10?1:v);
             if(factors.some(v=>!Number.isFinite(v)||v<0.75||v>1.25))
               throw new Error('Unsupported scale factor');
-            const angle=Math.atan2(relative[1],relative[0]);
+            const [sx,sy,sz]=factors;
+            const matches=m=>m.elements.every((v,j)=>Math.abs(v-relative[j])<=1e-8);
+            const zAngle=Math.atan2(relative[1],relative[0]);
+            let angle=zAngle;
+            let expected=new THREE.Matrix4().makeRotationZ(zAngle).scale(new THREE.Vector3(sx,sy,sz));
+            if(!matches(expected)){
+              if(factors.some(v=>v!==1))throw new Error('Tilt with relative scale is unsupported');
+              const xAngle=Math.atan2(relative[6],relative[5]);
+              const yAngle=Math.atan2(relative[8],relative[0]);
+              const rx=new THREE.Matrix4().makeRotationX(xAngle);
+              const ry=new THREE.Matrix4().makeRotationY(yAngle);
+              if(matches(rx)){axis='x';angle=xAngle;expected=rx;}
+              else if(matches(ry)){axis='y';angle=yAngle;expected=ry;}
+              else throw new Error('Only bounded single-axis rotation is supported');
+            }
             degrees=angle*180/Math.PI;
             if(Math.abs(degrees)<1e-10)degrees=0;
-            const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
-            const [sx,sy,sz]=factors;
-            const expected=new THREE.Matrix4().set(c*sx,-s*sy,0,0,s*sx,c*sy,0,0,0,0,sz,0,0,0,0,1);
-            if(expected.elements.some((v,j)=>Math.abs(v-relative[j])>1e-8))
-              throw new Error('Only bounded world-axis scale then Z rotation is supported');
             if(expected.multiply(original).elements.some((v,j)=>![12,13,14].includes(j)&&Math.abs(v-after[j])>1e-8))
               throw new Error('Source affine reconstruction mismatch');
             if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>30))
               throw new Error('Unsupported rotation angle');
           }
-          if(degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,degrees,factors});
+          if(degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors});
         }
         if(!changed.length)throw new Error('Edit at least one build');
         const {preserveNativeSourceRigidZ}=await import('./preserve-native-source-translation.mjs');
