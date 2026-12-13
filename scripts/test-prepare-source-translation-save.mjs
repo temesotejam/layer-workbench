@@ -164,13 +164,29 @@ try{
     await edit('#transform-'+key,key==='rx'?rx:ry);
   }
   assert.equal(downloads,9);
-  await edit('#transform-rx',rx+15);
-  await edit('#transform-ry',ry-15);
+  await edit('#transform-rx',rx+10);
+  await edit('#transform-ry',ry-10);
+  const xy=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await xy).saveAs('native-cli-output/browser-prepare-rotated-xy.3mf');
+  assert.equal(downloads,10);
+  // Over-budget pure XY and three-axis rotation remain refused.
+  await edit('#transform-rx',rx+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,9);
+  assert.equal(downloads,10);
+  await edit('#transform-rx',rx+10);
+  await edit('#transform-rz',rz+10);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,10);
+  await edit('#transform-rz',rz);
   await edit('#transform-ry',ry);
+  await edit('#transform-rx',rx);
   // A different X/Z factor exercises the same-column Y angle calculation.
   for(const [key,value] of [['sx',1.2],['sy',0.8],['sz',1.1]])await edit('#transform-'+key,value);
   for(const [key,value,name] of [['rx',rx+15,'x'],['ry',ry-15,'y']]){
@@ -182,19 +198,19 @@ try{
     await (await tilted).saveAs('native-cli-output/browser-prepare-scaled-rotated-'+name+'.3mf');
     await edit('#transform-'+key,key==='rx'?rx:ry);
   }
-  assert.equal(downloads,11);
+  assert.equal(downloads,12);
   // Multiple-axis rotation remains unsupported even with valid scale.
   await edit('#transform-rx',rx+15);
   await edit('#transform-ry',ry-15);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,11);
+  assert.equal(downloads,12);
   await edit('#transform-ry',ry);
   await edit('#transform-sz',1.3);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,11);
-  console.log('PASS: actual Prepare bounded XYZ single-axis rotation with and without scale, translations and history; mixed tilt and excessive scale refused');
+  assert.equal(downloads,12);
+  console.log('PASS: actual Prepare bounded XYZ single-axis rotation with and without scale, translations and history; pure XY accepted; scaled mixed tilt and excessive scale refused');
 }finally{await browser.close();}
