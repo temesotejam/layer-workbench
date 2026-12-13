@@ -199,7 +199,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
     const xy=change.rotationXY;
     if(xy!==undefined&&(!Array.isArray(xy)||xy.length!==2||
        Array.from(xy).some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)<1)||
-       Math.abs(xy[0])+Math.abs(xy[1])>30||change.degrees!==0||axis!=='z'||factors.some(v=>v!==1)))reject();
+       Math.abs(xy[0])+Math.abs(xy[1])>30||change.degrees!==0||axis!=='z'))reject();
     return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors,rotationXY:xy===undefined?null:[...xy]};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
