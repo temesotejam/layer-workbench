@@ -60,6 +60,11 @@ class PairTests(unittest.TestCase):
         self.assertIs(result["parity_pass"], False)
         self.assertFalse(result["ordered_commands_equal"])
         self.assertGreater(result["metrics"]["mismatched_commands"], 0)
+        self.assertEqual(result["metrics"]["planar_g1_stroke_census"], {
+            "native_moves": 124, "wasm_moves": 124,
+            "shared_directed_moves": 122, "shared_undirected_moves": 122,
+            "native_only_undirected_moves": 2, "wasm_only_undirected_moves": 2,
+        })
         self.assertEqual(result["metrics"]["feature_z_difference_count"], 1)
         self.assertEqual(
             result["metrics"]["first_feature_z_differences"][0]["feature"],

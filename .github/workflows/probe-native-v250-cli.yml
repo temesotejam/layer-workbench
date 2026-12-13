@@ -1119,38 +1119,49 @@ jobs:
           # G-code and licensed full profiles remain ephemeral; only geometry
           # metrics, scene audit, hashes and text logs enter CI artifacts.
 
-      - name: Verify previous Chrome fixture artifact is still available
+      - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Read-only, pinned prior success. Archive expires after 14 days.
-          gh api repos/${GITHUB_REPOSITORY}/actions/runs/44032175782/artifacts \
+          # Read-only, pinned prior success (2026-12-13). Archive expires after 14 days.
+          gh api repos/${GITHUB_REPOSITORY}/actions/runs/49141703843/artifacts \
             > "$RUNNER_TEMP/browser-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
           matches=[x for x in a if x["name"]=="layer-workbench-wasm-gcode-diagnostic"]
-          assert len(matches)==1
+          if not matches:
+              sys.exit(3)
+          if len(matches)!=1:
+              sys.exit(2)
           x=matches[0]
-          assert x["workflow_run"]["head_sha"]=="4f33ce570108bb8bd90c4f5a2e8eadba000d11d2"
-          sys.exit(0 if not x["expired"] else 1)
+          if x["id"]!=16687917276 or x["workflow_run"]["head_sha"]!="b937ed72ab2aa423a7847e8dcf5e79b0ff69843b":
+              sys.exit(2)
+          if type(x["expired"]) is not bool:
+              sys.exit(2)
+          sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/browser-artifacts.json"; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
+            rc=$?
+            if [[ "$rc" != 3 ]]; then
+              echo "ERROR: pinned browser artifact identity or metadata invalid" >&2
+              exit "$rc"
+            fi
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "SKIPPED: historical Chrome G-code archive expired; no paired comparison."
+            echo "SKIPPED: pinned Chrome G-code archive missing or expired; no paired comparison."
           fi
 
-      - name: Download historical real browser-WASM cube G-code (diagnostics only)
+      - name: Download pinned recent real browser-WASM cube G-code (diagnostics only)
         if: steps.browser_pair.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 44032175782
+          run-id: 49141703843
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-baseline
 
