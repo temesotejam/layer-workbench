@@ -171,10 +171,30 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,9);
   await edit('#transform-ry',ry);
-  await edit('#transform-sx',1.1);
+  // A different X/Z factor exercises the same-column Y angle calculation.
+  for(const [key,value] of [['sx',1.2],['sy',0.8],['sz',1.1]])await edit('#transform-'+key,value);
+  for(const [key,value,name] of [['rx',rx+15,'x'],['ry',ry-15,'y']]){
+    await edit('#transform-'+key,value);
+    const tilted=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await tilted).saveAs('native-cli-output/browser-prepare-scaled-rotated-'+name+'.3mf');
+    await edit('#transform-'+key,key==='rx'?rx:ry);
+  }
+  assert.equal(downloads,11);
+  // Multiple-axis rotation remains unsupported even with valid scale.
+  await edit('#transform-rx',rx+15);
+  await edit('#transform-ry',ry-15);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,9);
-  console.log('PASS: actual Prepare bounded XYZ single-axis rotation, translations, history and Z scaling; mixed tilt and tilt with scale refused');
+  assert.equal(downloads,11);
+  await edit('#transform-ry',ry);
+  await edit('#transform-sz',1.3);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,11);
+  console.log('PASS: actual Prepare bounded XYZ single-axis rotation with and without scale, translations and history; mixed tilt and excessive scale refused');
 }finally{await browser.close();}
