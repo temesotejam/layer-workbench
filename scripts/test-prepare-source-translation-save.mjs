@@ -144,7 +144,8 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,7);
   for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1);
-  await edit('#transform-rz',rz+75);
+  // A nonzero sub-degree rotation remains outside the verified path.
+  await edit('#transform-rz',rz+0.5);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -289,7 +290,7 @@ try{
   await (await wide).saveAs('native-cli-output/browser-prepare-wide-scale.3mf');
   assert.equal(downloads,20);
   // Wider Z-only rotation endpoints on the same anisotropically scaled build.
-  for(const [angle,name] of [[60,'positive'],[-60,'negative']]){
+  for(const [angle,name] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative']]){
     await edit('#transform-rz',rz+angle);
     const turn=page.waitForEvent('download',{timeout:30000});
     await page.locator('#lab-source-save').click();
@@ -297,15 +298,15 @@ try{
     assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
     await (await turn).saveAs('native-cli-output/browser-prepare-wide-z-'+name+'.3mf');
   }
-  assert.equal(downloads,22);
+  assert.equal(downloads,26);
   // Restore the original test pose; all other guards must still apply.
   await edit('#transform-rz',rz+15);
-  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-60.01,rz+15],['rz',rz+60.01,rz+15],['rz',rz+0.99,rz+15]]){
+  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-0.99,rz+15],['rz',rz+0.99,rz+15]]){
     await edit('#transform-'+key,value);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,22);
+    assert.equal(downloads,26);
     await edit('#transform-'+key,restore);
   }
   // Large pure X/Y turns must not accidentally acquire the Z-only allowance.
@@ -316,8 +317,8 @@ try{
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,22);
+    assert.equal(downloads,26);
     await edit('#transform-'+key,base);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints and wider Z/scale, just-outside refusal, bounded rotations, translations and history');
+  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, sub-degree and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
