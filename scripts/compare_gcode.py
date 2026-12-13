@@ -257,14 +257,24 @@ class PlanarStrokeCensus:
         self.limit = limit
         self.moves = 0
         self.directed = Counter()
+        self.outer_wall_bounds = {}
 
-    def add(self, z, start, end):
+    def add(self, z, start, end, feature=None):
         self.moves += 1
         if self.moves > self.limit:
             self.directed.clear()
+            self.outer_wall_bounds.clear()
             return
         self.directed[(z, (start['X'], start['Y']),
                        (end['X'], end['Y']))] += 1
+        if feature == 'outer wall':
+            bounds = self.outer_wall_bounds.get(z)
+            for point in (start, end):
+                x, y = point['X'], point['Y']
+                bounds = [x, y, x, y] if bounds is None else [
+                    min(bounds[0], x), min(bounds[1], y),
+                    max(bounds[2], x), max(bounds[3], y)]
+            self.outer_wall_bounds[z] = bounds
 
 
 def planar_stroke_comparison(native, wasm):
@@ -292,6 +302,51 @@ def planar_stroke_comparison(native, wasm):
         'shared_undirected_moves': undirected_shared,
         'native_only_undirected_moves': native.moves - undirected_shared,
         'wasm_only_undirected_moves': wasm.moves - undirected_shared,
+    }
+
+
+def outer_wall_bounds_comparison(native, wasm):
+    """Compare explicit outer-wall G1 endpoint bounds, not physical wall width.
+
+    Same exact Z only. Centre and span are bounding-box quantities, not
+    inferred model placement or line-width settings. Missing tags are not
+    evidence of missing physical walls. Never relax strict parity.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    a, b = native.outer_wall_bounds, wasm.outer_wall_bounds
+    shared = sorted(set(a) & set(b))
+    max_centre = max_span = None
+    changed = 0
+    examples = []
+    def centre_span(bounds):
+        x0, y0, x1, y1 = bounds
+        return ((x0 + x1) / 2, (y0 + y1) / 2), (x1 - x0, y1 - y0)
+    def fmt(values):
+        return [format(v.normalize(), 'f') for v in values]
+    for z in shared:
+        ac, aw = centre_span(a[z])
+        bc, bw = centre_span(b[z])
+        dc = tuple(y - x for x, y in zip(ac, bc))
+        dw = tuple(y - x for x, y in zip(aw, bw))
+        max_centre = max(max_centre or Decimal(0), *map(abs, dc))
+        max_span = max(max_span or Decimal(0), *map(abs, dw))
+        if any(dc) or any(dw):
+            changed += 1
+            if len(examples) < 15:
+                examples.append({
+                    'z_mm': format(z.normalize(), 'f'),
+                    'wasm_minus_native_centre_xy_mm': fmt(dc),
+                    'wasm_minus_native_span_xy_mm': fmt(dw),
+                })
+    return {
+        'native_tagged_z_levels': len(a),
+        'wasm_tagged_z_levels': len(b),
+        'shared_tagged_z_levels': len(shared),
+        'different_shared_bounds_z_levels': changed,
+        'max_abs_centre_axis_delta_mm': None if max_centre is None else fmt([max_centre])[0],
+        'max_abs_span_axis_delta_mm': None if max_span is None else fmt([max_span])[0],
+        'first_shared_bounds_differences': examples,
     }
 
 
@@ -492,7 +547,8 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
             counted_linear_moves += 1
             if start_z == z_position:
                 if stroke_census is not None:
-                    stroke_census.add(z_position, start_xy, xy)
+                    stroke_census.add(z_position, start_xy, xy,
+                                      (feature_context or {}).get(line_no))
                 footprint['linear_moves'] += 1
                 footprint['linear_xy_mm'] += length
                 footprint['linear_positive_e_mm'] += delta
@@ -764,6 +820,8 @@ def compare(native, wasm, min_extrusion_moves=0):
         # Null for malformed input or a bounded census overflow.
         'planar_g1_stroke_census': None if native_layers is None or wasm_layers is None
             else planar_stroke_comparison(native_strokes, wasm_strokes),
+        'outer_wall_planar_g1_bounds': None if native_layers is None or wasm_layers is None
+            else outer_wall_bounds_comparison(native_strokes, wasm_strokes),
         'minimum_extrusion_moves': min_extrusion_moves,
         'input_issues': issues,
         'native_sha256': hashlib.sha256(native.read_bytes()).hexdigest(),

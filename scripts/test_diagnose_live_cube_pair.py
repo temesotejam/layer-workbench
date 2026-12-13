@@ -148,6 +148,35 @@ class PairTests(unittest.TestCase):
             {"z_mm": "0.4", "native_moves": 0, "wasm_moves": 54},
         ])
 
+    def test_outer_wall_bounds_separate_centre_and_span(self):
+        def fixture(x, y, width):
+            return ("G21\nG90\nM83\nG0 Z0.2\n; FEATURE: Outer wall\n" +
+                    "".join(f"G0 X{x} Y{y}\nG1 X{x + width} Y{y + 4} E0.1\n"
+                            for _ in range(124)) +
+                    "; FEATURE: Skirt\nG0 X0 Y0\nG1 X250 Y250 E1\n")
+        self.native.write_text(fixture(10, 20, 4), encoding="utf-8")
+        self.wasm.write_text(fixture(12, 23, 6), encoding="utf-8")
+        self.reset_summary()
+        result = self.run_diagnostic()
+        bounds = result["metrics"]["outer_wall_planar_g1_bounds"]
+        self.assertEqual(bounds, {
+            "native_tagged_z_levels": 1, "wasm_tagged_z_levels": 1,
+            "shared_tagged_z_levels": 1, "different_shared_bounds_z_levels": 1,
+            "max_abs_centre_axis_delta_mm": "3",
+            "max_abs_span_axis_delta_mm": "2",
+            "first_shared_bounds_differences": [{
+                "z_mm": "0.2", "wasm_minus_native_centre_xy_mm": ["3", "3"],
+                "wasm_minus_native_span_xy_mm": ["2", "0"],
+            }],
+        })
+        self.assertFalse(result["parity_pass"])
+
+    def test_outer_wall_bounds_unknown_without_explicit_tags(self):
+        bounds = self.run_diagnostic()["metrics"]["outer_wall_planar_g1_bounds"]
+        self.assertEqual(bounds["shared_tagged_z_levels"], 0)
+        self.assertIsNone(bounds["max_abs_centre_axis_delta_mm"])
+        self.assertIsNone(bounds["max_abs_span_axis_delta_mm"])
+
     def test_identical_gcode_is_still_not_profile_parity(self):
         self.wasm.write_text(self.gcode, encoding="utf-8")
         self.reset_summary()
