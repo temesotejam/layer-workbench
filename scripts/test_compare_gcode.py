@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from compare_gcode import compare
+from compare_gcode import compare, PlanarStrokeCensus, planar_stroke_comparison
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -13,6 +13,51 @@ class ComparatorTests(unittest.TestCase):
             return compare(first, second, **kwargs)
 
 
+
+    def test_stroke_census_distinguishes_order_and_direction(self):
+        native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X20\nG1 X30 E1\n'
+        reordered = 'M83\nG0 Z0.2\nG0 X20\nG1 X30 E1\nG0 X0\nG1 X10 E1\n'
+        reversed_one = 'M83\nG0 Z0.2\nG0 X10\nG1 X0 E1\nG0 X20\nG1 X30 E1\n'
+        for code, directed in ((reordered, 2), (reversed_one, 1)):
+            report = self.run_compare(native, code)
+            self.assertFalse(report['match'])
+            self.assertEqual(report['planar_g1_stroke_census'], {
+                'native_moves': 2, 'wasm_moves': 2,
+                'shared_directed_moves': directed,
+                'shared_undirected_moves': 2,
+                'native_only_undirected_moves': 0,
+                'wasm_only_undirected_moves': 0,
+            })
+
+    def test_stroke_census_detects_segmentation_z_and_duplicates(self):
+        native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X0\nG1 X10 E1\n'
+        split = 'M83\nG0 Z0.2\nG1 X5 E0.5\nG1 X10 E0.5\nG0 X0\nG1 X10 E1\n'
+        report = self.run_compare(native, split)
+        self.assertEqual(report['counted_linear_xy_delta_mm'], '0')
+        self.assertEqual(report['planar_g1_stroke_census']['shared_undirected_moves'], 1)
+        self.assertEqual(report['planar_g1_stroke_census']['native_only_undirected_moves'], 1)
+        self.assertEqual(report['planar_g1_stroke_census']['wasm_only_undirected_moves'], 2)
+        self.assertEqual(self.run_compare(native, native.replace('Z0.2', 'Z0.4'))
+                         ['planar_g1_stroke_census']['shared_undirected_moves'], 0)
+
+    def test_stroke_census_excludes_arcs_slopes_and_retractions(self):
+        code = ('M83\nG0 Z0.2\nG1 X10 E1\nG1 X20 Z0.4 E1\n'
+                'G2 X30 I5 J0 E1\nG1 X40 E-1\nG1 E1\n')
+        report = self.run_compare(code, code)
+        self.assertTrue(report['match'])
+        self.assertEqual(report['planar_g1_stroke_census']['native_moves'], 1)
+        self.assertIsNone(self.run_compare(code + 'G1 X1 X2 E1\n', code)
+                          ['planar_g1_stroke_census'])
+
+    def test_stroke_census_limit_fails_closed(self):
+        a, b = PlanarStrokeCensus(limit=1), PlanarStrokeCensus(limit=1)
+        p, q = {'X': 0, 'Y': 0}, {'X': 1, 'Y': 0}
+        a.add(0, p, q)
+        b.add(0, p, q)
+        self.assertEqual(planar_stroke_comparison(a, b)['shared_directed_moves'], 1)
+        a.add(0, p, q)
+        self.assertFalse(a.directed)
+        self.assertIsNone(planar_stroke_comparison(a, b))
 
     def test_numeric_canonicalization_does_not_round_distinct_words(self):
         first = 'M900 K0.12345678901234567890123456781\nG1 X1 E1\n'
