@@ -144,8 +144,8 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,7);
   for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1);
-  // A nonzero sub-degree rotation remains outside the verified path.
-  await edit('#transform-rz',rz+0.5);
+  // A nonzero rotation below 0.1 degrees remains outside the verified path.
+  await edit('#transform-rz',rz+0.09);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -290,7 +290,7 @@ try{
   await (await wide).saveAs('native-cli-output/browser-prepare-wide-scale.3mf');
   assert.equal(downloads,20);
   // Wider Z-only rotation endpoints on the same anisotropically scaled build.
-  for(const [angle,name] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative']]){
+  for(const [angle,name] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative'],[0.1,'fine-positive'],[-0.1,'fine-negative']]){
     await edit('#transform-rz',rz+angle);
     const turn=page.waitForEvent('download',{timeout:30000});
     await page.locator('#lab-source-save').click();
@@ -298,20 +298,20 @@ try{
     assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
     await (await turn).saveAs('native-cli-output/browser-prepare-wide-z-'+name+'.3mf');
   }
-  assert.equal(downloads,26);
+  assert.equal(downloads,28);
   // Restore the original test pose; all other guards must still apply.
   await edit('#transform-rz',rz+15);
-  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-0.99,rz+15],['rz',rz+0.99,rz+15]]){
+  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-0.09,rz+15],['rz',rz+0.09,rz+15]]){
     await edit('#transform-'+key,value);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,26);
+    assert.equal(downloads,28);
     await edit('#transform-'+key,restore);
   }
   // Single-axis tilt with wide anisotropic scale; retain the original source anchor.
   await edit('#transform-rz',rz);
-  for(const [key,base,axis] of [['rx',rx,'x'],['ry',ry,'y']])for(const [angle,sign] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative']]){
+  for(const [key,base,axis] of [['rx',rx,'x'],['ry',ry,'y']])for(const [angle,sign] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative'],[0.1,'fine-positive'],[-0.1,'fine-negative']]){
     const name=axis+'-'+sign;
     await edit('#transform-'+key,base+angle);
     const tilted=page.waitForEvent('download',{timeout:30000});
@@ -321,16 +321,16 @@ try{
     await (await tilted).saveAs('native-cli-output/browser-prepare-wide-tilt-'+name+'.3mf');
     await edit('#transform-'+key,base);
   }
-  assert.equal(downloads,38);
-  // Sub-degree single-axis tilts must still fail; angles are principal modulo 360.
+  assert.equal(downloads,44);
+  // Below-minimum single-axis tilts must still fail; angles are principal modulo 360.
   for(const key of ['rx','ry']){
     const base=key==='rx'?rx:ry;
-    await edit('#transform-'+key,base+0.99);
+    await edit('#transform-'+key,base+0.09);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,38);
+    assert.equal(downloads,44);
     await edit('#transform-'+key,base);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, sub-degree and outside-scale refusal, bounded rotations, translations and history');
+  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, fine principal endpoints, below-minimum and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
