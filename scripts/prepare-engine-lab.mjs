@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined X/Y rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; other combined rotation, shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined X/Y rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; Pure bounded XYZ rotation is also supported without scale; other combined rotation, shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -356,7 +356,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           const before=baseline.matrices[i],after=current.matrices[i];
           const delta=[12,13,14].map(j=>after[j]-before[j]);
           const pivot=[before[12]+128,before[13]+128,before[14]];
-          let axis="z",degrees=0,factors=[1,1,1],rotationXY;
+          let axis="z",degrees=0,factors=[1,1,1],rotationXY,rotationXYZ;
           if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
             // Derive B A^-1 from the two linear blocks (no translation).
             // Accept a bounded rotation times positive diagonal scale.
@@ -389,10 +389,25 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                 const y=Math.atan2(relative[8]/sz,relative[0]/sx);
                 const xy=new THREE.Matrix4().makeRotationX(x).multiply(new THREE.Matrix4().makeRotationY(y)).scale(new THREE.Vector3(sx,sy,sz));
                 const angles=[x,y].map(v=>v*180/Math.PI);
-                if(!matches(xy)||angles.some(v=>!Number.isFinite(v)||Math.abs(v)<1)||
-                   Math.abs(angles[0])+Math.abs(angles[1])>30)
-                  throw new Error('Unsupported combined X/Y rotation');
-                rotationXY=angles;angle=0;expected=xy;
+                if(matches(xy)&&angles.every(v=>Number.isFinite(v)&&Math.abs(v)>=1)&&
+                   Math.abs(angles[0])+Math.abs(angles[1])<=30){
+                  rotationXY=angles;angle=0;expected=xy;
+                }else{
+                  // Pure relative Rx * Ry * Rz, deliberately no scale or
+                  // near-gimbal-lock poses; validate all matrix entries.
+                  if(factors.some(v=>v!==1))throw new Error('Unsupported combined rotation with scale');
+                  const x3=Math.atan2(-relative[9],relative[10]);
+                  const y3=Math.asin(Math.max(-1,Math.min(1,relative[8])));
+                  const z3=Math.atan2(-relative[4],relative[0]);
+                  const xyz=new THREE.Matrix4().makeRotationX(x3)
+                    .multiply(new THREE.Matrix4().makeRotationY(y3))
+                    .multiply(new THREE.Matrix4().makeRotationZ(z3));
+                  const a3=[x3,y3,z3].map(v=>v*180/Math.PI);
+                  if(!matches(xyz)||a3.some(v=>!Number.isFinite(v)||Math.abs(v)<1)||
+                     a3.reduce((sum,v)=>sum+Math.abs(v),0)>30)
+                    throw new Error('Unsupported combined XYZ rotation');
+                  rotationXYZ=a3;angle=0;expected=xyz;
+                }
               }
             }
             degrees=angle*180/Math.PI;
@@ -402,7 +417,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>30))
               throw new Error('Unsupported rotation angle');
           }
-          if(rotationXY||degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors,rotationXY});
+          if(rotationXY||rotationXYZ||degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ});
         }
         if(!changed.length)throw new Error('Edit at least one build');
         const {preserveNativeSourceRigidZ}=await import('./preserve-native-source-translation.mjs');
