@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (X/Y: 1–60 degrees, Z: 1–180 degrees principal rotation from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (X/Y/Z: 1–180 degrees principal rotation from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -418,7 +418,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             degrees=degreesFromRadians(angle);
             if(expected.multiply(original).elements.some((v,j)=>![12,13,14].includes(j)&&Math.abs(v-after[j])>1e-8))
               throw new Error('Source affine reconstruction mismatch');
-            if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>(axis==='z'?180:60)))
+            if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>180))
               throw new Error('Unsupported rotation angle');
           }
           if(rotationXY||rotationXYZ||degrees!==0||factors.some(v=>v!==1)||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,axis,degrees,factors,rotationXY,rotationXYZ});

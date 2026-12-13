@@ -311,7 +311,8 @@ try{
   }
   // Single-axis tilt with wide anisotropic scale; retain the original source anchor.
   await edit('#transform-rz',rz);
-  for(const [key,base,angle,name] of [['rx',rx,60,'x-positive'],['rx',rx,-60,'x-negative'],['ry',ry,60,'y-positive'],['ry',ry,-60,'y-negative']]){
+  for(const [key,base,axis] of [['rx',rx,'x'],['ry',ry,'y']])for(const [angle,sign] of [[60,'positive'],[-60,'negative'],[90,'quarter-positive'],[-90,'quarter-negative'],[180,'half-positive'],[-180,'half-negative']]){
+    const name=axis+'-'+sign;
     await edit('#transform-'+key,base+angle);
     const tilted=page.waitForEvent('download',{timeout:30000});
     await page.locator('#lab-source-save').click();
@@ -320,16 +321,16 @@ try{
     await (await tilted).saveAs('native-cli-output/browser-prepare-wide-tilt-'+name+'.3mf');
     await edit('#transform-'+key,base);
   }
-  assert.equal(downloads,30);
-  // Larger tilts still must not acquire the Z-only allowance.
+  assert.equal(downloads,38);
+  // Sub-degree single-axis tilts must still fail; angles are principal modulo 360.
   for(const key of ['rx','ry']){
     const base=key==='rx'?rx:ry;
-    await edit('#transform-'+key,base+60.01);
+    await edit('#transform-'+key,base+0.99);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,30);
+    assert.equal(downloads,38);
     await edit('#transform-'+key,base);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, wide single-axis X/Y tilt, sub-degree and outside-scale refusal, bounded rotations, translations and history');
+  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, sub-degree and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
