@@ -144,7 +144,7 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,7);
   for(const key of ['sx','sy','sz'])await edit('#transform-'+key,1);
-  await edit('#transform-rz',rz+45);
+  await edit('#transform-rz',rz+75);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -288,14 +288,36 @@ try{
   assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
   await (await wide).saveAs('native-cli-output/browser-prepare-wide-scale.3mf');
   assert.equal(downloads,20);
-  // Clearly outside the widened scale or unchanged rotation limits must be refused.
-  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-30.01,rz+15],['rz',rz+0.99,rz+15]]){
+  // Wider Z-only rotation endpoints on the same anisotropically scaled build.
+  for(const [angle,name] of [[60,'positive'],[-60,'negative']]){
+    await edit('#transform-rz',rz+angle);
+    const turn=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await turn).saveAs('native-cli-output/browser-prepare-wide-z-'+name+'.3mf');
+  }
+  assert.equal(downloads,22);
+  // Restore the original test pose; all other guards must still apply.
+  await edit('#transform-rz',rz+15);
+  for(const [key,value,restore] of [['sx',0.499,0.5],['sy',1.501,1.5],['rz',rz-60.01,rz+15],['rz',rz+60.01,rz+15],['rz',rz+0.99,rz+15]]){
     await edit('#transform-'+key,value);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,20);
+    assert.equal(downloads,22);
     await edit('#transform-'+key,restore);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints and wider scale, just-outside refusal, bounded rotations, translations and history');
+  // Large pure X/Y turns must not accidentally acquire the Z-only allowance.
+  await edit('#transform-rz',rz);
+  for(const key of ['rx','ry']){
+    const base=key==='rx'?rx:ry;
+    await edit('#transform-'+key,base+45);
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+    assert.equal(downloads,22);
+    await edit('#transform-'+key,base);
+  }
+  console.log('PASS: actual Prepare rotation/scale endpoints and wider Z/scale, just-outside refusal, bounded rotations, translations and history');
 }finally{await browser.close();}

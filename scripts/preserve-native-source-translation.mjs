@@ -76,8 +76,12 @@ export function translateMainXml(xml,index,delta){
 // Core stores a row-vector 4x3 affine matrix. Rotate its linear rows in
 // world space, leaving the original translation tokens exactly untouched.
 export function rotateMainXml(xml,index,axis,degrees){
+  return rotateMainXmlWithin(xml,index,axis,degrees,30);
+}
+
+function rotateMainXmlWithin(xml,index,axis,degrees,max){
   if(!['x','y','z'].includes(axis)||typeof degrees!=='number'||
-     !Number.isFinite(degrees)||Math.abs(degrees)<1||Math.abs(degrees)>30)reject();
+     !Number.isFinite(degrees)||Math.abs(degrees)<1||Math.abs(degrees)>max)reject();
   const c=Math.cos(degrees*Math.PI/180),s=Math.sin(degrees*Math.PI/180);
   return editMainXml(xml,index,(tokens,numbers)=>{
     for(let row=0;row<3;row++){
@@ -196,7 +200,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        (change.axis!==undefined&&!['x','y','z'].includes(change.axis))||
        (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.5||change.factor>1.5))||
        (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.5)||change.factors.some(v=>v<0.5)))||
-       (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
+       (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>(change.axis==='x'||change.axis==='y'?30:60)))||
        (change.rotationXY===undefined&&change.rotationXYZ===undefined&&change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
     const axis=change.axis??"z";
@@ -225,7 +229,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
       }
       // Only this verified Prepare path admits the wider experimental bounds.
       if(scale)result=scaleMainXmlWithin(result,index,factors,0.5,1.5);
-      if(degrees!==0)result=rotateMainXml(result,index,axis,degrees);
+      if(degrees!==0)result=rotateMainXmlWithin(result,index,axis,degrees,axis==='z'?60:30);
       // Column-vector Rx * Ry: apply world Y first, then world X.
       if(rotationXY){
         result=rotateMainXml(result,index,'y',rotationXY[1]);
