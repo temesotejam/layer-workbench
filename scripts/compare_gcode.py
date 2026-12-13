@@ -5,6 +5,7 @@ Only blank lines and semicolon comments are ignored. This is a strict ordered
 command comparison; it cannot by itself prove complete feature parity.
 """
 import argparse
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -246,8 +247,56 @@ def valid_g17_arc(start, end, words, units, absolute_arc_centers):
     return (math.isfinite(r0) and math.isfinite(r1) and r0 > 0
             and abs(r0 - r1) <= max(0.05, r0 * 0.001))
 
+# Keep the optional exact-stroke census bounded. This is not a union of
+# geometry: splitting a stroke into two is deliberately reported as different.
+MAX_STROKE_CENSUS_MOVES = 100_000
+
+
+class PlanarStrokeCensus:
+    def __init__(self, limit=MAX_STROKE_CENSUS_MOVES):
+        self.limit = limit
+        self.moves = 0
+        self.directed = Counter()
+
+    def add(self, z, start, end):
+        self.moves += 1
+        if self.moves > self.limit:
+            self.directed.clear()
+            return
+        self.directed[(z, (start['X'], start['Y']),
+                       (end['X'], end['Y']))] += 1
+
+
+def planar_stroke_comparison(native, wasm):
+    """Exact endpoint multiset counts only; no coordinates or G-code exported.
+
+    Reordering and direction reversal can be distinguished from changed
+    segmentation. E amount, speed, feature, arcs and sloped moves are not
+    compared here. A census match is never a strict parity override.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+
+    def undirected(census):
+        result = Counter()
+        for (z, start, end), count in census.directed.items():
+            result[(z, *sorted((start, end)))] += count
+        return result
+
+    directed_shared = sum((native.directed & wasm.directed).values())
+    undirected_shared = sum((undirected(native) & undirected(wasm)).values())
+    return {
+        'native_moves': native.moves,
+        'wasm_moves': wasm.moves,
+        'shared_directed_moves': directed_shared,
+        'shared_undirected_moves': undirected_shared,
+        'native_only_undirected_moves': native.moves - undirected_shared,
+        'wasm_only_undirected_moves': wasm.moves - undirected_shared,
+    }
+
+
 def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
-                           feature_z_stats=None):
+                           feature_z_stats=None, stroke_census=None):
     """Summarize positive E and G1 XY path length for fixture sanity.
 
     A present X/Y word alone does not prove movement: e.g. G1 X0 E1 at the
@@ -442,6 +491,8 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
             counted_linear_xy_mm += length
             counted_linear_moves += 1
             if start_z == z_position:
+                if stroke_census is not None:
+                    stroke_census.add(z_position, start_xy, xy)
                 footprint['linear_moves'] += 1
                 footprint['linear_xy_mm'] += length
                 footprint['linear_positive_e_mm'] += delta
@@ -576,6 +627,7 @@ def compare(native, wasm, min_extrusion_moves=0):
     a, b = canonical(native), canonical(wasm)
     native_features, wasm_features = {}, {}
     native_feature_layers, wasm_feature_layers = {}, {}
+    native_strokes, wasm_strokes = PlanarStrokeCensus(), PlanarStrokeCensus()
     differences = []
     mismatch_count = 0
     for i in range(max(len(a), len(b))):
@@ -591,10 +643,12 @@ def compare(native, wasm, min_extrusion_moves=0):
     native_motion, wasm_motion = count_motion(a), count_motion(b)
     (native_extrusion, native_e_mm, native_linear_xy_mm, native_linear_moves,
      native_layers, native_nonplanar, native_footprints) = extrusion_move_metrics(
-         a, gcode_feature_context(native), native_features, native_feature_layers)
+         a, gcode_feature_context(native), native_features, native_feature_layers,
+         native_strokes)
     (wasm_extrusion, wasm_e_mm, wasm_linear_xy_mm, wasm_linear_moves,
      wasm_layers, wasm_nonplanar, wasm_footprints) = extrusion_move_metrics(
-         b, gcode_feature_context(wasm), wasm_features, wasm_feature_layers)
+         b, gcode_feature_context(wasm), wasm_features, wasm_feature_layers,
+         wasm_strokes)
     # Bounded, read-only per-Z differences: do not imply that a Z plane
     # represents a complete OrcaSlicer layer or deposited volume.
     planar_layer_differences = None
@@ -706,6 +760,10 @@ def compare(native, wasm, min_extrusion_moves=0):
         # Observed height/feature attribution, excluding arcs and sloped moves.
         'feature_z_difference_count': feature_z_count,
         'first_feature_z_differences': feature_z_examples,
+        # Exact planar G1 stroke multiset, independent of traversal order.
+        # Null for malformed input or a bounded census overflow.
+        'planar_g1_stroke_census': None if native_layers is None or wasm_layers is None
+            else planar_stroke_comparison(native_strokes, wasm_strokes),
         'minimum_extrusion_moves': min_extrusion_moves,
         'input_issues': issues,
         'native_sha256': hashlib.sha256(native.read_bytes()).hexdigest(),

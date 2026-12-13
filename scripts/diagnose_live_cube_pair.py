@@ -81,6 +81,7 @@ def diagnostic(native, wasm, wasm_summary, source_stl, minimum=100):
         "native_feature_tagged_planar_g1", "wasm_feature_tagged_planar_g1",
         "feature_category_differences", "feature_category_deltas",
         "feature_z_difference_count", "first_feature_z_differences",
+        "planar_g1_stroke_census",
     )
     return {
         "status": "DIAGNOSTIC_ONLY",
