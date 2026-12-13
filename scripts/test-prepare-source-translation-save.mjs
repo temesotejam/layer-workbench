@@ -377,6 +377,21 @@ try{
   await page.locator('#lab-source-save').click();await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,52);
+  // Both actual GUI objects get independent rotation, scale and translation.
+  // Keep the exact same original source snapshot and full geometry gate.
+  for(const [key,value] of [['sx',0.5],['sy',1.5],['sz',1],['rx',rx],['ry',ry],['rz',rz+25]])await edit('#transform-'+key,value);
+  await page.locator('#object-tree [data-object-id]').nth(1).click();
+  const secondAngles=await Promise.all(['rx','ry','rz'].map(async key=>Number(await page.locator('#transform-'+key).inputValue())));
+  assert.ok(secondAngles.every(Number.isFinite));
+  const secondScales=await Promise.all(['sx','sy','sz'].map(async key=>Number(await page.locator('#transform-'+key).inputValue())));
+  assert.deepEqual(secondScales,[1,1,1]);
+  for(const [key,value] of [['sx',0.8],['sy',1.2],['sz',1],['rz',secondAngles[2]-15]])await edit('#transform-'+key,value);
+  const independentDownload=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await independentDownload).saveAs('native-cli-output/browser-prepare-direct-both.3mf');
+  assert.equal(downloads,53);
+  console.log('PASS: actual Prepare independent two-build direct rotation, scale and translation');
   // Exercise the archive API itself with the real source, not an invalid ZIP
   // that could mask a broken transform guard. Compare unpacked member bytes.
   const directAudit=await page.evaluate(async(encoded)=>{
