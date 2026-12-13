@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (X/Y/Z: 0.1–180 degrees principal rotation from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 30 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (X/Y/Z: 0.1–180 degrees principal rotation from original pose), or scale (50–150% per world axis before relative single-axis rotation) either build about its matching source pivot. Combined XY, XZ, YZ and XYZ rotation (sum of absolute angles at most 60 degrees) after bounded world-axis scale is also supported; shear, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -394,7 +394,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                 const xy=new THREE.Matrix4().makeRotationX(x).multiply(new THREE.Matrix4().makeRotationY(y)).scale(new THREE.Vector3(sx,sy,sz));
                 const angles=[x,y].map(degreesFromRadians);
                 if(matches(xy)&&angles.every(v=>Number.isFinite(v)&&Math.abs(v)>=1)&&
-                   Math.abs(angles[0])+Math.abs(angles[1])<=30){
+                   Math.abs(angles[0])+Math.abs(angles[1])<=60){
                   rotationXY=angles;angle=0;expected=xy;
                 }else{
                   // Relative Rx * Ry * Rz * S: normalize the column
@@ -409,7 +409,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                   const a3=[x3,y3,z3].map(degreesFromRadians);
                   // A neutral X or Y axis also represents XZ/YZ without inventing a rotation.
                   if(!matches(xyz)||a3.filter(v=>v!==0).length<2||a3.some(v=>!Number.isFinite(v)||(v!==0&&Math.abs(v)<1))||
-                     a3.reduce((sum,v)=>sum+Math.abs(v),0)>30)
+                     a3.reduce((sum,v)=>sum+Math.abs(v),0)>60)
                     throw new Error('Unsupported combined XYZ rotation');
                   rotationXYZ=a3;angle=0;expected=xyz;
                 }

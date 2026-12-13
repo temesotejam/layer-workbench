@@ -174,13 +174,13 @@ try{
   await (await xy).saveAs('native-cli-output/browser-prepare-rotated-xy.3mf');
   assert.equal(downloads,10);
   // Over-budget pure XY and over-budget three-axis rotation remain refused.
-  await edit('#transform-rx',rx+25);
+  await edit('#transform-rx',rx+55);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,10);
   await edit('#transform-rx',rx+10);
-  await edit('#transform-rz',rz+25);
+  await edit('#transform-rz',rz+55);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -210,13 +210,13 @@ try{
   await (await scaledXY).saveAs('native-cli-output/browser-prepare-scaled-rotated-xy.3mf');
   assert.equal(downloads,13);
   // Scale must not bypass the combined angle gates.
-  await edit('#transform-rx',rx+25);
+  await edit('#transform-rx',rx+55);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,13);
   await edit('#transform-rx',rx+10);
-  await edit('#transform-rz',rz+25);
+  await edit('#transform-rz',rz+55);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -262,7 +262,7 @@ try{
   }
   assert.equal(downloads,17);
   // The new path must still refuse a YZ pair beyond the combined-angle bound.
-  await edit('#transform-ry',ry-28);
+  await edit('#transform-ry',ry-58);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
@@ -332,5 +332,20 @@ try{
     assert.equal(downloads,44);
     await edit('#transform-'+key,base);
   }
+  // Wider combined poses, including the inclusive 60-degree XY boundary.
+  for(const [name,ax,ay,az] of [["wide-xy",30,-30,0],["wide-xyz",20,-25,10],["wide-xz",35,0,-15],["wide-yz",0,35,-15]]){
+    for(const [key,value] of [['rx',rx+ax],['ry',ry+ay],['rz',rz+az]])await edit('#transform-'+key,value);
+    const rotated=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await rotated).saveAs('native-cli-output/browser-prepare-scaled-rotated-'+name+'.3mf');
+  }
+  assert.equal(downloads,48);
+  for(const [key,value] of [['rx',rx+30],['ry',ry-30.01],['rz',rz]])await edit('#transform-'+key,value);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,48);
   console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, full principal single-axis X/Y tilt, fine principal endpoints, below-minimum and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
