@@ -364,8 +364,12 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             const original=linear(before),edited=linear(after);
             if(Math.abs(original.determinant())<1e-10)throw new Error('Degenerate source linear block');
             const relative=edited.clone().multiply(original.clone().invert()).elements;
+            // Only snap floating-point noise at existing inclusive limits.
+            // The strict archive validator and full affine/geometry checks remain.
+            const snap=(v,limits)=>limits.find(n=>Math.abs(v-n)<1e-10)??v;
+            const degreesFromRadians=v=>snap(v*180/Math.PI,[-30,-1,0,1,30]);
             factors=[0,4,8].map(j=>Math.hypot(...relative.slice(j,j+3)))
-              .map(v=>Math.abs(v-1)<1e-10?1:v);
+              .map(v=>snap(v,[0.75,1,1.25]));
             if(factors.some(v=>!Number.isFinite(v)||v<0.75||v>1.25))
               throw new Error('Unsupported scale factor');
             const [sx,sy,sz]=factors;
@@ -388,7 +392,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                 // individual positive scales before extracting Y.
                 const y=Math.atan2(relative[8]/sz,relative[0]/sx);
                 const xy=new THREE.Matrix4().makeRotationX(x).multiply(new THREE.Matrix4().makeRotationY(y)).scale(new THREE.Vector3(sx,sy,sz));
-                const angles=[x,y].map(v=>v*180/Math.PI);
+                const angles=[x,y].map(degreesFromRadians);
                 if(matches(xy)&&angles.every(v=>Number.isFinite(v)&&Math.abs(v)>=1)&&
                    Math.abs(angles[0])+Math.abs(angles[1])<=30){
                   rotationXY=angles;angle=0;expected=xy;
@@ -402,7 +406,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                   const xyz=new THREE.Matrix4().makeRotationX(x3)
                     .multiply(new THREE.Matrix4().makeRotationY(y3))
                     .multiply(new THREE.Matrix4().makeRotationZ(z3)).scale(new THREE.Vector3(sx,sy,sz));
-                  const a3=[x3,y3,z3].map(v=>v*180/Math.PI).map(v=>Math.abs(v)<1e-10?0:v);
+                  const a3=[x3,y3,z3].map(degreesFromRadians);
                   // A neutral X or Y axis also represents XZ/YZ without inventing a rotation.
                   if(!matches(xyz)||a3.filter(v=>v!==0).length<2||a3.some(v=>!Number.isFinite(v)||(v!==0&&Math.abs(v)<1))||
                      a3.reduce((sum,v)=>sum+Math.abs(v),0)>30)
@@ -411,8 +415,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                 }
               }
             }
-            degrees=angle*180/Math.PI;
-            if(Math.abs(degrees)<1e-10)degrees=0;
+            degrees=degreesFromRadians(angle);
             if(expected.multiply(original).elements.some((v,j)=>![12,13,14].includes(j)&&Math.abs(v-after[j])>1e-8))
               throw new Error('Source affine reconstruction mismatch');
             if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>30))
