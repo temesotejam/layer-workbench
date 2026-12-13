@@ -1260,7 +1260,7 @@ jobs:
           set -euo pipefail
           # A single process option intervention, not a claimed WASM setting.
           # The official CR-10 preset shrinks the first layer by 0.15 mm.
-          # Test 0 mm independently of the elephant-foot compensation intervention.
+          # Test 0 mm independently of the outer-wall width intervention.
           # Keep the original profiles, container, placement and engine fixed.
           python3 - <<'PY'
           import json
