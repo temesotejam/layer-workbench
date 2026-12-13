@@ -422,8 +422,14 @@ function updateTransformStatus() {
   placementStatus.textContent = "Check the selected mesh against the viewer plate and other mesh bounds.";
   const entry = entries.find(item => item.id === selectedId);
   const looseMesh = entry && !entry.sourceRoot && ["stl", "obj"].includes(entry.format);
+  const params = new URLSearchParams(location.search);
+  const sourceTiltLab = isolated3mfViewportLab && typeof globalThis.SharedArrayBuffer === "function" &&
+    params.get("source3mfSave") === "1" && params.get("private3mfEdit") !== "1" &&
+    entry?.format === "3mf" && !!entry.sourceRoot && entries.length === 2 &&
+    entries.every(item => item.sourceRoot === entry.sourceRoot && item.file === entry.file);
   for (const [key, input] of Object.entries(transformInputs)) {
-    input.disabled = !entry || (["rx", "ry"].includes(key) && !looseMesh);
+    input.disabled = !entry || (["rx", "ry"].includes(key) && !looseMesh && !sourceTiltLab);
+    if (["rx", "ry"].includes(key)) input.title = sourceTiltLab ? "Local source-save experiment: bounded single-axis relative rotation; no bed placement guarantee" : "Viewer Euler axis; loose STL/OBJ only";
   }
   if (entry) {
     const p = entry.object.position, r = entry.object.rotation, sc = entry.object.scale;

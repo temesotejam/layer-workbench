@@ -178,7 +178,7 @@ export async function preserveNativeSourceTranslations(source,{changes,optIn}={}
   });
 }
 
-// Bounded Prepare world-Z rotation and optional world-axis scale: require the viewer's original pivot
+// Bounded Prepare single-axis rotation (X/Y without scaling) and optional world-axis scale: require the viewer's original pivot
 // to agree with the source build anchor before composing a rotation.
 // Translations alone retain the previous lexical path.
 export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
@@ -189,17 +189,20 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
     if(!change||![0,1].includes(change.index)||!vector(change.delta,1000)||
        !vector(change.pivot,1e6)||typeof change.degrees!=='number'||
        !Number.isFinite(change.degrees)||
+       (change.axis!==undefined&&!['x','y','z'].includes(change.axis))||
        (change.factor!==undefined&&(typeof change.factor!=='number'||!Number.isFinite(change.factor)||change.factor<0.75||change.factor>1.25))||
        (change.factors!==undefined&&(change.factor!==undefined||!vector(change.factors,1.25)||change.factors.some(v=>v<0.75)))||
        (change.degrees!==0&&(Math.abs(change.degrees)<1||Math.abs(change.degrees)>30))||
        (change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
-    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],degrees:change.degrees,factors};
+    const axis=change.axis??"z";
+    if(axis!=="z"&&factors.some(v=>v!==1))reject();
+    return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
   return preserveNativeSource(source,optIn,xml=>{
     let result=xml;
-    for(const {index,delta,pivot,degrees,factors} of validated){
+    for(const {index,delta,pivot,axis,degrees,factors} of validated){
       const scale=factors.some(v=>v!==1);
       if(degrees!==0||scale){
         // Inspect the original XML anchor; do not infer it from mesh bounds.
@@ -208,7 +211,7 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
         });
       }
       if(scale)result=scaleMainXml(result,index,factors);
-      if(degrees!==0)result=rotateMainXml(result,index,'z',degrees);
+      if(degrees!==0)result=rotateMainXml(result,index,axis,degrees);
       if(delta.some(v=>v!==0))result=translateMainXml(result,index,delta);
     }
     return result;
