@@ -199,18 +199,32 @@ try{
     await edit('#transform-'+key,key==='rx'?rx:ry);
   }
   assert.equal(downloads,12);
-  // Multiple-axis rotation remains unsupported even with valid scale.
-  await edit('#transform-rx',rx+15);
-  await edit('#transform-ry',ry-15);
+  // Nonuniform scale followed by bounded combined X/Y rotation.
+  await edit('#transform-rx',rx+10);
+  await edit('#transform-ry',ry-10);
+  const scaledXY=page.waitForEvent('download',{timeout:30000});
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+  await (await scaledXY).saveAs('native-cli-output/browser-prepare-scaled-rotated-xy.3mf');
+  assert.equal(downloads,13);
+  // Scale must not bypass the combined angle or three-axis gates.
+  await edit('#transform-rx',rx+25);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,12);
-  await edit('#transform-ry',ry);
+  assert.equal(downloads,13);
+  await edit('#transform-rx',rx+10);
+  await edit('#transform-rz',rz+10);
+  await page.locator('#lab-source-save').click();
+  await waitResult();
+  assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+  assert.equal(downloads,13);
+  await edit('#transform-rz',rz);
   await edit('#transform-sz',1.3);
   await page.locator('#lab-source-save').click();
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-  assert.equal(downloads,12);
-  console.log('PASS: actual Prepare bounded XYZ single-axis rotation with and without scale, translations and history; pure XY accepted; scaled mixed tilt and excessive scale refused');
+  assert.equal(downloads,13);
+  console.log('PASS: actual Prepare bounded single-axis and XY rotations with and without scale, translations and history; excessive angles, three-axis rotation and excessive scale refused');
 }finally{await browser.close();}
