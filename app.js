@@ -429,7 +429,7 @@ function updateTransformStatus() {
     entries.every(item => item.sourceRoot === entry.sourceRoot && item.file === entry.file);
   for (const [key, input] of Object.entries(transformInputs)) {
     input.disabled = !entry || (["rx", "ry"].includes(key) && !looseMesh && !sourceTiltLab);
-    if (["rx", "ry"].includes(key)) input.title = sourceTiltLab ? "Local source-save experiment: bounded single-axis relative rotation; no bed placement guarantee" : "Viewer Euler axis; loose STL/OBJ only";
+    if (["rx", "ry"].includes(key)) input.title = sourceTiltLab ? "Local source-save experiment: bounded relative rotation; no bed placement guarantee" : "Viewer Euler axis; loose STL/OBJ only";
   }
   if (entry) {
     const p = entry.object.position, r = entry.object.rotation, sc = entry.object.scale;
