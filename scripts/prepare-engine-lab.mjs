@@ -398,7 +398,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
                   // The bounded angles exclude near-gimbal-lock poses.
                   const x3=Math.atan2(-relative[9],relative[10]);
                   const y3=Math.asin(Math.max(-1,Math.min(1,relative[8]/sz)));
-                  const z3=Math.atan2(-relative[4],relative[0]);
+                  const z3=Math.atan2(-relative[4]/sy,relative[0]/sx);
                   const xyz=new THREE.Matrix4().makeRotationX(x3)
                     .multiply(new THREE.Matrix4().makeRotationY(y3))
                     .multiply(new THREE.Matrix4().makeRotationZ(z3)).scale(new THREE.Vector3(sx,sy,sz));
