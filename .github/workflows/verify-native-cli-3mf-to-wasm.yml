@@ -390,18 +390,19 @@ jobs:
           assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,nt[0]))
           print('PASS: Prepare nonuniform scale matches independent original matrix and preserves non-target members')
           for axis,angle in (('x',15),('y',-15)):
-              tilted=members('browser-prepare-rotated-'+axis)
-              assert a.keys()==tilted.keys() and all(a[n]==tilted[n] for n in a if n!=main)
-              tm,tt=mask_build_transforms(tilted[main])
-              assert tm==am and len(tt)==2 and tt[1]==bt[1]
-              co,si=cos(radians(angle)),sin(radians(angle))
-              expected=[]
-              for j in (0,3,6):
-                  x,y,z=at[0][j:j+3]
-                  expected.extend((x,co*y-si*z,si*y+co*z) if axis=='x' else (co*x+si*z,y,-si*x+co*z))
-              expected.extend(bt[0][9:])
-              assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,tt[0]))
-              print('PASS: Prepare '+axis+' tilt matches independent matrix and preserves non-target members')
+              for prefix,factors in (('rotated-',(1,1,1)),('scaled-rotated-',(1.2,0.8,1.1))):
+                  tilted=members('browser-prepare-'+prefix+axis)
+                  assert a.keys()==tilted.keys() and all(a[n]==tilted[n] for n in a if n!=main)
+                  tm,tt=mask_build_transforms(tilted[main])
+                  assert tm==am and len(tt)==2 and tt[1]==bt[1]
+                  co,si=cos(radians(angle)),sin(radians(angle))
+                  expected=[]
+                  for j in (0,3,6):
+                      x,y,z=(v*f for v,f in zip(at[0][j:j+3],factors))
+                      expected.extend((x,co*y-si*z,si*y+co*z) if axis=='x' else (co*x+si*z,y,-si*x+co*z))
+                  expected.extend(bt[0][9:])
+                  assert all(isclose(x,y,rel_tol=1e-10,abs_tol=1e-8) for x,y in zip(expected,tt[0]))
+                  print('PASS: Prepare '+prefix+axis+' matches independent matrix and preserves non-target members')
           PY
 
       - name: Independently audit browser rotation and scale against the offline reference
@@ -435,7 +436,7 @@ jobs:
         run: |
           set -euo pipefail
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
-          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both browser-prepare-rigid-z browser-prepare-uniform-scale browser-prepare-nonuniform-scale browser-prepare-rotated-x browser-prepare-rotated-y; do
+          for variant in wasm-private-edited browser-source-preserving-edited native-v250-project-rotated-x native-v250-project-rotated-y browser-source-rotated-x browser-source-rotated-y browser-source-rotated-x-negative browser-source-rotated-y-positive browser-source-rotated-z browser-source-scaled browser-source-composite browser-prepare-translated browser-prepare-translated-both browser-prepare-rigid-z browser-prepare-uniform-scale browser-prepare-nonuniform-scale browser-prepare-rotated-x browser-prepare-rotated-y browser-prepare-scaled-rotated-x browser-prepare-scaled-rotated-y; do
           export REOPEN_VARIANT="${variant}"
           edited="native-cli-output/${variant}.3mf"
           test -s "${edited}"
@@ -498,7 +499,7 @@ jobs:
           const rotation=Object.hasOwn(rotations,key)?rotations[key]:null;
           const composite=variant==='browser-source-composite';
           const scale=variant==='browser-source-scaled'||composite?[1.25,0.8,1.1]:null;
-          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both','browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-rotated-x','browser-prepare-rotated-y'].includes(variant));
+          assert.ok(rotation||scale||['wasm-private-edited','browser-source-preserving-edited','browser-prepare-translated','browser-prepare-translated-both','browser-prepare-rigid-z','browser-prepare-uniform-scale','browser-prepare-nonuniform-scale','browser-prepare-rotated-x','browser-prepare-rotated-y','browser-prepare-scaled-rotated-x','browser-prepare-scaled-rotated-y'].includes(variant));
           let expected;
           if(rotation||scale){
             // Keep original Core build order: offline edit selected index 0.
@@ -519,14 +520,15 @@ jobs:
             })));
             assert.ok(expected[0].some((f,i)=>f.some((v,j)=>v.some((n,k)=>
               Math.abs(n-groups[0][i][j][k])>0.05))));
-          }else if(['browser-prepare-rotated-x','browser-prepare-rotated-y'].includes(variant)){
+          }else if(['browser-prepare-rotated-x','browser-prepare-rotated-y','browser-prepare-scaled-rotated-x','browser-prepare-scaled-rotated-y'].includes(variant)){
             const pivot=JSON.parse(await readFile(root+'native-first-build-pivot.json','utf8'));
             assert.ok(Array.isArray(pivot)&&pivot.length===3&&pivot.every(Number.isFinite));
             const isX=variant.endsWith('-x'),angle=(isX?15:-15)*Math.PI/180;
             const c=Math.cos(angle),s=Math.sin(angle);
+            const factors=variant.includes('scaled-rotated')?[1.2,0.8,1.1]:[1,1,1];
             expected=groups.map((g,i)=>g.map(f=>f.map(v=>{
               if(i===1)return [v[0]+8,v[1]+4,v[2]];
-              const [x,y,z]=v.map((n,k)=>n-pivot[k]);
+              const [x,y,z]=v.map((n,k)=>(n-pivot[k])*factors[k]);
               const p=isX?[x,c*y-s*z,s*y+c*z]:[c*x+s*z,y,-s*x+c*z];
               return p.map((n,k)=>n+pivot[k]+[12,-7,0][k]);
             })));

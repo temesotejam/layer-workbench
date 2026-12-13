@@ -155,7 +155,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose; X/Y without relative scaling), or scale (75–125% per world axis before relative Z rotation) either build about its matching source pivot. Unrepresentable scaling, shear, combined-axis tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about a single world axis (1–30 degrees from original pose), or scale (75–125% per world axis before relative single-axis rotation) either build about its matching source pivot. Unrepresentable scaling, shear, combined-axis tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -359,7 +359,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           let axis="z",degrees=0,factors=[1,1,1];
           if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
             // Derive B A^-1 from the two linear blocks (no translation).
-            // Accept Rz * diag(sx,sy,sz), or a pure single-axis X/Y rotation.
+            // Accept a single world-axis rotation times positive diagonal scale.
             const linear=m=>new THREE.Matrix4().fromArray(m).setPosition(0,0,0);
             const original=linear(before),edited=linear(after);
             if(Math.abs(original.determinant())<1e-10)throw new Error('Degenerate source linear block');
@@ -374,11 +374,12 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             let angle=zAngle;
             let expected=new THREE.Matrix4().makeRotationZ(zAngle).scale(new THREE.Vector3(sx,sy,sz));
             if(!matches(expected)){
-              if(factors.some(v=>v!==1))throw new Error('Tilt with relative scale is unsupported');
+              // Use two entries from the same column so anisotropic scale
+              // cancels in atan2, including when the X and Z factors differ.
               const xAngle=Math.atan2(relative[6],relative[5]);
-              const yAngle=Math.atan2(relative[8],relative[0]);
-              const rx=new THREE.Matrix4().makeRotationX(xAngle);
-              const ry=new THREE.Matrix4().makeRotationY(yAngle);
+              const yAngle=Math.atan2(relative[8],relative[10]);
+              const rx=new THREE.Matrix4().makeRotationX(xAngle).scale(new THREE.Vector3(sx,sy,sz));
+              const ry=new THREE.Matrix4().makeRotationY(yAngle).scale(new THREE.Vector3(sx,sy,sz));
               if(matches(rx)){axis='x';angle=xAngle;expected=rx;}
               else if(matches(ry)){axis='y';angle=yAngle;expected=ry;}
               else throw new Error('Only bounded single-axis rotation is supported');

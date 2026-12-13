@@ -178,7 +178,7 @@ export async function preserveNativeSourceTranslations(source,{changes,optIn}={}
   });
 }
 
-// Bounded Prepare single-axis rotation (X/Y without scaling) and optional world-axis scale: require the viewer's original pivot
+// Bounded Prepare single-axis rotation after optional world-axis scale: require the viewer's original pivot
 // to agree with the source build anchor before composing a rotation.
 // Translations alone retain the previous lexical path.
 export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
@@ -196,7 +196,6 @@ export async function preserveNativeSourceRigidZ(source,{changes,optIn}={}){
        (change.degrees===0&&(change.factor??1)===1&&(change.factors??[1,1,1]).every(v=>v===1)&&change.delta.every(v=>v===0)))reject();
     const factors=change.factors?[...change.factors]:Array(3).fill(change.factor??1);
     const axis=change.axis??"z";
-    if(axis!=="z"&&factors.some(v=>v!==1))reject();
     return {index:change.index,delta:[...change.delta],pivot:[...change.pivot],axis,degrees:change.degrees,factors};
   });
   if(new Set(validated.map(c=>c.index)).size!==validated.length)reject();
