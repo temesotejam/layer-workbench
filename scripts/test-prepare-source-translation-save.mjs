@@ -309,16 +309,27 @@ try{
     assert.equal(downloads,26);
     await edit('#transform-'+key,restore);
   }
-  // Large pure X/Y turns must not accidentally acquire the Z-only allowance.
+  // Single-axis tilt with wide anisotropic scale; retain the original source anchor.
   await edit('#transform-rz',rz);
+  for(const [key,base,angle,name] of [['rx',rx,60,'x-positive'],['rx',rx,-60,'x-negative'],['ry',ry,60,'y-positive'],['ry',ry,-60,'y-negative']]){
+    await edit('#transform-'+key,base+angle);
+    const tilted=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await tilted).saveAs('native-cli-output/browser-prepare-wide-tilt-'+name+'.3mf');
+    await edit('#transform-'+key,base);
+  }
+  assert.equal(downloads,30);
+  // Larger tilts still must not acquire the Z-only allowance.
   for(const key of ['rx','ry']){
     const base=key==='rx'?rx:ry;
-    await edit('#transform-'+key,base+45);
+    await edit('#transform-'+key,base+60.01);
     await page.locator('#lab-source-save').click();
     await waitResult();
     assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
-    assert.equal(downloads,26);
+    assert.equal(downloads,30);
     await edit('#transform-'+key,base);
   }
-  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, sub-degree and outside-scale refusal, bounded rotations, translations and history');
+  console.log('PASS: actual Prepare rotation/scale endpoints and full principal Z/scale, wide single-axis X/Y tilt, sub-degree and outside-scale refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
