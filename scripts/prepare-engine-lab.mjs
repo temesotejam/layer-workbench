@@ -152,10 +152,10 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     new URLSearchParams(location.search).get('source3mfSave')==='1';
   if(sourceSaveEnabled){
     const controls=document.createElement('section');
-    controls.innerHTML=`<h4>Local source-preserving 3MF rigid edit test</h4>
+    controls.innerHTML=`<h4>Local source-preserving 3MF bounded edit test</h4>
       <button id="lab-source-capture" disabled>Verify original 3MF</button>
       <button id="lab-source-save" disabled>Verify and download moved 3MF</button>
-      <small>Two-build native multipart projects only. Verify the unedited viewport, then move or rotate one or both builds about world Z (1–30 degrees from original pose, matching source pivot). Scaling, tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
+      <small>Two-build native multipart projects only. Verify the unedited viewport, then move, rotate about world Z (1–30 degrees from original pose), or uniformly scale (75–125%) either build about its matching source pivot. Nonuniform scaling, tilt, changed topology and ambiguous geometry are refused. Original project unchanged; metadata semantics and printing not certified.</small>
       <p id="lab-source-status" role="status">No verified source.</p>`;
     root.appendChild(controls);
   }
@@ -356,11 +356,17 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
           const before=baseline.matrices[i],after=current.matrices[i];
           const delta=[12,13,14].map(j=>after[j]-before[j]);
           const pivot=[before[12]+128,before[13]+128,before[14]];
-          let degrees=0;
+          let degrees=0,factor=1;
           if(before.some((v,j)=>![12,13,14].includes(j)&&v!==after[j])){
-            // Determine a relative world-Z rotation from all three linear
-            // columns, then require the entire original linear block to
-            // match that rotation. Scale, shear and tilt changes fail closed.
+            // Determine a positive uniform factor and relative world-Z rotation,
+            // then verify the entire linear block. Nonuniform scale, shear
+            // and tilt fail closed; snap roundoff at the neutral factor.
+            const linear=[0,1,2,4,5,6,8,9,10];
+            const norm=Math.hypot(...linear.map(j=>before[j]));
+            if(norm<1e-10)throw new Error('Degenerate source linear block');
+            factor=Math.hypot(...linear.map(j=>after[j]))/norm;
+            if(Math.abs(factor-1)<1e-10)factor=1;
+            if(factor<0.75||factor>1.25)throw new Error('Unsupported scale factor');
             let dot=0,cross=0;
             for(const j of [0,4,8]){
               dot+=before[j]*after[j]+before[j+1]*after[j+1];
@@ -369,16 +375,17 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
             if(Math.hypot(dot,cross)<1e-10)throw new Error('Ambiguous rotation');
             const angle=Math.atan2(cross,dot);
             degrees=angle*180/Math.PI;
+            if(Math.abs(degrees)<1e-10)degrees=0;
             const c=Math.cos(angle),s=Math.sin(angle);
             for(const j of [0,4,8]){
               const expected=[c*before[j]-s*before[j+1],s*before[j]+c*before[j+1],before[j+2]];
-              if(expected.some((v,k)=>Math.abs(v-after[j+k])>1e-8))
-                throw new Error('Only world-Z rigid edits are supported');
+              if(expected.some((v,k)=>Math.abs(factor*v-after[j+k])>1e-8))
+                throw new Error('Only world-Z rotation and uniform scale are supported');
             }
-            if(Math.abs(degrees)<1||Math.abs(degrees)>30)
+            if(degrees!==0&&(Math.abs(degrees)<1||Math.abs(degrees)>30))
               throw new Error('Unsupported rotation angle');
           }
-          if(degrees!==0||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,degrees});
+          if(degrees!==0||factor!==1||delta.some(v=>v!==0))changed.push({index:i,delta,pivot,degrees,factor});
         }
         if(!changed.length)throw new Error('Edit at least one build');
         const {preserveNativeSourceRigidZ}=await import('./preserve-native-source-translation.mjs');
