@@ -266,5 +266,27 @@ try{
   await waitResult();
   assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
   assert.equal(downloads,17);
-  console.log('PASS: actual Prepare bounded single-axis, XY, XZ, YZ and XYZ rotations, translations and history; excessive angles and scale refused');
+  // Inclusive angle and scale endpoints must survive floating-point extraction.
+  await edit('#transform-rx',rx);
+  await edit('#transform-ry',ry);
+  for(const [key,value] of [['sx',0.75],['sy',1.25],['sz',1]])await edit('#transform-'+key,value);
+  for(const [angle,name] of [[1,'min'],[-30,'max']]){
+    await edit('#transform-rz',rz+angle);
+    const edge=page.waitForEvent('download',{timeout:30000});
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^PASS: moved source verified; 24 triangles/);
+    await (await edge).saveAs('native-cli-output/browser-prepare-boundary-'+name+'.3mf');
+  }
+  assert.equal(downloads,19);
+  // Clearly outside the original limits, not roundoff, must still be refused.
+  for(const [key,value,restore] of [['sx',0.749,0.75],['sy',1.251,1.25],['rz',rz-30.01,rz-30],['rz',rz+0.99,rz-30]]){
+    await edit('#transform-'+key,value);
+    await page.locator('#lab-source-save').click();
+    await waitResult();
+    assert.match(await page.locator('#lab-source-status').innerText(),/^FAILED:/);
+    assert.equal(downloads,19);
+    await edit('#transform-'+key,restore);
+  }
+  console.log('PASS: actual Prepare rotation/scale endpoints, just-outside refusal, bounded rotations, translations and history');
 }finally{await browser.close();}
