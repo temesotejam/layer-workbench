@@ -433,6 +433,63 @@ try {
     'Expected increased tagged commanded filament E per XY length at official 0.45 vs 0.4 mm');
   console.log('PASS: CR-10 internal solid width increases actual role-specific commanded E per XY length, not native parity');
 
+  // Quantify the CR-10 top single-wall option with the already witnessed
+  // official widths and shell counts. Only the top toggle differs.
+  const topWallFixed={...solidWidthFixed,...solidWidthCases.official,
+    wall_loops:'2',only_one_wall_first_layer:'0',top_surface_pattern:'monotonic',
+    bottom_surface_pattern:'monotonic',sparse_infill_pattern:'grid',
+    // Direct restricted process input uses a numeric percentage; raw Orca JSON uses '15%'.
+    sparse_infill_density:15,infill_wall_overlap:'30%'};
+  function topWallRoleMetrics(parsed){
+    const layers=shellRoleCensus(parsed);
+    const walls=Array.from({length:100},()=>({strokes:0,xy_mm:0,e_mm:0}));
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(!s.extrusion||s.feature!=='inner wall')continue;
+      assert.equal(s.sourceMotion,'G1');
+      assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+      assert.ok(s.commandedPositiveEMm>0);
+      const xy=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(xy<0.001||Math.abs(s.z1-s.z2)>0.0005)continue;
+      const i=Math.round(s.z2/0.2)-1;
+      assert.ok(i>=0&&i<100&&Math.abs(s.z2-(i+1)*0.2)<=0.0005);
+      walls[i].strokes++;walls[i].xy_mm+=xy;walls[i].e_mm+=s.commandedPositiveEMm;
+    }
+    return layers.map((l,i)=>({z_um:l.z_um,inner_wall:walls[i],
+      top_surface:l.roles['top surface'],sparse_infill:l.roles['sparse infill']}));
+  }
+  const topWallSynthetic=topWallRoleMetrics(syntheticShell([
+    synthShell('inner wall',20),synthShell('top surface',20),synthShell('sparse infill',10)]));
+  assert.equal(topWallSynthetic[99].inner_wall.xy_mm,2);
+  assert.equal(topWallSynthetic[99].top_surface.e_mm,0.1);
+  assert.equal(topWallSynthetic[49].sparse_infill.strokes,1);
+  assert.equal(topWallSynthetic[98].inner_wall.strokes,0);
+  assert.throws(()=>topWallRoleMetrics(syntheticShell([synthShell('inner wall',19.91)])));
+  const topWallResults={};
+  for(const toggle of ['0','1']){
+    const parsed=parseGcodeToolpaths(await sliceWallBounds({...topWallFixed,only_one_wall_top:toggle}));
+    const layers=topWallRoleMetrics(parsed);
+    const bounds=outerWallLayerSpans(parsed);
+    assert.equal(bounds.length,100,'Top wall witness requires all outer layers');
+    assert.ok(layers[0].inner_wall.xy_mm>1&&layers[49].inner_wall.xy_mm>1&&
+      layers[49].sparse_infill.xy_mm>0&&layers[99].top_surface.xy_mm>1,
+      'Top wall witness requires first, middle and top deposition controls');
+    topWallResults[toggle]={first:layers[0],middle:layers[49],last:layers[99],
+      inner_wall_active_layers:layers.filter(l=>l.inner_wall.strokes>0).map(l=>l.z_um),
+      outer_bounds_match_prior_witness:sameBounds(bounds,wallOfficial)};
+  }
+  const topWallOff=topWallResults['0'],topWallOn=topWallResults['1'];
+  const topWallReport={fixture:'same placed cube, restricted generic machine/material',
+    fixed:topWallFixed,cases:topWallResults,
+    top_surface_xy_delta_mm:topWallOn.last.top_surface.xy_mm-topWallOff.last.top_surface.xy_mm,
+    top_surface_e_delta_mm:topWallOn.last.top_surface.e_mm-topWallOff.last.top_surface.e_mm,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_CR10_TOP_WALL_ROLE '+JSON.stringify(topWallReport));
+  await writeFile(parityDir+'/restricted-cr10-top-wall-role.json',JSON.stringify(topWallReport,null,2)+'\n');
+  assert.ok(topWallOff.last.inner_wall.xy_mm>1,'Disabled control needs top inner wall');
+  assert.equal(topWallOn.last.inner_wall.strokes,0,'Official top single wall must remove top inner wall');
+  assert.ok(topWallReport.top_surface_xy_delta_mm>0,'Expected more top surface deposition space');
+  console.log('PASS: CR-10 top single-wall role response on restricted adapter, not native parity');
+
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
   // Keep elephant-foot and hole compensation at zero; compare actual G1 deposition.
