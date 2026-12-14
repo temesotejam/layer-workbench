@@ -80,6 +80,7 @@ on:
       - "scripts/parity-cube-fixture.mjs"
       - "scripts/test-parity-cube-fixture.mjs"
       - "scripts/diagnose_live_cube_pair.py"
+      - "scripts/compare_cr10_role_strokes.py"
       - "scripts/test_diagnose_live_cube_pair.py"
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/test_wrap_parity_cube_3mf.py"
@@ -164,6 +165,7 @@ on:
       - "scripts/parity-cube-fixture.mjs"
       - "scripts/test-parity-cube-fixture.mjs"
       - "scripts/diagnose_live_cube_pair.py"
+      - "scripts/compare_cr10_role_strokes.py"
       - "scripts/test_diagnose_live_cube_pair.py"
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/test_wrap_parity_cube_3mf.py"
@@ -1118,6 +1120,58 @@ jobs:
             > native-cli-output/native-parity-cube-gcode.sha256
           # G-code and licensed full profiles remain ephemeral; only geometry
           # metrics, scene audit, hashes and text logs enter CI artifacts.
+
+      - name: Validate CR-10 native stroke comparison logic
+        run: python3 scripts/compare_cr10_role_strokes.py --self-test
+
+      - name: Verify pinned CR-10 stroke fingerprint witness
+        id: cr10_stroke_pair
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49324675513/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          if python3 -c '
+          import json,sys
+          a=json.load(open(sys.argv[1]))["artifacts"]
+          matches=[x for x in a if x["name"]=="layer-workbench-wasm-gcode-diagnostic"]
+          if not matches: sys.exit(3)
+          if len(matches)!=1: sys.exit(2)
+          x=matches[0]
+          if x["id"]!=16775486067 or x["workflow_run"]["head_sha"]!="02a9a788a70b4bc06db3833d690338fddea4b308": sys.exit(2)
+          if x["digest"]!="sha256:ace9f4b394d3919fb40916da344caf5e032df36604b83ac3c400ce774ecc1524": sys.exit(2)
+          if type(x["expired"]) is not bool: sys.exit(2)
+          sys.exit(3 if x["expired"] else 0)
+          ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "SKIPPED: pinned CR-10 stroke witness expired or missing."
+          fi
+
+      - name: Download pinned CR-10 stroke witness
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: layer-workbench-wasm-gcode-diagnostic
+          repository: temesotejam/layer-workbench
+          run-id: 49324675513
+          github-token: ${{ github.token }}
+          path: native-cli-output/wasm-cr10-stroke-witness
+
+      - name: Compare native and WASM tagged CR-10 stroke fingerprints
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            | tee native-cli-output/native-wasm-cr10-stroke-pair.log
+          echo "PASS: stroke classifications measured, strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
