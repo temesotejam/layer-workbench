@@ -547,7 +547,7 @@ try {
   // only the single-tool native filament vector changes. The earlier omitted
   // material witness is a reference, not an inferred engine default.
   const flowProcess={...allCr10Witness.explicit_process,layer_height:0.2};
-  const flowWitness=async ratio=>page.evaluate(async ({bytes,process,ratio})=>{
+  const flowWitness=async (ratio,overrides=flowProcess)=>page.evaluate(async ({bytes,process,ratio})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))
       throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
@@ -560,7 +560,7 @@ try {
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
       [{bytes:new Uint8Array(bytes)}],null,process,collection);
     return {text:new TextDecoder().decode(result.gcode),config};
-  },{bytes:Array.from(cube),process:flowProcess,ratio});
+  },{bytes:Array.from(cube),process:overrides,ratio});
   const flowTotals=layers=>Object.fromEntries(allCr10Roles.map(role=>[role,
     layers.reduce((m,l)=>({strokes:m.strokes+l.roles[role].strokes,
       xy_mm:m.xy_mm+l.roles[role].xy_mm,e_mm:m.e_mm+l.roles[role].e_mm}),
@@ -613,6 +613,55 @@ try {
   await writeFile(parityDir+'/restricted-cr10-filament-flow-role.json',JSON.stringify(flowReport,null,2)+'\n');
   console.log('WASM_CR10_FILAMENT_FLOW_ROLE '+JSON.stringify(flowRoles));
   console.log('PASS: explicit restricted CR-10 PLA flow ratio changes actual role E with outer/top geometry controls, not native parity');
+
+  // LayerRegion::bridging_flow uses bridge_flow for both thick bridge kinds;
+  // GCode additionally multiplies internal bridge deposition by internal_bridge_flow.
+  // Isolate the official external-named factor on this *internal* bridge fixture.
+  const bridgeFixed={...flowProcess,internal_bridge_flow:1,thick_internal_bridges:'1',thick_bridges:'0'};
+  const bridgeCases={};
+  const bridgeRole='internal bridge';
+  for(const factor of [1,0.95]){
+    const process={...bridgeFixed,bridge_flow:factor};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=shellRoleCensus(parsed,allCr10Roles);
+    const totals=flowTotals(layers);
+    const active=layers.filter(l=>l.roles[bridgeRole].xy_mm>0).map(l=>l.z_um);
+    assert.ok(active.length>0&&totals[bridgeRole].e_mm>0);
+    bridgeCases[String(factor)]={process,totals,active_z_um:active,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  const bridgeBase=bridgeCases['1'],bridgeOfficial=bridgeCases['0.95'];
+  assert.deepEqual(Object.keys(bridgeBase.process).filter(k=>
+    JSON.stringify(bridgeBase.process[k])!==JSON.stringify(bridgeOfficial.process[k])),['bridge_flow']);
+  const bridgePerXY=m=>m.xy_mm>0&&m.e_mm>0&&Number.isFinite(m.xy_mm)&&Number.isFinite(m.e_mm)
+    ?m.e_mm/m.xy_mm:null;
+  const bridgeRatio=(a,b)=>{
+    const x=bridgePerXY(a),y=bridgePerXY(b);
+    return x!==null&&y!==null?y/x:null;
+  };
+  const bridgeWithinExpected=(a,b)=>{
+    const ratio=bridgeRatio(a,b);
+    return ratio!==null&&Number.isFinite(ratio)&&Math.abs(ratio-0.95)<=0.003;
+  };
+  assert.ok(bridgeWithinExpected({xy_mm:10,e_mm:1},{xy_mm:20,e_mm:1.9}));
+  assert.ok(!bridgeWithinExpected({xy_mm:10,e_mm:1},{xy_mm:10,e_mm:1}));
+  assert.ok(!bridgeWithinExpected({xy_mm:0,e_mm:0},{xy_mm:0,e_mm:0}));
+  assert.ok(!bridgeWithinExpected({xy_mm:10,e_mm:1},{xy_mm:10,e_mm:NaN}));
+  const bridgeReport={schema:1,source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,cases:bridgeCases,
+    prior_flow098:flow098.totals[bridgeRole],
+    internal_bridge_e_per_xy_ratio:bridgeRatio(bridgeBase.totals[bridgeRole],bridgeOfficial.totals[bridgeRole]),
+    limits:'Restricted numeric witness; bridge spacing and stroke counts may change; no effective default or native parity inference.',
+    native_desktop_parity:false,printer_ready:false};
+  await writeFile(parityDir+'/restricted-cr10-bridge-flow-coupling.json',JSON.stringify(bridgeReport,null,2)+'\n');
+  console.log('WASM_CR10_BRIDGE_FLOW_COUPLING '+JSON.stringify(bridgeReport));
+  assert.ok(bridgeWithinExpected(bridgeBase.totals[bridgeRole],bridgeOfficial.totals[bridgeRole]),
+    'Official bridge_flow must scale tagged internal bridge E/XY on this thick bridge fixture');
+  console.log('PASS: bridge_flow coupling to internal bridge E/XY, not native parity');
+
 
 
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
