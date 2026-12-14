@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49375282168/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49410923013/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16802153023 or x["workflow_run"]["head_sha"]!="88c7ff7c4d89348869dcca4021013049da178f98": sys.exit(2)
-          if x["digest"]!="sha256:b87195f698a4760173cb2515c8ef939bfdcf73deb4e327b9df771b42aa904f98": sys.exit(2)
+          if x["id"]!=16819470856 or x["workflow_run"]["head_sha"]!="16b91e039a3dc9ce15f1019c7b34074450e7543b": sys.exit(2)
+          if x["digest"]!="sha256:6342008d1b6797e987af847b1308390d005e64c1b1e1fd230d996fe7b4030c3d": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49375282168
+          run-id: 49410923013
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1209,8 +1209,9 @@ jobs:
             --root native-cli-output \
             --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
             --grid-angle-candidate native-cli-output/native-grid-135-gcode/plate_1.gcode \
+            --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
             | tee native-cli-output/native-grid-angle-pair.log
-          echo "PASS: grid direction intervention measured; strict parity NOT ESTABLISHED"
+          echo "PASS: grid direction intervention and explicit 2x2 matrix measured; strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
