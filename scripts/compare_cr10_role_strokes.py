@@ -27,6 +27,20 @@ COARSE_ENCODING = ("First round XY to integer micrometres u=floor(mm*1000+0.5), 
 ENCODING = ("Round XY to integer micrometres (floor(x*1000+0.5)); "
             "x,y>x,y ASCII tokens; LF separator, no trailing LF; ASCII lexical "
             "sort for unordered forms and endpoint reversal.")
+SHAPE_TRANSFORMS = {
+    "identity": (1, 0, 0, 1), "rotate90": (0, -1, 1, 0),
+    "rotate180": (-1, 0, 0, -1), "rotate270": (0, 1, -1, 0),
+    "reflectX": (-1, 0, 0, 1), "reflectY": (1, 0, 0, -1),
+    "swapXY": (0, 1, 1, 0), "negSwapXY": (0, -1, -1, 0),
+}
+SHAPE_ENCODING = ("Round XY to integer micrometres; transform signed XY permutation; "
+                  "subtract per-stratum minimum X and Y; ASCII x,y>x,y tokens, "
+                  "endpoint and stroke lexical sorting; LF SHA-256. Vector tokens use "
+                  "canonical undirected integer dx,dy; squared lengths use integer decimal "
+                  "tokens. Both sorted with duplicates.")
+LENGTH_KEY = "length_squared_multiset_sha256"
+VECTOR_KEY = "undirected_vector_multiset_sha256"
+NORMAL_KEY = "normalized_undirected_sha256"
 FILTER = "Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; selected roles only."
 
 
@@ -55,6 +69,95 @@ def bin_point(point, grid, phase):
 def coarse_fingerprint(strokes, grid, phase):
     return fingerprint([tuple(bin_point(p, grid, phase) for p in stroke)
                         for stroke in strokes])
+
+
+def shape_fingerprint(strokes):
+    points = [tuple(tuple(map(int, p.split(","))) for p in stroke)
+              for stroke in strokes]
+    lengths, vectors, normalized = [], [], {}
+    for (x1, y1), (x2, y2) in points:
+        dx, dy = x2-x1, y2-y1
+        length = dx*dx+dy*dy
+        assert length <= 2**53-1
+        lengths.append(str(length))
+        if dx < 0 or (dx == 0 and dy < 0):
+            dx, dy = -dx, -dy
+        vectors.append(f"{dx},{dy}")
+    for key, (a,b,c,d) in SHAPE_TRANSFORMS.items():
+        mapped = [tuple((a*x+b*y,c*x+d*y) for x,y in stroke) for stroke in points]
+        min_x = min((x for stroke in mapped for x,y in stroke), default=0)
+        min_y = min((y for stroke in mapped for x,y in stroke), default=0)
+        normalized[key] = digest(sorted(">".join(sorted(
+            f"{x-min_x},{y-min_y}" for x,y in stroke)) for stroke in mapped))
+    return {"strokes": len(strokes), LENGTH_KEY: digest(sorted(lengths)),
+            VECTOR_KEY: digest(sorted(vectors)), NORMAL_KEY: normalized}
+
+
+def shape_relation(native, wasm):
+    # Report all candidates, never pick one arbitrarily for symmetric geometry.
+    assert native["strokes"] == wasm["strokes"] and native["strokes"] > 0
+    matches = [key for key in SHAPE_TRANSFORMS
+               if native[NORMAL_KEY]["identity"] == wasm[NORMAL_KEY][key]]
+    length_match = native[LENGTH_KEY] == wasm[LENGTH_KEY]
+    vector_match = native[VECTOR_KEY] == wasm[VECTOR_KEY]
+    if matches:
+        assert length_match, "Congruent quantized strokes must have equal lengths"
+    if "identity" in matches:
+        assert vector_match, "Translation-normalized equality requires equal vectors"
+    if vector_match:
+        assert length_match, "Equal vectors must have equal lengths"
+    return {"wasm_to_native_candidates": matches, "length_match": length_match,
+            "vector_match": vector_match,
+            "shape_classification": ("translation_normalized_match" if "identity" in matches
+              else "signed_permutation_match" if matches
+              else "vector_only_match" if vector_match
+              else "length_only_match" if length_match else "shape_difference")}
+
+
+def compare_shape(census, exact, shape, rows):
+    assert (shape["schema"], shape["version"], shape["api"]) == (1, "2.5.0", "0.7.0")
+    assert shape["native_desktop_parity"] is False and shape["printer_ready"] is False
+    assert shape["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert shape["roles"] == list(ROLES) and shape["filter"] == FILTER
+    assert shape["encoding"] == SHAPE_ENCODING
+    assert shape["transforms"] == list(SHAPE_TRANSFORMS)
+    assert shape["fixed_process"] == {**exact["fixed_process"], "precise_outer_wall": "0"}
+    assert shape["explicit_init"] == exact["explicit_init"]
+    case = exact["cases"]["0"]
+    assert shape["decoded_gcode_utf8_sha256"] == case["decoded_gcode_utf8_sha256"]["restricted"]
+    assert len(shape["layers"]) == 100
+    pairs = []
+    for layer, exact_layer, (z, by_role) in zip(shape["layers"], case["restricted"], census.grid.items()):
+        assert layer["z_um"] == exact_layer["z_um"] == z
+        assert set(layer["roles"]) == set(ROLES)
+        for role in ROLES:
+            w = layer["roles"][role]
+            assert set(w) == {"strokes", LENGTH_KEY, VECTOR_KEY, NORMAL_KEY}
+            assert type(w["strokes"]) is int and w["strokes"] == exact_layer["roles"][role]["strokes"]
+            assert set(w[NORMAL_KEY]) == set(SHAPE_TRANSFORMS)
+            for h in (w[LENGTH_KEY], w[VECTOR_KEY], *w[NORMAL_KEY].values()):
+                assert re.fullmatch(r"[0-9a-f]{64}", h)
+                assert (h == EMPTY) == (w["strokes"] == 0)
+            n = shape_fingerprint(by_role[role])
+            row = rows[len(pairs)]
+            assert (row["z_um"], row["role"]) == (z, role)
+            assert (row["native_strokes"], row["wasm_strokes"]) == (n["strokes"], w["strokes"])
+            pair = {"z_um": z, "role": role, "exact": row["classification"]}
+            if n["strokes"] == w["strokes"] and n["strokes"] > 0:
+                pair.update(shape_relation(n, w))
+                if row["classification"] in ("ordered_match", "order_difference", "direction_difference"):
+                    assert "identity" in pair["wasm_to_native_candidates"], "Shape contradicted exact geometry"
+            else:
+                pair["shape_classification"] = row["classification"]
+            pairs.append(pair)
+    assert len(pairs) == 800
+    return {"totals": dict(Counter(p["shape_classification"] for p in pairs)),
+            "by_role": {r: dict(Counter(p["shape_classification"] for p in pairs if p["role"] == r))
+                        for r in ROLES},
+            "exact_coordinate_differences_reclassified": dict(Counter(
+                p["shape_classification"] for p in pairs if p["exact"] == "coordinate_or_segmentation_difference")),
+            "rows": pairs,
+            "limits": "Quantized per-stratum undirected shape only; translation, direction and order discarded. Multiple transforms may fit. No common global transform, root cause, tolerance or print parity established."}
 
 
 class RoleCensus:
@@ -158,7 +261,7 @@ def compare_resolution(census, exact, coarse, rows):
     return out
 
 
-def compare(root, witness, resolution=None):
+def compare(root, witness, resolution=None, shape=None):
     assert 1024 <= witness.stat().st_size <= 8_000_000
     w = json.loads(witness.read_text())
     assert (w["schema"], w["version"], w["api"]) == (1, "2.5.0", "0.7.0")
@@ -212,9 +315,14 @@ def compare(root, witness, resolution=None):
     if resolution is not None:
         assert 1024 <= resolution.stat().st_size <= 8_000_000
         coarse = compare_resolution(census, w, json.loads(resolution.read_text()), rows)
+    shape_result = None
+    if shape is not None:
+        assert 1024 <= shape.stat().st_size <= 8_000_000
+        shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49350515013 if coarse is not None else 49324675513,
-            "browser_artifact": 16792060990 if coarse is not None else 16775486067,
+            "browser_run": 49375282168 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16802153023 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
             "source_stl_sha256": CUBE_SHA256,
@@ -264,6 +372,24 @@ class TestFingerprints(unittest.TestCase):
                                 coarse_fingerprint([a[::-1]], g, p)[KEYS[0]])
         self.assertEqual(coarse_fingerprint([a], 1, 0), fingerprint([a]))
 
+    def test_shape(self):
+        a = [("0,0","3000,0"),("3000,0","3000,1000"),("0,2000","500,2000")]
+        b = [("10,-20","3010,-20"),("3010,-20","3010,980"),("10,1980","510,1980")]
+        rotated = [("0,0","0,3000"),("0,3000","-1000,3000"),("-2000,0","-2000,500")]
+        n = shape_fingerprint(a)
+        self.assertIn("identity", shape_relation(n,shape_fingerprint(b))["wasm_to_native_candidates"])
+        self.assertIn("rotate270", shape_relation(n,shape_fingerprint(rotated))["wasm_to_native_candidates"])
+        # Independently shift only the third stroke: identical vectors, distinct shape.
+        moved = b[:2] + [("10,2980","510,2980")]
+        self.assertEqual(shape_relation(n,shape_fingerprint(moved))["shape_classification"], "vector_only_match")
+        self.assertEqual(n,shape_fingerprint([p[::-1] for p in reversed(a)]))
+        self.assertNotEqual(shape_fingerprint(a+a)[LENGTH_KEY],n[LENGTH_KEY])
+        self.assertEqual(shape_fingerprint([])[NORMAL_KEY],dict.fromkeys(SHAPE_TRANSFORMS,EMPTY))
+        line = shape_fingerprint([("0,0","1000,0")])
+        self.assertGreater(len(shape_relation(line,line)["wasm_to_native_candidates"]),1)
+        with self.assertRaises(AssertionError):
+            shape_relation(line,shape_fingerprint([]))
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -281,6 +407,7 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path)
     parser.add_argument("--witness", type=Path)
     parser.add_argument("--resolution", type=Path)
+    parser.add_argument("--shape", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -289,4 +416,4 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
-    print(json.dumps(compare(args.root,args.witness,args.resolution), indent=2, allow_nan=False))
+    print(json.dumps(compare(args.root,args.witness,args.resolution,args.shape), indent=2, allow_nan=False))
