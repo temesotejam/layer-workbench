@@ -394,6 +394,45 @@ try {
   assert.ok(shellEffects.combined_internal_solid_xy_delta_mm>0,'Expected net internal-solid XY growth');
   console.log('PASS: restricted official shell count intervention changes actual tagged solid deposition, not full profile parity');
 
+  // Quantify the role-specific response at the two actual pinned Creality
+  // widths, rather than the existing broad 0.32/0.72 motion-only smoke test.
+  // Keep the official wall and shell witnesses, independent widths and pattern
+  // fixed; an omitted key is a diagnostic reference, not an inferred default.
+  const solidWidthFixed={...wallOfficialOverrides,...shellCases.official_shell,
+    bottom_shell_thickness:'0',enable_arc_fitting:'disabled',
+    line_width:'0.42',inner_wall_line_width:'0.45',sparse_infill_line_width:'0.45',
+    top_surface_line_width:'0.42',internal_solid_infill_pattern:'monotonic'};
+  const solidWidthCases={omitted:{},ancestor:{internal_solid_infill_line_width:'0.4'},
+    official:{internal_solid_infill_line_width:'0.45'}};
+  function solidWidthMetric(layers){
+    const role='internal solid infill',m=shellTotals(layers)[role];
+    assert.ok(m.strokes>0&&Number.isFinite(m.xy_mm)&&m.xy_mm>0&&
+      Number.isFinite(m.e_mm)&&m.e_mm>0,'Missing measured internal solid deposition');
+    return {...m,e_per_xy_mm:m.e_mm/m.xy_mm,
+      z_levels:layers.filter(l=>l.roles[role].strokes>0).map(l=>l.z_um)};
+  }
+  assert.equal(solidWidthMetric(shellSynthetic).e_per_xy_mm,0.05);
+  assert.throws(()=>solidWidthMetric(shellRoleCensus(syntheticShell([]))));
+  const solidWidthResults={};
+  for(const [name,settings] of Object.entries(solidWidthCases)){
+    const parsed=parseGcodeToolpaths(await sliceWallBounds({...solidWidthFixed,...settings}));
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial),'Solid width must hold official outer bounds');
+    const layers=shellRoleCensus(parsed);
+    assert.ok(layers[49].roles['sparse infill'].xy_mm>0,'Missing central sparse control');
+    solidWidthResults[name]={internal_solid:solidWidthMetric(layers),totals:shellTotals(layers)};
+  }
+  const solidWidthRatio=solidWidthResults.official.internal_solid.e_per_xy_mm/
+    solidWidthResults.ancestor.internal_solid.e_per_xy_mm;
+  const solidWidthReport={fixture:'same placed cube, restricted generic machine/material',
+    fixed:solidWidthFixed,cases:solidWidthCases,results:solidWidthResults,
+    official_to_ancestor_e_per_xy_ratio:solidWidthRatio,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_CR10_SOLID_WIDTH_ROLE '+JSON.stringify(solidWidthReport));
+  await writeFile(parityDir+'/restricted-cr10-solid-width-role.json',JSON.stringify(solidWidthReport,null,2)+'\n');
+  assert.ok(Number.isFinite(solidWidthRatio)&&solidWidthRatio>1.02,
+    'Expected increased tagged commanded filament E per XY length at official 0.45 vs 0.4 mm');
+  console.log('PASS: CR-10 internal solid width increases actual role-specific commanded E per XY length, not native parity');
+
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
   // Keep elephant-foot and hole compensation at zero; compare actual G1 deposition.
