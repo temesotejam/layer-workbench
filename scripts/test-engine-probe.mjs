@@ -989,6 +989,69 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('PASS: restricted CR-10 stroke shape witness; native comparison pending');
 
+  // Reverse the native quarter-turn intervention on the same restricted cube.
+  // Explicit 45 and 135 differ in exactly one key. The omitted reference is
+  // not evidence of the effective default, template or model-alignment mode.
+  assert.equal(preciseFixed.sparse_infill_pattern,'grid');
+  assert.ok(!Object.hasOwn(preciseFixed,'infill_direction'));
+  function gridAngleTransitions(base,candidate){
+    assert.equal(base.length,100);assert.equal(candidate.length,100);
+    const rows=[];
+    for(const [i,l] of base.entries()){
+      assert.equal(l.z_um,candidate[i].z_um);
+      for(const role of allCr10Roles){
+        const a=l.roles[role],b=candidate[i].roles[role];
+        const equal=a.strokes===b.strokes&&fingerprintKeys.every(k=>a[k]===b[k]);
+        if(['outer wall','inner wall'].includes(role))assert.ok(equal,'Grid angle changed wall control');
+        rows.push({z_um:l.z_um,role,baseline_strokes:a.strokes,candidate_strokes:b.strokes,
+          ordered_match:a.ordered_directed_sha256===b.ordered_directed_sha256&&a.strokes===b.strokes,
+          undirected_match:a.unordered_undirected_sha256===b.unordered_undirected_sha256&&a.strokes===b.strokes});
+      }
+    }
+    const sparse=rows.filter(r=>r.role==='sparse infill'&&(r.baseline_strokes||r.candidate_strokes));
+    assert.ok(sparse.length>0&&sparse.some(r=>r.baseline_strokes>0)&&sparse.some(r=>r.candidate_strokes>0));
+    return {active_sparse_strata:sparse.length,ordered_matches:sparse.filter(r=>r.ordered_match).length,
+      undirected_matches:sparse.filter(r=>r.undirected_match).length,rows};
+  }
+  const gridMock=segments=>cr10StrokeFingerprints(syntheticShell(segments));
+  const gridMockA={...fingerprintA,feature:'sparse infill'};
+  const gridMockB={...fingerprintB,feature:'sparse infill'};
+  const gridMockBase=gridMock([fingerprintA,gridMockA]);
+  assert.equal(gridAngleTransitions(gridMockBase,gridMockBase).ordered_matches,1);
+  assert.equal(gridAngleTransitions(gridMockBase,gridMock([fingerprintA,gridMockB])).ordered_matches,0);
+  assert.throws(()=>gridAngleTransitions(gridMockBase,gridMock([fingerprintB,gridMockA])));
+  assert.throws(()=>gridAngleTransitions(gridMock([]),gridMock([])));
+  const gridAngleCases={};
+  for(const angle of ['45','135']){
+    const process={...preciseFixed,precise_outer_wall:'0',infill_direction:angle};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed);
+    const census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    gridAngleCases[angle]={process,layers,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex'),
+      against_omitted:gridAngleTransitions(restrictedPreciseFingerprints['0'],layers)};
+  }
+  assert.deepEqual(gridAngleCases['135'].process,{...gridAngleCases['45'].process,infill_direction:'135'});
+  const explicitGridTransition=gridAngleTransitions(gridAngleCases['45'].layers,gridAngleCases['135'].layers);
+  await writeFile(parityDir+'/cr10-restricted-grid-angle.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,omitted_reference_sha256:restrictedPreciseCases['0'].decoded_gcode_utf8_sha256,
+    cases:gridAngleCases,explicit_transition:explicitGridTransition,
+    limits:'Same restricted cube, explicit angle only; no inference of omitted default, full profile, native parity or print safety.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_GRID_ANGLE '+JSON.stringify({
+    against_omitted:Object.fromEntries(Object.entries(gridAngleCases).map(([k,v])=>{
+      const {rows,...summary}=v.against_omitted;return [k,summary];
+    })),
+    explicit_transition:Object.fromEntries(Object.entries(explicitGridTransition).filter(([k])=>k!=='rows'))}));
+  console.log('PASS: restricted CR-10 explicit grid angle intervention measured; native comparison pending');
+
+
 
 
 
