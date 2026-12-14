@@ -732,6 +732,42 @@ try {
   assert.equal(preciseDeltas[99].off.strokes,0);
   console.log('PASS: raw precise-wall spacing response, not restricted admission or native parity');
 
+  // Reuse the exact raw witness as the reference, but now exercise the real
+  // restricted adapter (including the profile collection + manual merge).
+  // Compare tagged per-height role counts/lengths/E, not G-code byte equality.
+  const restrictedPreciseCases={};
+  for(const flag of ['1','0']){
+    const process={...preciseFixed,precise_outer_wall:flag};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=shellRoleCensus(parsed,allCr10Roles);
+    assert.equal(layers.length,100);
+    let compared=0;
+    for(const [i,layer] of layers.entries()){
+      const raw=preciseCases[flag].layers[i];
+      assert.equal(layer.z_um,raw.z_um);
+      for(const role of allCr10Roles){
+        const a=raw.roles[role],b=layer.roles[role];
+        assert.ok(sameFlowGeometry(a,b),`Restricted precise-wall XY/count mismatch: ${flag}/${layer.z_um}/${role}`);
+        assert.ok(Number.isFinite(a.e_mm)&&Number.isFinite(b.e_mm)&&Math.abs(a.e_mm-b.e_mm)<=0.0001,
+          `Restricted precise-wall E mismatch: ${flag}/${layer.z_um}/${role}`);
+        compared++;
+      }
+    }
+    assert.equal(compared,800);
+    restrictedPreciseCases[flag]={compared_strata:compared,totals:flowTotals(layers),
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  await writeFile(parityDir+'/cr10-restricted-precise-wall-spacing.json',JSON.stringify({
+    schema:1,source_stl_sha256:allCr10Witness.source_stl_sha256,
+    fixed_process:preciseFixed,explicit_init:flow098.config,cases:restrictedPreciseCases,
+    limits:'Restricted adapter versus raw localhost diagnostic, not desktop or exact stroke parity.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_RESTRICTED_PRECISE_WALL '+JSON.stringify(restrictedPreciseCases));
+  console.log('PASS: restricted precise-wall matches 1600 raw role-height aggregates, not native parity');
+
 
 
 

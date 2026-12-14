@@ -2257,3 +2257,41 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   }
   console.log("PASS: exact Organic tip/density pairs forwarded; bounded cross-pairs accepted; invalid bounds, missing context and inherited controls rejected");
 }
+
+/* Restricted precise-wall admission: exact bool tokens, explicit witnessed context,
+   no imported key and no session allocation on invalid inputs. */
+{
+  const fixed={wall_generator:"classic",wall_sequence:"inner wall/outer wall"};
+  for(const flag of ["0","1"]){
+    const {engine,calls}=mockedEngine();
+    const manual={...fixed,precise_outer_wall:flag};
+    await sliceMultiStlWithEngine(engine,items,null,manual,selected);
+    assert.deepEqual(calls.find(c=>c.name==="applyProfile").value,
+      {...selected.process.settings,...manual});
+  }
+  for(const bad of [0,1,true,false,null,["0"],"true","2"," 0","0\n"]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,
+      {...fixed,precise_outer_wall:bad}),/native enum/);
+    assert.equal(calls.length,0);
+  }
+  for(const context of [{},{wall_generator:"classic"},{wall_sequence:"inner wall/outer wall"},
+    {...fixed,wall_generator:"arachne"},{...fixed,wall_sequence:"outer wall/inner wall"},
+    {...fixed,wall_sequence:"inner-outer-inner wall"}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,
+      {...context,precise_outer_wall:"0"}),/explicit classic/);
+    assert.equal(calls.length,0);
+  }
+  const inherited={...selected,process:{settings:{...selected.process.settings,...fixed}}};
+  const inheritedRun=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(inheritedRun.engine,items,null,
+    {precise_outer_wall:"0"},inherited),/explicit classic/);
+  assert.equal(inheritedRun.calls.length,0);
+  const imported={...inherited,process:{settings:{...inherited.process.settings,precise_outer_wall:"0"}}};
+  const importedRun=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(importedRun.engine,items,null,
+    {...fixed,precise_outer_wall:"1"},imported),/explicit localhost/);
+  assert.equal(importedRun.calls.length,0);
+  console.log("PASS: precise-wall exact tokens and explicit Classic InnerOuter context; invalid inputs fail before native session");
+}
