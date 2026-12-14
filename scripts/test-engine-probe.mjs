@@ -688,11 +688,64 @@ try {
       return new TextDecoder().decode(await session.getAsset(asset.id));
     } finally {await session.dispose();}
   },{bytes:Array.from(cube),process:preciseFixed,config:flow098.config,flag});
+  // Coordinate-sensitive witness for the selected tagged cube strokes.
+  // Integer micrometres and ASCII decimal tokens permit independent native
+  // reproduction. Hashes retain multiplicity; no coordinates/G-code archived.
+  function cr10StrokeFingerprints(parsed, roles=allCr10Roles) {
+    assert.equal(parsed.skippedMalformedMotion,0);
+    assert.equal(parsed.skippedArcs,0);
+    assert.equal(parsed.renderedArcs,0);
+    const layers=Array.from({length:100},(_,i)=>({z_um:200*(i+1),
+      roles:Object.fromEntries(roles.map(role=>[role,[]]))}));
+    const um=n=>{
+      assert.ok(Number.isFinite(n)&&Math.abs(n)<=10000,'Invalid cube coordinate');
+      return Math.round(n*1000);
+    };
+    let count=0;
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(!s.extrusion||!roles.includes(s.feature))continue;
+      assert.equal(s.sourceMotion,'G1');
+      assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+      assert.ok(s.commandedPositiveEMm>0);
+      if(Math.hypot(s.x2-s.x1,s.y2-s.y1)<0.001||Math.abs(s.z1-s.z2)>0.0005)continue;
+      const i=Math.round(s.z2/0.2)-1;
+      assert.ok(i>=0&&i<100&&Math.abs(s.z2-(i+1)*0.2)<=0.0005);
+      assert.ok(++count<=100000,'Cube fingerprint budget exceeded');
+      const start=[um(s.x1),um(s.y1)].join(','),end=[um(s.x2),um(s.y2)].join(',');
+      layers[i].roles[s.feature].push([start,end]);
+    }
+    const digest=tokens=>createHash('sha256').update(tokens.join('\n'),'ascii').digest('hex');
+    return layers.map(l=>({z_um:l.z_um,roles:Object.fromEntries(roles.map(role=>{
+      const strokes=l.roles[role],directed=strokes.map(p=>p.join('>'));
+      const undirected=strokes.map(p=>[...p].sort().join('>'));
+      return [role,{strokes:strokes.length,
+        ordered_directed_sha256:digest(directed),
+        unordered_directed_sha256:digest([...directed].sort()),
+        unordered_undirected_sha256:digest(undirected.sort())}];
+    }))}));
+  }
+  const fingerprintA=synthShell('outer wall',0.2);
+  const fingerprintB={...fingerprintA,y1:2,y2:2};
+  const fingerprintReverse={...fingerprintA,x1:fingerprintA.x2,x2:fingerprintA.x1};
+  const fingerprintOf=segments=>cr10StrokeFingerprints(syntheticShell(segments))[0].roles['outer wall'];
+  const fpAB=fingerprintOf([fingerprintA,fingerprintB]),fpBA=fingerprintOf([fingerprintB,fingerprintA]);
+  assert.notEqual(fpAB.ordered_directed_sha256,fpBA.ordered_directed_sha256);
+  assert.equal(fpAB.unordered_directed_sha256,fpBA.unordered_directed_sha256);
+  const fpReverse=fingerprintOf([fingerprintReverse,fingerprintB]);
+  assert.notEqual(fpAB.unordered_directed_sha256,fpReverse.unordered_directed_sha256);
+  assert.equal(fpAB.unordered_undirected_sha256,fpReverse.unordered_undirected_sha256);
+  assert.notEqual(fpAB.unordered_undirected_sha256,fingerprintOf([fingerprintA,fingerprintA]).unordered_undirected_sha256);
+  assert.notEqual(fingerprintOf([fingerprintA]).unordered_undirected_sha256,
+    fingerprintOf([{...fingerprintA,y1:1.01,y2:1.01}]).unordered_undirected_sha256);
+  assert.equal(fingerprintOf([]).strokes,0);
+  assert.throws(()=>fingerprintOf([{...fingerprintA,x1:NaN}]));
+  const rawPreciseFingerprints={};
   const preciseCases={};
   for(const flag of ['1','0']){
     const code=await preciseSlice(flag),parsed=parseGcodeToolpaths(code);
     assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
     const layers=shellRoleCensus(parsed,allCr10Roles);
+    rawPreciseFingerprints[flag]=cr10StrokeFingerprints(parsed);
     preciseCases[flag]={layers,totals:flowTotals(layers),
       decoded_gcode_utf8_sha256:createHash('sha256').update(code,'utf8').digest('hex')};
   }
@@ -736,6 +789,7 @@ try {
   // restricted adapter (including the profile collection + manual merge).
   // Compare tagged per-height role counts/lengths/E, not G-code byte equality.
   const restrictedPreciseCases={};
+  const restrictedPreciseFingerprints={};
   for(const flag of ['1','0']){
     const process={...preciseFixed,precise_outer_wall:flag};
     const {text,config}=await flowWitness('0.98',process);
@@ -757,6 +811,7 @@ try {
       }
     }
     assert.equal(compared,800);
+    restrictedPreciseFingerprints[flag]=cr10StrokeFingerprints(parsed);
     restrictedPreciseCases[flag]={compared_strata:compared,totals:flowTotals(layers),
       decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
   }
@@ -767,6 +822,40 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('WASM_CR10_RESTRICTED_PRECISE_WALL '+JSON.stringify(restrictedPreciseCases));
   console.log('PASS: restricted precise-wall matches 1600 raw role-height aggregates, not native parity');
+
+  // Record the full role-height hash grid from the already computed slices.
+  // An empty stratum is not evidence of matching deposition.
+  const fingerprintKeys=['ordered_directed_sha256','unordered_directed_sha256','unordered_undirected_sha256'];
+  const fingerprintComparisons={};
+  for(const flag of ['1','0']){
+    const raw=rawPreciseFingerprints[flag],restricted=restrictedPreciseFingerprints[flag];
+    const totals={active_strata:0,...Object.fromEntries(fingerprintKeys.map(k=>[k,0]))};
+    for(const [i,l] of raw.entries()){
+      assert.equal(l.z_um,restricted[i].z_um);
+      for(const role of allCr10Roles){
+        const a=l.roles[role],b=restricted[i].roles[role];
+        assert.equal(a.strokes,preciseCases[flag].layers[i].roles[role].strokes);
+        assert.equal(b.strokes,a.strokes);
+        if(a.strokes===0)continue;
+        totals.active_strata++;
+        for(const k of fingerprintKeys)if(a[k]===b[k])totals[k]++;
+      }
+    }
+    assert.ok(totals.active_strata>=100);
+    fingerprintComparisons[flag]=totals;
+  }
+  await writeFile(parityDir+'/cr10-precise-wall-stroke-fingerprints.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    fixed_process:preciseFixed,explicit_init:flow098.config,roles:allCr10Roles,
+    coordinate_encoding:'Round XY to integer micrometres (floor(x*1000+0.5)); x,y>x,y ASCII tokens; LF separator, no trailing LF; ASCII lexical sort for unordered forms and endpoint reversal.',
+    filter:'Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; selected roles only.',
+    cases:Object.fromEntries(['0','1'].map(flag=>[flag,{
+      raw:rawPreciseFingerprints[flag],restricted:restrictedPreciseFingerprints[flag],
+      decoded_gcode_utf8_sha256:{raw:preciseCases[flag].decoded_gcode_utf8_sha256,restricted:restrictedPreciseCases[flag].decoded_gcode_utf8_sha256},
+      active_strata_comparison:fingerprintComparisons[flag]}])),
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_STROKE_FINGERPRINT_COMPARISON '+JSON.stringify(fingerprintComparisons));
+
 
 
 
