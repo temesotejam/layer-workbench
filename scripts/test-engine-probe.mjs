@@ -319,6 +319,81 @@ try {
   assert.equal(officialWallReport.matches_native_observed_spans,true,'Expected measured native outer-wall spans on all 100 layers');
   console.log('PASS: restricted WASM official three-option outer-wall bounds witness, not full profile parity');
 
+  // CR-10 shell count intervention, with the now-witnessed official wall
+  // geometry held fixed. The generic adapter uses three top/bottom layers;
+  // isolate count changes before enabling the official minimum top thickness.
+  // Never infer full profile equivalence from role-tagged planar G1 metrics.
+  const shellRoles=['internal solid infill','internal bridge','bridge','top surface','bottom surface','sparse infill'];
+  function shellRoleCensus(parsed) {
+    assert.equal(parsed.skippedMalformedMotion,0);
+    assert.equal(parsed.skippedArcs,0);
+    assert.equal(parsed.renderedArcs,0);
+    const layers=Array.from({length:100},(_,i)=>({z_um:200*(i+1),
+      roles:Object.fromEntries(shellRoles.map(role=>[role,{strokes:0,xy_mm:0,e_mm:0}]))}));
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(!s.extrusion||!shellRoles.includes(s.feature))continue;
+      assert.equal(s.sourceMotion,'G1');
+      assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+      assert.ok(s.commandedPositiveEMm>0);
+      const xy=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(xy<0.001||Math.abs(s.z1-s.z2)>0.0005)continue;
+      const i=Math.round(s.z2/0.2)-1;
+      assert.ok(i>=0&&i<100&&Math.abs(s.z2-(i+1)*0.2)<=0.0005,'Unexpected shell deposition Z');
+      const m=layers[i].roles[s.feature];m.strokes++;m.xy_mm+=xy;m.e_mm+=s.commandedPositiveEMm;
+    }
+    return layers;
+  }
+  const shellSolid=l=>shellRoles.filter(role=>role!=='sparse infill').reduce((n,k)=>n+l.roles[k].xy_mm,0);
+  const shellGrowth=(a,b,z)=>shellSolid(b[z-1])-shellSolid(a[z-1]);
+  const synthShell=(feature,z)=>({feature,extrusion:true,sourceMotion:'G1',x1:1,y1:1,z1:z,
+    x2:3,y2:1,z2:z,commandedPositiveEMm:0.1});
+  const syntheticShell=segments=>({layers:[{segments}],skippedMalformedMotion:0,skippedArcs:0,renderedArcs:0});
+  const shellSynthetic=shellRoleCensus(syntheticShell([synthShell('internal solid infill',0.8),
+    synthShell('sparse infill',0.8),synthShell('internal solid infill',0.8),synthShell('outer wall',0.8)]));
+  assert.equal(shellSynthetic[3].roles['internal solid infill'].strokes,2);
+  assert.equal(shellSolid(shellSynthetic[3]),4);
+  assert.equal(shellSynthetic[3].roles['sparse infill'].xy_mm,2);
+  assert.equal(shellSolid(shellSynthetic[4]),0);
+  assert.throws(()=>shellRoleCensus(syntheticShell([synthShell('internal solid infill',0.81)])));
+  assert.throws(()=>shellRoleCensus({...syntheticShell([]),renderedArcs:1}));
+  assert.throws(()=>shellRoleCensus(syntheticShell([{...synthShell('internal solid infill',0.8),commandedPositiveEMm:NaN}])));
+  const shellCases={
+    control:{top_shell_layers:'3',bottom_shell_layers:'3',top_shell_thickness:'0'},
+    top_count:{top_shell_layers:'5',bottom_shell_layers:'3',top_shell_thickness:'0'},
+    bottom_count:{top_shell_layers:'3',bottom_shell_layers:'4',top_shell_thickness:'0'},
+    both_counts:{top_shell_layers:'5',bottom_shell_layers:'4',top_shell_thickness:'0'},
+    official_shell:{top_shell_layers:'5',bottom_shell_layers:'4',top_shell_thickness:'0.8'},
+  };
+  const shellResults={};
+  for(const [name,settings] of Object.entries(shellCases)){
+    const parsed=parseGcodeToolpaths(await sliceWallBounds({...wallOfficialOverrides,
+      bottom_shell_thickness:'0',enable_arc_fitting:'disabled',...settings}));
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial),'Shell count test must hold official wall bounds');
+    shellResults[name]=shellRoleCensus(parsed);
+    assert.ok(shellResults[name][49].roles['sparse infill'].xy_mm>0,'Missing central sparse infill control');
+  }
+  const sc=shellResults.control,st=shellResults.top_count,sb=shellResults.bottom_count;
+  const shellEffects={top_added_layer_96_mm:shellGrowth(sc,st,96),top_added_layer_97_mm:shellGrowth(sc,st,97),
+    bottom_added_layer_4_mm:shellGrowth(sc,sb,4),
+    combined_internal_solid_xy_delta_mm:shellResults.official_shell.reduce((n,l,i)=>
+      n+l.roles['internal solid infill'].xy_mm-sc[i].roles['internal solid infill'].xy_mm,0)};
+  const shellTotals=layers=>Object.fromEntries(shellRoles.map(k=>[k,layers.reduce((m,l)=>{
+    const r=l.roles[k];return {strokes:m.strokes+r.strokes,xy_mm:m.xy_mm+r.xy_mm,e_mm:m.e_mm+r.e_mm};
+  },{strokes:0,xy_mm:0,e_mm:0})]));
+  const shellReport={fixture:'same placed cube, official wall controls, generic remaining profile',
+    fixed:{...wallOfficialOverrides,bottom_shell_thickness:'0',enable_arc_fitting:'disabled'},
+    cases:shellCases,effects:shellEffects,
+    totals:Object.fromEntries(Object.entries(shellResults).map(([k,v])=>[k,shellTotals(v)])),
+    layers:Object.fromEntries(Object.entries(shellResults).map(([k,v])=>[k,v.filter((_,i)=>i<7||i>=93||i===49)])),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_SHELL_COUNTS '+JSON.stringify({...shellReport,layers:undefined}));
+  await writeFile(parityDir+'/restricted-official-shell-counts.json',JSON.stringify(shellReport,null,2)+'\n');
+  assert.ok(shellEffects.top_added_layer_96_mm>0&&shellEffects.top_added_layer_97_mm>0,
+    'Expected solid deposition growth on the two additional top shell layers');
+  assert.ok(shellEffects.bottom_added_layer_4_mm>0,'Expected solid deposition growth on the additional bottom shell layer');
+  assert.ok(shellEffects.combined_internal_solid_xy_delta_mm>0,'Expected net internal-solid XY growth');
+  console.log('PASS: restricted official shell count intervention changes actual tagged solid deposition, not full profile parity');
+
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
   // Keep elephant-foot and hole compensation at zero; compare actual G1 deposition.
