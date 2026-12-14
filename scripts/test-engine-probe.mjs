@@ -662,6 +662,77 @@ try {
     'Official bridge_flow must scale tagged internal bridge E/XY on this thick bridge fixture');
   console.log('PASS: bridge_flow coupling to internal bridge E/XY, not native parity');
 
+  // Raw CI-only witness: precise_outer_wall is not admitted by the restricted
+  // override allow-list yet. Keep the validated process and exact same project,
+  // then add only the source-pinned coBool at the native-json boundary.
+  // Classic InnerOuter spacing changes from mean widths to mean spacings
+  // (PerimeterGenerator.cpp, Flow.cpp) when the precise-wall toggle is disabled.
+  const preciseFixed={...bridgeOfficial.process,wall_sequence:'inner wall/outer wall'};
+  const preciseSlice=async flag=>page.evaluate(async ({bytes,process,config,flag})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname)||
+       !['0','1'].includes(flag))throw new Error('Local isolated precise-wall diagnostic required');
+    const {parseTestProcessOverrides}=await import('./scripts/test-process-profile.mjs');
+    const {makeMultiStlProject}=await import('./scripts/multi-stl.mjs');
+    const encode=v=>new TextEncoder().encode(JSON.stringify(v));
+    const normalized=parseTestProcessOverrides(process);
+    const project=makeMultiStlProject([{bytes:new Uint8Array(bytes)}]);
+    const session=await globalThis.__layerDiagnosticEngine.engine.createSession();
+    try {
+      await session.init(encode(config));
+      await session.applyProfile('orca.native-json',encode({...normalized,precise_outer_wall:flag}));
+      await session.setObjects(project.blob,project.manifest);
+      const response=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
+        plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
+      const asset=response?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
+      if(response?.schemaVersion!=='0.7.0'||!asset?.id)throw new Error('Missing precise-wall diagnostic asset');
+      return new TextDecoder().decode(await session.getAsset(asset.id));
+    } finally {await session.dispose();}
+  },{bytes:Array.from(cube),process:preciseFixed,config:flow098.config,flag});
+  const preciseCases={};
+  for(const flag of ['1','0']){
+    const code=await preciseSlice(flag),parsed=parseGcodeToolpaths(code);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=shellRoleCensus(parsed,allCr10Roles);
+    preciseCases[flag]={layers,totals:flowTotals(layers),
+      decoded_gcode_utf8_sha256:createHash('sha256').update(code,'utf8').digest('hex')};
+  }
+  const expectedInnerGain=8*0.2*(1-Math.PI/4);
+  const preciseGainMatches=(a,b)=>a.strokes===4&&b.strokes===4&&
+    Number.isFinite(a.xy_mm)&&Number.isFinite(b.xy_mm)&&a.xy_mm>0&&b.xy_mm>0&&
+    Math.abs(b.xy_mm-a.xy_mm-expectedInnerGain)<=0.006;
+  const preciseMock={strokes:4,xy_mm:74.8};
+  assert.ok(preciseGainMatches(preciseMock,{...preciseMock,xy_mm:75.144}));
+  assert.ok(!preciseGainMatches(preciseMock,preciseMock));
+  assert.ok(!preciseGainMatches(preciseMock,{...preciseMock,xy_mm:NaN}));
+  assert.ok(!preciseGainMatches(preciseMock,{strokes:0,xy_mm:75.144}));
+  assert.ok(!preciseGainMatches(preciseMock,{...preciseMock,xy_mm:74.456}));
+  const preciseOn=preciseCases['1'],preciseOff=preciseCases['0'];
+  const innerRole='inner wall';
+  const preciseDeltas=preciseOn.layers.map((l,i)=>{
+    const a=l.roles[innerRole],b=preciseOff.layers[i].roles[innerRole];
+    assert.equal(l.z_um,preciseOff.layers[i].z_um);
+    return {z_um:l.z_um,on:a,off:b,xy_delta_mm:b.xy_mm-a.xy_mm,
+      matches_expected:preciseGainMatches(a,b)};
+  });
+  const preciseReport={schema:1,source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,fixed_process:preciseFixed,expected_inner_xy_gain_mm:expectedInnerGain,
+    cases:preciseCases,inner_wall_deltas:preciseDeltas,
+    limits:'Raw isolated CI witness only; same outer bounds are not stroke identity; no inference of omitted defaults, full native profile parity or print safety.',
+    native_desktop_parity:false,printer_ready:false};
+  await writeFile(parityDir+'/cr10-raw-precise-wall-spacing.json',JSON.stringify(preciseReport,null,2)+'\n');
+  console.log('WASM_CR10_PRECISE_WALL_SPACING '+JSON.stringify({
+    expected_inner_xy_gain_mm:expectedInnerGain,matching_normal_layers:preciseDeltas.slice(1,99).filter(l=>l.matches_expected).length,
+    first:preciseDeltas[0],middle:preciseDeltas[49],last:preciseDeltas[99],
+    on:preciseOn.totals,off:preciseOff.totals}));
+  // Normal-height layers only; the first layer has separate width/foot
+  // settings and the last layer has official single-wall top enabled.
+  assert.ok(preciseDeltas.slice(1,99).every(l=>l.matches_expected),
+    'Disabling precise_outer_wall must expand the classic square inner path by the rounded-rectangle spacing prediction');
+  assert.equal(preciseDeltas[99].on.strokes,0);
+  assert.equal(preciseDeltas[99].off.strokes,0);
+  console.log('PASS: raw precise-wall spacing response, not restricted admission or native parity');
+
+
 
 
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
