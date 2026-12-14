@@ -691,7 +691,42 @@ try {
   // Coordinate-sensitive witness for the selected tagged cube strokes.
   // Integer micrometres and ASCII decimal tokens permit independent native
   // reproduction. Hashes retain multiplicity; no coordinates/G-code archived.
-  function cr10StrokeFingerprints(parsed, roles=allCr10Roles, gridUm=1, phaseUm=0) {
+  // Translation-normalized endpoint multisets under the eight signed XY
+  // permutations. This is a diagnostic for the square cube only: no actual
+  // rotation, reflection or translation is applied to the slicing input.
+  const cr10Symmetries=[
+    ['identity',(x,y)=>[x,y]],['rotate90',(x,y)=>[-y,x]],
+    ['rotate180',(x,y)=>[-x,-y]],['rotate270',(x,y)=>[y,-x]],
+    ['reflectX',(x,y)=>[-x,y]],['reflectY',(x,y)=>[x,-y]],
+    ['swapXY',(x,y)=>[y,x]],['negSwapXY',(x,y)=>[-y,-x]]
+  ];
+  function cr10ShapeWitness(strokes,digest){
+    const points=strokes.map(s=>s.map(p=>p.split(',').map(Number)));
+    const normalized=transform=>{
+      const mapped=points.map(s=>s.map(([x,y])=>transform(x,y)));
+      let minX=Infinity,minY=Infinity;
+      for(const s of mapped)for(const [x,y] of s){minX=Math.min(minX,x);minY=Math.min(minY,y);}
+      return digest(mapped.map(s=>s.map(([x,y])=>[x-minX,y-minY].join(',')).sort().join('>')).sort());
+    };
+    // Squared integer lengths preserve multiplicity but discard location and
+    // direction; useful as a separate, weaker diagnostic.
+    const lengths=points.map(([[x1,y1],[x2,y2]])=>{
+      const n=(x2-x1)**2+(y2-y1)**2;
+      assert.ok(Number.isSafeInteger(n));
+      return String(n);
+    });
+    const directions=points.map(([[x1,y1],[x2,y2]])=>{
+      let dx=x2-x1,dy=y2-y1;
+      if(dx<0||(dx===0&&dy<0)){dx=-dx;dy=-dy;}
+      return [dx,dy].join(',');
+    });
+    return {strokes:strokes.length,
+      length_squared_multiset_sha256:digest(lengths.sort()),
+      undirected_vector_multiset_sha256:digest(directions.sort()),
+      normalized_undirected_sha256:Object.fromEntries(
+        cr10Symmetries.map(([key,transform])=>[key,normalized(transform)]))};
+  }
+  function cr10StrokeFingerprints(parsed, roles=allCr10Roles, gridUm=1, phaseUm=0, shapeOnly=false) {
     assert.ok([1,10,100].includes(gridUm)&&[0,gridUm/2].includes(phaseUm));
     assert.ok(Number.isInteger(phaseUm));
     assert.equal(parsed.skippedMalformedMotion,0);
@@ -722,6 +757,10 @@ try {
     return layers.map(l=>({z_um:l.z_um,roles:Object.fromEntries(roles.map(role=>{
       const strokes=l.roles[role],directed=strokes.map(p=>p.join('>'));
       const undirected=strokes.map(p=>[...p].sort().join('>'));
+      if(shapeOnly){
+        assert.equal(gridUm,1);assert.equal(phaseUm,0);
+        return [role,cr10ShapeWitness(strokes,digest)];
+      }
       return [role,{strokes:strokes.length,
         ordered_directed_sha256:digest(directed),
         unordered_directed_sha256:digest([...directed].sort()),
@@ -821,6 +860,27 @@ try {
     resolutionFingerprint([edgeB],10,0).ordered_directed_sha256);
   assert.equal(resolutionFingerprint([edgeA],10,5).ordered_directed_sha256,
     resolutionFingerprint([edgeB],10,5).ordered_directed_sha256);
+  const shapeOf=segments=>cr10StrokeFingerprints(
+    syntheticShell(segments),allCr10Roles,1,0,true)[0].roles['outer wall'];
+  const shapeA={...resA,x1:1,x2:3,y1:2,y2:2};
+  const shapeB={...resA,x1:1,x2:1,y1:2,y2:5};
+  const shape=shapeOf([shapeA,shapeB]);
+  const moveShape=(s,transform)=>{
+    const [x1,y1]=transform(s.x1,s.y1),[x2,y2]=transform(s.x2,s.y2);
+    return {...s,x1,y1,x2,y2};
+  };
+  const translated=shapeOf([shapeA,shapeB].map(s=>moveShape(s,(x,y)=>[x+4,y-7])));
+  assert.deepEqual(shape,translated);
+  const reflected=shapeOf([shapeA,shapeB].map(s=>moveShape(s,(x,y)=>[-x,y])));
+  assert.notEqual(shape.normalized_undirected_sha256.identity,reflected.normalized_undirected_sha256.identity);
+  assert.equal(shape.normalized_undirected_sha256.reflectX,reflected.normalized_undirected_sha256.identity);
+  const rotated=shapeOf([shapeA,shapeB].map(s=>moveShape(s,(x,y)=>[-y,x])));
+  assert.equal(shape.normalized_undirected_sha256.rotate90,rotated.normalized_undirected_sha256.identity);
+  assert.equal(shape.length_squared_multiset_sha256,rotated.length_squared_multiset_sha256);
+  assert.notEqual(shape.undirected_vector_multiset_sha256,rotated.undirected_vector_multiset_sha256);
+  assert.notEqual(shapeOf([shapeA,shapeA]).length_squared_multiset_sha256,shape.length_squared_multiset_sha256);
+  assert.equal(shapeOf([]).normalized_undirected_sha256.identity,createHash('sha256').update('').digest('hex'));
+  let restrictedShape=null;
   let restrictedResolution=null;
   for(const flag of ['1','0']){
     const process={...preciseFixed,precise_outer_wall:flag};
@@ -845,6 +905,12 @@ try {
     assert.equal(compared,800);
     restrictedPreciseFingerprints[flag]=cr10StrokeFingerprints(parsed);
     if(flag==='0'){
+      restrictedShape=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,true);
+      for(const [i,l] of restrictedShape.entries()){
+        const exact=restrictedPreciseFingerprints[flag][i];
+        assert.equal(l.z_um,exact.z_um);
+        for(const role of allCr10Roles)assert.equal(l.roles[role].strokes,exact.roles[role].strokes);
+      }
       restrictedResolution=resolutionGrids.map(([grid_um,phase_um])=>({
         grid_um,phase_um,layers:cr10StrokeFingerprints(parsed,allCr10Roles,grid_um,phase_um)}));
       for(const grid of restrictedResolution){
@@ -910,6 +976,18 @@ try {
     limits:'Coarse bin agreement is not a metric tolerance or exact geometry; bin boundaries can split nearby points. No native comparison, E, speed, travel or print parity.',
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('PASS: four coarse-grid CR-10 restricted fingerprints; native comparison pending');
+  assert.equal(restrictedShape?.length,100);
+  await writeFile(parityDir+'/cr10-restricted-stroke-shape.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    fixed_process:{...preciseFixed,precise_outer_wall:'0'},explicit_init:flow098.config,
+    decoded_gcode_utf8_sha256:restrictedPreciseCases['0'].decoded_gcode_utf8_sha256,
+    roles:allCr10Roles,transforms:cr10Symmetries.map(([key])=>key),
+    encoding:'Round XY to integer micrometres; transform signed XY permutation; subtract per-stratum minimum X and Y; ASCII x,y>x,y tokens, endpoint and stroke lexical sorting; LF SHA-256. Vector tokens use canonical undirected integer dx,dy; squared lengths use integer decimal tokens. Both sorted with duplicates.',
+    filter:'Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; selected roles only.',
+    layers:restrictedShape,
+    limits:'Translation and signed permutation hashes diagnose quantized shape only, discard absolute placement, direction and order. No metric tolerance, cause attribution, native comparison or print parity.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('PASS: restricted CR-10 stroke shape witness; native comparison pending');
 
 
 
