@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49324675513/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49350515013/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16775486067 or x["workflow_run"]["head_sha"]!="02a9a788a70b4bc06db3833d690338fddea4b308": sys.exit(2)
-          if x["digest"]!="sha256:ace9f4b394d3919fb40916da344caf5e032df36604b83ac3c400ce774ecc1524": sys.exit(2)
+          if x["id"]!=16792060990 or x["workflow_run"]["head_sha"]!="5205aeaf12ff63f47e1283ac89a1a6751e167801": sys.exit(2)
+          if x["digest"]!="sha256:353d12123e36fa403936b6a1ef65e77715fe84fc1c93e8087c1a769a081a5ed8": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49324675513
+          run-id: 49350515013
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1170,6 +1170,7 @@ jobs:
           python3 scripts/compare_cr10_role_strokes.py \
             --root native-cli-output \
             --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --resolution native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-stroke-resolution.json \
             | tee native-cli-output/native-wasm-cr10-stroke-pair.log
           echo "PASS: stroke classifications measured, strict parity NOT ESTABLISHED"
 
