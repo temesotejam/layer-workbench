@@ -1420,6 +1420,97 @@ jobs:
           PY
           echo "PASS: 100 x 8 role metrics compared; parity NOT ESTABLISHED"
 
+      - name: Isolate native filament flow ratio on the aligned CR-10 cube
+        if: steps.browser_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned Generic PLA @System inherits fdm_filament_pla = 0.98.
+          # Native intervention only; no inference of the WASM default.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          src = Path("native-cli-output/native-profiles/filament.json")
+          original = json.loads(src.read_text())
+          assert original["filament_flow_ratio"] == ["0.98"], "Unexpected pinned PLA flow"
+          altered = dict(original, filament_flow_ratio=["1"])
+          assert set(original) == set(altered)
+          assert {k for k in original if original[k] != altered[k]} == {"filament_flow_ratio"}
+          with src.with_name("filament-flow-100.json").open("x") as out:
+              json.dump(altered, out)
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-parity-cube-flow-100
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament-flow-100.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-parity-cube-flow-100 \
+            > "${RUNNER_TEMP}/native-flow-100-slice.log" 2>&1
+          test -s native-cli-output/native-parity-cube-flow-100/plate_1.gcode
+          python3 - <<'PY' | tee native-cli-output/native-cr10-filament-flow-intervention.log
+          import hashlib, json, math, sys
+          from decimal import Decimal
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from compare_gcode import canonical, gcode_feature_context, extrusion_move_metrics
+          root = Path("native-cli-output")
+          pair = json.loads((root/"native-wasm-cr10-all-layer-role-pair.log").read_text())
+          assert pair["parity_pass"] is False and pair["printer_ready"] is False
+          baseline = root/"native-parity-cube-gcode/plate_1.gcode"
+          altered = root/"native-parity-cube-flow-100/plate_1.gcode"
+          assert hashlib.sha256(baseline.read_bytes()).hexdigest() == pair["native_gcode_sha256"]
+          assert 1024 <= altered.stat().st_size <= 20_000_000
+          stats = {}
+          extrusion_move_metrics(canonical(altered), gcode_feature_context(altered), feature_z_stats=stats)
+          zero = {"moves":0,"xy":Decimal(0),"e":Decimal(0)}
+          def measured(row):
+              s = stats.get((row["role"], Decimal(row["height_um"])/1000), zero)
+              return {"strokes":s["moves"],"xy_mm":float(s["xy"]),"e_mm":float(s["e"])}
+          def ratio(m):
+              return m["e_mm"]/m["xy_mm"] if m["xy_mm"]>0 else None
+          def totals(ms):
+              return {k:sum(m[k] for m in ms) for k in ("strokes","xy_mm","e_mm")}
+          def same_geometry(a,b):
+              return a["strokes"] == b["strokes"] and math.isclose(a["xy_mm"],b["xy_mm"],rel_tol=1e-9,abs_tol=1e-6)
+          def scaled_flow(a,b):
+              x,y=ratio(a),ratio(b)
+              return x is not None and y is not None and x>0 and math.isclose(y/x,1/0.98,rel_tol=0.0003)
+          a={"strokes":4,"xy_mm":10,"e_mm":0.98}
+          b={"strokes":4,"xy_mm":10,"e_mm":1.0}
+          assert same_geometry(a,b) and scaled_flow(a,b)
+          assert not scaled_flow(a,a) and not same_geometry(a,{**b,"xy_mm":11})
+          assert ratio({"strokes":0,"xy_mm":0,"e_mm":0}) is None
+          roles={}
+          assert len(pair["rows"])==800
+          for role in pair["totals"]:
+              group=[r for r in pair["rows"] if r["role"]==role]
+              assert len(group)==100
+              before=totals([r["native"] for r in group])
+              after=totals([measured(r) for r in group])
+              wasm=totals([r["restricted_wasm"] for r in group])
+              assert all(math.isfinite(m[k]) and m[k]>=0 for m in (before,after,wasm) for k in m)
+              br,ar,wr=map(ratio,(before,after,wasm))
+              same_layers=sum(same_geometry(r["native"],measured(r)) for r in group)
+              roles[role]={"native_098":before,"native_100":after,"restricted_wasm":wasm,
+                  "native_098_e_per_xy":br,"native_100_e_per_xy":ar,"wasm_e_per_xy":wr,
+                  "native_equal_stroke_count_and_xy_length_layers":same_layers,
+                  "native_e_per_xy_scale":ar/br if ar is not None and br else None,
+                  "wasm_minus_native_098_e_per_xy":wr-br if wr is not None and br is not None else None,
+                  "wasm_minus_native_100_e_per_xy":wr-ar if wr is not None and ar is not None else None}
+              if role in ("outer wall","top surface"):
+                  assert before["strokes"]>0 and same_layers==100 and scaled_flow(before,after), role
+          print(json.dumps({"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+              "native_baseline_sha256":pair["native_gcode_sha256"],
+              "native_altered_sha256":hashlib.sha256(altered.read_bytes()).hexdigest(),
+              "source_stl_sha256":pair["source_stl_sha256"],
+              "only_native_option":"filament_flow_ratio: 0.98 to 1",
+              "roles":roles,
+              "limitations":"Native intervention only; WASM effective material and full-profile equivalence unproven; commanded E not measured physical flow; equal stroke counts and lengths are not geometric identity."},
+              indent=2,allow_nan=False))
+          PY
+          echo "PASS: native filament flow intervention measured; parity NOT ESTABLISHED"
+
       - name: Isolate native outer-wall line-width effect on the aligned cube
         if: steps.browser_pair.outputs.available == 'true'
         shell: bash
