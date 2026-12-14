@@ -438,7 +438,8 @@ try {
   const topWallFixed={...solidWidthFixed,...solidWidthCases.official,
     wall_loops:'2',only_one_wall_first_layer:'0',top_surface_pattern:'monotonic',
     bottom_surface_pattern:'monotonic',sparse_infill_pattern:'grid',
-    sparse_infill_density:'15%',infill_wall_overlap:'30%'};
+    // Direct restricted process input uses a numeric percentage; raw Orca JSON uses '15%'.
+    sparse_infill_density:15,infill_wall_overlap:'30%'};
   function topWallRoleMetrics(parsed){
     const layers=shellRoleCensus(parsed);
     const walls=Array.from({length:100},()=>({strokes:0,xy_mm:0,e_mm:0}));
