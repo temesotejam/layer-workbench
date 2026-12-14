@@ -1182,6 +1182,124 @@ jobs:
           grep -q '"parity_pass": false' native-cli-output/native-wasm-shared-cube-diagnostic.log
           echo "PASS: real native/WASM G-code differences quantified; parity NOT ESTABLISHED"
 
+      - name: Verify pinned restricted CR-10 top-wall witness artifact
+        id: top_wall_pair
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49228637503/artifacts > "$RUNNER_TEMP/top-wall-artifacts.json"
+          if python3 -c '
+          import json,sys
+          a=json.load(open(sys.argv[1]))["artifacts"]
+          matches=[x for x in a if x["name"]=="layer-workbench-wasm-gcode-diagnostic"]
+          if not matches: sys.exit(3)
+          if len(matches)!=1: sys.exit(2)
+          x=matches[0]
+          if x["id"]!=16723913855 or x["workflow_run"]["head_sha"]!="a91b0e6dae406e74677a5176297d34ac75c007cc": sys.exit(2)
+          if x["digest"]!="sha256:12a795f9ed8adb15d5a7ef3a007128bcfbd24f2152485c399debf604c6a17931": sys.exit(2)
+          if type(x["expired"]) is not bool: sys.exit(2)
+          sys.exit(3 if x["expired"] else 0)
+          ' "$RUNNER_TEMP/top-wall-artifacts.json"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "SKIPPED: pinned restricted top-wall witness expired or missing."
+          fi
+
+      - name: Download pinned restricted CR-10 top-wall numeric witness
+        if: steps.top_wall_pair.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: layer-workbench-wasm-gcode-diagnostic
+          repository: temesotejam/layer-workbench
+          run-id: 49228637503
+          github-token: ${{ github.token }}
+          path: native-cli-output/wasm-top-wall-witness
+
+      - name: Compare restricted CR-10 role witness to full native profile at three heights
+        if: steps.top_wall_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee native-cli-output/native-wasm-cr10-top-role-pair.log
+          import json, math, sys, hashlib
+          from decimal import Decimal
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from compare_gcode import canonical, gcode_feature_context, extrusion_move_metrics
+          from diagnose_live_cube_pair import CUBE_SHA256
+          root=Path("native-cli-output")
+          report=json.loads((root/"wasm-top-wall-witness/restricted-cr10-top-wall-role.json").read_text())
+          summary=json.loads((root/"wasm-top-wall-witness/wasm-gcode-summary.json").read_text())
+          assert hashlib.sha256((root/"parity-cube.stl").read_bytes()).hexdigest()==CUBE_SHA256
+          # The summary identifies the shared fixture of this run, NOT the
+          # exact bytes of the restricted intervention, which were not archived.
+          assert summary["source_stl_sha256"]==CUBE_SHA256 and summary["version"]=="2.5.0" and summary["api"]=="0.7.0"
+          assert report["fixture"]=="same placed cube, restricted generic machine/material"
+          assert report["native_desktop_parity"] is False and report["printer_ready"] is False
+          assert set(report["cases"])=={"0","1"}
+          process=json.loads((root/"native-profiles/process.json").read_text())
+          # Compare explicit restricted settings with the loaded native process.
+          def norm(key,value):
+              if key=="sparse_infill_density": return Decimal(str(value).removesuffix("%"))
+              if key=="enable_arc_fitting" and value in ("0","disabled"): return "disabled"
+              return str(value)
+          assert process["only_one_wall_top"]=="1"
+          matches=[]; different=[]; missing=[]
+          for key,value in report["fixed"].items():
+              if key not in process: missing.append(key)
+              elif norm(key,value)==norm(key,process[key]): matches.append(key)
+              else: different.append(key)
+          for key in ("outer_wall_line_width","initial_layer_line_width","elefant_foot_compensation","top_shell_layers","bottom_shell_layers","internal_solid_infill_line_width"):
+              assert key in matches
+          roles={"inner_wall":"inner wall","top_surface":"top surface","sparse_infill":"sparse infill"}
+          heights={"first":200,"middle":10000,"last":20000}
+          def valid(m):
+              return (type(m["strokes"]) is int and m["strokes"]>=0
+                  and all(type(m[k]) in (int,float) and math.isfinite(m[k]) and m[k]>=0 for k in ("xy_mm","e_mm"))
+                  and (m["strokes"]>0)==(m["xy_mm"]>0)==(m["e_mm"]>0))
+          assert valid({"strokes":0,"xy_mm":0,"e_mm":0})
+          assert not valid({"strokes":1,"xy_mm":float("nan"),"e_mm":1})
+          assert not valid({"strokes":0,"xy_mm":1,"e_mm":1})
+          for case in report["cases"].values():
+              assert case["outer_bounds_match_prior_witness"] is True
+              for label,z in heights.items():
+                  assert case[label]["z_um"]==z
+                  assert all(valid(case[label][role]) for role in roles)
+          assert report["cases"]["0"]["last"]["inner_wall"]["strokes"]>0
+          assert report["cases"]["1"]["last"]["inner_wall"]["strokes"]==0
+          for label in ("first","middle"):
+              assert report["cases"]["0"][label]==report["cases"]["1"][label]
+          native=root/"native-parity-cube-gcode/plate_1.gcode"
+          assert 1024<=native.stat().st_size<=20_000_000
+          stats={}
+          metrics=extrusion_move_metrics(canonical(native),gcode_feature_context(native),feature_z_stats=stats)
+          assert metrics[0]>=100 and metrics[4] is not None
+          rows=[]
+          zero={"moves":0,"xy":Decimal(0),"e":Decimal(0)}
+          for label,z in heights.items():
+              for key,tag in roles.items():
+                  n=stats.get((tag,Decimal(z)/1000),zero)
+                  w=report["cases"]["1"][label][key]
+                  a={"strokes":n["moves"],"xy_mm":float(n["xy"]),"e_mm":float(n["e"])}
+                  assert valid(a)
+                  rows.append({"height_um":z,"role":tag,"native":a,"restricted_wasm":w,
+                      "wasm_minus_native":{k:w[k]-a[k] for k in a}})
+          for z,role in ((200,"inner wall"),(10000,"inner wall"),(10000,"sparse infill"),(20000,"top surface")):
+              assert next(row for row in rows if row["height_um"]==z and row["role"]==role)["native"]["strokes"]>0
+          print(json.dumps({"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+              "browser_run":49228637503,"browser_artifact":16723913855,
+              "source_stl_sha256":CUBE_SHA256,"native_gcode_sha256":hashlib.sha256(native.read_bytes()).hexdigest(),
+              "matching_explicit_process_keys":matches,"different_explicit_process_keys":different,"missing_explicit_process_keys":missing,
+              "limitations":"Different machine/material and input containers; WASM excludes sub-0.001 mm and sloped segments, native uses exact planar G1; absent tags are zero observed, not proof of absence; no restricted G-code bytes archived.",
+              "rows":rows},indent=2,allow_nan=False))
+          PY
+          echo "PASS: native versus restricted CR-10 role metrics measured; parity NOT ESTABLISHED"
+
       - name: Isolate native outer-wall line-width effect on the aligned cube
         if: steps.browser_pair.outputs.available == 'true'
         shell: bash
