@@ -1412,6 +1412,94 @@ jobs:
           print("PASS: single-option native first-layer width intervention measured; parity NOT ESTABLISHED")
           PY
 
+      - name: Measure combined native outer-wall width, first-layer width and compensation on the aligned cube
+        if: steps.browser_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Test the combined hypothesis, not a replacement printer profile.
+          # Keep original model, placement, machine and filament fixed.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          original = json.loads(source.read_text(encoding="utf-8"))
+          for key, expected in {
+              "initial_layer_line_width": "0.5",
+              "elefant_foot_compensation": "0.15",
+              "elefant_foot_compensation_layers": "1",
+              "outer_wall_line_width": "0.42",
+          }.items():
+              if original.get(key) != expected:
+                  raise SystemExit(f"Unexpected pinned native process option: {key}")
+          overrides = {"initial_layer_line_width": "0.45", "outer_wall_line_width": "0.45",
+                       "elefant_foot_compensation": "0"}
+          altered = dict(original, **overrides)
+          if {k for k in original if original[k] != altered[k]} != set(overrides):
+              raise SystemExit("Expected exactly three changed process options")
+          target = source.with_name("process-combined-wall-bounds.json")
+          with target.open("x", encoding="utf-8") as out:
+              json.dump(altered, out)
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-parity-cube-combined-wall-bounds
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process-combined-wall-bounds.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-parity-cube-combined-wall-bounds \
+            > "${RUNNER_TEMP}/native-combined-wall-bounds-slice.log" 2>&1
+          test -s native-cli-output/native-parity-cube-combined-wall-bounds/plate_1.gcode
+          python3 - <<'PY' | tee native-cli-output/native-combined-wall-bounds-intervention.log
+          import json
+          from pathlib import Path
+          from decimal import Decimal
+          import sys
+          sys.path.insert(0, "scripts")
+          from diagnose_live_cube_pair import diagnostic
+          root = Path("native-cli-output")
+          altered = root / "native-parity-cube-combined-wall-bounds/plate_1.gcode"
+          wasm = root / "wasm-baseline/wasm.gcode"
+          summary = root / "wasm-baseline/wasm-gcode-summary.json"
+          source = root / "parity-cube.stl"
+          key = "outer_wall_planar_g1_bounds"
+          before = json.loads((root / "native-wasm-shared-cube-diagnostic.log").read_text(encoding="utf-8"))
+          after = diagnostic(altered, wasm, summary, source, minimum=100)
+          if any(before[k] != after[k] for k in ("source_model_sha256", "wasm_gcode_sha256")):
+              raise SystemExit("Combined intervention changed comparison provenance")
+          def require_full_bounds(report):
+              bounds = report["metrics"][key]
+              if not bounds or any(bounds[k] != 100 for k in (
+                      "native_tagged_z_levels", "wasm_tagged_z_levels", "shared_tagged_z_levels")):
+                  raise SystemExit("Expected all 100 shared tagged outer-wall heights")
+              if Decimal(bounds["max_abs_centre_axis_delta_mm"]) != 0:
+                  raise SystemExit("Unexpected centre drift on fixed cube")
+              return bounds
+          prior, actual = require_full_bounds(before), require_full_bounds(after)
+          # A hypothesis failure is still useful evidence. Never relax the
+          # strict comparator or promote the adjusted native profile.
+          print(json.dumps({
+              "status": "DIAGNOSTIC_ONLY",
+              "native_process_overrides": {
+                  "initial_layer_line_width_mm": ["0.5", "0.45"],
+                  "outer_wall_line_width_mm": ["0.42", "0.45"],
+                  "elefant_foot_compensation_mm": ["0.15", "0"],
+              },
+              "wasm_vs_native_baseline": prior,
+              "wasm_vs_native_combined": actual,
+              "all_100_outer_wall_bounds_equal": actual["different_shared_bounds_z_levels"] == 0,
+              "baseline_command_mismatches": before["metrics"]["mismatched_commands"],
+              "combined_command_mismatches": after["metrics"]["mismatched_commands"],
+              "baseline_planar_stroke_census": before["metrics"]["planar_g1_stroke_census"],
+              "combined_planar_stroke_census": after["metrics"]["planar_g1_stroke_census"],
+              "combined_feature_category_deltas": after["metrics"]["feature_category_deltas"],
+              "parity_pass": False,
+              "wasm_effective_settings_proven": False,
+              "usable_for_printing": False,
+          }, indent=2))
+          print("PASS: combined native wall-bounds intervention measured; parity NOT ESTABLISHED")
+          PY
+
       - name: Verify repeated native full-profile slice has stable ordered G-code commands
         shell: bash
         run: |
