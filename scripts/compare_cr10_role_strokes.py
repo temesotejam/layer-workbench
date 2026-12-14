@@ -338,6 +338,61 @@ def compare(root, witness, resolution=None, shape=None):
             "rows": rows}
 
 
+def grid_angle_transition(baseline, candidate, wasm):
+    """Measure exact stroke matches gained/lost, with walls as controls."""
+    for grid in (baseline, candidate, wasm):
+        validate(grid)
+    rows = []
+    for a, b, w in zip(baseline, candidate, wasm):
+        assert a["z_um"] == b["z_um"] == w["z_um"]
+        for role in ROLES:
+            x, y, z = (layer["roles"][role] for layer in (a, b, w))
+            if role in ("outer wall", "inner wall"):
+                assert x == y, "Sparse angle intervention changed wall strokes"
+            rows.append({"z_um": a["z_um"], "role": role,
+                         "baseline": classify(x,z), "candidate": classify(y,z),
+                         "native_intervention": classify(x,y)})
+    assert len(rows) == 800
+    sparse = [r for r in rows if r["role"] == "sparse infill" and r["baseline"] != "both_empty"]
+    assert sparse, "Missing sparse infill positive control"
+    return {"sparse_active_baseline_strata": len(sparse),
+            "baseline_ordered_matches": sum(r["baseline"] == "ordered_match" for r in sparse),
+            "candidate_ordered_matches": sum(r["candidate"] == "ordered_match" for r in sparse),
+            "native_changed_sparse_strata": sum(r["native_intervention"] != "ordered_match" for r in sparse),
+            "sparse_transitions": dict(Counter(r["baseline"]+" -> "+r["candidate"] for r in sparse)),
+            "rows": rows}
+
+
+def compare_grid_angle(root, witness, candidate):
+    # Existing compare() verifies source fixture, exact witness context,
+    # raw/restricted agreement and the baseline modal census first.
+    reference = compare(root, witness)
+    process = json.loads((root/"native-profiles/process.json").read_text())
+    modified = json.loads((root/"native-profiles/process-grid-135.json").read_text())
+    assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
+    assert modified == {**process, "infill_direction": "135"}
+    assert not process.get("sparse_infill_rotate_template"), "Template would override angle"
+    def load(path):
+        assert 1024 <= path.stat().st_size <= 20_000_000
+        c, stats = RoleCensus(), {}
+        m = extrusion_move_metrics(canonical(path), gcode_feature_context(path),
+                                   feature_z_stats=stats, stroke_census=c)
+        assert m[0] >= 100 and m[4] is not None
+        assert c.moves+c.short == sum(s["moves"] for (r,z),s in stats.items() if r in ROLES)
+        return c.result()
+    baseline = root/"native-parity-cube-gcode/plate_1.gcode"
+    wasm = json.loads(witness.read_text())["cases"]["0"]["restricted"]
+    result = grid_angle_transition(load(baseline), load(candidate), wasm)
+    assert [(r["z_um"],r["role"],r["baseline"]) for r in result["rows"]] == [
+        (r["z_um"],r["role"],r["classification"]) for r in reference["rows"]]
+    return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
+            "source_stl_sha256": CUBE_SHA256, "native_baseline_sha256": reference["native_gcode_sha256"],
+            "native_candidate_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
+            "wasm_decoded_utf8_sha256": reference["wasm_decoded_utf8_sha256"],
+            "native_infill_direction_degrees": [45,135], **result,
+            "limits": "Native-only angle intervention. A 90-degree change may be equivalent for grid; no change is a valid outcome. No effective WASM setting, cause, full parity or print safety inference."}
+
+
 class TestFingerprints(unittest.TestCase):
     def test_order_direction_multiplicity(self):
         a=("0,0","1000,0")
@@ -390,6 +445,24 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             shape_relation(line,shape_fingerprint([]))
 
+    def test_grid_angle_transition(self):
+        def make(sparse):
+            c=RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"]=[("0,0","1000,0")]
+            c.grid[200]["sparse infill"]=sparse
+            return c.result()
+        a=make([("0,0","1000,1000")])
+        b=make([("0,0","1000,-1000")])
+        report=grid_angle_transition(a,b,b)
+        self.assertEqual(report["baseline_ordered_matches"],0)
+        self.assertEqual(report["candidate_ordered_matches"],1)
+        self.assertEqual(report["native_changed_sparse_strata"],1)
+        self.assertEqual(grid_angle_transition(a,a,b)["native_changed_sparse_strata"],0)
+        b[0]["roles"]["outer wall"]=fingerprint([("0,0","2000,0")])
+        with self.assertRaises(AssertionError):
+            grid_angle_transition(a,b,a)
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -408,6 +481,7 @@ if __name__ == "__main__":
     parser.add_argument("--witness", type=Path)
     parser.add_argument("--resolution", type=Path)
     parser.add_argument("--shape", type=Path)
+    parser.add_argument("--grid-angle-candidate", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -416,4 +490,7 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
-    print(json.dumps(compare(args.root,args.witness,args.resolution,args.shape), indent=2, allow_nan=False))
+    if args.grid_angle_candidate:
+        print(json.dumps(compare_grid_angle(args.root,args.witness,args.grid_angle_candidate), indent=2, allow_nan=False))
+    else:
+        print(json.dumps(compare(args.root,args.witness,args.resolution,args.shape), indent=2, allow_nan=False))

@@ -1175,6 +1175,43 @@ jobs:
             | tee native-cli-output/native-wasm-cr10-stroke-pair.log
           echo "PASS: stroke classifications measured, strict parity NOT ESTABLISHED"
 
+      - name: Isolate native CR-10 grid direction quarter-turn and compare pinned WASM
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Same native cube, machine, filament and complete process. Grid has
+          # perpendicular sweeps, so a quarter turn may preserve its geometry.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          p = json.loads(source.read_text())
+          assert p["infill_direction"] == "45" and p["sparse_infill_pattern"] == "grid"
+          assert not p.get("sparse_infill_rotate_template")
+          target = source.with_name("process-grid-135.json")
+          p["infill_direction"] = "135"
+          target.write_text(json.dumps(p), encoding="utf-8")
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-grid-135-gcode
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process-grid-135.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-grid-135-gcode \
+            > native-cli-output/native-grid-135-slice.log 2>&1 || {
+              tail -n 100 native-cli-output/native-grid-135-slice.log
+              exit 1
+            }
+          test -s native-cli-output/native-grid-135-gcode/plate_1.gcode
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --grid-angle-candidate native-cli-output/native-grid-135-gcode/plate_1.gcode \
+            | tee native-cli-output/native-grid-angle-pair.log
+          echo "PASS: grid direction intervention measured; strict parity NOT ESTABLISHED"
+
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
         shell: bash
