@@ -324,14 +324,14 @@ try {
   // isolate count changes before enabling the official minimum top thickness.
   // Never infer full profile equivalence from role-tagged planar G1 metrics.
   const shellRoles=['internal solid infill','internal bridge','bridge','top surface','bottom surface','sparse infill'];
-  function shellRoleCensus(parsed) {
+  function shellRoleCensus(parsed, roles=shellRoles) {
     assert.equal(parsed.skippedMalformedMotion,0);
     assert.equal(parsed.skippedArcs,0);
     assert.equal(parsed.renderedArcs,0);
     const layers=Array.from({length:100},(_,i)=>({z_um:200*(i+1),
-      roles:Object.fromEntries(shellRoles.map(role=>[role,{strokes:0,xy_mm:0,e_mm:0}]))}));
+      roles:Object.fromEntries(roles.map(role=>[role,{strokes:0,xy_mm:0,e_mm:0}]))}));
     for(const layer of parsed.layers)for(const s of layer.segments){
-      if(!s.extrusion||!shellRoles.includes(s.feature))continue;
+      if(!s.extrusion||!roles.includes(s.feature))continue;
       assert.equal(s.sourceMotion,'G1');
       assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
       assert.ok(s.commandedPositiveEMm>0);
@@ -464,15 +464,63 @@ try {
   assert.equal(topWallSynthetic[49].sparse_infill.strokes,1);
   assert.equal(topWallSynthetic[98].inner_wall.strokes,0);
   assert.throws(()=>topWallRoleMetrics(syntheticShell([synthShell('inner wall',19.91)])));
+  // Preserve a numeric all-layer witness from the exact same official-top
+  // intervention, not the unrelated generic G-code artifact. No extra slice.
+  const allCr10Roles=['outer wall','inner wall',...shellRoles];
+  const allCr10Synthetic=shellRoleCensus(syntheticShell([
+    synthShell('outer wall',0.2),synthShell('inner wall',0.2),
+    synthShell('internal solid infill',0.4),synthShell('sparse infill',10),
+    synthShell('top surface',20),{...synthShell('outer wall',0.2),x2:1.0001},
+    {...synthShell('inner wall',0.2),z1:0.19},synthShell('skirt',0.2)
+  ]),allCr10Roles);
+  assert.equal(allCr10Synthetic.length,100);
+  assert.equal(allCr10Synthetic[0].roles['outer wall'].strokes,1);
+  assert.equal(allCr10Synthetic[0].roles['inner wall'].strokes,1);
+  assert.equal(allCr10Synthetic[1].roles['internal solid infill'].xy_mm,2);
+  assert.equal(allCr10Synthetic[49].roles['sparse infill'].e_mm,0.1);
+  assert.equal(allCr10Synthetic[99].roles['top surface'].strokes,1);
+  assert.equal(allCr10Synthetic[2].roles['inner wall'].strokes,0);
+  assert.equal(Object.hasOwn(allCr10Synthetic[0].roles,'skirt'),false);
+  assert.throws(()=>shellRoleCensus(syntheticShell([synthShell('outer wall',0.21)]),allCr10Roles));
+  assert.throws(()=>shellRoleCensus(syntheticShell([
+    {...synthShell('inner wall',0.2),commandedPositiveEMm:Infinity}]),allCr10Roles));
+  let allCr10Witness;
   const topWallResults={};
   for(const toggle of ['0','1']){
-    const parsed=parseGcodeToolpaths(await sliceWallBounds({...topWallFixed,only_one_wall_top:toggle}));
+    const code=await sliceWallBounds({...topWallFixed,only_one_wall_top:toggle});
+    const parsed=parseGcodeToolpaths(code);
     const layers=topWallRoleMetrics(parsed);
     const bounds=outerWallLayerSpans(parsed);
     assert.equal(bounds.length,100,'Top wall witness requires all outer layers');
     assert.ok(layers[0].inner_wall.xy_mm>1&&layers[49].inner_wall.xy_mm>1&&
       layers[49].sparse_infill.xy_mm>0&&layers[99].top_surface.xy_mm>1,
       'Top wall witness requires first, middle and top deposition controls');
+    if(toggle==='1'){
+      const census=shellRoleCensus(parsed,allCr10Roles);
+      assert.ok(census.every((l,i)=>l.z_um===bounds[i].z_um&&
+        l.roles['outer wall'].strokes===bounds[i].strokes&&l.roles['outer wall'].xy_mm>0));
+      for(const [i,l] of layers.entries()){
+        assert.deepEqual(census[i].roles['inner wall'],l.inner_wall);
+        assert.deepEqual(census[i].roles['top surface'],l.top_surface);
+        assert.deepEqual(census[i].roles['sparse infill'],l.sparse_infill);
+      }
+      assert.ok(census.some(l=>l.roles['internal solid infill'].xy_mm>0));
+      assert.ok(census[0].roles['bottom surface'].xy_mm>0);
+      assert.equal(census[99].roles['inner wall'].strokes,0);
+      const totals=Object.fromEntries(allCr10Roles.map(role=>[role,
+        census.reduce((m,l)=>({strokes:m.strokes+l.roles[role].strokes,
+          xy_mm:m.xy_mm+l.roles[role].xy_mm,e_mm:m.e_mm+l.roles[role].e_mm}),
+        {strokes:0,xy_mm:0,e_mm:0})]));
+      allCr10Witness={schema:1,fixture:'same placed cube, restricted generic machine/material',
+        version:'2.5.0',api:'0.7.0',source_stl_sha256:createHash('sha256').update(cube).digest('hex'),
+        decoded_gcode_utf8_sha256:createHash('sha256').update(code,'utf8').digest('hex'),
+        explicit_process:{wall_generator:'classic',elefant_foot_compensation_layers:'1',
+          ...topWallFixed,only_one_wall_top:toggle},
+        roles:allCr10Roles,layers:census,totals,
+        limits:'Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; eight selected roles only; no raw restricted G-code archived.',
+        native_desktop_parity:false,printer_ready:false};
+      assert.equal(allCr10Witness.source_stl_sha256,PARITY_CUBE_STL_SHA256);
+    }
     topWallResults[toggle]={first:layers[0],middle:layers[49],last:layers[99],
       inner_wall_active_layers:layers.filter(l=>l.inner_wall.strokes>0).map(l=>l.z_um),
       outer_bounds_match_prior_witness:sameBounds(bounds,wallOfficial)};
@@ -489,6 +537,10 @@ try {
   assert.equal(topWallOn.last.inner_wall.strokes,0,'Official top single wall must remove top inner wall');
   assert.ok(topWallReport.top_surface_xy_delta_mm>0,'Expected more top surface deposition space');
   console.log('PASS: CR-10 top single-wall role response on restricted adapter, not native parity');
+  assert.ok(allCr10Witness&&allCr10Witness.layers.length===100);
+  await writeFile(parityDir+'/restricted-cr10-all-layer-role.json',JSON.stringify(allCr10Witness,null,2)+'\n');
+  console.log('WASM_CR10_ALL_LAYER_ROLE_TOTALS '+JSON.stringify(allCr10Witness.totals));
+  console.log('PASS: restricted CR-10 numeric all-layer role witness, not native parity');
 
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
