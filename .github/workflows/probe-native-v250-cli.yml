@@ -1189,7 +1189,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49228637503/artifacts > "$RUNNER_TEMP/top-wall-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49246273163/artifacts > "$RUNNER_TEMP/top-wall-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1197,8 +1197,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16723913855 or x["workflow_run"]["head_sha"]!="a91b0e6dae406e74677a5176297d34ac75c007cc": sys.exit(2)
-          if x["digest"]!="sha256:12a795f9ed8adb15d5a7ef3a007128bcfbd24f2152485c399debf604c6a17931": sys.exit(2)
+          if x["id"]!=16733040171 or x["workflow_run"]["head_sha"]!="b749967733253d64d181a262b36d003f341f0dce": sys.exit(2)
+          if x["digest"]!="sha256:41c562ff1112a12a41d5bc59f391b824ced55f38eb9f75df8e742074fc622060": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/top-wall-artifacts.json"; then
@@ -1216,7 +1216,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49228637503
+          run-id: 49246273163
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-top-wall-witness
 
@@ -1292,13 +1292,133 @@ jobs:
           for z,role in ((200,"inner wall"),(10000,"inner wall"),(10000,"sparse infill"),(20000,"top surface")):
               assert next(row for row in rows if row["height_um"]==z and row["role"]==role)["native"]["strokes"]>0
           print(json.dumps({"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
-              "browser_run":49228637503,"browser_artifact":16723913855,
+              "browser_run":49246273163,"browser_artifact":16733040171,
               "source_stl_sha256":CUBE_SHA256,"native_gcode_sha256":hashlib.sha256(native.read_bytes()).hexdigest(),
               "matching_explicit_process_keys":matches,"different_explicit_process_keys":different,"missing_explicit_process_keys":missing,
               "limitations":"Different machine/material and input containers; WASM excludes sub-0.001 mm and sloped segments, native uses exact planar G1; absent tags are zero observed, not proof of absence; no restricted G-code bytes archived.",
               "rows":rows},indent=2,allow_nan=False))
           PY
           echo "PASS: native versus restricted CR-10 role metrics measured; parity NOT ESTABLISHED"
+
+      - name: Compare all selected CR-10 role strata against the full native preset
+        if: steps.top_wall_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee native-cli-output/native-wasm-cr10-all-layer-role-pair.log
+          import hashlib, json, math, re, sys
+          from decimal import Decimal
+          from pathlib import Path
+          sys.path.insert(0,"scripts")
+          from compare_gcode import canonical, gcode_feature_context, extrusion_move_metrics
+          from diagnose_live_cube_pair import CUBE_SHA256
+          root=Path("native-cli-output")
+          witness=root/"wasm-top-wall-witness/restricted-cr10-all-layer-role.json"
+          assert 1024 <= witness.stat().st_size <= 1_000_000
+          w=json.loads(witness.read_text())
+          prior=json.loads((root/"native-wasm-cr10-top-role-pair.log").read_text())
+          roles=["outer wall","inner wall","internal solid infill","internal bridge","bridge","top surface","bottom surface","sparse infill"]
+          keys=("strokes","xy_mm","e_mm")
+          def valid(m):
+              return (set(m)==set(keys) and type(m["strokes"]) is int and m["strokes"]>=0
+                  and all(type(m[k]) in (int,float) and math.isfinite(m[k]) and m[k]>=0 for k in keys[1:])
+                  and (m["strokes"]>0)==(m["xy_mm"]>0)==(m["e_mm"]>0))
+          def total(ms):
+              return {k:sum(m[k] for m in ms) for k in keys}
+          def close(a,b):
+              return a["strokes"]==b["strokes"] and all(math.isclose(a[k],b[k],rel_tol=1e-10,abs_tol=1e-8) for k in keys[1:])
+          def delta(a,b):
+              return {k:b[k]-a[k] for k in keys}
+          def ratio(m):
+              return m["e_mm"]/m["xy_mm"] if m["xy_mm"]>0 else None
+          zero={"strokes":0,"xy_mm":0,"e_mm":0}
+          def validate_grid(layers,totals):
+              assert len(layers)==100 and set(totals)==set(roles)
+              for i,l in enumerate(layers,1):
+                  assert l["z_um"]==200*i and set(l["roles"])==set(roles)
+                  assert all(valid(m) for m in l["roles"].values())
+                  assert l["roles"]["outer wall"]["strokes"]>0
+              for role in roles:
+                  assert valid(totals[role]) and close(total([l["roles"][role] for l in layers]),totals[role])
+          # Synthetic guard checks: zero observations, incorrect totals and missing heights.
+          assert valid(zero) and ratio(zero) is None
+          assert not valid({"strokes":0,"xy_mm":1,"e_mm":1})
+          assert not valid({"strokes":1,"xy_mm":float("nan"),"e_mm":1})
+          assert delta({"strokes":2,"xy_mm":4,"e_mm":1},{"strokes":3,"xy_mm":5,"e_mm":2})=={"strokes":1,"xy_mm":1,"e_mm":1}
+          synthetic=[{"z_um":i*200,"roles":{r:dict(zero) for r in roles}} for i in range(1,101)]
+          for l in synthetic: l["roles"]["outer wall"]={"strokes":4,"xy_mm":10,"e_mm":1}
+          synthetic_totals={r:total([l["roles"][r] for l in synthetic]) for r in roles}
+          validate_grid(synthetic,synthetic_totals)
+          for ls,ts in ((synthetic[:-1],synthetic_totals),(synthetic,{**synthetic_totals,"outer wall":zero})):
+              try: validate_grid(ls,ts)
+              except AssertionError: pass
+              else: raise AssertionError("Invalid synthetic census accepted")
+          assert w["schema"]==1 and w["version"]=="2.5.0" and w["api"]=="0.7.0"
+          assert w["fixture"]=="same placed cube, restricted generic machine/material"
+          assert w["native_desktop_parity"] is False and w["printer_ready"] is False
+          assert w["source_stl_sha256"]==CUBE_SHA256 and re.fullmatch(r"[a-f0-9]{64}",w["decoded_gcode_utf8_sha256"])
+          assert w["roles"]==roles
+          assert w["limits"]=="Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; eight selected roles only; no raw restricted G-code archived."
+          validate_grid(w["layers"],w["totals"])
+          fixed=json.loads((root/"wasm-top-wall-witness/restricted-cr10-top-wall-role.json").read_text())["fixed"]
+          expected={"wall_generator":"classic","elefant_foot_compensation_layers":"1",**fixed,"only_one_wall_top":"1"}
+          assert w["explicit_process"]==expected
+          assert prior["browser_run"]==49246273163 and prior["source_stl_sha256"]==CUBE_SHA256
+          assert prior["parity_pass"] is False
+          for row in prior["rows"]:
+              assert close(row["restricted_wasm"],w["layers"][row["height_um"]//200-1]["roles"][row["role"]])
+          process=json.loads((root/"native-profiles/process.json").read_text())
+          def norm(key,value):
+              if key=="sparse_infill_density": return Decimal(str(value).removesuffix("%"))
+              if key=="enable_arc_fitting" and value in ("0","disabled"): return "disabled"
+              return str(value)
+          missing=[k for k in expected if k not in process]
+          different=[k for k in expected if k in process and norm(k,expected[k])!=norm(k,process[k])]
+          matching=[k for k in expected if k not in missing and k not in different]
+          native=root/"native-parity-cube-gcode/plate_1.gcode"
+          assert 1024<=native.stat().st_size<=20_000_000
+          native_hash=hashlib.sha256(native.read_bytes()).hexdigest()
+          assert native_hash==prior["native_gcode_sha256"]
+          stats={}
+          metrics=extrusion_move_metrics(canonical(native),gcode_feature_context(native),feature_z_stats=stats)
+          assert metrics[0]>=100 and metrics[4] is not None
+          # Native exact planar G1 filter is intentionally not represented as identical to WASM.
+          assert all(z*5==int(z*5) and Decimal("0.2")<=z<=20 for (r,z) in stats if r in roles)
+          rows=[]
+          for l in w["layers"]:
+              z=l["z_um"]
+              for role in roles:
+                  n=stats.get((role,Decimal(z)/1000))
+                  a=zero if n is None else {"strokes":n["moves"],"xy_mm":float(n["xy"]),"e_mm":float(n["e"])}
+                  b=l["roles"][role]
+                  assert valid(a)
+                  ar,br=ratio(a),ratio(b)
+                  rows.append({"height_um":z,"role":role,"native":a,"restricted_wasm":b,
+                      "wasm_minus_native":delta(a,b),"e_per_xy_delta":br-ar if ar is not None and br is not None else None})
+          assert len(rows)==800
+          assert all(row["native"]["strokes"]>0 for row in rows if row["role"]=="outer wall")
+          assert any(row["native"]["strokes"]>0 for row in rows if row["role"]=="internal solid infill")
+          for row in prior["rows"]:
+              actual=next(x for x in rows if (x["height_um"],x["role"])==(row["height_um"],row["role"]))
+              assert close(actual["native"],row["native"])
+          totals={}
+          for role in roles:
+              group=[row for row in rows if row["role"]==role]
+              a=total([row["native"] for row in group]); b=total([row["restricted_wasm"] for row in group])
+              assert close(b,w["totals"][role])
+              totals[role]={"native":a,"restricted_wasm":b,"wasm_minus_native":delta(a,b),
+                  "native_e_per_xy":ratio(a),"wasm_e_per_xy":ratio(b),
+                  "both_observed_layers":sum(row["native"]["strokes"]>0 and row["restricted_wasm"]["strokes"]>0 for row in group),
+                  "native_only_layers":sum(row["native"]["strokes"]>0 and row["restricted_wasm"]["strokes"]==0 for row in group),
+                  "wasm_only_layers":sum(row["restricted_wasm"]["strokes"]>0 and row["native"]["strokes"]==0 for row in group)}
+          print(json.dumps({"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+              "browser_run":49246273163,"browser_artifact":16733040171,"source_stl_sha256":CUBE_SHA256,
+              "native_gcode_sha256":native_hash,"decoded_wasm_gcode_utf8_sha256":w["decoded_gcode_utf8_sha256"],
+              "matching_explicit_process_keys":matching,"different_explicit_process_keys":different,"missing_explicit_process_keys":missing,
+              "limitations":"Different machine/material and input containers; native exact planar G1 versus WASM XY >=0.001 mm and abs(delta Z)<=0.0005 mm; absent roles are zero observed only; no raw restricted G-code archived.",
+              "totals":totals,"rows":rows},indent=2,allow_nan=False))
+          PY
+          echo "PASS: 100 x 8 role metrics compared; parity NOT ESTABLISHED"
 
       - name: Isolate native outer-wall line-width effect on the aligned cube
         if: steps.browser_pair.outputs.available == 'true'
