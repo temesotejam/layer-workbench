@@ -20,6 +20,10 @@ ROLES = ("outer wall", "inner wall", "internal solid infill", "internal bridge",
 KEYS = ("ordered_directed_sha256", "unordered_directed_sha256",
         "unordered_undirected_sha256")
 EMPTY = hashlib.sha256(b"").hexdigest()
+GRIDS = ((10, 0), (10, 5), (100, 0), (100, 50))
+COARSE_ENCODING = ("First round XY to integer micrometres u=floor(mm*1000+0.5), "
+                   "then bin=floor((u+phase_um)/grid_um+0.5). Same ASCII endpoint tokens, "
+                   "sorting and hashing as exact witness.")
 ENCODING = ("Round XY to integer micrometres (floor(x*1000+0.5)); "
             "x,y>x,y ASCII tokens; LF separator, no trailing LF; ASCII lexical "
             "sort for unordered forms and endpoint reversal.")
@@ -43,6 +47,16 @@ def um(value):
     return int((value * 1000 + Decimal("0.5")).to_integral_value(rounding=ROUND_FLOOR))
 
 
+def bin_point(point, grid, phase):
+    # Already-rounded integer micrometres; floor division handles negatives.
+    return ",".join(str((2*(int(u)+phase)+grid)//(2*grid)) for u in point.split(","))
+
+
+def coarse_fingerprint(strokes, grid, phase):
+    return fingerprint([tuple(bin_point(p, grid, phase) for p in stroke)
+                        for stroke in strokes])
+
+
 class RoleCensus:
     def __init__(self):
         self.grid = {200*i: {r: [] for r in ROLES} for i in range(1, 101)}
@@ -63,8 +77,10 @@ class RoleCensus:
         self.grid[height][feature].append(tuple(
             f"{um(p['X'])},{um(p['Y'])}" for p in (start, end)))
 
-    def result(self):
-        return [{"z_um": z, "roles": {r: fingerprint(s) for r, s in by_role.items()}}
+    def result(self, grid=1, phase=0):
+        assert (grid, phase) == (1, 0) or (grid, phase) in GRIDS
+        return [{"z_um": z, "roles": {r: coarse_fingerprint(s, grid, phase)
+                                      for r, s in by_role.items()}}
                 for z, by_role in self.grid.items()]
 
 
@@ -100,7 +116,49 @@ def classify(a, b):
     return "ordered_match"
 
 
-def compare(root, witness):
+def compare_resolution(census, exact, coarse, rows):
+    assert (coarse["schema"], coarse["version"], coarse["api"]) == (1, "2.5.0", "0.7.0")
+    assert coarse["native_desktop_parity"] is False and coarse["printer_ready"] is False
+    assert coarse["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert coarse["roles"] == list(ROLES) and coarse["filter"] == FILTER
+    assert coarse["encoding"] == COARSE_ENCODING
+    assert coarse["fixed_process"] == {**exact["fixed_process"], "precise_outer_wall": "0"}
+    assert coarse["explicit_init"] == exact["explicit_init"]
+    case = exact["cases"]["0"]
+    assert coarse["decoded_gcode_utf8_sha256"] == case["decoded_gcode_utf8_sha256"]["restricted"]
+    assert [(g["grid_um"], g["phase_um"]) for g in coarse["grids"]] == list(GRIDS)
+    out = []
+    for item in coarse["grids"]:
+        grid, phase = item["grid_um"], item["phase_um"]
+        validate(item["layers"])
+        native = census.result(grid, phase)
+        validate(native)
+        pairs = []
+        for a, b, e in zip(native, item["layers"], case["restricted"]):
+            assert a["z_um"] == b["z_um"] == e["z_um"]
+            for role in ROLES:
+                x, y = a["roles"][role], b["roles"][role]
+                assert y["strokes"] == e["roles"][role]["strokes"]
+                row = rows[len(pairs)]
+                assert (row["z_um"], row["role"]) == (a["z_um"], role)
+                assert x["strokes"] == row["native_strokes"] and y["strokes"] == row["wasm_strokes"]
+                label = classify(x, y)
+                if row["classification"] == "ordered_match":
+                    assert label == "ordered_match", "Coarse encoding contradicted exact match"
+                pairs.append({"z_um": a["z_um"], "role": role,
+                              "exact": row["classification"], "coarse": label})
+        assert len(pairs) == 800
+        out.append({"grid_um": grid, "phase_um": phase,
+                    "totals": dict(Counter(p["coarse"] for p in pairs)),
+                    "by_role": {r: dict(Counter(p["coarse"] for p in pairs if p["role"] == r))
+                                for r in ROLES},
+                    "exact_coordinate_differences_reclassified": dict(Counter(
+                        p["coarse"] for p in pairs if p["exact"] == "coordinate_or_segmentation_difference")),
+                    "rows": pairs})
+    return out
+
+
+def compare(root, witness, resolution=None):
     assert 1024 <= witness.stat().st_size <= 8_000_000
     w = json.loads(witness.read_text())
     assert (w["schema"], w["version"], w["api"]) == (1, "2.5.0", "0.7.0")
@@ -150,8 +208,15 @@ def compare(root, witness):
             rows.append({"z_um": a["z_um"], "role": role, "native_strokes": x["strokes"],
                          "wasm_strokes": y["strokes"], "classification": classify(x,y)})
     assert len(rows) == 800
+    coarse = None
+    if resolution is not None:
+        assert 1024 <= resolution.stat().st_size <= 8_000_000
+        coarse = compare_resolution(census, w, json.loads(resolution.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49324675513, "browser_artifact": 16775486067,
+            "browser_run": 49350515013 if coarse is not None else 49324675513,
+            "browser_artifact": 16792060990 if coarse is not None else 16775486067,
+            "coarse_grids": coarse,
+            "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
             "source_stl_sha256": CUBE_SHA256,
             "native_gcode_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
             "wasm_decoded_utf8_sha256": case["decoded_gcode_utf8_sha256"]["restricted"],
@@ -185,6 +250,20 @@ class TestFingerprints(unittest.TestCase):
         self.assertEqual(fingerprint([("0,0","1000,0")])[KEYS[0]],
                          hashlib.sha256(b"0,0>1000,0").hexdigest())
 
+    def test_coarse_grids(self):
+        a = ("1004,-1005", "2001,3001")
+        b = ("1005,-1005", "2001,3001")
+        self.assertEqual(bin_point("-1005,-1006", 10, 0), "-100,-101")
+        self.assertEqual(bin_point("1004,1005", 10, 0), "100,101")
+        self.assertNotEqual(coarse_fingerprint([a], 10, 0), coarse_fingerprint([b], 10, 0))
+        self.assertEqual(coarse_fingerprint([a], 10, 5), coarse_fingerprint([b], 10, 5))
+        for g, p in GRIDS:
+            self.assertEqual(coarse_fingerprint([], g, p), fingerprint([]))
+            self.assertEqual(coarse_fingerprint([a,a], g, p)["strokes"], 2)
+            self.assertNotEqual(coarse_fingerprint([a], g, p)[KEYS[0]],
+                                coarse_fingerprint([a[::-1]], g, p)[KEYS[0]])
+        self.assertEqual(coarse_fingerprint([a], 1, 0), fingerprint([a]))
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -201,6 +280,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path)
     parser.add_argument("--witness", type=Path)
+    parser.add_argument("--resolution", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -209,4 +289,4 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
-    print(json.dumps(compare(args.root,args.witness), indent=2, allow_nan=False))
+    print(json.dumps(compare(args.root,args.witness,args.resolution), indent=2, allow_nan=False))
