@@ -691,7 +691,9 @@ try {
   // Coordinate-sensitive witness for the selected tagged cube strokes.
   // Integer micrometres and ASCII decimal tokens permit independent native
   // reproduction. Hashes retain multiplicity; no coordinates/G-code archived.
-  function cr10StrokeFingerprints(parsed, roles=allCr10Roles) {
+  function cr10StrokeFingerprints(parsed, roles=allCr10Roles, gridUm=1, phaseUm=0) {
+    assert.ok([1,10,100].includes(gridUm)&&[0,gridUm/2].includes(phaseUm));
+    assert.ok(Number.isInteger(phaseUm));
     assert.equal(parsed.skippedMalformedMotion,0);
     assert.equal(parsed.skippedArcs,0);
     assert.equal(parsed.renderedArcs,0);
@@ -699,7 +701,9 @@ try {
       roles:Object.fromEntries(roles.map(role=>[role,[]]))}));
     const um=n=>{
       assert.ok(Number.isFinite(n)&&Math.abs(n)<=10000,'Invalid cube coordinate');
-      return Math.round(n*1000);
+      // First reproduce the original integer-micrometre encoding, then bin
+      // those integers. The shifted grid is a second boundary control.
+      return Math.floor((Math.round(n*1000)+phaseUm)/gridUm+0.5);
     };
     let count=0;
     for(const layer of parsed.layers)for(const s of layer.segments){
@@ -790,6 +794,34 @@ try {
   // Compare tagged per-height role counts/lengths/E, not G-code byte equality.
   const restrictedPreciseCases={};
   const restrictedPreciseFingerprints={};
+  // The native diagnostic matched all wall strata but 96 infill strata
+  // differed at 1 um. Keep the original hashes; collect independent coarser
+  // grids on the exact same restricted OFF output without a new slice.
+  const resolutionGrids=[[10,0],[10,5],[100,0],[100,50]];
+  const resolutionFingerprint=(segments,g,p)=>cr10StrokeFingerprints(
+    syntheticShell(segments),allCr10Roles,g,p)[0].roles['outer wall'];
+  const resA={...fingerprintA,x1:1.001,x2:2.001,y1:3.001,y2:3.001};
+  const shiftRes=(s,d)=>({...s,x1:s.x1+d,x2:s.x2+d,y1:s.y1+d,y2:s.y2+d});
+  const resTiny=shiftRes(resA,0.001),resLarge=shiftRes(resA,0.2);
+  assert.notEqual(resolutionFingerprint([resA],1,0).ordered_directed_sha256,
+    resolutionFingerprint([resTiny],1,0).ordered_directed_sha256);
+  for(const [g,p] of resolutionGrids){
+    const a=resolutionFingerprint([resA],g,p);
+    assert.equal(a.ordered_directed_sha256,resolutionFingerprint([resTiny],g,p).ordered_directed_sha256);
+    assert.notEqual(a.ordered_directed_sha256,resolutionFingerprint([resLarge],g,p).ordered_directed_sha256);
+    assert.equal(a.strokes,1);
+    assert.notEqual(a.unordered_directed_sha256,
+      resolutionFingerprint([{...resA,x1:resA.x2,x2:resA.x1}],g,p).unordered_directed_sha256);
+    assert.equal(resolutionFingerprint([],g,p).strokes,0);
+  }
+  // At 10 um a 1 um change across an unshifted bin boundary is
+  // detected there but can disappear on the shifted grid.
+  const edgeA={...resA,x1:1.004},edgeB={...resA,x1:1.005};
+  assert.notEqual(resolutionFingerprint([edgeA],10,0).ordered_directed_sha256,
+    resolutionFingerprint([edgeB],10,0).ordered_directed_sha256);
+  assert.equal(resolutionFingerprint([edgeA],10,5).ordered_directed_sha256,
+    resolutionFingerprint([edgeB],10,5).ordered_directed_sha256);
+  let restrictedResolution=null;
   for(const flag of ['1','0']){
     const process={...preciseFixed,precise_outer_wall:flag};
     const {text,config}=await flowWitness('0.98',process);
@@ -812,6 +844,17 @@ try {
     }
     assert.equal(compared,800);
     restrictedPreciseFingerprints[flag]=cr10StrokeFingerprints(parsed);
+    if(flag==='0'){
+      restrictedResolution=resolutionGrids.map(([grid_um,phase_um])=>({
+        grid_um,phase_um,layers:cr10StrokeFingerprints(parsed,allCr10Roles,grid_um,phase_um)}));
+      for(const grid of restrictedResolution){
+        for(const [i,l] of grid.layers.entries()){
+          const exact=restrictedPreciseFingerprints[flag][i];
+          assert.equal(l.z_um,exact.z_um);
+          for(const role of allCr10Roles)assert.equal(l.roles[role].strokes,exact.roles[role].strokes);
+        }
+      }
+    }
     restrictedPreciseCases[flag]={compared_strata:compared,totals:flowTotals(layers),
       decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
   }
@@ -855,6 +898,18 @@ try {
       active_strata_comparison:fingerprintComparisons[flag]}])),
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('WASM_CR10_STROKE_FINGERPRINT_COMPARISON '+JSON.stringify(fingerprintComparisons));
+  assert.equal(restrictedResolution?.length,4);
+  await writeFile(parityDir+'/cr10-restricted-stroke-resolution.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    fixed_process:{...preciseFixed,precise_outer_wall:'0'},explicit_init:flow098.config,
+    decoded_gcode_utf8_sha256:restrictedPreciseCases['0'].decoded_gcode_utf8_sha256,
+    roles:allCr10Roles,
+    encoding:'First round XY to integer micrometres u=floor(mm*1000+0.5), then bin=floor((u+phase_um)/grid_um+0.5). Same ASCII endpoint tokens, sorting and hashing as exact witness.',
+    filter:'Tagged G1 positive E; XY >= 0.001 mm; abs(delta Z) <= 0.0005 mm; selected roles only.',
+    grids:restrictedResolution,
+    limits:'Coarse bin agreement is not a metric tolerance or exact geometry; bin boundaries can split nearby points. No native comparison, E, speed, travel or print parity.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('PASS: four coarse-grid CR-10 restricted fingerprints; native comparison pending');
 
 
 
