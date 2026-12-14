@@ -260,6 +260,65 @@ try {
   }
 
 
+  // Match the three previously isolated native geometry effects on the real
+  // restricted adapter, keeping the generic test machine/material unchanged.
+  // This is a geometry witness, not a claim of equal full profiles or G-code.
+  function auditOfficialWallBounds(base,candidate) {
+    if(base.length!==100||candidate.length!==100)return false;
+    return base.every((b,i)=>{
+      const c=candidate[i], z=200*(i+1), delta=i===0?0.175:-0.015;
+      if(b.z_um!==z||c.z_um!==z||b.strokes<4||c.strokes<4)return false;
+      const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=0.002;
+      return [b,c].every(v=>near((v.xmin+v.xmax)/2,138)&&near((v.ymin+v.ymax)/2,138))&&
+        ['xmin','ymin'].every(k=>near(c[k]-b[k],delta))&&
+        ['xmax','ymax'].every(k=>near(b[k]-c[k],delta));
+    });
+  }
+  const wallControl=Array.from({length:100},(_,i)=>({z_um:200*(i+1),
+    xmin:128.225,xmax:147.775,ymin:128.225,ymax:147.775,strokes:4}));
+  const wallExpected=wallControl.map((b,i)=>{
+    const d=i===0?0.175:-0.015;
+    return {...b,xmin:b.xmin+d,xmax:b.xmax-d,ymin:b.ymin+d,ymax:b.ymax-d};
+  });
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected),true);
+  assert.equal(auditOfficialWallBounds(wallControl,wallControl),false);
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected.slice(1)),false);
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected.map((v,i)=>i===0?{...v,xmin:NaN}:v)),false);
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected.map((v,i)=>i===2?{...v,z_um:601}:v)),false);
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected.map((v,i)=>i===2?{...v,xmin:v.xmin+0.03,xmax:v.xmax+0.03}:v)),false);
+  assert.equal(auditOfficialWallBounds(wallControl,wallExpected.map((v,i)=>i===2?{...v,strokes:0}:v)),false);
+  const sliceWallBounds=async overrides=>page.evaluate(async ({bytes,overrides})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))
+      throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine}=await import('./scripts/slice-stl.mjs');
+    const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
+      [{bytes:new Uint8Array(bytes)}],null,{wall_generator:'classic',
+        elefant_foot_compensation_layers:'1',...overrides});
+    return new TextDecoder().decode(result.gcode);
+  },{bytes:Array.from(cube),overrides});
+  const wallBaselineOverrides={outer_wall_line_width:'0.45',initial_layer_line_width:'0.45',elefant_foot_compensation:'0'};
+  const wallOfficialOverrides={outer_wall_line_width:'0.42',initial_layer_line_width:'0.5',elefant_foot_compensation:'0.15'};
+  const wallBaseline=outerWallLayerSpans(parseGcodeToolpaths(await sliceWallBounds(wallBaselineOverrides)));
+  const wallOfficial=outerWallLayerSpans(parseGcodeToolpaths(await sliceWallBounds(wallOfficialOverrides)));
+  const wallGeneric=outerWallLayerSpans(parsedGcode);
+  const sameBounds=(a,b)=>a.length===100&&b.length===100&&a.every((v,i)=>v.z_um===b[i].z_um&&
+    ['xmin','xmax','ymin','ymax'].every(k=>Math.abs(v[k]-b[i][k])<=0.002));
+  const officialWallReport={fixture:'same placed 20 mm cube, restricted test profile',
+    baseline_overrides:wallBaselineOverrides,official_overrides:wallOfficialOverrides,
+    generic_matches_explicit_baseline:sameBounds(wallGeneric,wallBaseline),
+    layer_count:wallOfficial.length,baseline_first:wallBaseline[0],official_first:wallOfficial[0],
+    baseline_last:wallBaseline.at(-1),official_last:wallOfficial.at(-1),
+    expected_native_first_span_mm:19.20,expected_native_normal_span_mm:19.58,
+    matches_native_observed_spans:wallOfficial.length===100&&wallOfficial.every((v,i)=>
+      ['x_span','y_span'].every(k=>Math.abs(v[k]-(i===0?19.20:19.58))<=0.002)),
+    matches_native_measured_delta:auditOfficialWallBounds(wallBaseline,wallOfficial),
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_OFFICIAL_WALL_BOUNDS '+JSON.stringify(officialWallReport));
+  await writeFile(parityDir+'/restricted-official-wall-bounds.json',JSON.stringify(officialWallReport,null,2)+'\n');
+  assert.equal(officialWallReport.matches_native_measured_delta,true,'Expected inverse native wall bounds intervention on WASM');
+  assert.equal(officialWallReport.matches_native_observed_spans,true,'Expected measured native outer-wall spans on all 100 layers');
+  console.log('PASS: restricted WASM official three-option outer-wall bounds witness, not full profile parity');
+
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
   // Keep elephant-foot and hole compensation at zero; compare actual G1 deposition.
