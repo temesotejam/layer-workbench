@@ -1253,6 +1253,85 @@ jobs:
           print("PASS: single-option native width intervention measured; parity NOT ESTABLISHED")
           PY
 
+      - name: Isolate native elephant-foot compensation effect on the aligned cube
+        if: steps.browser_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A single process option intervention, not a claimed WASM setting.
+          # The official CR-10 preset shrinks the first layer by 0.15 mm.
+          # Test 0 mm independently of the outer-wall width intervention.
+          # Keep the original profiles, container, placement and engine fixed.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          original = json.loads(source.read_text(encoding="utf-8"))
+          if original.get("elefant_foot_compensation") != "0.15":
+              raise SystemExit("Unexpected pinned native elephant-foot compensation")
+          if original.get("elefant_foot_compensation_layers") != "1":
+              raise SystemExit("Unexpected pinned native compensation layer count")
+          altered = dict(original, elefant_foot_compensation="0")
+          if {k for k in original if original[k] != altered[k]} != {"elefant_foot_compensation"}:
+              raise SystemExit("Expected exactly one changed process option")
+          target = source.with_name("process-elephant-foot-0.json")
+          with target.open("x", encoding="utf-8") as out:
+              json.dump(altered, out)
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-parity-cube-foot-0
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process-elephant-foot-0.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-parity-cube-foot-0 \
+            > "${RUNNER_TEMP}/native-foot-0-slice.log" 2>&1
+          test -s native-cli-output/native-parity-cube-foot-0/plate_1.gcode
+          python3 - <<'PY' | tee native-cli-output/native-elephant-foot-intervention.log
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from compare_gcode import compare
+          from diagnose_live_cube_pair import diagnostic
+          root = Path("native-cli-output")
+          baseline = root / "native-parity-cube-gcode/plate_1.gcode"
+          altered = root / "native-parity-cube-foot-0/plate_1.gcode"
+          wasm = root / "wasm-baseline/wasm.gcode"
+          summary = root / "wasm-baseline/wasm-gcode-summary.json"
+          source = root / "parity-cube.stl"
+          key = "outer_wall_planar_g1_bounds"
+          direct = compare(baseline, altered, min_extrusion_moves=100)
+          if direct["input_issues"]:
+              raise SystemExit("Native elephant-foot intervention lacks valid deposition")
+          effect = direct[key]
+          if not effect or effect["shared_tagged_z_levels"] < 2 or not effect["different_shared_bounds_z_levels"]:
+              raise SystemExit("No measurable native elephant-foot span/centre change")
+          if effect["max_abs_span_axis_delta_mm"] in (None, "0"):
+              raise SystemExit("Native elephant-foot intervention did not change span")
+          # The paired fixture is explicitly 0.2 mm first-layer height.
+          first = next((row for row in effect["first_shared_bounds_differences"]
+                        if row["z_mm"] == "0.2"), None)
+          if not first or any(float(delta) <= 0 for delta in first["wasm_minus_native_span_xy_mm"]):
+              raise SystemExit("Disabling compensation did not enlarge the first-layer outer-wall span")
+          before = json.loads((root / "native-wasm-shared-cube-diagnostic.log").read_text(encoding="utf-8"))
+          after = diagnostic(altered, wasm, summary, source, minimum=100)
+          print(json.dumps({
+              "status": "DIAGNOSTIC_ONLY",
+              "only_native_process_override": {"elefant_foot_compensation_mm": ["0.15", "0"]},
+              "native_baseline_vs_native_altered": effect,
+              "wasm_vs_native_baseline": before["metrics"][key],
+              "wasm_vs_native_altered": after["metrics"][key],
+              "baseline_command_mismatches": before["metrics"]["mismatched_commands"],
+              "altered_command_mismatches": after["metrics"]["mismatched_commands"],
+              "parity_pass": False,
+              "first_layer_native_span_increase_mm": first["wasm_minus_native_span_xy_mm"],
+              "wasm_effective_compensation_proven": False,
+              "usable_for_printing": False,
+          }, indent=2))
+          print("PASS: single-option native elephant-foot intervention measured; parity NOT ESTABLISHED")
+          PY
+
       - name: Verify repeated native full-profile slice has stable ordered G-code commands
         shell: bash
         run: |
