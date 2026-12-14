@@ -541,6 +541,79 @@ try {
   await writeFile(parityDir+'/restricted-cr10-all-layer-role.json',JSON.stringify(allCr10Witness,null,2)+'\n');
   console.log('WASM_CR10_ALL_LAYER_ROLE_TOTALS '+JSON.stringify(allCr10Witness.totals));
   console.log('PASS: restricted CR-10 numeric all-layer role witness, not native parity');
+  
+  // Reverse the native 0.98 -> 1 intervention on the same restricted cube.
+  // Both explicit cases use identical validated machine/process collections;
+  // only the single-tool native filament vector changes. The earlier omitted
+  // material witness is a reference, not an inferred engine default.
+  const flowProcess={...allCr10Witness.explicit_process,layer_height:0.2};
+  const flowWitness=async ratio=>page.evaluate(async ({bytes,process,ratio})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))
+      throw new Error('Local isolated diagnostic required');
+    const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
+    const collection={machine:{settings:{nozzle_diameter:0.4,printable_height:250}},
+      filament:{settings:{nozzle_temperature:220,bed_temperature:55,filament_flow_ratio:[ratio]}},
+      process:{settings:{layer_height:0.2}}};
+    const config=makeRestrictedInitConfig(collection);
+    if(config.filament_flow_ratio.length!==1||config.filament_flow_ratio[0]!==String(Number(ratio)))
+      throw new Error('Explicit native flow vector not preserved');
+    const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
+      [{bytes:new Uint8Array(bytes)}],null,process,collection);
+    return {text:new TextDecoder().decode(result.gcode),config};
+  },{bytes:Array.from(cube),process:flowProcess,ratio});
+  const flowTotals=layers=>Object.fromEntries(allCr10Roles.map(role=>[role,
+    layers.reduce((m,l)=>({strokes:m.strokes+l.roles[role].strokes,
+      xy_mm:m.xy_mm+l.roles[role].xy_mm,e_mm:m.e_mm+l.roles[role].e_mm}),
+    {strokes:0,xy_mm:0,e_mm:0})]));
+  const sameFlowGeometry=(a,b)=>a.strokes===b.strokes&&
+    Number.isFinite(a.xy_mm)&&Number.isFinite(b.xy_mm)&&Math.abs(a.xy_mm-b.xy_mm)<=1e-6;
+  const scalesToOfficial=(a,b)=>sameFlowGeometry(a,b)&&a.strokes>0&&a.xy_mm>0&&
+    Number.isFinite(a.e_mm)&&Number.isFinite(b.e_mm)&&a.e_mm>0&&b.e_mm>0&&
+    Math.abs(b.e_mm/a.e_mm-0.98)<=0.0005;
+  const flowControl={strokes:4,xy_mm:10,e_mm:1};
+  assert.ok(scalesToOfficial(flowControl,{...flowControl,e_mm:0.98}));
+  assert.ok(!scalesToOfficial(flowControl,flowControl));
+  assert.ok(!scalesToOfficial(flowControl,{...flowControl,xy_mm:11,e_mm:0.98}));
+  assert.ok(!scalesToOfficial(flowControl,{...flowControl,e_mm:NaN}));
+  assert.ok(!scalesToOfficial({strokes:0,xy_mm:0,e_mm:0},{strokes:0,xy_mm:0,e_mm:0}));
+  const flowCases={};
+  for(const ratio of ['1','0.98']){
+    const {text,config}=await flowWitness(ratio);
+    const parsed=parseGcodeToolpaths(text),bounds=outerWallLayerSpans(parsed);
+    assert.ok(sameBounds(bounds,wallOfficial),'Explicit flow must retain official wall bounds');
+    const layers=shellRoleCensus(parsed,allCr10Roles);
+    assert.ok(layers[49].roles['sparse infill'].xy_mm>0);
+    flowCases[ratio]={config,layers,totals:flowTotals(layers),
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  const flow100=flowCases['1'],flow098=flowCases['0.98'];
+  assert.deepEqual(Object.keys(flow100.config).filter(k=>
+    JSON.stringify(flow100.config[k])!==JSON.stringify(flow098.config[k])),['filament_flow_ratio']);
+  assert.deepEqual(Object.keys(flow100.config),Object.keys(flow098.config));
+  const flowRoles=Object.fromEntries(allCr10Roles.map(role=>{
+    const a=flow100.totals[role],b=flow098.totals[role];
+    const matching=flow100.layers.filter((l,i)=>sameFlowGeometry(l.roles[role],flow098.layers[i].roles[role])).length;
+    const active=flow100.layers.filter(l=>l.roles[role].strokes>0).length;
+    const scaled=flow100.layers.filter((l,i)=>scalesToOfficial(l.roles[role],flow098.layers[i].roles[role])).length;
+    return [role,{omitted:allCr10Witness.totals[role],explicit_100:a,explicit_098:b,
+      unchanged_count_and_length_layers:matching,active_layers:active,scaled_active_layers:scaled,
+      commanded_e_ratio:a.e_mm>0?b.e_mm/a.e_mm:null}];
+  }));
+  for(const role of ['outer wall','top surface']){
+    const m=flowRoles[role];
+    assert.equal(m.unchanged_count_and_length_layers,100,role);
+    assert.ok(m.active_layers>0&&m.scaled_active_layers===m.active_layers,role);
+    assert.ok(scalesToOfficial(m.explicit_100,m.explicit_098),role);
+  }
+  const flowReport={schema:1,source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_process:flowProcess,explicit_init:{'1':flow100.config,'0.98':flow098.config},
+    decoded_gcode_utf8_sha256:{'1':flow100.decoded_gcode_utf8_sha256,'0.98':flow098.decoded_gcode_utf8_sha256},
+    roles:flowRoles,limits:'Numeric restricted WASM intervention; same count/length is not identical strokes, commanded E is not physical flow; omitted reference is not a default inference.',
+    native_desktop_parity:false,printer_ready:false};
+  await writeFile(parityDir+'/restricted-cr10-filament-flow-role.json',JSON.stringify(flowReport,null,2)+'\n');
+  console.log('WASM_CR10_FILAMENT_FLOW_ROLE '+JSON.stringify(flowRoles));
+  console.log('PASS: explicit restricted CR-10 PLA flow ratio changes actual role E with outer/top geometry controls, not native parity');
+
 
   // CI-only signed contour compensation witness. Source-pinned PrintConfig.cpp
   // and PrintObjectSlice.cpp define positive as outward and negative as inward.
