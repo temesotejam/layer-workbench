@@ -405,8 +405,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49592018981 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16907560066 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49617599663 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16918740221 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -553,6 +553,76 @@ def template_pair_matrix(native, wasm):
     }
 
 
+def alignment_pair_matrix(native, wasm):
+    """Three unrotated settings per engine; retain independent controls."""
+    for cases in (native, wasm):
+        assert set(cases) == {"omitted", "0", "1"}
+        for grid in cases.values():
+            validate(grid)
+            assert sum(l["roles"]["sparse infill"]["strokes"] > 0 for l in grid) == 91
+            for a,b in zip(cases["omitted"], grid):
+                for role in ("outer wall", "inner wall"):
+                    assert a["roles"][role] == b["roles"][role], "Alignment changed wall control"
+    def pair(a,b):
+        rows = [(x["z_um"],r,classify(x["roles"][r],y["roles"][r]))
+                for x,y in zip(a,b) for r in ROLES]
+        assert len(rows) == 800
+        return {"totals":dict(Counter(k for z,r,k in rows)),
+                "by_role":{r:dict(Counter(k for z,role,k in rows if role==r)) for r in ROLES},
+                "changed_sparse_z_um":[z for z,r,k in rows if r=="sparse infill"
+                                      and k not in ("ordered_match","both_empty")]}
+    return {"same_setting":{k:pair(native[k],wasm[k]) for k in ("0","1")},
+            "baseline_pair":pair(native["omitted"],wasm["omitted"]),
+            **{label:{a+"/"+b:pair(cases[a],cases[b]) for a,b in
+                      (("omitted","0"),("omitted","1"),("0","1"))}
+               for label,cases in (("native_response",native),("wasm_response",wasm))}}
+
+
+def compare_model_alignment(root, witness, explicit_angles, grid_template, alignment):
+    reference = compare(root,witness)
+    exact,angle,template,raw = (json.loads(p.read_text()) for p in
+                               (witness,explicit_angles,grid_template,alignment))
+    load_grid_templates(exact,angle,template)
+    base = template["cases"]["clear45"]
+    assert (raw["schema"],raw["version"],raw["api"]) == (1,"2.5.0","0.7.0")
+    assert raw["native_desktop_parity"] is False and raw["printer_ready"] is False
+    assert raw["source_stl_sha256"] == exact["source_stl_sha256"] == CUBE_SHA256
+    assert raw["explicit_init"] == exact["explicit_init"]
+    assert raw["reference_gcode_sha256"] == base["decoded_gcode_utf8_sha256"]
+    assert "align_infill_direction_to_model" not in base["process"]
+    assert set(raw["cases"]) == {"0","1"}
+    process = json.loads((root/"native-profiles/process.json").read_text())
+    assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
+    assert not process.get("sparse_infill_rotate_template")
+    native,wasm,coverage,digests = {},{}, {},{}
+    for k in ("omitted","0","1"):
+        case = base if k=="omitted" else raw["cases"][k]
+        if k!="omitted":
+            assert case["process"] == {**base["process"],"align_infill_direction_to_model":k}
+            p = json.loads((root/f"native-profiles/process-align-{k}.json").read_text())
+            assert p == {**process,"align_infill_direction_to_model":k}
+        assert re.fullmatch(r"[0-9a-f]{64}",case["decoded_gcode_utf8_sha256"])
+        path = root/("native-parity-cube-gcode" if k=="omitted" else f"native-align-{k}-gcode")/"plate_1.gcode"
+        assert 1024 <= path.stat().st_size <= 20_000_000
+        c,stats = RoleCensus(),{}
+        m = extrusion_move_metrics(canonical(path),gcode_feature_context(path),
+                                   feature_z_stats=stats,stroke_census=c)
+        assert m[0]>=100 and m[4] is not None
+        assert c.moves+c.short == sum(v["moves"] for (r,z),v in stats.items() if r in ROLES)
+        native[k],wasm[k] = c.result(),case["layers"]
+        validate(wasm[k])
+        coverage[k] = coverage_summary(compare_coverage(c,case,native[k]))
+        digests[k] = {"native":hashlib.sha256(path.read_bytes()).hexdigest(),
+                      "wasm":case["decoded_gcode_utf8_sha256"]}
+        assert coverage[k]["active_strata"] == 300
+    assert digests["omitted"]["native"] == reference["native_gcode_sha256"]
+    return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+            "source_stl_sha256":CUBE_SHA256,"browser_run":49617599663,
+            "browser_artifact":16918740221,"native_baseline_setting":process.get("align_infill_direction_to_model","absent"),
+            "digests":digests,"coverage":coverage,**alignment_pair_matrix(native,wasm),
+            "limits":"Unrotated cube only; native baseline may already specify a flag. A null response cannot establish forwarding, effective defaults, rotated-instance behavior, full-profile parity or print safety."}
+
+
 def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_template=None,
                        native_template_candidate=None):
     # Existing compare() verifies source fixture, exact witness context,
@@ -584,8 +654,8 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49592018981
-        result["explicit_browser_artifact"] = 16907560066
+        result["explicit_browser_run"] = 49617599663
+        result["explicit_browser_artifact"] = 16918740221
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     if grid_template is not None:
@@ -686,7 +756,7 @@ def compare_solid_direction(root, witness, explicit_angles, grid_template, solid
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
             "source_stl_sha256": CUBE_SHA256,
             "native_baseline_sha256": reference["native_gcode_sha256"],
-            "browser_run": 49592018981, "browser_artifact": 16907560066,
+            "browser_run": 49617599663, "browser_artifact": 16918740221,
             "native_gcode_sha256": digests,
             "wasm_gcode_sha256": {k:v["decoded_gcode_utf8_sha256"] for k,v in solid["cases"].items()},
             "native_baseline_solid_direction": process.get("solid_infill_direction"),
@@ -780,7 +850,7 @@ def compare_skin_direction(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
             "source_stl_sha256":CUBE_SHA256,"native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49592018981,"browser_artifact":16907560066,
+            "browser_run":49617599663,"browser_artifact":16918740221,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in skin["cases"].items()},
             **skin_pair_matrix(native,wasm),
@@ -848,7 +918,7 @@ def compare_solid_template(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY", "parity_pass":False, "printer_ready":False,
             "source_stl_sha256":CUBE_SHA256, "native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49592018981, "browser_artifact":16907560066,
+            "browser_run":49617599663, "browser_artifact":16918740221,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in solid_template["cases"].items()},
             **solid_template_pair_matrix(native, wasm),
@@ -927,7 +997,7 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
             "coverage_same_setting":coverage,
             "source_stl_sha256":rect["source_stl_sha256"],"native_cube_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49592018981,"browser_artifact":16907560066,
+            "browser_run":49617599663,"browser_artifact":16918740221,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in rect["cases"].items()},
             "dimensions_mm": [20,width,20],
@@ -1109,6 +1179,25 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             cross_angle_matrix({"45": a, "135": b}, {"45": a, "135": a})
 
+    def test_alignment_pair_matrix(self):
+        def make(stroke):
+            c=RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"]=[("0,0","1000,0")]
+            for z in list(c.grid)[3:94]:
+                c.grid[z]["sparse infill"]=[stroke]
+            return c.result()
+        a,b=make(("0,0","1000,1000")),make(("0,0","1000,-1000"))
+        n={"omitted":a,"0":a,"1":b}
+        q={"omitted":a,"0":a,"1":a}
+        report=alignment_pair_matrix(n,q)
+        self.assertEqual(len(report["native_response"]["0/1"]["changed_sparse_z_um"]),91)
+        self.assertEqual(report["wasm_response"]["0/1"]["changed_sparse_z_um"],[])
+        self.assertEqual(report["same_setting"]["0"]["by_role"]["sparse infill"]["ordered_match"],91)
+        b[3]["roles"]["sparse infill"]=fingerprint([])
+        with self.assertRaises(AssertionError):
+            alignment_pair_matrix(n,q)
+
     def test_template_pair_matrix(self):
         def make(stroke):
             c = RoleCensus()
@@ -1278,6 +1367,7 @@ if __name__ == "__main__":
     parser.add_argument("--grid-angle-candidate", type=Path)
     parser.add_argument("--explicit-angles", type=Path)
     parser.add_argument("--grid-template", type=Path)
+    parser.add_argument("--alignment-witness", type=Path)
     parser.add_argument("--native-template-candidate", type=Path)
     parser.add_argument("--solid-witness", type=Path)
     parser.add_argument("--skin-witness", type=Path)
@@ -1294,6 +1384,13 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.alignment_witness:
+        if not (args.explicit_angles and args.grid_template) or args.grid_angle_candidate or args.native_template_candidate:
+            parser.error("--alignment-witness requires angle and template witnesses")
+        print(json.dumps(compare_model_alignment(args.root,args.witness,args.explicit_angles,
+                                                 args.grid_template,args.alignment_witness),
+                         indent=2,allow_nan=False))
+        raise SystemExit(0)
     if args.rectangle_report_file and not args.rectangle_witness:
         parser.error("--rectangle-report-file requires --rectangle-witness")
     if args.rectangle_witness:
