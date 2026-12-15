@@ -755,6 +755,73 @@ def compare_solid_template(root, witness, explicit_angles, grid_template, solid_
             "limits":"Solid rotation template intervention only. Separate full native and restricted WASM profiles; tagged planar strokes, not full parity or printing."}
 
 
+RECTANGLE_ANGLES = ("45", "135", "30")
+
+
+def rectangle_source(source):
+    import struct
+    assert len(source) == 684 and hashlib.sha256(source).hexdigest() == CUBE_SHA256
+    assert struct.unpack_from("<I", source, 80)[0] == 12
+    result = bytearray(source)
+    for i in range(12):
+        for j in range(3):
+            offset = 84 + 50*i + 12 + 12*j + 4
+            y = struct.unpack_from("<f", source, offset)[0]
+            assert y in (0., 20.)
+            struct.pack_into("<f", result, offset, 14. if y == 20. else 0.)
+    return bytes(result)
+
+
+def rectangular_pair_matrix(native, wasm):
+    return skin_pair_matrix(native, wasm, labels=RECTANGLE_ANGLES, baseline="45",
+                            required_roles=("sparse infill",))
+
+
+def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_witness):
+    reference = compare(root, witness)
+    files = (witness, explicit_angles, grid_template, rectangle_witness)
+    assert all(1024 <= p.stat().st_size <= 8_000_000 for p in files)
+    exact, angle, template, rect = [json.loads(p.read_text()) for p in files]
+    load_grid_templates(exact, angle, template)
+    assert (rect["schema"], rect["version"], rect["api"]) == (1, "2.5.0", "0.7.0")
+    assert rect["native_desktop_parity"] is False and rect["printer_ready"] is False
+    assert rect["dimensions_mm"] == [20,14,20]
+    assert rect["parent_stl_sha256"] == exact["source_stl_sha256"] == CUBE_SHA256
+    expected = rectangle_source((root/"parity-cube.stl").read_bytes())
+    assert (root/"parity-rectangle.stl").read_bytes() == expected
+    assert rect["source_stl_sha256"] == hashlib.sha256(expected).hexdigest()
+    assert rect["explicit_init"] == exact["explicit_init"]
+    assert set(rect["cases"]) == set(RECTANGLE_ANGLES)
+    process = json.loads((root/"native-profiles/process.json").read_text())
+    assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
+    assert not process.get("sparse_infill_rotate_template")
+    native, wasm, digests = {}, {}, {}
+    for key in RECTANGLE_ANGLES:
+        case = rect["cases"][key]
+        assert case["process"] == {**template["cases"]["clear45"]["process"],"infill_direction":key}
+        assert re.fullmatch(r"[0-9a-f]{64}", case["decoded_gcode_utf8_sha256"])
+        validate(case["layers"])
+        wasm[key] = case["layers"]
+        modified = json.loads((root/f"native-profiles/process-rectangle-{key}.json").read_text())
+        assert modified == {**process,"sparse_infill_rotate_template":"","infill_direction":key}
+        path = root/f"native-rectangle-{key}-gcode/plate_1.gcode"
+        assert 1024 <= path.stat().st_size <= 20_000_000
+        c, stats = RoleCensus(), {}
+        m = extrusion_move_metrics(canonical(path),gcode_feature_context(path),
+                                   feature_z_stats=stats,stroke_census=c)
+        assert m[0] >= 100 and m[4] is not None
+        assert c.moves+c.short == sum(s["moves"] for (r,z),s in stats.items() if r in ROLES)
+        native[key] = c.result()
+        digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+            "source_stl_sha256":rect["source_stl_sha256"],"native_cube_baseline_sha256":reference["native_gcode_sha256"],
+            "browser_run":49499457964,"browser_artifact":16859867050,
+            "native_gcode_sha256":digests,
+            "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in rect["cases"].items()},
+            **rectangular_pair_matrix(native,wasm),
+            "limits":"Non-square Grid angle diagnostic; separate full native/restricted WASM profiles and containers; no print approval."}
+
+
 class TestFingerprints(unittest.TestCase):
     def test_order_direction_multiplicity(self):
         a=("0,0","1000,0")
@@ -926,6 +993,23 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             solid_template_pair_matrix({"clear":a,"list":b}, {"clear":a,"list":a})
 
+    def test_rectangular_pair_matrix(self):
+        def make(stroke):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            c.grid[200]["sparse infill"] = [stroke]
+            return c.result()
+        a,b = make(("0,0","1000,1000")),make(("0,0","1000,500"))
+        grids = {"45":a,"135":a,"30":b}
+        report = rectangular_pair_matrix(grids,grids)
+        self.assertEqual(len(report["cross_engine"]),9)
+        self.assertEqual(report["wasm_response"]["135"]["by_role"]["sparse infill"]["ordered_match"],1)
+        self.assertEqual(report["native_response"]["30"]["by_role"]["sparse infill"]["coordinate_or_segmentation_difference"],1)
+        b[0]["roles"]["sparse infill"] = fingerprint([])
+        with self.assertRaises(AssertionError):
+            rectangular_pair_matrix(grids,grids)
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -951,6 +1035,7 @@ if __name__ == "__main__":
     parser.add_argument("--solid-witness", type=Path)
     parser.add_argument("--skin-witness", type=Path)
     parser.add_argument("--solid-template-witness", type=Path)
+    parser.add_argument("--rectangle-witness", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -959,6 +1044,13 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.rectangle_witness:
+        if not (args.explicit_angles and args.grid_template):
+            parser.error("--rectangle-witness requires angle and template witnesses")
+        print(json.dumps(compare_rectangle(args.root,args.witness,args.explicit_angles,
+                                           args.grid_template,args.rectangle_witness),
+                         indent=2,allow_nan=False))
+        raise SystemExit(0)
     if args.solid_template_witness:
         if not (args.explicit_angles and args.grid_template and args.solid_witness and args.skin_witness) or args.grid_angle_candidate or args.native_template_candidate:
             parser.error("--solid-template-witness requires angle, grid template, solid and skin witnesses")
