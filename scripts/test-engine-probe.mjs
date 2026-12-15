@@ -1051,6 +1051,56 @@ try {
     explicit_transition:Object.fromEntries(Object.entries(explicitGridTransition).filter(([k])=>k!=='rows'))}));
   console.log('PASS: restricted CR-10 explicit grid angle intervention measured; native comparison pending');
 
+  // Isolate the missing sparse rotation-template setting in the same CR-10
+  // restricted grid fixture, not the separate rectilinear template test.
+  // Upstream Fill.cpp switches fixed_angle when the template is nonempty.
+  // An unchanged clear is a valid result; do not infer an omitted default.
+  assert.ok(!Object.hasOwn(preciseFixed,'sparse_infill_rotate_template'));
+  const gridTemplateCases={};
+  for(const [label,angle,template] of [
+    ['clear45','45',''],['clear135','135',''],['list45','45','0,30']
+  ]){
+    const process={...gridAngleCases[angle].process,sparse_infill_rotate_template:template};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed);
+    const census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    gridTemplateCases[label]={process,layers,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex'),
+      against_omitted_template:gridAngleTransitions(gridAngleCases[angle].layers,layers)};
+  }
+  const gridTemplateTransitions={
+    clear_angle:gridAngleTransitions(gridTemplateCases.clear45.layers,gridTemplateCases.clear135.layers),
+    list_vs_clear:gridAngleTransitions(gridTemplateCases.clear45.layers,gridTemplateCases.list45.layers)};
+  assert.deepEqual(gridTemplateCases.list45.process,
+    {...gridTemplateCases.clear45.process,sparse_infill_rotate_template:'0,30'});
+  assert.deepEqual(gridTemplateCases.clear135.process,
+    {...gridTemplateCases.clear45.process,infill_direction:'135'});
+  const summarizeGridTemplate=({rows,...summary})=>({...summary,
+    changed_sparse_z_um:rows.filter(r=>r.role==='sparse infill'&&
+      (r.baseline_strokes||r.candidate_strokes)&&!r.ordered_match).map(r=>r.z_um)});
+  assert.deepEqual(summarizeGridTemplate(gridAngleTransitions(gridMockBase,gridMockBase)).changed_sparse_z_um,[]);
+  assert.deepEqual(summarizeGridTemplate(gridAngleTransitions(gridMockBase,
+    gridMock([fingerprintA,gridMockB]))).changed_sparse_z_um,[200]);
+  await writeFile(parityDir+'/cr10-restricted-grid-template.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,reference_gcode_digests:Object.fromEntries(
+      Object.entries(gridAngleCases).map(([k,v])=>[k,v.decoded_gcode_utf8_sha256])),
+    cases:gridTemplateCases,transitions:gridTemplateTransitions,
+    limits:'Explicit empty and existing allowlisted list in the same grid fixture. No default, fixed-angle cause, full native parity or print safety inference.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_GRID_TEMPLATE '+JSON.stringify({
+    against_omitted_template:Object.fromEntries(Object.entries(gridTemplateCases).map(
+      ([k,v])=>[k,summarizeGridTemplate(v.against_omitted_template)])),
+    transitions:Object.fromEntries(Object.entries(gridTemplateTransitions).map(
+      ([k,v])=>[k,summarizeGridTemplate(v)]))}));
+  console.log('PASS: CR-10 explicit sparse template isolation measured; native comparison pending');
+
+
 
 
 
