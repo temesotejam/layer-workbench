@@ -1158,17 +1158,28 @@ try {
         if(!a.strokes&&!b.strokes)continue;
         result.active_strata++;
         const same=ca.collinear_coverage_sha256===cb.collinear_coverage_sha256;
+        if(a.unordered_undirected_sha256===b.unordered_undirected_sha256)assert.ok(same);
         const delta=Math.abs(ca.quantized_length_um-cb.quantized_length_um);
         result.sum_abs_length_delta_um+=delta;
         if(same){
           assert.ok(delta<=1);
           result.coverage_matches++;
-          if(JSON.stringify(a)!==JSON.stringify(b))result.exact_mismatches_with_equal_coverage++;
+          if(a.ordered_directed_sha256!==b.ordered_directed_sha256)result.exact_mismatches_with_equal_coverage++;
         }else if(role==='sparse infill')result.sparse_coverage_mismatch_z_um.push(l.z_um);
       }
     }
     return result;
   }
+  const squareMock=segments=>{
+    const parsed=syntheticShell(segments);
+    return {layers:cr10StrokeFingerprints(parsed),
+      coverage_layers:cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage')};
+  };
+  const squareMockBase=squareMock([gridMockA]);
+  const squareMockChanged=squareMock([gridMockB]);
+  assert.equal(squareCoverageResponse(squareMockBase,squareMockBase).coverage_matches,1);
+  assert.equal(squareCoverageResponse(squareMockBase,squareMockChanged).coverage_matches,0);
+  assert.deepEqual(squareCoverageResponse(squareMockBase,squareMockChanged).sparse_coverage_mismatch_z_um,[200]);
   const squareCoverageResponses={
     clear_angle:squareCoverageResponse(gridTemplateCases.clear45,gridTemplateCases.clear135),
     list_vs_clear:squareCoverageResponse(gridTemplateCases.clear45,gridTemplateCases.list45)};
