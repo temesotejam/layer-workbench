@@ -1218,9 +1218,8 @@ try {
   console.log('WASM_CR10_SQUARE_COVERAGE '+JSON.stringify(squareCoverageResponses));
   console.log('PASS: CR-10 explicit sparse template isolation measured; native comparison pending');
 
-  // CI-only switch isolation for the upstream coBool. Reuse the restricted
-  // pipeline (including its init and support normalization) and add just this
-  // one key at the native JSON boundary; do not widen the public adapter.
+  // Exercise the restricted localhost adapter, not a fixture-only injection.
+  // Observe and assert the native JSON wire value without modifying the payload.
   const alignProcess=gridTemplateCases.clear45.process;
   assert.ok(!Object.hasOwn(alignProcess,'align_infill_direction_to_model'));
   const alignSlice=async (flag,viewerElements=null)=>page.evaluate(async ({bytes,process,flag,viewerElements})=>{
@@ -1243,13 +1242,13 @@ try {
         applyProfile:(kind,payload)=>{
           if(kind!=='orca.native-json'||++applied!==1)throw new Error('Unexpected alignment diagnostic profile');
           const data=JSON.parse(new TextDecoder().decode(payload));
-          if(Object.hasOwn(data,'align_infill_direction_to_model'))throw new Error('Alignment key already supplied');
-          return session.applyProfile(kind,new TextEncoder().encode(JSON.stringify(
-            {...data,align_infill_direction_to_model:flag})));
+          if(data.align_infill_direction_to_model!==flag)throw new Error('Restricted alignment forwarding mismatch');
+          return session.applyProfile(kind,payload);
         }
       };
     }};
-    const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes),viewerElements}],null,process,collection);
+    const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes),viewerElements}],null,
+      {...process,align_infill_direction_to_model:flag},collection);
     if(applied!==1)throw new Error('Alignment diagnostic did not apply exactly once');
     return {text:new TextDecoder().decode(result.gcode),config:makeRestrictedInitConfig(collection)};
   },{bytes:Array.from(cube),process:alignProcess,flag,viewerElements});
@@ -1350,12 +1349,17 @@ try {
   const rotatedResponse={...summarizeGridTemplate(rotatedTransition),
     coverage:squareCoverageResponse(rotatedCases['0'],rotatedCases['1']),
     orientation_um:Object.fromEntries(Object.entries(rotatedCases).map(([k,v])=>[k,v.orientation_um]))};
+  assert.equal(rotatedResponse.coverage.sparse_coverage_mismatch_z_um.length,91,'Alignment must change all witnessed sparse strata');
+  for(const [flag,index] of [['0',9],['1',15]]){
+    const bins=rotatedCases[flag].orientation_um;
+    assert.equal(bins.indexOf(Math.max(...bins)),index,'Unexpected dominant Grid orientation after restricted forwarding');
+  }
   await writeFile(parityDir+'/cr10-grid-rotated-model-alignment.json',JSON.stringify({
     schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
     explicit_init:flow098.config,rotationDegrees,viewerElements:rotatedViewer,
     orientation_encoding:'Length in um of planar G1 sparse strokes >=2 mm, nearest 5 degrees modulo 90',
     cases:rotatedCases,response:rotatedResponse,native_desktop_parity:false,printer_ready:false,
-    limits:'Rotated restricted WASM instance only; a null response is diagnostic, not proof of forwarding. Native comparison pending.'
+    limits:'Restricted localhost adapter forwarding on rotated CR-10 Grid; native prior diagnostic is not full profile or G-code parity.'
   },null,2)+'\n');
   console.log('WASM_CR10_ROTATED_MODEL_ALIGNMENT '+JSON.stringify(rotatedResponse));
   console.log('PASS: rotated CR-10 alignment response measured; native comparison pending');

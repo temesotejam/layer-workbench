@@ -285,6 +285,8 @@ const ENUMS = Object.freeze({
   // COOP/COEP diagnostic page only. Native v2.5.0 stores this bool as "0"/"1".
   // Never infer "1" from a manufacturer profile or deploy this test path on Pages.
   enable_support: new Set(["0","1"]),
+  // Source-pinned coBool, witnessed on rotated CR-10 Grid in isolated Chrome.
+  align_infill_direction_to_model: new Set(["0","1"]),
   // Explicit localhost strategy override; never infer it from vendor profiles.
   support_type: new Set(["normal(auto)","tree(auto)"]),
   // Explicit tree(auto) only; cross-field and source checks in slice-stl.

@@ -995,3 +995,8 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
   }
   console.log("PASS: bounded Organic interior normalization and twelve just-outside edges");
 }
+
+// Explicit restricted alignment wire value; omission never invents a default.
+for (const flag of ["0","1"]) assert.deepEqual(parseTestProcessOverrides({align_infill_direction_to_model:flag,infill_direction:"45"}),{align_infill_direction_to_model:flag,infill_direction:"45"});
+for (const bad of [0,1,true,false,null,["1"],{},"","true","01"," 1","1\n","2"]) assert.throws(()=>parseTestProcessOverrides({align_infill_direction_to_model:bad}),/Unsupported native enum value/);
+assert.ok(!Object.hasOwn(parseTestProcessOverrides({infill_direction:"45"}),"align_infill_direction_to_model"));
