@@ -320,8 +320,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49448554468 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16837597865 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49464736815 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16845036387 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -497,8 +497,8 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49448554468
-        result["explicit_browser_artifact"] = 16837597865
+        result["explicit_browser_run"] = 49464736815
+        result["explicit_browser_artifact"] = 16845036387
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     if grid_template is not None:
@@ -588,12 +588,102 @@ def compare_solid_direction(root, witness, explicit_angles, grid_template, solid
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
             "source_stl_sha256": CUBE_SHA256,
             "native_baseline_sha256": reference["native_gcode_sha256"],
-            "browser_run": 49448554468, "browser_artifact": 16837597865,
+            "browser_run": 49464736815, "browser_artifact": 16845036387,
             "native_gcode_sha256": digests,
             "wasm_gcode_sha256": {k:v["decoded_gcode_utf8_sha256"] for k,v in solid["cases"].items()},
             "native_baseline_solid_direction": process.get("solid_infill_direction"),
             **solid_pair_matrix(native, wasm),
             "limits": "Explicit solid angle only; restricted WASM and full native profiles differ. Tagged planar fingerprints, not full parity or print safety."}
+
+
+
+SKIN_CASES = {"automatic": ("-1", "-1"), "top0": ("0", "-1"), "bottom0": ("-1", "0")}
+
+
+def skin_process(base, label):
+    top, bottom = SKIN_CASES[label]
+    return {**base, "top_layer_direction": top, "bottom_layer_direction": bottom}
+
+
+def skin_pair_matrix(native, wasm):
+    for grids in (native, wasm):
+        assert set(grids) == set(SKIN_CASES)
+        for grid in grids.values():
+            validate(grid)
+            for role in ("top surface", "bottom surface", "sparse infill"):
+                assert any(l["roles"][role]["strokes"] for l in grid), "Missing skin/sparse control"
+            for a, b in zip(grids["automatic"], grid):
+                for role in ("outer wall", "inner wall"):
+                    assert a["roles"][role] == b["roles"][role], "Skin intervention changed walls"
+
+    def pair(a, b):
+        rows = [{"z_um": x["z_um"], "role": r,
+                 "classification": classify(x["roles"][r], y["roles"][r])}
+                for x, y in zip(a, b) for r in ROLES]
+        assert len(rows) == 800
+        return {"totals": dict(Counter(x["classification"] for x in rows)),
+                "by_role": {r: dict(Counter(x["classification"] for x in rows if x["role"] == r))
+                            for r in ROLES},
+                "rows": rows}
+
+    return {"cross_engine": {n+"/"+w: pair(ng,wg) for n,ng in native.items() for w,wg in wasm.items()},
+            "native_response": {k: pair(native["automatic"],native[k]) for k in ("top0","bottom0")},
+            "wasm_response": {k: pair(wasm["automatic"],wasm[k]) for k in ("top0","bottom0")}}
+
+
+def load_skin_directions(exact, angle, template, solid, skin):
+    solids = load_solid_directions(exact, angle, template, solid)
+    assert (skin["schema"], skin["version"], skin["api"]) == (1, "2.5.0", "0.7.0")
+    assert skin["native_desktop_parity"] is False and skin["printer_ready"] is False
+    assert skin["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert skin["explicit_init"] == exact["explicit_init"]
+    ref = solid["cases"]["45"]
+    assert skin["reference_process"] == ref["process"]
+    assert skin["reference_gcode_sha256"] == ref["decoded_gcode_utf8_sha256"]
+    assert not {"top_layer_direction","bottom_layer_direction"} & set(ref["process"])
+    assert set(skin["cases"]) == set(SKIN_CASES)
+    result = {}
+    for key, case in skin["cases"].items():
+        assert case["process"] == skin_process(ref["process"],key)
+        assert re.fullmatch(r"[0-9a-f]{64}",case["decoded_gcode_utf8_sha256"])
+        validate(case["layers"])
+        for a,b in zip(solids["45"],case["layers"]):
+            for role in ("outer wall","inner wall"):
+                assert a["roles"][role] == b["roles"][role], "Skin angle changed reference walls"
+        result[key] = case["layers"]
+    return result
+
+
+def compare_skin_direction(root, witness, explicit_angles, grid_template, solid_witness, skin_witness):
+    reference = compare(root,witness)
+    files = (witness,explicit_angles,grid_template,solid_witness,skin_witness)
+    assert all(1024 <= p.stat().st_size <= 8_000_000 for p in files)
+    exact, angle, template, solid, skin = [json.loads(p.read_text()) for p in files]
+    wasm = load_skin_directions(exact,angle,template,solid,skin)
+    process = json.loads((root/"native-profiles/process.json").read_text())
+    assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
+    assert not process.get("sparse_infill_rotate_template")
+    base = {**process,"sparse_infill_rotate_template":"","solid_infill_direction":"45"}
+    native, digests = {}, {}
+    for key in SKIN_CASES:
+        modified = json.loads((root/f"native-profiles/process-skin-{key}.json").read_text())
+        assert modified == skin_process(base,key)
+        path = root/f"native-skin-{key}-gcode/plate_1.gcode"
+        assert 1024 <= path.stat().st_size <= 20_000_000
+        c, stats = RoleCensus(), {}
+        m = extrusion_move_metrics(canonical(path),gcode_feature_context(path),
+                                   feature_z_stats=stats,stroke_census=c)
+        assert m[0] >= 100 and m[4] is not None
+        assert c.moves+c.short == sum(s["moves"] for (r,z),s in stats.items() if r in ROLES)
+        native[key] = c.result()
+        digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+            "source_stl_sha256":CUBE_SHA256,"native_baseline_sha256":reference["native_gcode_sha256"],
+            "browser_run":49464736815,"browser_artifact":16845036387,
+            "native_gcode_sha256":digests,
+            "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in skin["cases"].items()},
+            **skin_pair_matrix(native,wasm),
+            "limits":"Fixed skin angle intervention only. Separate full native and restricted WASM profiles; tagged planar strokes, not full parity or printing."}
 
 
 class TestFingerprints(unittest.TestCase):
@@ -723,6 +813,29 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             solid_pair_matrix({"45": a, "135": b}, {"45": a, "135": a})
 
+
+    def test_skin_pair_matrix(self):
+        def make(top,bottom):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            c.grid[200]["sparse infill"] = [("0,0","1000,0")]
+            c.grid[200]["bottom surface"] = [bottom]
+            c.grid[20000]["top surface"] = [top]
+            return c.result()
+        a,b = ("0,0","1000,0"),("0,0","0,1000")
+        grids = {"automatic":make(a,a),"top0":make(b,a),"bottom0":make(a,b)}
+        report = skin_pair_matrix(grids,grids)
+        self.assertEqual(len(report["cross_engine"]),9)
+        self.assertEqual(report["native_response"]["top0"]["by_role"]["top surface"]["coordinate_or_segmentation_difference"],1)
+        self.assertEqual(report["native_response"]["top0"]["by_role"]["bottom surface"]["ordered_match"],1)
+        self.assertEqual(report["wasm_response"]["bottom0"]["by_role"]["bottom surface"]["coordinate_or_segmentation_difference"],1)
+        self.assertEqual(skin_process({"solid_infill_direction":"45"},"top0"),
+                         {"solid_infill_direction":"45","top_layer_direction":"0","bottom_layer_direction":"-1"})
+        grids["top0"][-1]["roles"]["top surface"] = fingerprint([])
+        with self.assertRaises(AssertionError):
+            skin_pair_matrix(grids,grids)
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -746,6 +859,7 @@ if __name__ == "__main__":
     parser.add_argument("--grid-template", type=Path)
     parser.add_argument("--native-template-candidate", type=Path)
     parser.add_argument("--solid-witness", type=Path)
+    parser.add_argument("--skin-witness", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -754,6 +868,13 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.skin_witness:
+        if not (args.explicit_angles and args.grid_template and args.solid_witness) or args.grid_angle_candidate or args.native_template_candidate:
+            parser.error("--skin-witness requires angle, template and solid witnesses")
+        print(json.dumps(compare_skin_direction(args.root,args.witness,args.explicit_angles,
+                                                args.grid_template,args.solid_witness,args.skin_witness),
+                         indent=2,allow_nan=False))
+        raise SystemExit(0)
     if args.solid_witness:
         if not (args.explicit_angles and args.grid_template) or args.grid_angle_candidate or args.native_template_candidate:
             parser.error("--solid-witness requires angle and template witnesses only")
