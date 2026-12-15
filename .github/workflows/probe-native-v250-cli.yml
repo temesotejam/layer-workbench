@@ -1366,7 +1366,7 @@ jobs:
           from xml.etree import ElementTree as ET
           from zipfile import ZipFile
           sys.path.insert(0, "scripts")
-          from compare_cr10_role_strokes import rectangle_source, RECT${angle}_${angle}S
+          from compare_cr10_role_strokes import rectangle_source, RECTANGLE_ANGLES
           from wrap_parity_cube_3mf import CORE_NS, BUILD_TRANSFORM
           root = Path("native-cli-output")
           data = rectangle_source((root/"parity-cube.stl").read_bytes())
@@ -1390,7 +1390,7 @@ jobs:
           base = json.loads((root/"native-profiles/process.json").read_text())
           assert base["infill_direction"] == "45" and base["sparse_infill_pattern"] == "grid"
           assert not base.get("sparse_infill_rotate_template")
-          for angle in RECT${angle}_${angle}S:
+          for angle in RECTANGLE_ANGLES:
               (root/f"native-profiles/process-rectangle-{angle}.json").write_text(json.dumps({**base,"sparse_infill_rotate_template":"","infill_direction":angle}),encoding="utf-8")
           PY
           app="$RUNNER_TEMP/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
