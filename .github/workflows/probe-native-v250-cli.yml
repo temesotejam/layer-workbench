@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49432926255/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49448554468/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16829059458 or x["workflow_run"]["head_sha"]!="f3c42e830f1b99ebc6fd80662424d722d313e389": sys.exit(2)
-          if x["digest"]!="sha256:39c27f4bee653a433f70d40d4d5ae422303451c27d0b1e3c8819a8b476d36b6a": sys.exit(2)
+          if x["id"]!=16837597865 or x["workflow_run"]["head_sha"]!="3ee55def6633e7afc77e78afbcc73ace4cd72bda": sys.exit(2)
+          if x["digest"]!="sha256:2494742c383308fc9b11267318bd8a83eb002f328e931db3345753d2fd87f329": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49432926255
+          run-id: 49448554468
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1236,6 +1236,45 @@ jobs:
             --native-template-candidate native-cli-output/native-grid-template-gcode/plate_1.gcode \
             | tee native-cli-output/native-grid-angle-pair.log
           echo "PASS: grid direction and template interventions measured; strict parity NOT ESTABLISHED"
+
+      - name: Compare explicit native and WASM CR-10 solid angles
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          p = json.loads(source.read_text())
+          assert p["infill_direction"] == "45" and p["sparse_infill_pattern"] == "grid"
+          assert not p.get("sparse_infill_rotate_template")
+          for angle in ("45", "135"):
+              target = source.with_name(f"process-solid-{angle}.json")
+              target.write_text(json.dumps({**p, "sparse_infill_rotate_template": "", "solid_infill_direction": angle}), encoding="utf-8")
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          for angle in 45 135; do
+            mkdir -p "native-cli-output/native-solid-${angle}-gcode"
+            timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+              native-cli-output/parity-cube-positioned.3mf \
+              --load-settings "native-cli-output/native-profiles/process-solid-${angle}.json;native-cli-output/native-profiles/machine.json" \
+              --load-filaments native-cli-output/native-profiles/filament.json \
+              --arrange 0 --slice 0 --outputdir "native-cli-output/native-solid-${angle}-gcode" \
+              > "${RUNNER_TEMP}/native-solid-${angle}-slice.log" 2>&1 || {
+                echo "ERROR: native solid angle ${angle} slice failed"
+                exit 1
+              }
+            test -s "native-cli-output/native-solid-${angle}-gcode/plate_1.gcode"
+          done
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
+            --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
+            --solid-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-solid-direction.json \
+            | tee native-cli-output/native-solid-angle-pair.log
+          echo "PASS: explicit solid angle comparison measured; strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
