@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49448554468/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49464736815/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16837597865 or x["workflow_run"]["head_sha"]!="3ee55def6633e7afc77e78afbcc73ace4cd72bda": sys.exit(2)
-          if x["digest"]!="sha256:2494742c383308fc9b11267318bd8a83eb002f328e931db3345753d2fd87f329": sys.exit(2)
+          if x["id"]!=16845036387 or x["workflow_run"]["head_sha"]!="f9885534fa37a65465ccb6a98a6e12c75825cbc6": sys.exit(2)
+          if x["digest"]!="sha256:973034e188569f47ccca2f9e7c8109a686fe03a2623c7816968641bada87758c": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49448554468
+          run-id: 49464736815
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1275,6 +1275,44 @@ jobs:
             --solid-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-solid-direction.json \
             | tee native-cli-output/native-solid-angle-pair.log
           echo "PASS: explicit solid angle comparison measured; strict parity NOT ESTABLISHED"
+
+      - name: Compare explicit native and WASM CR-10 fixed skin angles
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process-solid-45.json")
+          base = json.loads(source.read_text())
+          for label, top, bottom in (("automatic","-1","-1"),("top0","0","-1"),("bottom0","-1","0")):
+              target = source.with_name(f"process-skin-{label}.json")
+              target.write_text(json.dumps({**base,"top_layer_direction":top,"bottom_layer_direction":bottom}),encoding="utf-8")
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          for label in automatic top0 bottom0; do
+            mkdir -p "native-cli-output/native-skin-${label}-gcode"
+            timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+              native-cli-output/parity-cube-positioned.3mf \
+              --load-settings "native-cli-output/native-profiles/process-skin-${label}.json;native-cli-output/native-profiles/machine.json" \
+              --load-filaments native-cli-output/native-profiles/filament.json \
+              --arrange 0 --slice 0 --outputdir "native-cli-output/native-skin-${label}-gcode" \
+              > "${RUNNER_TEMP}/native-skin-${label}-slice.log" 2>&1 || {
+                echo "ERROR: native skin ${label} slice failed"
+                exit 1
+              }
+            test -s "native-cli-output/native-skin-${label}-gcode/plate_1.gcode"
+          done
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
+            --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
+            --solid-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-solid-direction.json \
+            --skin-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-fixed-skin-direction.json \
+            | tee native-cli-output/native-skin-angle-pair.log
+          echo "PASS: fixed skin angle comparison measured; strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
