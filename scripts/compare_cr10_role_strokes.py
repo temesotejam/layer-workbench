@@ -320,8 +320,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49499457964 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16859867050 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49531394747 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16877205701 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -497,8 +497,8 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49499457964
-        result["explicit_browser_artifact"] = 16859867050
+        result["explicit_browser_run"] = 49531394747
+        result["explicit_browser_artifact"] = 16877205701
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     if grid_template is not None:
@@ -588,7 +588,7 @@ def compare_solid_direction(root, witness, explicit_angles, grid_template, solid
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
             "source_stl_sha256": CUBE_SHA256,
             "native_baseline_sha256": reference["native_gcode_sha256"],
-            "browser_run": 49499457964, "browser_artifact": 16859867050,
+            "browser_run": 49531394747, "browser_artifact": 16877205701,
             "native_gcode_sha256": digests,
             "wasm_gcode_sha256": {k:v["decoded_gcode_utf8_sha256"] for k,v in solid["cases"].items()},
             "native_baseline_solid_direction": process.get("solid_infill_direction"),
@@ -680,7 +680,7 @@ def compare_skin_direction(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
             "source_stl_sha256":CUBE_SHA256,"native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49499457964,"browser_artifact":16859867050,
+            "browser_run":49531394747,"browser_artifact":16877205701,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in skin["cases"].items()},
             **skin_pair_matrix(native,wasm),
@@ -748,7 +748,7 @@ def compare_solid_template(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY", "parity_pass":False, "printer_ready":False,
             "source_stl_sha256":CUBE_SHA256, "native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49499457964, "browser_artifact":16859867050,
+            "browser_run":49531394747, "browser_artifact":16877205701,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in solid_template["cases"].items()},
             **solid_template_pair_matrix(native, wasm),
@@ -758,7 +758,8 @@ def compare_solid_template(root, witness, explicit_angles, grid_template, solid_
 RECTANGLE_ANGLES = ("45", "135", "30")
 
 
-def rectangle_source(source):
+def rectangle_source(source, width=14):
+    assert type(width) is int and 0 < width <= 20
     import struct
     assert len(source) == 684 and hashlib.sha256(source).hexdigest() == CUBE_SHA256
     assert struct.unpack_from("<I", source, 80)[0] == 12
@@ -768,7 +769,7 @@ def rectangle_source(source):
             offset = 84 + 50*i + 12 + 12*j + 4
             y = struct.unpack_from("<f", source, offset)[0]
             assert y in (0., 20.)
-            struct.pack_into("<f", result, offset, 14. if y == 20. else 0.)
+            struct.pack_into("<f", result, offset, float(width) if y == 20. else 0.)
     return bytes(result)
 
 
@@ -777,7 +778,7 @@ def rectangular_pair_matrix(native, wasm):
                             required_roles=("sparse infill",))
 
 
-def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_witness):
+def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_witness, width=None):
     reference = compare(root, witness)
     files = (witness, explicit_angles, grid_template, rectangle_witness)
     assert all(1024 <= p.stat().st_size <= 8_000_000 for p in files)
@@ -785,26 +786,35 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
     load_grid_templates(exact, angle, template)
     assert (rect["schema"], rect["version"], rect["api"]) == (1, "2.5.0", "0.7.0")
     assert rect["native_desktop_parity"] is False and rect["printer_ready"] is False
-    assert rect["dimensions_mm"] == [20,14,20]
     assert rect["parent_stl_sha256"] == exact["source_stl_sha256"] == CUBE_SHA256
-    expected = rectangle_source((root/"parity-cube.stl").read_bytes())
-    assert (root/"parity-rectangle.stl").read_bytes() == expected
-    assert rect["source_stl_sha256"] == hashlib.sha256(expected).hexdigest()
     assert rect["explicit_init"] == exact["explicit_init"]
-    assert set(rect["cases"]) == set(RECTANGLE_ANGLES)
+    labels = RECTANGLE_ANGLES
+    stem = "rectangle"
+    if width is not None:
+        assert width in (19,16) and set(rect["width_cases"]) == {"19","16"}
+        rect = rect["width_cases"][str(width)]
+        labels = ("45","135")
+        stem = f"rectangle-{width}"
+    else:
+        width = 14
+    assert rect["dimensions_mm"] == [20,width,20]
+    expected = rectangle_source((root/"parity-cube.stl").read_bytes(), width)
+    assert (root/f"parity-{stem}.stl").read_bytes() == expected
+    assert rect["source_stl_sha256"] == hashlib.sha256(expected).hexdigest()
+    assert set(rect["cases"]) == set(labels)
     process = json.loads((root/"native-profiles/process.json").read_text())
     assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
     assert not process.get("sparse_infill_rotate_template")
     native, wasm, digests = {}, {}, {}
-    for key in RECTANGLE_ANGLES:
+    for key in labels:
         case = rect["cases"][key]
         assert case["process"] == {**template["cases"]["clear45"]["process"],"infill_direction":key}
         assert re.fullmatch(r"[0-9a-f]{64}", case["decoded_gcode_utf8_sha256"])
         validate(case["layers"])
         wasm[key] = case["layers"]
-        modified = json.loads((root/f"native-profiles/process-rectangle-{key}.json").read_text())
+        modified = json.loads((root/f"native-profiles/process-{stem}-{key}.json").read_text())
         assert modified == {**process,"sparse_infill_rotate_template":"","infill_direction":key}
-        path = root/f"native-rectangle-{key}-gcode/plate_1.gcode"
+        path = root/f"native-{stem}-{key}-gcode/plate_1.gcode"
         assert 1024 <= path.stat().st_size <= 20_000_000
         c, stats = RoleCensus(), {}
         m = extrusion_move_metrics(canonical(path),gcode_feature_context(path),
@@ -815,10 +825,11 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
             "source_stl_sha256":rect["source_stl_sha256"],"native_cube_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49499457964,"browser_artifact":16859867050,
+            "browser_run":49531394747,"browser_artifact":16877205701,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in rect["cases"].items()},
-            **rectangular_pair_matrix(native,wasm),
+            "dimensions_mm": [20,width,20],
+            **skin_pair_matrix(native,wasm,labels=labels,baseline="45",required_roles=("sparse infill","internal solid infill","top surface","bottom surface")),
             "limits":"Non-square Grid angle diagnostic; separate full native/restricted WASM profiles and containers; no print approval."}
 
 
@@ -1010,6 +1021,25 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             rectangular_pair_matrix(grids,grids)
 
+    def test_intermediate_grid_pair(self):
+        c = RoleCensus()
+        for z in c.grid:
+            c.grid[z]["outer wall"] = [("0,0","1000,0")]
+        for role in ("sparse infill","internal solid infill","top surface","bottom surface"):
+            c.grid[200][role] = [("0,0","1000,1000")]
+        a,b = c.result(),c.result()
+        b[0]["roles"]["sparse infill"] = fingerprint([("0,0","1000,500")])
+        grids = {"45":a,"135":b}
+        report = skin_pair_matrix(grids,grids,labels=("45","135"),baseline="45")
+        self.assertEqual(len(report["cross_engine"]),4)
+        self.assertEqual(report["native_response"]["135"]["by_role"]["sparse infill"]["coordinate_or_segmentation_difference"],1)
+        b[0]["roles"]["sparse infill"] = fingerprint([])
+        with self.assertRaises(AssertionError):
+            skin_pair_matrix(grids,grids,labels=("45","135"),baseline="45")
+        for width in (0,21,19.5,True):
+            with self.assertRaises(AssertionError):
+                rectangle_source(b"",width)
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -1036,6 +1066,7 @@ if __name__ == "__main__":
     parser.add_argument("--skin-witness", type=Path)
     parser.add_argument("--solid-template-witness", type=Path)
     parser.add_argument("--rectangle-witness", type=Path)
+    parser.add_argument("--rectangle-width", type=int, choices=(19,16))
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -1048,7 +1079,7 @@ if __name__ == "__main__":
         if not (args.explicit_angles and args.grid_template):
             parser.error("--rectangle-witness requires angle and template witnesses")
         print(json.dumps(compare_rectangle(args.root,args.witness,args.explicit_angles,
-                                           args.grid_template,args.rectangle_witness),
+                                           args.grid_template,args.rectangle_witness,args.rectangle_width),
                          indent=2,allow_nan=False))
         raise SystemExit(0)
     if args.solid_template_witness:
