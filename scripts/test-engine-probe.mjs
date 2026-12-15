@@ -1100,6 +1100,59 @@ try {
       ([k,v])=>[k,summarizeGridTemplate(v)]))}));
   console.log('PASS: CR-10 explicit sparse template isolation measured; native comparison pending');
 
+  // Keep the official sparse angle and empty sparse template fixed; vary only
+  // the already allowlisted solid direction. Record all roles, including any
+  // unexpected sparse response, rather than assuming independent geometry.
+  const solidDirectionBase=gridTemplateCases.clear45;
+  assert.ok(!Object.hasOwn(solidDirectionBase.process,'solid_infill_direction'));
+  function summarizeCr10RoleResponse(transition){
+    return Object.fromEntries(allCr10Roles.map(role=>{
+      const active=transition.rows.filter(r=>r.role===role&&(r.baseline_strokes||r.candidate_strokes));
+      return [role,{active_strata:active.length,ordered_matches:active.filter(r=>r.ordered_match).length,
+        undirected_matches:active.filter(r=>r.undirected_match).length,
+        changed_z_um:active.filter(r=>!r.ordered_match).map(r=>r.z_um)}];
+    }));
+  }
+  const syntheticSolidA={...fingerprintA,feature:'internal solid infill'};
+  const syntheticSolidB={...fingerprintB,feature:'internal solid infill'};
+  const syntheticSolidBase=gridMock([fingerprintA,gridMockA,syntheticSolidA]);
+  const syntheticSolidChanged=gridMock([fingerprintA,gridMockA,syntheticSolidB]);
+  const syntheticSolidReport=summarizeCr10RoleResponse(gridAngleTransitions(syntheticSolidBase,syntheticSolidChanged));
+  assert.deepEqual(syntheticSolidReport['internal solid infill'].changed_z_um,[200]);
+  assert.equal(syntheticSolidReport['sparse infill'].ordered_matches,1);
+  assert.equal(syntheticSolidReport['bridge'].active_strata,0);
+  const solidDirectionCases={};
+  for(const angle of ['45','135']){
+    const process={...solidDirectionBase.process,solid_infill_direction:angle};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed),census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    const transition=gridAngleTransitions(solidDirectionBase.layers,layers);
+    const summary=summarizeCr10RoleResponse(transition);
+    assert.ok(summary['internal solid infill'].active_strata>0);
+    solidDirectionCases[angle]={process,layers,against_omitted:summary,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  assert.deepEqual(solidDirectionCases['135'].process,{...solidDirectionCases['45'].process,solid_infill_direction:'135'});
+  const solidDirectionResponse=summarizeCr10RoleResponse(gridAngleTransitions(
+    solidDirectionCases['45'].layers,solidDirectionCases['135'].layers));
+  await writeFile(parityDir+'/cr10-restricted-solid-direction.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,reference_process:solidDirectionBase.process,
+    reference_gcode_sha256:solidDirectionBase.decoded_gcode_utf8_sha256,
+    cases:solidDirectionCases,explicit_transition:solidDirectionResponse,
+    limits:'Single solid-angle intervention; no effective default, native parity or print safety inference.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_SOLID_DIRECTION '+JSON.stringify({
+    against_omitted:Object.fromEntries(Object.entries(solidDirectionCases).map(([k,v])=>[k,v.against_omitted])),
+    explicit_transition:solidDirectionResponse}));
+  console.log('PASS: CR-10 explicit solid direction intervention measured; native comparison pending');
+
+
 
 
 
