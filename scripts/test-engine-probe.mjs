@@ -1129,10 +1129,66 @@ try {
     const census=shellRoleCensus(parsed,allCr10Roles);
     for(const [i,l] of layers.entries())for(const role of allCr10Roles)
       assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
-    gridTemplateCases[label]={process,layers,
+    // Reuse the existing square slices; retain ordered fingerprints alongside
+    // the multiplicity-preserving collinear witness for native pairing.
+    const coverage_layers=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage');
+    assert.equal(coverage_layers.length,layers.length);
+    for(const [i,l] of coverage_layers.entries()){
+      assert.equal(l.z_um,layers[i].z_um);
+      for(const role of allCr10Roles)
+        assert.equal(l.roles[role].strokes,layers[i].roles[role].strokes);
+    }
+    gridTemplateCases[label]={process,layers,coverage_layers,
       decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex'),
       against_omitted_template:gridAngleTransitions(gridAngleCases[angle].layers,layers)};
   }
+  // Equal undirected strokes must yield equal coverage, even if their
+  // traversal direction/order differs. A mismatch is diagnostic, not failure.
+  function squareCoverageResponse(left,right){
+    assert.equal(left.layers.length,right.layers.length);
+    const result={active_strata:0,coverage_matches:0,exact_mismatches_with_equal_coverage:0,
+      sum_abs_length_delta_um:0,sparse_coverage_mismatch_z_um:[]};
+    for(const [i,l] of left.layers.entries()){
+      const r=right.layers[i],lc=left.coverage_layers[i],rc=right.coverage_layers[i];
+      assert.equal(l.z_um,r.z_um);
+      assert.equal(l.z_um,lc.z_um);
+      assert.equal(l.z_um,rc.z_um);
+      for(const role of allCr10Roles){
+        const a=l.roles[role],b=r.roles[role],ca=lc.roles[role],cb=rc.roles[role];
+        if(!a.strokes&&!b.strokes)continue;
+        result.active_strata++;
+        const same=ca.collinear_coverage_sha256===cb.collinear_coverage_sha256;
+        if(a.unordered_undirected_sha256===b.unordered_undirected_sha256)assert.ok(same);
+        const delta=Math.abs(ca.quantized_length_um-cb.quantized_length_um);
+        result.sum_abs_length_delta_um+=delta;
+        if(same){
+          assert.ok(delta<=1);
+          result.coverage_matches++;
+          if(a.ordered_directed_sha256!==b.ordered_directed_sha256)result.exact_mismatches_with_equal_coverage++;
+        }else if(role==='sparse infill')result.sparse_coverage_mismatch_z_um.push(l.z_um);
+      }
+    }
+    return result;
+  }
+  const squareMock=segments=>{
+    const parsed=syntheticShell(segments);
+    return {layers:cr10StrokeFingerprints(parsed),
+      coverage_layers:cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage')};
+  };
+  const squareMockBase=squareMock([gridMockA]);
+  const squareMockChanged=squareMock([gridMockB]);
+  assert.equal(squareCoverageResponse(squareMockBase,squareMockBase).coverage_matches,1);
+  assert.equal(squareCoverageResponse(squareMockBase,squareMockChanged).coverage_matches,0);
+  assert.deepEqual(squareCoverageResponse(squareMockBase,squareMockChanged).sparse_coverage_mismatch_z_um,[200]);
+  const squareCoverageResponses={
+    clear_angle:squareCoverageResponse(gridTemplateCases.clear45,gridTemplateCases.clear135),
+    list_vs_clear:squareCoverageResponse(gridTemplateCases.clear45,gridTemplateCases.list45)};
+  const squareSelf=squareCoverageResponse(gridTemplateCases.clear45,gridTemplateCases.clear45);
+  assert.equal(squareSelf.active_strata,300);
+  assert.equal(squareSelf.coverage_matches,squareSelf.active_strata);
+  assert.equal(squareSelf.exact_mismatches_with_equal_coverage,0);
+  assert.equal(squareSelf.sum_abs_length_delta_um,0);
+  assert.deepEqual(squareSelf.sparse_coverage_mismatch_z_um,[]);
   const gridTemplateTransitions={
     clear_angle:gridAngleTransitions(gridTemplateCases.clear45.layers,gridTemplateCases.clear135.layers),
     list_vs_clear:gridAngleTransitions(gridTemplateCases.clear45.layers,gridTemplateCases.list45.layers)};
@@ -1151,6 +1207,7 @@ try {
     explicit_init:flow098.config,reference_gcode_digests:Object.fromEntries(
       Object.entries(gridAngleCases).map(([k,v])=>[k,v.decoded_gcode_utf8_sha256])),
     cases:gridTemplateCases,transitions:gridTemplateTransitions,
+    coverage_responses:squareCoverageResponses,
     limits:'Explicit empty and existing allowlisted list in the same grid fixture. No default, fixed-angle cause, full native parity or print safety inference.',
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('WASM_CR10_GRID_TEMPLATE '+JSON.stringify({
@@ -1158,6 +1215,7 @@ try {
       ([k,v])=>[k,summarizeGridTemplate(v.against_omitted_template)])),
     transitions:Object.fromEntries(Object.entries(gridTemplateTransitions).map(
       ([k,v])=>[k,summarizeGridTemplate(v)]))}));
+  console.log('WASM_CR10_SQUARE_COVERAGE '+JSON.stringify(squareCoverageResponses));
   console.log('PASS: CR-10 explicit sparse template isolation measured; native comparison pending');
 
   // Keep the official sparse angle and empty sparse template fixed; vary only
