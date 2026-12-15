@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49531394747/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49565624437/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16877205701 or x["workflow_run"]["head_sha"]!="f592bb1b28b14aca10e12755002bdfc2e06af3e4": sys.exit(2)
-          if x["digest"]!="sha256:425799730414b80e967413fe2ea84bb7074f1bf4d71be92203c5b2956db7273c": sys.exit(2)
+          if x["id"]!=16893481550 or x["workflow_run"]["head_sha"]!="7c5130c8f41b330d71cc818727f6f643aada2f86": sys.exit(2)
+          if x["digest"]!="sha256:9fe6ab859d0663445399b8176e3228e88a77d84a137865d8bb186c748cc9cee2": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49531394747
+          run-id: 49565624437
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
