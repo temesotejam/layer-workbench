@@ -1276,6 +1276,81 @@ jobs:
             | tee native-cli-output/native-grid-model-alignment.log
           echo "PASS: unrotated alignment response measured; rotated forwarding and strict parity NOT ESTABLISHED"
 
+      - name: Validate rotated native CR-10 diagnostic
+        run: python3 scripts/compare_cr10_rotated_alignment.py self-test
+
+      - name: Verify pinned CR-10 rotated fingerprint witness
+        id: cr10_rotated_pair
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49642115905/artifacts > "$RUNNER_TEMP/cr10-rotated-artifacts.json"
+          if python3 -c '
+          import json,sys
+          a=json.load(open(sys.argv[1]))["artifacts"]
+          matches=[x for x in a if x["name"]=="layer-workbench-wasm-gcode-diagnostic"]
+          if not matches: sys.exit(3)
+          if len(matches)!=1: sys.exit(2)
+          x=matches[0]
+          if x["id"]!=16928678678 or x["workflow_run"]["head_sha"]!="8132f09ca537dd6ace2846587d69d75f13df77fa": sys.exit(2)
+          if x["digest"]!="sha256:7da8c18c1608633e907c3adb342c0de15f40e2c49dfe65d856c899d3186d0a2f": sys.exit(2)
+          if type(x["expired"]) is not bool: sys.exit(2)
+          sys.exit(3 if x["expired"] else 0)
+          ' "$RUNNER_TEMP/cr10-rotated-artifacts.json"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "SKIPPED: pinned CR-10 rotated witness expired or missing."
+          fi
+
+      - name: Download pinned CR-10 rotated witness
+        if: steps.cr10_rotated_pair.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: layer-workbench-wasm-gcode-diagnostic
+          repository: temesotejam/layer-workbench
+          run-id: 49642115905
+          github-token: ${{ github.token }}
+          path: native-cli-output/wasm-cr10-rotated-witness
+
+      - name: Compare native and WASM rotated CR-10 model alignment
+        if: steps.cr10_rotated_pair.outputs.available == 'true' && steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/compare_cr10_rotated_alignment.py prepare --root native-cli-output
+          app="${{ runner.temp }}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-rotated-export
+          timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+            native-cli-output/parity-cube-rotated.3mf --arrange 0 --export-stl \
+            --outputdir native-cli-output/native-rotated-export \
+            > native-cli-output/native-rotated-export.log 2>&1 || {
+              tail -n 100 native-cli-output/native-rotated-export.log
+              exit 1
+            }
+          for flag in 0 1; do
+            mkdir -p "native-cli-output/native-rotated-$flag-gcode"
+            timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+              native-cli-output/parity-cube-rotated.3mf \
+              --load-settings "native-cli-output/native-profiles/process-align-$flag.json;native-cli-output/native-profiles/machine.json" \
+              --load-filaments native-cli-output/native-profiles/filament.json \
+              --arrange 0 --slice 0 --outputdir "native-cli-output/native-rotated-$flag-gcode" \
+              > "native-cli-output/native-rotated-$flag-slice.log" 2>&1 || {
+                tail -n 100 "native-cli-output/native-rotated-$flag-slice.log"
+                exit 1
+              }
+            test -s "native-cli-output/native-rotated-$flag-gcode/plate_1.gcode"
+          done
+          python3 scripts/compare_cr10_rotated_alignment.py compare \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-rotated-witness/cr10-grid-rotated-model-alignment.json \
+            | tee native-cli-output/native-rotated-alignment.log
+          echo "PASS: rotated alignment diagnostic measured, not full parity"
+
       - name: Compare explicit native and WASM CR-10 solid angles
         if: steps.cr10_stroke_pair.outputs.available == 'true'
         shell: bash
