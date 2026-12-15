@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49592018981/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49617599663/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16907560066 or x["workflow_run"]["head_sha"]!="bf48b3c798743a775582cfc8d4403eaa9e474fc7": sys.exit(2)
-          if x["digest"]!="sha256:c65454a2d891ed69d718b4a88887b6c1ca98e0eb77615ced93102410f4c40f9b": sys.exit(2)
+          if x["id"]!=16918740221 or x["workflow_run"]["head_sha"]!="31644acef77eaae8b515f07ff212b83b7c51ad59": sys.exit(2)
+          if x["digest"]!="sha256:39bc227f2f1dabd4727cfc60143ad0eb32d1147a200a282e4e1cad7b09c5ad01": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49592018981
+          run-id: 49617599663
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1236,6 +1236,45 @@ jobs:
             --native-template-candidate native-cli-output/native-grid-template-gcode/plate_1.gcode \
             | tee native-cli-output/native-grid-angle-pair.log
           echo "PASS: grid direction and template interventions measured; strict parity NOT ESTABLISHED"
+
+      - name: Compare explicit native and WASM CR-10 model alignment
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          p = json.loads(source.read_text())
+          assert p["infill_direction"] == "45" and p["sparse_infill_pattern"] == "grid"
+          assert not p.get("sparse_infill_rotate_template")
+          for flag in ("0","1"):
+              source.with_name(f"process-align-{flag}.json").write_text(
+                  json.dumps({**p,"align_infill_direction_to_model":flag}),encoding="utf-8")
+          PY
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          for flag in 0 1; do
+            mkdir -p "native-cli-output/native-align-$flag-gcode"
+            timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+              native-cli-output/parity-cube-positioned.3mf \
+              --load-settings "native-cli-output/native-profiles/process-align-$flag.json;native-cli-output/native-profiles/machine.json" \
+              --load-filaments native-cli-output/native-profiles/filament.json \
+              --arrange 0 --slice 0 --outputdir "native-cli-output/native-align-$flag-gcode" \
+              > "native-cli-output/native-align-$flag-slice.log" 2>&1 || {
+                tail -n 100 "native-cli-output/native-align-$flag-slice.log"
+                exit 1
+              }
+            test -s "native-cli-output/native-align-$flag-gcode/plate_1.gcode"
+          done
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
+            --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
+            --alignment-witness native-cli-output/wasm-cr10-stroke-witness/cr10-grid-model-alignment.json \
+            | tee native-cli-output/native-grid-model-alignment.log
+          echo "PASS: unrotated alignment response measured; rotated forwarding and strict parity NOT ESTABLISHED"
 
       - name: Compare explicit native and WASM CR-10 solid angles
         if: steps.cr10_stroke_pair.outputs.available == 'true'
