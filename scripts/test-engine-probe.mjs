@@ -547,7 +547,7 @@ try {
   // only the single-tool native filament vector changes. The earlier omitted
   // material witness is a reference, not an inferred engine default.
   const flowProcess={...allCr10Witness.explicit_process,layer_height:0.2};
-  const flowWitness=async (ratio,overrides=flowProcess)=>page.evaluate(async ({bytes,process,ratio})=>{
+  const flowWitness=async (ratio,overrides=flowProcess,fixture=cube)=>page.evaluate(async ({bytes,process,ratio})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))
       throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
@@ -560,7 +560,7 @@ try {
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
       [{bytes:new Uint8Array(bytes)}],null,process,collection);
     return {text:new TextDecoder().decode(result.gcode),config};
-  },{bytes:Array.from(cube),process:overrides,ratio});
+  },{bytes:Array.from(fixture),process:overrides,ratio});
   const flowTotals=layers=>Object.fromEntries(allCr10Roles.map(role=>[role,
     layers.reduce((m,l)=>({strokes:m.strokes+l.roles[role].strokes,
       xy_mm:m.xy_mm+l.roles[role].xy_mm,e_mm:m.e_mm+l.roles[role].e_mm}),
@@ -1250,6 +1250,70 @@ try {
     against_omitted:Object.fromEntries(Object.entries(solidTemplateCases).map(([k,v])=>[k,v.against_omitted])),
     explicit_transition:solidTemplateTransition}));
   console.log('PASS: CR-10 solid template intervention measured; native comparison pending');
+
+  // Break the square fixture's 90-degree rotational symmetry without changing
+  // Z, winding, triangle order, or the original pinned cube bytes.
+  // This remains a local restricted diagnostic; not native profile parity.
+  function rectangularGridFixture(source) {
+    const result=Buffer.from(source);
+    assert.equal(result.readUInt32LE(80),12);
+    assert.equal(result.length,84+50*12);
+    for(let i=0;i<12;i++)for(let v=0;v<3;v++){
+      const offset=84+50*i+12+12*v+4;
+      const y=result.readFloatLE(offset);
+      assert.ok(y===0||y===20);
+      result.writeFloatLE(y===20?14:0,offset);
+    }
+    return result;
+  }
+  const rectangle=rectangularGridFixture(cube);
+  assert.notEqual(createHash('sha256').update(rectangle).digest('hex'),PARITY_CUBE_STL_SHA256);
+  assert.equal(createHash('sha256').update(cube).digest('hex'),PARITY_CUBE_STL_SHA256);
+  for(let i=0;i<12;i++)for(let v=0;v<3;v++){
+    const offset=84+50*i+12+12*v;
+    assert.equal(rectangle.readFloatLE(offset),cube.readFloatLE(offset));
+    assert.equal(rectangle.readFloatLE(offset+4),cube.readFloatLE(offset+4)*0.7);
+    assert.equal(rectangle.readFloatLE(offset+8),cube.readFloatLE(offset+8));
+  }
+  assert.throws(()=>rectangularGridFixture(Buffer.alloc(84)));
+  const rectangleCases={};
+  let rectangleWalls;
+  // 30 degrees is a non-orthogonal positive control: Grid's two perpendicular
+  // sweeps need not have distinct geometry after a 90-degree change.
+  for(const angle of ['45','135','30']){
+    const process={...gridTemplateCases.clear45.process,infill_direction:angle};
+    const {text,config}=await flowWitness('0.98',process,rectangle);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text),walls=outerWallLayerSpans(parsed);
+    assert.equal(walls.length,100);
+    assert.ok(walls.every(w=>w.strokes>=4&&Math.abs(w.x_span-w.y_span-6)<=0.02),
+      'Non-square fixture must remain non-square after slicing');
+    if(rectangleWalls)assert.ok(sameBounds(rectangleWalls,walls));
+    else rectangleWalls=walls;
+    const layers=cr10StrokeFingerprints(parsed),census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    assert.ok(layers.some(l=>l.roles['sparse infill'].strokes>0));
+    rectangleCases[angle]={process,layers,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  const rectangleResponses={};
+  for(const angle of ['135','30']){
+    assert.deepEqual(rectangleCases[angle].process,{...rectangleCases['45'].process,infill_direction:angle});
+    rectangleResponses[angle]=summarizeCr10RoleResponse(gridAngleTransitions(
+      rectangleCases['45'].layers,rectangleCases[angle].layers));
+  }
+  // Non-response is retained as evidence, never silently replaced by another angle.
+  await writeFile(parityDir+'/cr10-restricted-rectangular-grid-angle.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',dimensions_mm:[20,14,20],
+    source_stl_sha256:createHash('sha256').update(rectangle).digest('hex'),
+    parent_stl_sha256:PARITY_CUBE_STL_SHA256,explicit_init:flow098.config,
+    cases:rectangleCases,transitions_from_45:rectangleResponses,
+    limits:'Non-square restricted Grid fixture; scalar angle response only, not native parity.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_RECTANGULAR_GRID_ANGLE '+JSON.stringify(rectangleResponses));
+  console.log('PASS: rectangular Grid angle response measured; native comparison pending');
+
 
 
 
