@@ -2295,3 +2295,23 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   assert.equal(importedRun.calls.length,0);
   console.log("PASS: precise-wall exact tokens and explicit Classic InnerOuter context; invalid inputs fail before native session");
 }
+
+// Explicit native coBool must be forwarded exactly once, not injected into init.
+{
+  const key="align_infill_direction_to_model";
+  for(const flag of ["0","1"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,{[key]:flag,infill_direction:"45"},selected);
+    const applied=calls.filter(c=>c.name==="applyProfile");
+    assert.equal(applied.length,1);
+    assert.equal(applied[0].format,"orca.native-json");
+    assert.equal(applied[0].value[key],flag);
+    assert.equal(applied[0].value.infill_direction,"45");
+    assert.ok(!Object.hasOwn(calls.find(c=>c.name==="init").value,key));
+  }
+  for(const bad of [0,1,true,false,null,["1"],"1\n","2"]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:bad}),/Unsupported native enum value/);
+    assert.equal(calls.length,0);
+  }
+}
