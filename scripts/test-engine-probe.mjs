@@ -1223,7 +1223,7 @@ try {
   // one key at the native JSON boundary; do not widen the public adapter.
   const alignProcess=gridTemplateCases.clear45.process;
   assert.ok(!Object.hasOwn(alignProcess,'align_infill_direction_to_model'));
-  const alignSlice=async flag=>page.evaluate(async ({bytes,process,flag})=>{
+  const alignSlice=async (flag,viewerElements=null)=>page.evaluate(async ({bytes,process,flag,viewerElements})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname)||
        !['0','1'].includes(flag))throw new Error('Local isolated model-alignment diagnostic required');
     const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
@@ -1249,10 +1249,10 @@ try {
         }
       };
     }};
-    const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes)}],null,process,collection);
+    const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes),viewerElements}],null,process,collection);
     if(applied!==1)throw new Error('Alignment diagnostic did not apply exactly once');
     return {text:new TextDecoder().decode(result.gcode),config:makeRestrictedInitConfig(collection)};
-  },{bytes:Array.from(cube),process:alignProcess,flag});
+  },{bytes:Array.from(cube),process:alignProcess,flag,viewerElements});
   const alignmentCases={};
   for(const flag of ['0','1']){
     const {text,config}=await alignSlice(flag);
@@ -1291,6 +1291,74 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('WASM_CR10_GRID_MODEL_ALIGNMENT '+JSON.stringify(alignmentResponses));
   console.log('PASS: CR-10 raw model-alignment switch isolation measured; native comparison pending');
+
+  // Rotate the original instance about its XY center, not STL vertices.
+  // A 30-degree turn is distinct from the Grid pattern's 90-degree symmetry.
+  const rotationDegrees=30,theta=rotationDegrees*Math.PI/180;
+  const rc=Math.cos(theta),rs=Math.sin(theta);
+  const rotatedViewer=[rc,rs,0,0,-rs,rc,0,0,0,0,1,0,
+    10-10*rc+10*rs,10-10*rs-10*rc,0,1];
+  const rotatedCases={};
+  // Length-weighted 5-degree bins modulo 90 for long planar sparse moves.
+  function sparseOrientation(parsed){
+    const bins=Array(18).fill(0);
+    for(const l of parsed.layers)for(const q of l.segments){
+      if(q.feature!=='sparse infill'||q.extrusion!==true||q.sourceMotion!=='G1')continue;
+      const dx=q.x2-q.x1,dy=q.y2-q.y1,len=Math.hypot(dx,dy);
+      if(!Number.isFinite(len)||len<2||Math.abs(q.z2-q.z1)>0.0005)continue;
+      const deg=Math.atan2(dy,dx)*180/Math.PI;
+      const index=Math.floor((((deg%90)+90)%90+2.5)/5)%18;
+      bins[index]+=len;
+    }
+    return bins.map(v=>Math.round(v*1000));
+  }
+  const orientationFixture=deg=>({layers:[{segments:[{feature:'sparse infill',
+    extrusion:true,sourceMotion:'G1',x1:0,y1:0,z1:0.2,
+    x2:10*Math.cos(deg*Math.PI/180),y2:10*Math.sin(deg*Math.PI/180),z2:0.2}]}]});
+  assert.equal(sparseOrientation(orientationFixture(45))[9],10000);
+  assert.equal(sparseOrientation(orientationFixture(75))[15],10000);
+  assert.deepEqual(sparseOrientation(orientationFixture(45)),sparseOrientation(orientationFixture(135)));
+  for(const flag of ['0','1']){
+    const {text,config}=await alignSlice(flag,rotatedViewer);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text),walls=outerWallLayerSpans(parsed);
+    assert.equal(walls.length,100);
+    for(const [i,w] of walls.entries()){
+      const b=wallOfficial[i];
+      assert.equal(w.z_um,b.z_um);
+      assert.ok(Math.abs(w.x_span-b.x_span*(rc+rs))<0.15&&
+        Math.abs(w.y_span-b.y_span*(rc+rs))<0.15,'Rotated wall envelope missing');
+      assert.ok(Math.abs((w.xmin+w.xmax)/2-138)<0.15&&
+        Math.abs((w.ymin+w.ymax)/2-138)<0.15,'Rotated wall center displaced');
+    }
+    const layers=cr10StrokeFingerprints(parsed);
+    const coverage_layers=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage');
+    const census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles){
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+      assert.equal(l.roles[role].strokes,coverage_layers[i].roles[role].strokes);
+    }
+    const orientation_um=sparseOrientation(parsed);
+    assert.ok(orientation_um.reduce((a,b)=>a+b,0)>0,'No long sparse moves');
+    rotatedCases[flag]={process:{...alignProcess,align_infill_direction_to_model:flag},
+      layers,coverage_layers,orientation_um,walls,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  assert.deepEqual(rotatedCases['1'].process,{...rotatedCases['0'].process,align_infill_direction_to_model:'1'});
+  const rotatedTransition=gridAngleTransitions(rotatedCases['0'].layers,rotatedCases['1'].layers);
+  assert.equal(rotatedTransition.active_sparse_strata,91);
+  const rotatedResponse={...summarizeGridTemplate(rotatedTransition),
+    coverage:squareCoverageResponse(rotatedCases['0'],rotatedCases['1']),
+    orientation_um:Object.fromEntries(Object.entries(rotatedCases).map(([k,v])=>[k,v.orientation_um]))};
+  await writeFile(parityDir+'/cr10-grid-rotated-model-alignment.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,rotationDegrees,viewerElements:rotatedViewer,
+    orientation_encoding:'Length in um of planar G1 sparse strokes >=2 mm, nearest 5 degrees modulo 90',
+    cases:rotatedCases,response:rotatedResponse,native_desktop_parity:false,printer_ready:false,
+    limits:'Rotated restricted WASM instance only; a null response is diagnostic, not proof of forwarding. Native comparison pending.'
+  },null,2)+'\n');
+  console.log('WASM_CR10_ROTATED_MODEL_ALIGNMENT '+JSON.stringify(rotatedResponse));
+  console.log('PASS: rotated CR-10 alignment response measured; native comparison pending');
 
   // Keep the official sparse angle and empty sparse template fixed; vary only
   // the already allowlisted solid direction. Record all roles, including any
