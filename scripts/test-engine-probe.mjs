@@ -1218,6 +1218,80 @@ try {
   console.log('WASM_CR10_SQUARE_COVERAGE '+JSON.stringify(squareCoverageResponses));
   console.log('PASS: CR-10 explicit sparse template isolation measured; native comparison pending');
 
+  // CI-only switch isolation for the upstream coBool. Reuse the restricted
+  // pipeline (including its init and support normalization) and add just this
+  // one key at the native JSON boundary; do not widen the public adapter.
+  const alignProcess=gridTemplateCases.clear45.process;
+  assert.ok(!Object.hasOwn(alignProcess,'align_infill_direction_to_model'));
+  const alignSlice=async flag=>page.evaluate(async ({bytes,process,flag})=>{
+    if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname)||
+       !['0','1'].includes(flag))throw new Error('Local isolated model-alignment diagnostic required');
+    const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
+    const collection={machine:{settings:{nozzle_diameter:0.4,printable_height:250}},
+      filament:{settings:{nozzle_temperature:220,bed_temperature:55,filament_flow_ratio:['0.98']}},
+      process:{settings:{layer_height:0.2}}};
+    let applied=0;
+    const engine=globalThis.__layerDiagnosticEngine?.engine;
+    const wrapper={createSession:async()=>{
+      const session=await engine.createSession();
+      return {
+        init:(...args)=>session.init(...args),
+        setObjects:(...args)=>session.setObjects(...args),
+        slice:(...args)=>session.slice(...args),
+        getAsset:(...args)=>session.getAsset(...args),
+        dispose:()=>session.dispose(),
+        applyProfile:(kind,payload)=>{
+          if(kind!=='orca.native-json'||++applied!==1)throw new Error('Unexpected alignment diagnostic profile');
+          const data=JSON.parse(new TextDecoder().decode(payload));
+          if(Object.hasOwn(data,'align_infill_direction_to_model'))throw new Error('Alignment key already supplied');
+          return session.applyProfile(kind,new TextEncoder().encode(JSON.stringify(
+            {...data,align_infill_direction_to_model:flag})));
+        }
+      };
+    }};
+    const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes)}],null,process,collection);
+    if(applied!==1)throw new Error('Alignment diagnostic did not apply exactly once');
+    return {text:new TextDecoder().decode(result.gcode),config:makeRestrictedInitConfig(collection)};
+  },{bytes:Array.from(cube),process:alignProcess,flag});
+  const alignmentCases={};
+  for(const flag of ['0','1']){
+    const {text,config}=await alignSlice(flag);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed);
+    const census=shellRoleCensus(parsed,allCr10Roles);
+    const coverage_layers=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage');
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles){
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+      assert.equal(l.roles[role].strokes,coverage_layers[i].roles[role].strokes);
+    }
+    const item={process:{...alignProcess,align_infill_direction_to_model:flag},layers,coverage_layers,
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+    assert.equal(squareCoverageResponse(item,item).active_strata,300);
+    alignmentCases[flag]=item;
+  }
+  assert.deepEqual(alignmentCases['1'].process,
+    {...alignmentCases['0'].process,align_infill_direction_to_model:'1'});
+  const alignmentResponses={};
+  for(const [name,a,b] of [
+    ['omitted_vs_off',gridTemplateCases.clear45,alignmentCases['0']],
+    ['omitted_vs_on',gridTemplateCases.clear45,alignmentCases['1']],
+    ['off_vs_on',alignmentCases['0'],alignmentCases['1']]
+  ]){
+    const transition=gridAngleTransitions(a.layers,b.layers);
+    alignmentResponses[name]={...summarizeGridTemplate(transition),coverage:squareCoverageResponse(a,b)};
+    assert.equal(alignmentResponses[name].active_sparse_strata,91);
+  }
+  await writeFile(parityDir+'/cr10-grid-model-alignment.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,reference_gcode_sha256:gridTemplateCases.clear45.decoded_gcode_utf8_sha256,
+    cases:alignmentCases,responses:alignmentResponses,
+    limits:'Explicit raw coBool on the same unrotated square. A null response cannot establish forwarding on rotated instances or effective defaults; no native parity or print safety.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_GRID_MODEL_ALIGNMENT '+JSON.stringify(alignmentResponses));
+  console.log('PASS: CR-10 raw model-alignment switch isolation measured; native comparison pending');
+
   // Keep the official sparse angle and empty sparse template fixed; vary only
   // the already allowlisted solid direction. Record all roles, including any
   // unexpected sparse response, rather than assuming independent geometry.
