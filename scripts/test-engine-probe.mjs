@@ -1204,6 +1204,54 @@ try {
     transitions:skinTransitions}));
   console.log('PASS: CR-10 fixed skin direction interventions measured; native comparison pending');
 
+  // Pinned Fill.cpp selects the solid template only when a fixed skin angle
+  // does not override it. Keep the same cube, explicit automatic skins and
+  // sparse settings; compare empty and literal template with the omitted case.
+  const solidTemplateBase=skinCases.automatic;
+  assert.ok(!Object.hasOwn(solidTemplateBase.process,'solid_infill_rotate_template'));
+  function solidTemplateResponse(base,candidate){
+    const report=skinResponse(base,candidate);
+    for(const role of ['internal solid infill','sparse infill']){
+      assert.ok(base.some(l=>l.roles[role].strokes>0),'Missing reference '+role);
+      assert.ok(candidate.some(l=>l.roles[role].strokes>0),'Missing candidate '+role);
+    }
+    return report;
+  }
+  const mockSolidTemplateBase=gridMock([fingerprintA,gridMockA,mockTop,mockBottom,syntheticSolidA]);
+  const mockSolidTemplateChanged=gridMock([fingerprintA,gridMockA,mockTop,mockBottom,syntheticSolidB]);
+  const mockSolidTemplateReport=solidTemplateResponse(mockSolidTemplateBase,mockSolidTemplateChanged);
+  assert.deepEqual(mockSolidTemplateReport['internal solid infill'].changed_z_um,[200]);
+  assert.equal(mockSolidTemplateReport['sparse infill'].ordered_matches,1);
+  assert.throws(()=>solidTemplateResponse(mockSolidTemplateBase,mockSkinBase));
+  assert.deepEqual(solidTemplateResponse(mockSolidTemplateBase,mockSolidTemplateBase)['internal solid infill'].changed_z_um,[]);
+  const solidTemplateCases={};
+  for(const [label,template] of [['clear',''],['list','0,30']]){
+    const process={...solidTemplateBase.process,solid_infill_rotate_template:template};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed),census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    solidTemplateCases[label]={process,layers,against_omitted:solidTemplateResponse(solidTemplateBase.layers,layers),
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  assert.deepEqual(solidTemplateCases.list.process,{...solidTemplateCases.clear.process,solid_infill_rotate_template:'0,30'});
+  const solidTemplateTransition=solidTemplateResponse(solidTemplateCases.clear.layers,solidTemplateCases.list.layers);
+  await writeFile(parityDir+'/cr10-restricted-solid-template.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,reference_process:solidTemplateBase.process,
+    reference_gcode_sha256:solidTemplateBase.decoded_gcode_utf8_sha256,cases:solidTemplateCases,
+    explicit_transition:solidTemplateTransition,
+    limits:'Restricted cube, automatic skins, empty versus literal solid template; no effective default or native parity inference.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_SOLID_TEMPLATE '+JSON.stringify({
+    against_omitted:Object.fromEntries(Object.entries(solidTemplateCases).map(([k,v])=>[k,v.against_omitted])),
+    explicit_transition:solidTemplateTransition}));
+  console.log('PASS: CR-10 solid template intervention measured; native comparison pending');
+
+
 
 
 
