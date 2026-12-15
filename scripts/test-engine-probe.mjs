@@ -1152,6 +1152,59 @@ try {
     explicit_transition:solidDirectionResponse}));
   console.log('PASS: CR-10 explicit solid direction intervention measured; native comparison pending');
 
+  // Fixed skin angles bypass the automatic solid-angle branch in pinned Fill.cpp.
+  // Isolate one key at a time, with an explicit automatic (-1) reference.
+  const skinBase=solidDirectionCases['45'];
+  for(const key of ['top_layer_direction','bottom_layer_direction'])
+    assert.ok(!Object.hasOwn(skinBase.process,key),'Expected omitted skin control: '+key);
+  function skinResponse(base,candidate){
+    const report=summarizeCr10RoleResponse(gridAngleTransitions(base,candidate));
+    for(const role of ['top surface','bottom surface']){
+      assert.ok(base.some(l=>l.roles[role].strokes>0),'Missing reference '+role);
+      assert.ok(candidate.some(l=>l.roles[role].strokes>0),'Missing candidate '+role);
+    }
+    return report;
+  }
+  const mockTop={...fingerprintA,feature:'top surface'};
+  const mockBottom={...fingerprintA,feature:'bottom surface'};
+  const mockSkinBase=gridMock([fingerprintA,gridMockA,mockTop,mockBottom]);
+  const mockSkinTop=gridMock([fingerprintA,gridMockA,{...fingerprintB,feature:'top surface'},mockBottom]);
+  const mockSkinBottom=gridMock([fingerprintA,gridMockA,mockTop,{...fingerprintB,feature:'bottom surface'}]);
+  assert.deepEqual(skinResponse(mockSkinBase,mockSkinTop)['top surface'].changed_z_um,[200]);
+  assert.equal(skinResponse(mockSkinBase,mockSkinTop)['bottom surface'].ordered_matches,1);
+  assert.deepEqual(skinResponse(mockSkinBase,mockSkinBottom)['bottom surface'].changed_z_um,[200]);
+  assert.equal(skinResponse(mockSkinBase,mockSkinBottom)['top surface'].ordered_matches,1);
+  assert.throws(()=>skinResponse(mockSkinBase,gridMock([fingerprintA,gridMockA,mockTop])));
+  const skinCases={};
+  for(const [label,top,bottom] of [['automatic','-1','-1'],['top0','0','-1'],['bottom0','-1','0']]){
+    const process={...skinBase.process,top_layer_direction:top,bottom_layer_direction:bottom};
+    const {text,config}=await flowWitness('0.98',process);
+    assert.deepEqual(config,flow098.config);
+    const parsed=parseGcodeToolpaths(text);
+    assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
+    const layers=cr10StrokeFingerprints(parsed),census=shellRoleCensus(parsed,allCr10Roles);
+    for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+    skinCases[label]={process,layers,against_omitted:skinResponse(skinBase.layers,layers),
+      decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+  }
+  assert.deepEqual(skinCases.top0.process,{...skinCases.automatic.process,top_layer_direction:'0'});
+  assert.deepEqual(skinCases.bottom0.process,{...skinCases.automatic.process,bottom_layer_direction:'0'});
+  const skinTransitions={
+    top_only:skinResponse(skinCases.automatic.layers,skinCases.top0.layers),
+    bottom_only:skinResponse(skinCases.automatic.layers,skinCases.bottom0.layers)};
+  await writeFile(parityDir+'/cr10-restricted-fixed-skin-direction.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',source_stl_sha256:allCr10Witness.source_stl_sha256,
+    explicit_init:flow098.config,reference_process:skinBase.process,
+    reference_gcode_sha256:skinBase.decoded_gcode_utf8_sha256,cases:skinCases,transitions:skinTransitions,
+    limits:'Fixed top or bottom angle at 0 versus explicit -1; omitted settings and model alignment not inferred. Restricted fixture only.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_FIXED_SKIN_DIRECTION '+JSON.stringify({
+    against_omitted:Object.fromEntries(Object.entries(skinCases).map(([k,v])=>[k,v.against_omitted])),
+    transitions:skinTransitions}));
+  console.log('PASS: CR-10 fixed skin direction interventions measured; native comparison pending');
+
+
 
 
 
