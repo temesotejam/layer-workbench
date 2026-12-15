@@ -1254,7 +1254,8 @@ try {
   // Break the square fixture's 90-degree rotational symmetry without changing
   // Z, winding, triangle order, or the original pinned cube bytes.
   // This remains a local restricted diagnostic; not native profile parity.
-  function rectangularGridFixture(source) {
+  function rectangularGridFixture(source, width=14) {
+    assert.ok(Number.isInteger(width)&&width>0&&width<=20,'Invalid fixture Y width');
     const result=Buffer.from(source);
     assert.equal(result.readUInt32LE(80),12);
     assert.equal(result.length,84+50*12);
@@ -1262,7 +1263,7 @@ try {
       const offset=84+50*i+12+12*v+4;
       const y=result.readFloatLE(offset);
       assert.ok(y===0||y===20);
-      result.writeFloatLE(y===20?14:0,offset);
+      result.writeFloatLE(y===20?width:0,offset);
     }
     return result;
   }
@@ -1313,6 +1314,64 @@ try {
     native_desktop_parity:false,printer_ready:false},null,2)+'\n');
   console.log('WASM_CR10_RECTANGULAR_GRID_ANGLE '+JSON.stringify(rectangleResponses));
   console.log('PASS: rectangular Grid angle response measured; native comparison pending');
+
+  // Intermediate-width probes: preserve all process keys except the angle
+  // and all STL bytes except Y vertices. Do not compare absolute coordinates
+  // across different geometries as if they were a parity metric.
+  assert.deepEqual(rectangularGridFixture(cube,20),cube);
+  for(const invalidWidth of [0,21,NaN,19.5])
+    assert.throws(()=>rectangularGridFixture(cube,invalidWidth));
+  const widthCases={};
+  for(const width of [19,16]){
+    const fixture=rectangularGridFixture(cube,width);
+    const fixtureHash=createHash('sha256').update(fixture).digest('hex');
+    assert.notEqual(fixtureHash,PARITY_CUBE_STL_SHA256);
+    assert.notEqual(fixtureHash,createHash('sha256').update(rectangle).digest('hex'));
+    // Check exact bytes, including untouched normal vectors, winding and attributes.
+    const recovered=Buffer.from(fixture);
+    for(let i=0;i<12;i++)for(let v=0;v<3;v++){
+      const offset=84+50*i+12+12*v+4;
+      assert.equal(fixture.readFloatLE(offset),cube.readFloatLE(offset)===20?width:0);
+      recovered.writeFloatLE(cube.readFloatLE(offset),offset);
+    }
+    assert.deepEqual(recovered,cube);
+    const cases={};
+    let referenceWalls;
+    for(const angle of ['45','135']){
+      const process={...gridTemplateCases.clear45.process,infill_direction:angle};
+      const {text,config}=await flowWitness('0.98',process,fixture);
+      assert.deepEqual(config,flow098.config);
+      const parsed=parseGcodeToolpaths(text);
+      const walls=outerWallLayerSpans(parsed);
+      assert.equal(walls.length,100);
+      assert.ok(walls.every((w,i)=>w.z_um===200*(i+1)&&w.strokes>=4&&
+        Math.abs(w.x_span-w.y_span-(20-width))<=0.02),'Fixture width was not preserved');
+      if(referenceWalls)assert.ok(sameBounds(referenceWalls,walls));
+      else referenceWalls=walls;
+      const layers=cr10StrokeFingerprints(parsed),census=shellRoleCensus(parsed,allCr10Roles);
+      assert.equal(layers.length,100);
+      for(const [i,l] of layers.entries())for(const role of allCr10Roles)
+        assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
+      for(const role of ['sparse infill','internal solid infill','top surface','bottom surface'])
+        assert.ok(layers.some(l=>l.roles[role].strokes>0),'Missing '+role);
+      cases[angle]={process,layers,
+        decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
+    }
+    assert.deepEqual(cases['135'].process,{...cases['45'].process,infill_direction:'135'});
+    widthCases[width]={dimensions_mm:[20,width,20],source_stl_sha256:fixtureHash,cases,
+      transition_45_to_135:summarizeCr10RoleResponse(gridAngleTransitions(
+        cases['45'].layers,cases['135'].layers))};
+  }
+  assert.notEqual(widthCases[19].source_stl_sha256,widthCases[16].source_stl_sha256);
+  assert.equal(createHash('sha256').update(cube).digest('hex'),PARITY_CUBE_STL_SHA256);
+  await writeFile(parityDir+'/cr10-restricted-intermediate-grid-widths.json',JSON.stringify({
+    schema:1,version:'2.5.0',api:'0.7.0',parent_stl_sha256:PARITY_CUBE_STL_SHA256,
+    explicit_init:flow098.config,width_cases:widthCases,
+    limits:'Restricted geometry sweep. Within-width angle responses only; native pairing pending.',
+    native_desktop_parity:false,printer_ready:false},null,2)+'\n');
+  console.log('WASM_CR10_INTERMEDIATE_GRID_WIDTHS '+JSON.stringify(Object.fromEntries(
+    Object.entries(widthCases).map(([width,v])=>[width,v.transition_45_to_135]))));
+  console.log('PASS: intermediate-width Grid witnesses measured; native comparison pending');
 
 
 
