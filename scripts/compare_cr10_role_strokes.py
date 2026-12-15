@@ -8,6 +8,7 @@ from collections import Counter
 from decimal import Decimal, ROUND_FLOOR
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import unittest
@@ -53,6 +54,78 @@ def fingerprint(strokes):
     return dict(zip(("strokes", *KEYS), (
         len(strokes), digest(directed), digest(sorted(directed)),
         digest(sorted(">".join(sorted(p)) for p in strokes)))))
+
+
+def coverage_fingerprint(strokes):
+    """Match JS signed endpoint events, preserving line multiplicity."""
+    lines, points = {}, Counter()
+    length = 0.0
+    for start, end in strokes:
+        x1,y1 = map(int,start.split(","))
+        x2,y2 = map(int,end.split(","))
+        dx,dy = x2-x1,y2-y1
+        length += math.hypot(dx,dy)
+        if dx == dy == 0:
+            points[start] += 1
+            continue
+        g = math.gcd(abs(dx),abs(dy))
+        dx,dy = dx//g,dy//g
+        if dx < 0 or (dx == 0 and dy < 0):
+            dx,dy = -dx,-dy
+        offset = dx*y1-dy*x1
+        t1,t2 = dx*x1+dy*y1,dx*x2+dy*y2
+        assert all(abs(n) <= 2**53-1 for n in (offset,t1,t2))
+        events = lines.setdefault(f"{dx},{dy},{offset}",Counter())
+        events[min(t1,t2)] += 1
+        events[max(t1,t2)] -= 1
+    tokens = []
+    for key,events in lines.items():
+        multiplicity = 0
+        for t,delta in sorted(events.items()):
+            if delta:
+                multiplicity += delta
+                assert multiplicity >= 0
+                tokens.append(f"L:{key}:{t}:{delta}")
+        assert multiplicity == 0
+    tokens.extend(f"P:{key}:{count}" for key,count in points.items())
+    return {"strokes":len(strokes),"quantized_length_um":math.floor(length+0.5),
+            "collapsed_strokes":sum(points.values()),
+            "collinear_coverage_sha256":digest(sorted(tokens))}
+
+
+def compare_coverage(census, case, native_exact):
+    layers = case["coverage_layers"]
+    assert len(layers) == len(case["layers"]) == len(native_exact) == 100
+    rows = []
+    for layer,exact,n_exact,(z,roles) in zip(
+            layers,case["layers"],native_exact,census.grid.items()):
+        assert layer["z_um"] == exact["z_um"] == n_exact["z_um"] == z
+        assert set(layer["roles"]) == set(ROLES)
+        for role in ROLES:
+            n = coverage_fingerprint(roles[role])
+            w = layer["roles"][role]
+            assert set(w) == set(n)
+            assert type(w["strokes"]) is int and w["strokes"] == exact["roles"][role]["strokes"]
+            for k in ("quantized_length_um","collapsed_strokes"):
+                assert type(w[k]) is int and 0 <= w[k] <= 2**53-1
+            assert w["collapsed_strokes"] <= w["strokes"]
+            assert re.fullmatch(r"[0-9a-f]{64}",w["collinear_coverage_sha256"])
+            assert (w["collinear_coverage_sha256"] == EMPTY) == (w["strokes"] == 0)
+            if not w["strokes"]:
+                assert w["quantized_length_um"] == 0
+            kind = classify(n_exact["roles"][role],exact["roles"][role])
+            same = n["collinear_coverage_sha256"] == w["collinear_coverage_sha256"]
+            delta = w["quantized_length_um"]-n["quantized_length_um"]
+            if kind in ("both_empty","ordered_match","order_difference","direction_difference"):
+                assert same, "Coverage contradicts exact undirected strokes"
+            if same:
+                assert abs(delta) <= 1
+            rows.append({"z_um":z,"role":role,"exact":kind,"coverage_match":same,
+                         "native":n,"wasm":w,"length_delta_um":delta})
+    return {"rows":rows,
+            "active_coverage_matches":sum(r["coverage_match"] and r["exact"]!="both_empty" for r in rows),
+            "exact_mismatches_with_equal_coverage":sum(r["coverage_match"] and r["exact"] not in ("both_empty","ordered_match") for r in rows),
+            "sum_abs_length_delta_um":sum(abs(r["length_delta_um"]) for r in rows)}
 
 
 def um(value):
@@ -320,8 +393,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49531394747 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16877205701 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49565624437 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16893481550 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -497,8 +570,8 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49531394747
-        result["explicit_browser_artifact"] = 16877205701
+        result["explicit_browser_run"] = 49565624437
+        result["explicit_browser_artifact"] = 16893481550
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     if grid_template is not None:
@@ -588,7 +661,7 @@ def compare_solid_direction(root, witness, explicit_angles, grid_template, solid
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
             "source_stl_sha256": CUBE_SHA256,
             "native_baseline_sha256": reference["native_gcode_sha256"],
-            "browser_run": 49531394747, "browser_artifact": 16877205701,
+            "browser_run": 49565624437, "browser_artifact": 16893481550,
             "native_gcode_sha256": digests,
             "wasm_gcode_sha256": {k:v["decoded_gcode_utf8_sha256"] for k,v in solid["cases"].items()},
             "native_baseline_solid_direction": process.get("solid_infill_direction"),
@@ -682,7 +755,7 @@ def compare_skin_direction(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
             "source_stl_sha256":CUBE_SHA256,"native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49531394747,"browser_artifact":16877205701,
+            "browser_run":49565624437,"browser_artifact":16893481550,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in skin["cases"].items()},
             **skin_pair_matrix(native,wasm),
@@ -750,7 +823,7 @@ def compare_solid_template(root, witness, explicit_angles, grid_template, solid_
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY", "parity_pass":False, "printer_ready":False,
             "source_stl_sha256":CUBE_SHA256, "native_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49531394747, "browser_artifact":16877205701,
+            "browser_run":49565624437, "browser_artifact":16893481550,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in solid_template["cases"].items()},
             **solid_template_pair_matrix(native, wasm),
@@ -807,7 +880,7 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
     process = json.loads((root/"native-profiles/process.json").read_text())
     assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
     assert not process.get("sparse_infill_rotate_template")
-    native, wasm, digests = {}, {}, {}
+    native, wasm, digests, coverage = {}, {}, {}, {}
     for key in labels:
         case = rect["cases"][key]
         assert case["process"] == {**template["cases"]["clear45"]["process"],"infill_direction":key}
@@ -824,10 +897,12 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
         assert m[0] >= 100 and m[4] is not None
         assert c.moves+c.short == sum(s["moves"] for (r,z),s in stats.items() if r in ROLES)
         native[key] = c.result()
+        coverage[key] = compare_coverage(c, case, native[key])
         digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"status":"DIAGNOSTIC_ONLY","parity_pass":False,"printer_ready":False,
+            "coverage_same_setting":coverage,
             "source_stl_sha256":rect["source_stl_sha256"],"native_cube_baseline_sha256":reference["native_gcode_sha256"],
-            "browser_run":49531394747,"browser_artifact":16877205701,
+            "browser_run":49565624437,"browser_artifact":16893481550,
             "native_gcode_sha256":digests,
             "wasm_gcode_sha256":{k:v["decoded_gcode_utf8_sha256"] for k,v in rect["cases"].items()},
             "dimensions_mm": [20,width,20],
@@ -873,10 +948,49 @@ def rectangle_mismatch_summary(report):
                 "totals": pair["totals"], "by_role": pair["by_role"],
                 "mismatch_counts_by_role": by_role,
             }
+    if "coverage_same_setting" in report:
+        result["coverage_same_setting"] = {}
+        for key, coverage in report["coverage_same_setting"].items():
+            result["coverage_same_setting"][key] = {
+                **{k:v for k,v in coverage.items() if k != "rows"},
+                "exact_mismatches": [
+                    {k:r[k] for k in ("z_um","role","exact","coverage_match","length_delta_um")}
+                    for r in coverage["rows"] if r["exact"] not in ("both_empty","ordered_match")]}
     return result
 
 
 class TestFingerprints(unittest.TestCase):
+    def test_coverage_split_and_multiplicity(self):
+        whole = coverage_fingerprint([("0,0","600,800")])
+        split = coverage_fingerprint([("600,800","300,400"),("0,0","300,400")])
+        key = "collinear_coverage_sha256"
+        self.assertEqual(whole[key],split[key])
+        self.assertEqual(whole["quantized_length_um"],1000)
+        self.assertEqual(split["quantized_length_um"],1000)
+        self.assertEqual(whole[key],digest(["L:3,4,0:0:1","L:3,4,0:5000:-1"]))
+        for strokes in ([("0,0","600,800"),("0,0","300,400")],
+                        [("1,0","601,800")],
+                        [("0,0","150,200"),("300,400","600,800")]):
+            self.assertNotEqual(whole[key],coverage_fingerprint(strokes)[key])
+        self.assertNotEqual(coverage_fingerprint([])[key],
+                            coverage_fingerprint([("0,0","0,0")])[key])
+
+    def test_coverage_comparison_reclassifies_split(self):
+        n,w = RoleCensus(),RoleCensus()
+        n.grid[200][ROLES[0]] = [("0,0","600,800")]
+        w.grid[200][ROLES[0]] = [("0,0","300,400"),("300,400","600,800")]
+        case = {"layers":w.result(),"coverage_layers":[
+            {"z_um":z,"roles":{r:coverage_fingerprint(strokes) for r,strokes in roles.items()}}
+            for z,roles in w.grid.items()]}
+        report = compare_coverage(n,case,n.result())
+        self.assertEqual(report["active_coverage_matches"],1)
+        self.assertEqual(report["exact_mismatches_with_equal_coverage"],1)
+        self.assertEqual(report["sum_abs_length_delta_um"],0)
+        self.assertEqual(len(report["rows"]),800)
+        case["coverage_layers"][0]["roles"][ROLES[0]]["strokes"] = 1
+        with self.assertRaises(AssertionError):
+            compare_coverage(n,case,n.result())
+
     def test_order_direction_multiplicity(self):
         a=("0,0","1000,0")
         b=("0,1","1000,1")
