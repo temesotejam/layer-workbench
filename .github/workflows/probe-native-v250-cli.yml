@@ -81,6 +81,7 @@ on:
       - "scripts/test-parity-cube-fixture.mjs"
       - "scripts/diagnose_live_cube_pair.py"
       - "scripts/compare_cr10_role_strokes.py"
+      - "scripts/compare_cr10_rotated_alignment.py"
       - "scripts/test_diagnose_live_cube_pair.py"
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/test_wrap_parity_cube_3mf.py"
@@ -166,6 +167,7 @@ on:
       - "scripts/test-parity-cube-fixture.mjs"
       - "scripts/diagnose_live_cube_pair.py"
       - "scripts/compare_cr10_role_strokes.py"
+      - "scripts/compare_cr10_rotated_alignment.py"
       - "scripts/test_diagnose_live_cube_pair.py"
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/test_wrap_parity_cube_3mf.py"
@@ -1323,7 +1325,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/compare_cr10_rotated_alignment.py prepare --root native-cli-output
-          app="${{ runner.temp }}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
           mkdir -p native-cli-output/native-rotated-export
           timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
             native-cli-output/parity-cube-rotated.3mf --arrange 0 --export-stl \
