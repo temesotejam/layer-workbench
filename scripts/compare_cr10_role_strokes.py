@@ -320,8 +320,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49432926255 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16829059458 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49448554468 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16837597865 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -497,8 +497,8 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49432926255
-        result["explicit_browser_artifact"] = 16829059458
+        result["explicit_browser_run"] = 49448554468
+        result["explicit_browser_artifact"] = 16837597865
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     if grid_template is not None:
@@ -524,6 +524,76 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_temp
             "wasm_decoded_utf8_sha256": reference["wasm_decoded_utf8_sha256"],
             "native_infill_direction_degrees": [45,135], **result,
             "limits": "Native angle intervention and optional explicit 2x2 angle matrix. Per-role planar stroke fingerprints only; separate input containers and profiles. No effective omitted WASM setting, cause, full parity or print safety inference."}
+
+
+def load_solid_directions(exact, angle, template, solid):
+    grids = load_grid_templates(exact, angle, template)
+    assert (solid["schema"], solid["version"], solid["api"]) == (1, "2.5.0", "0.7.0")
+    assert solid["native_desktop_parity"] is False and solid["printer_ready"] is False
+    assert solid["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert solid["explicit_init"] == exact["explicit_init"]
+    reference = template["cases"]["clear45"]
+    assert solid["reference_process"] == reference["process"]
+    assert solid["reference_gcode_sha256"] == reference["decoded_gcode_utf8_sha256"]
+    assert "solid_infill_direction" not in reference["process"]
+    assert set(solid["cases"]) == {"45", "135"}
+    result = {}
+    for key, case in solid["cases"].items():
+        assert case["process"] == {**reference["process"], "solid_infill_direction": key}
+        assert re.fullmatch(r"[0-9a-f]{64}", case["decoded_gcode_utf8_sha256"])
+        validate(case["layers"])
+        for a, b in zip(grids["clear45"], case["layers"]):
+            for role in ("outer wall", "inner wall"):
+                assert a["roles"][role] == b["roles"][role], "Solid angle changed wall control"
+        result[key] = case["layers"]
+    return result
+
+
+def solid_pair_matrix(native, wasm):
+    for grids in (native, wasm):
+        for grid in grids.values():
+            validate(grid)
+            for role in ("internal solid infill", "top surface", "bottom surface"):
+                assert any(l["roles"][role]["strokes"] for l in grid), "Missing solid control"
+    cross = cross_angle_matrix(native, wasm)
+    # Preserve full classifications for each role; changed sparse geometry
+    # is an observed outcome, not a reason to silently discard the sample.
+    return {"cross_engine": cross,
+            "native_response": cross_angle_matrix(native, native)["45/135"],
+            "wasm_response": cross_angle_matrix(wasm, wasm)["45/135"]}
+
+
+def compare_solid_direction(root, witness, explicit_angles, grid_template, solid_witness):
+    reference = compare(root, witness)
+    exact, angle, template, solid = [
+        json.loads(p.read_text()) for p in (witness, explicit_angles, grid_template, solid_witness)
+        if 1024 <= p.stat().st_size <= 8_000_000]
+    wasm = load_solid_directions(exact, angle, template, solid)
+    process = json.loads((root/"native-profiles/process.json").read_text())
+    assert process["infill_direction"] == "45" and process["sparse_infill_pattern"] == "grid"
+    assert not process.get("sparse_infill_rotate_template")
+    native, digests = {}, {}
+    for key in ("45", "135"):
+        modified = json.loads((root/f"native-profiles/process-solid-{key}.json").read_text())
+        assert modified == {**process, "sparse_infill_rotate_template": "", "solid_infill_direction": key}
+        path = root/f"native-solid-{key}-gcode/plate_1.gcode"
+        assert 1024 <= path.stat().st_size <= 20_000_000
+        c, stats = RoleCensus(), {}
+        m = extrusion_move_metrics(canonical(path), gcode_feature_context(path),
+                                   feature_z_stats=stats, stroke_census=c)
+        assert m[0] >= 100 and m[4] is not None
+        assert c.moves+c.short == sum(s["moves"] for (r,z),s in stats.items() if r in ROLES)
+        native[key] = c.result()
+        digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
+            "source_stl_sha256": CUBE_SHA256,
+            "native_baseline_sha256": reference["native_gcode_sha256"],
+            "browser_run": 49448554468, "browser_artifact": 16837597865,
+            "native_gcode_sha256": digests,
+            "wasm_gcode_sha256": {k:v["decoded_gcode_utf8_sha256"] for k,v in solid["cases"].items()},
+            "native_baseline_solid_direction": process.get("solid_infill_direction"),
+            **solid_pair_matrix(native, wasm),
+            "limits": "Explicit solid angle only; restricted WASM and full native profiles differ. Tagged planar fingerprints, not full parity or print safety."}
 
 
 class TestFingerprints(unittest.TestCase):
@@ -634,6 +704,25 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             template_pair_matrix(native, wasm)
 
+    def test_solid_pair_matrix(self):
+        def make(stroke):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            for role in ("sparse infill", "top surface", "bottom surface"):
+                c.grid[200][role] = [("0,0","1000,0")]
+            c.grid[200]["internal solid infill"] = [stroke]
+            return c.result()
+        a = make(("0,0","1000,1000"))
+        b = make(("0,0","1000,-1000"))
+        matrix = solid_pair_matrix({"45": a, "135": b}, {"45": b, "135": a})
+        self.assertEqual(matrix["cross_engine"]["45/135"]["by_role"]["internal solid infill"]["ordered_match"], 1)
+        self.assertEqual(matrix["native_response"]["by_role"]["internal solid infill"]["coordinate_or_segmentation_difference"], 1)
+        self.assertEqual(matrix["wasm_response"]["by_role"]["sparse infill"]["ordered_match"], 1)
+        b[0]["roles"]["top surface"] = fingerprint([])
+        with self.assertRaises(AssertionError):
+            solid_pair_matrix({"45": a, "135": b}, {"45": a, "135": a})
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -656,6 +745,7 @@ if __name__ == "__main__":
     parser.add_argument("--explicit-angles", type=Path)
     parser.add_argument("--grid-template", type=Path)
     parser.add_argument("--native-template-candidate", type=Path)
+    parser.add_argument("--solid-witness", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -664,6 +754,12 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.solid_witness:
+        if not (args.explicit_angles and args.grid_template) or args.grid_angle_candidate or args.native_template_candidate:
+            parser.error("--solid-witness requires angle and template witnesses only")
+        print(json.dumps(compare_solid_direction(args.root, args.witness, args.explicit_angles,
+                                                 args.grid_template, args.solid_witness), indent=2, allow_nan=False))
+        raise SystemExit(0)
     if args.explicit_angles and not args.grid_angle_candidate:
         parser.error("--explicit-angles requires --grid-angle-candidate")
     if bool(args.grid_template) != bool(args.native_template_candidate) or (
