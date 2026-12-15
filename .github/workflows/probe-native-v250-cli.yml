@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49481062531/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49499457964/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16851079227 or x["workflow_run"]["head_sha"]!="0c06f652f68752b6a1d14f0244fff6bcfb805d55": sys.exit(2)
-          if x["digest"]!="sha256:f216f5122436de65747f931217231a2871f26241474da9c15474a30e48d393ae": sys.exit(2)
+          if x["id"]!=16859867050 or x["workflow_run"]["head_sha"]!="d05566b024d6bfd93fa1faf1d406568b9a5638cf": sys.exit(2)
+          if x["digest"]!="sha256:92d0615c8a10e5890e6b26e979ee047d048fb46a679332e72f574a3b27ff195e": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49481062531
+          run-id: 49499457964
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1352,6 +1352,88 @@ jobs:
             --solid-template-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-solid-template.json \
             | tee native-cli-output/native-solid-template-pair.log
           echo "PASS: solid template comparison measured; strict parity NOT ESTABLISHED"
+
+      - name: Compare rectangular native and WASM CR-10 Grid angles
+        if: steps.cr10_stroke_pair.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          from zipfile import ZipFile
+          sys.path.insert(0, "scripts")
+          from compare_cr10_role_strokes import rectangle_source, RECTANGLE_ANGLES
+          from wrap_parity_cube_3mf import CORE_NS, BUILD_TRANSFORM
+          root = Path("native-cli-output")
+          data = rectangle_source((root/"parity-cube.stl").read_bytes())
+          (root/"parity-rectangle.stl").write_bytes(data)
+          witness = json.loads((root/"wasm-cr10-stroke-witness/cr10-restricted-rectangular-grid-angle.json").read_text())
+          assert witness["source_stl_sha256"] == hashlib.sha256(data).hexdigest()
+          model_path = "3D/3dmodel.model"
+          with ZipFile(root/"parity-cube-positioned.3mf") as src, ZipFile(root/"parity-rectangle-positioned.3mf", "x") as dst:
+              model = ET.fromstring(src.read(model_path))
+              vertices = model.findall(f".//{{{CORE_NS}}}vertex")
+              assert len(vertices) == 8
+              for v in vertices:
+                  assert v.get("y") in ("0","20")
+                  if v.get("y") == "20":
+                      v.set("y","14")
+              items = model.findall(f".//{{{CORE_NS}}}item")
+              assert len(items) == 1 and items[0].get("transform") == BUILD_TRANSFORM
+              ET.register_namespace("", CORE_NS)
+              for info in src.infolist():
+                  dst.writestr(info, ET.tostring(model,encoding="utf-8",xml_declaration=True) if info.filename == model_path else src.read(info))
+          base = json.loads((root/"native-profiles/process.json").read_text())
+          assert base["infill_direction"] == "45" and base["sparse_infill_pattern"] == "grid"
+          assert not base.get("sparse_infill_rotate_template")
+          for angle in RECTANGLE_ANGLES:
+              (root/f"native-profiles/process-rectangle-{angle}.json").write_text(json.dumps({**base,"sparse_infill_rotate_template":"","infill_direction":angle}),encoding="utf-8")
+          PY
+          app="$RUNNER_TEMP/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          mkdir -p native-cli-output/native-rectangle-export
+          timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+            native-cli-output/parity-rectangle-positioned.3mf --arrange 0 --export-stl \
+            --outputdir native-cli-output/native-rectangle-export \
+            > "$RUNNER_TEMP/native-rectangle-export.log" 2>&1
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0,"scripts")
+          from verify_native_exported_stl import read_triangles
+          paths = list(Path("native-cli-output/native-rectangle-export").rglob("*.stl"))
+          assert len(paths) == 1
+          faces = read_triangles(paths[0])
+          assert len(faces) == 12
+          points = [p for f in faces for p in f]
+          bounds = [(min(p[i] for p in points),max(p[i] for p in points)) for i in range(3)]
+          assert all(abs(v-w) <= .001 for a,b in zip(bounds,[(128,148),(128,142),(0,20)]) for v,w in zip(a,b)), bounds
+          print("PASS: native rectangle placement and dimensions verified")
+          PY
+          for angle in 45 135 30; do
+            mkdir -p "native-cli-output/native-rectangle-${angle}-gcode"
+            timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+              native-cli-output/parity-rectangle-positioned.3mf \
+              --load-settings "native-cli-output/native-profiles/process-rectangle-${angle}.json;native-cli-output/native-profiles/machine.json" \
+              --load-filaments native-cli-output/native-profiles/filament.json \
+              --arrange 0 --slice 0 --outputdir "native-cli-output/native-rectangle-${angle}-gcode" \
+              > "$RUNNER_TEMP/native-rectangle-${angle}-slice.log" 2>&1 || {
+                echo "ERROR: native rectangle angle $angle slice failed"
+                exit 1
+              }
+            test -s "native-cli-output/native-rectangle-${angle}-gcode/plate_1.gcode"
+          done
+          python3 scripts/compare_cr10_role_strokes.py \
+            --root native-cli-output \
+            --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
+            --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
+            --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
+            --rectangle-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-rectangular-grid-angle.json \
+            | tee native-cli-output/native-rectangle-angle-pair.log
+          echo "PASS: rectangle Grid comparison measured; strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
