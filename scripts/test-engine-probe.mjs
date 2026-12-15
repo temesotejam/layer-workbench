@@ -726,6 +726,62 @@ try {
       normalized_undirected_sha256:Object.fromEntries(
         cr10Symmetries.map(([key,transform])=>[key,normalized(transform)]))};
   }
+  // A multiplicity-preserving coverage witness of quantized planar strokes.
+  // Exact collinear split points cancel in the signed endpoint event map.
+  // No path order, direction, E values, or raw coordinates are archived.
+  function cr10CoverageWitness(strokes,digest){
+    const lines=new Map(),points=new Map();
+    const gcd=(a,b)=>{while(b){[a,b]=[b,a%b];}return a;};
+    let length=0;
+    for(const stroke of strokes){
+      const [[x1,y1],[x2,y2]]=stroke.map(p=>p.split(',').map(Number));
+      assert.ok([x1,y1,x2,y2].every(Number.isSafeInteger));
+      let dx=x2-x1,dy=y2-y1;
+      length+=Math.hypot(dx,dy);
+      if(dx===0&&dy===0){
+        const key=stroke[0];points.set(key,(points.get(key)||0)+1);continue;
+      }
+      const g=gcd(Math.abs(dx),Math.abs(dy));
+      dx/=g;dy/=g;
+      if(dx<0||(dx===0&&dy<0)){dx=-dx;dy=-dy;}
+      const offset=dx*y1-dy*x1,t1=dx*x1+dy*y1,t2=dx*x2+dy*y2;
+      assert.ok([offset,t1,t2].every(Number.isSafeInteger));
+      const key=[dx,dy,offset].join(',');
+      if(!lines.has(key))lines.set(key,new Map());
+      const events=lines.get(key),lo=Math.min(t1,t2),hi=Math.max(t1,t2);
+      events.set(lo,(events.get(lo)||0)+1);
+      events.set(hi,(events.get(hi)||0)-1);
+    }
+    const tokens=[];
+    for(const [key,events] of lines){
+      let multiplicity=0;
+      for(const [t,delta] of [...events].sort((a,b)=>a[0]-b[0])){
+        if(!delta)continue;
+        multiplicity+=delta;
+        assert.ok(multiplicity>=0);
+        tokens.push('L:'+key+':'+t+':'+delta);
+      }
+      assert.equal(multiplicity,0);
+    }
+    for(const [key,count] of points)tokens.push('P:'+key+':'+count);
+    assert.ok(Number.isSafeInteger(Math.round(length)));
+    return {strokes:strokes.length,quantized_length_um:Math.round(length),
+      collapsed_strokes:[...points.values()].reduce((a,b)=>a+b,0),
+      collinear_coverage_sha256:digest(tokens.sort())};
+  }
+  const coverageDigest=tokens=>createHash('sha256').update(tokens.join('\n'),'ascii').digest('hex');
+  const cov=strokes=>cr10CoverageWitness(strokes,coverageDigest);
+  const whole=cov([['0,0','600,800']]);
+  const split=cov([['600,800','300,400'],['0,0','300,400']]);
+  assert.equal(whole.collinear_coverage_sha256,split.collinear_coverage_sha256);
+  assert.equal(whole.quantized_length_um,split.quantized_length_um);
+  assert.equal(whole.quantized_length_um,1000);
+  assert.notEqual(whole.strokes,split.strokes);
+  assert.notEqual(whole.collinear_coverage_sha256,cov([['0,0','600,800'],['0,0','300,400']]).collinear_coverage_sha256);
+  assert.notEqual(whole.collinear_coverage_sha256,cov([['1,0','601,800']]).collinear_coverage_sha256);
+  assert.notEqual(whole.collinear_coverage_sha256,cov([['0,0','150,200'],['300,400','600,800']]).collinear_coverage_sha256);
+  assert.equal(cov([['0,0','0,0']]).collapsed_strokes,1);
+  assert.notEqual(cov([]).collinear_coverage_sha256,cov([['0,0','0,0']]).collinear_coverage_sha256);
   function cr10StrokeFingerprints(parsed, roles=allCr10Roles, gridUm=1, phaseUm=0, shapeOnly=false) {
     assert.ok([1,10,100].includes(gridUm)&&[0,gridUm/2].includes(phaseUm));
     assert.ok(Number.isInteger(phaseUm));
@@ -757,6 +813,10 @@ try {
     return layers.map(l=>({z_um:l.z_um,roles:Object.fromEntries(roles.map(role=>{
       const strokes=l.roles[role],directed=strokes.map(p=>p.join('>'));
       const undirected=strokes.map(p=>[...p].sort().join('>'));
+      if(shapeOnly==='coverage'){
+        assert.equal(gridUm,1);assert.equal(phaseUm,0);
+        return [role,cr10CoverageWitness(strokes,digest)];
+      }
       if(shapeOnly){
         assert.equal(gridUm,1);assert.equal(phaseUm,0);
         return [role,cr10ShapeWitness(strokes,digest)];
@@ -1295,7 +1355,10 @@ try {
     for(const [i,l] of layers.entries())for(const role of allCr10Roles)
       assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
     assert.ok(layers.some(l=>l.roles['sparse infill'].strokes>0));
-    rectangleCases[angle]={process,layers,
+    const coverage_layers=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage');
+    for(const [i,l] of coverage_layers.entries())for(const role of allCr10Roles)
+      assert.equal(l.roles[role].strokes,layers[i].roles[role].strokes);
+    rectangleCases[angle]={process,layers,coverage_layers,
       decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
   }
   const rectangleResponses={};
@@ -1354,7 +1417,10 @@ try {
         assert.equal(l.roles[role].strokes,census[i].roles[role].strokes);
       for(const role of ['sparse infill','internal solid infill','top surface','bottom surface'])
         assert.ok(layers.some(l=>l.roles[role].strokes>0),'Missing '+role);
-      cases[angle]={process,layers,
+      const coverage_layers=cr10StrokeFingerprints(parsed,allCr10Roles,1,0,'coverage');
+      for(const [i,l] of coverage_layers.entries())for(const role of allCr10Roles)
+        assert.equal(l.roles[role].strokes,layers[i].roles[role].strokes);
+      cases[angle]={process,layers,coverage_layers,
         decoded_gcode_utf8_sha256:createHash('sha256').update(text,'utf8').digest('hex')};
     }
     assert.deepEqual(cases['135'].process,{...cases['45'].process,infill_direction:'135'});
