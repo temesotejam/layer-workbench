@@ -1131,7 +1131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/49410923013/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49432926255/artifacts > "$RUNNER_TEMP/cr10-stroke-artifacts.json"
           if python3 -c '
           import json,sys
           a=json.load(open(sys.argv[1]))["artifacts"]
@@ -1139,8 +1139,8 @@ jobs:
           if not matches: sys.exit(3)
           if len(matches)!=1: sys.exit(2)
           x=matches[0]
-          if x["id"]!=16819470856 or x["workflow_run"]["head_sha"]!="16b91e039a3dc9ce15f1019c7b34074450e7543b": sys.exit(2)
-          if x["digest"]!="sha256:6342008d1b6797e987af847b1308390d005e64c1b1e1fd230d996fe7b4030c3d": sys.exit(2)
+          if x["id"]!=16829059458 or x["workflow_run"]["head_sha"]!="f3c42e830f1b99ebc6fd80662424d722d313e389": sys.exit(2)
+          if x["digest"]!="sha256:39c27f4bee653a433f70d40d4d5ae422303451c27d0b1e3c8819a8b476d36b6a": sys.exit(2)
           if type(x["expired"]) is not bool: sys.exit(2)
           sys.exit(3 if x["expired"] else 0)
           ' "$RUNNER_TEMP/cr10-stroke-artifacts.json"; then
@@ -1158,7 +1158,7 @@ jobs:
         with:
           name: layer-workbench-wasm-gcode-diagnostic
           repository: temesotejam/layer-workbench
-          run-id: 49410923013
+          run-id: 49432926255
           github-token: ${{ github.token }}
           path: native-cli-output/wasm-cr10-stroke-witness
 
@@ -1205,13 +1205,37 @@ jobs:
               exit 1
             }
           test -s native-cli-output/native-grid-135-gcode/plate_1.gcode
+          # Same full native profile, with only the sparse rotation list changed.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("native-cli-output/native-profiles/process.json")
+          p = json.loads(source.read_text())
+          assert p["infill_direction"] == "45" and p["sparse_infill_pattern"] == "grid"
+          assert not p.get("sparse_infill_rotate_template")
+          p["sparse_infill_rotate_template"] = "0,30"
+          source.with_name("process-grid-template.json").write_text(json.dumps(p), encoding="utf-8")
+          PY
+          mkdir -p native-cli-output/native-grid-template-gcode
+          timeout 240s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/parity-cube-positioned.3mf \
+            --load-settings "native-cli-output/native-profiles/process-grid-template.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --slice 0 --outputdir native-cli-output/native-grid-template-gcode \
+            > native-cli-output/native-grid-template-slice.log 2>&1 || {
+              tail -n 100 native-cli-output/native-grid-template-slice.log
+              exit 1
+            }
+          test -s native-cli-output/native-grid-template-gcode/plate_1.gcode
           python3 scripts/compare_cr10_role_strokes.py \
             --root native-cli-output \
             --witness native-cli-output/wasm-cr10-stroke-witness/cr10-precise-wall-stroke-fingerprints.json \
             --grid-angle-candidate native-cli-output/native-grid-135-gcode/plate_1.gcode \
             --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
+            --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
+            --native-template-candidate native-cli-output/native-grid-template-gcode/plate_1.gcode \
             | tee native-cli-output/native-grid-angle-pair.log
-          echo "PASS: grid direction intervention and explicit 2x2 matrix measured; strict parity NOT ESTABLISHED"
+          echo "PASS: grid direction and template interventions measured; strict parity NOT ESTABLISHED"
 
       - name: Verify pinned recent Chrome fixture artifact is still available
         id: browser_pair
