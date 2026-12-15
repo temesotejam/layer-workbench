@@ -1247,8 +1247,24 @@ try {
         }
       };
     }};
+    // The rotated positive control now exercises inherited profile resolution,
+    // while the unrotated cases retain the independently tested manual path.
+    let overrides={...process,align_infill_direction_to_model:flag};
+    if(viewerElements!==null){
+      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
+      const inherited=resolveOrcaProfileFamily([
+        {type:'process',name:'alignment parent',layer_height:'0.2',align_infill_direction_to_model:'1'},
+        {type:'process',name:'alignment child',inherits:'alignment parent',
+          ...(flag==='0'?{align_infill_direction_to_model:'0'}:{})}
+      ],'process','alignment child');
+      if(inherited.settings.align_infill_direction_to_model!==flag||
+         inherited.unsupported.includes('align_infill_direction_to_model'))
+        throw new Error('Inherited alignment diagnostic resolution mismatch');
+      collection.process=inherited;
+      overrides={...process};
+    }
     const result=await sliceMultiStlWithEngine(wrapper,[{bytes:new Uint8Array(bytes),viewerElements}],null,
-      {...process,align_infill_direction_to_model:flag},collection);
+      overrides,collection);
     if(applied!==1)throw new Error('Alignment diagnostic did not apply exactly once');
     return {text:new TextDecoder().decode(result.gcode),config:makeRestrictedInitConfig(collection)};
   },{bytes:Array.from(cube),process:alignProcess,flag,viewerElements});

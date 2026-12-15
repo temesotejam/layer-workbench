@@ -2130,3 +2130,24 @@ console.log("PASS: first-layer expansion inheritance, explicit zero, independent
     assert.throws(()=>resolve(leaf.map(p=>p.name==="0.16mm Fine @TestPrinter"?{...p,[key]:bad}:p),selection),/Invalid|outside/);
 }
 console.log("PASS: normal expansion inheritance, explicit zero, independent base expansion and omission");
+
+ // A witnessed model-alignment scalar may come from the selected process
+ // chain, but omission is not a request to synthesize the native default.
+{
+  const key="align_infill_direction_to_model";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"1"}:p);
+  const child=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+  const inherited=resolve(parent,selection).process;
+  assert.equal(inherited.settings[key],"1");
+  assert.ok(!inherited.unsupported.includes(key));
+  for(const flag of ["0","1"]){
+    const resolved=resolve(child(flag),selection).process;
+    assert.equal(resolved.settings[key],flag);
+    assert.equal(resolved.settings.layer_height,result.process.settings.layer_height);
+    assert.ok(!resolved.unsupported.includes(key));
+  }
+  assert.ok(!Object.hasOwn(result.process.settings,key));
+  for(const bad of [null,0,1,true,false,["1"],[],"true","false","1\n"," 1","2",""])
+    assert.throws(()=>resolve(child(bad),selection),/Invalid native process enum/);
+}
+console.log("PASS: model alignment exact scalar inheritance, child OFF, absent default and rejected malformed values");

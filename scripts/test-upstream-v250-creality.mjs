@@ -759,3 +759,16 @@ console.log("PASS: pinned CR-10 explicit first-layer expansion 2 mm; no support 
   assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
 }
 console.log("PASS: pinned CR-10 explicit zero normal support expansion; no support inference");
+
+ // The actual pinned CR-10 process chain omits this coBool. Do not insert
+ // its native default into the restricted adapter or change existing slices.
+{
+  const key="align_infill_direction_to_model";
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [undefined,undefined,undefined]);
+  for(const p of [process,combined.process]){
+    assert.ok(!Object.hasOwn(p.settings,key));
+    assert.ok(!p.unsupported.includes(key));
+  }
+}
+console.log("PASS: pinned CR-10 process chain omits model alignment; no synthesized setting");
