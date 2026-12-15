@@ -619,7 +619,9 @@ def skin_pair_matrix(native, wasm, *, labels=SKIN_CASES, baseline="automatic",
 
     def pair(a, b):
         rows = [{"z_um": x["z_um"], "role": r,
-                 "classification": classify(x["roles"][r], y["roles"][r])}
+                 "classification": classify(x["roles"][r], y["roles"][r]),
+                 "left_strokes": x["roles"][r]["strokes"],
+                 "right_strokes": y["roles"][r]["strokes"]}
                 for x, y in zip(a, b) for r in ROLES]
         assert len(rows) == 800
         return {"totals": dict(Counter(x["classification"] for x in rows)),
@@ -833,6 +835,47 @@ def compare_rectangle(root, witness, explicit_angles, grid_template, rectangle_w
             "limits":"Non-square Grid angle diagnostic; separate full native/restricted WASM profiles and containers; no print approval."}
 
 
+def rectangle_mismatch_summary(report):
+    """Keep the full evidence in the artifact; emit a bounded numeric log summary.
+
+    Left/right mean native/WASM for cross_engine and baseline/candidate for
+    responses. Never sum away opposite count changes across different layers.
+    Equal counts are not a geometric match; count changes are not proof of
+    missing material (one segment can be split into multiple segments).
+    """
+    result = {k: report[k] for k in ("status", "parity_pass", "printer_ready",
+                                    "dimensions_mm", "source_stl_sha256",
+                                    "browser_run", "browser_artifact", "limits")}
+    for group in ("cross_engine", "native_response", "wasm_response"):
+        result[group] = {}
+        for label, pair in report[group].items():
+            rows = pair["rows"]
+            assert len(rows) == 800
+            mismatches = [r for r in rows if r["classification"] not in
+                          ("ordered_match", "both_empty")]
+            assert len(mismatches) == 800 - pair["totals"].get("ordered_match", 0) - pair["totals"].get("both_empty", 0)
+            by_role = {}
+            for role in ROLES:
+                changes = [r for r in mismatches if r["role"] == role]
+                if not changes:
+                    continue
+                deltas = [r["right_strokes"] - r["left_strokes"] for r in changes]
+                by_role[role] = {
+                    "mismatch_z_um": [r["z_um"] for r in changes],
+                    "count_change_rows": sum(d != 0 for d in deltas),
+                    "sum_abs_count_delta": sum(abs(d) for d in deltas),
+                    "count_changes": [
+                        {"z_um": r["z_um"], "left_strokes": r["left_strokes"],
+                         "right_strokes": r["right_strokes"], "delta": d}
+                        for r, d in zip(changes, deltas) if d != 0],
+                }
+            result[group][label] = {
+                "totals": pair["totals"], "by_role": pair["by_role"],
+                "mismatch_counts_by_role": by_role,
+            }
+    return result
+
+
 class TestFingerprints(unittest.TestCase):
     def test_order_direction_multiplicity(self):
         a=("0,0","1000,0")
@@ -1040,6 +1083,35 @@ class TestFingerprints(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 rectangle_source(b"",width)
 
+    def test_rectangle_mismatch_summary_keeps_opposite_count_changes(self):
+        def make(reverse):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            for z in (200,400):
+                c.grid[z]["sparse infill"] = [("0,0","1000,1000")]
+            c.grid[400 if reverse else 200]["sparse infill"].append(("0,0","0,1000"))
+            c.grid[600]["sparse infill"] = [("0,0","1000,0" if reverse else "0,1000")]
+            return c.result()
+        a,b = make(False),make(True)
+        matrix = skin_pair_matrix({"45":a,"135":b},{"45":b,"135":b},
+                                  labels=("45","135"),baseline="45",
+                                  required_roles=("sparse infill",))
+        report = dict(status="DIAGNOSTIC_ONLY",parity_pass=False,printer_ready=False,
+                      dimensions_mm=[20,16,20],source_stl_sha256="test",
+                      browser_run=1,browser_artifact=2,limits="synthetic",**matrix)
+        summary = rectangle_mismatch_summary(report)
+        q = summary["cross_engine"]["45/45"]["mismatch_counts_by_role"]["sparse infill"]
+        self.assertEqual(q["mismatch_z_um"], [200,400,600])
+        self.assertEqual(q["count_change_rows"],2)
+        self.assertEqual(q["sum_abs_count_delta"],2)
+        self.assertEqual([r["delta"] for r in q["count_changes"]],[-1,1])
+        self.assertEqual(summary["cross_engine"]["135/135"]["mismatch_counts_by_role"],{})
+        self.assertEqual(summary["wasm_response"]["135"]["mismatch_counts_by_role"],{})
+        self.assertEqual(len(matrix["cross_engine"]["45/45"]["rows"]),800)
+        self.assertFalse(summary["parity_pass"])
+        self.assertFalse(summary["printer_ready"])
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -1067,6 +1139,8 @@ if __name__ == "__main__":
     parser.add_argument("--solid-template-witness", type=Path)
     parser.add_argument("--rectangle-witness", type=Path)
     parser.add_argument("--rectangle-width", type=int, choices=(19,16))
+    parser.add_argument("--rectangle-report-file", type=Path,
+                        help="Write full rectangle report to this file, print count summary only")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -1075,12 +1149,19 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.rectangle_report_file and not args.rectangle_witness:
+        parser.error("--rectangle-report-file requires --rectangle-witness")
     if args.rectangle_witness:
         if not (args.explicit_angles and args.grid_template):
             parser.error("--rectangle-witness requires angle and template witnesses")
-        print(json.dumps(compare_rectangle(args.root,args.witness,args.explicit_angles,
-                                           args.grid_template,args.rectangle_witness,args.rectangle_width),
-                         indent=2,allow_nan=False))
+        report = compare_rectangle(args.root,args.witness,args.explicit_angles,
+                                   args.grid_template,args.rectangle_witness,args.rectangle_width)
+        if args.rectangle_report_file:
+            with args.rectangle_report_file.open("x", encoding="utf-8") as output:
+                json.dump(report,output,indent=2,allow_nan=False)
+                output.write("\n")
+            report = rectangle_mismatch_summary(report)
+        print(json.dumps(report,indent=2,allow_nan=False))
         raise SystemExit(0)
     if args.solid_template_witness:
         if not (args.explicit_angles and args.grid_template and args.solid_witness and args.skin_witness) or args.grid_angle_candidate or args.native_template_candidate:
