@@ -1432,7 +1432,8 @@ jobs:
             --explicit-angles native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-angle.json \
             --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
             --rectangle-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-rectangular-grid-angle.json \
-            | tee native-cli-output/native-rectangle-angle-pair.log
+            --rectangle-report-file native-cli-output/native-rectangle-angle-pair.log \
+            | tee native-cli-output/native-rectangle-angle-summary.log
           echo "PASS: rectangle Grid comparison measured; strict parity NOT ESTABLISHED"
 
       - name: Compare intermediate-width native and WASM CR-10 Grid angles
@@ -1520,7 +1521,8 @@ jobs:
             --grid-template native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-grid-template.json \
             --rectangle-witness native-cli-output/wasm-cr10-stroke-witness/cr10-restricted-intermediate-grid-widths.json \
             --rectangle-width "$width" \
-            | tee native-cli-output/native-rectangle-${width}-angle-pair.log
+            --rectangle-report-file "native-cli-output/native-rectangle-${width}-angle-pair.log" \
+            | tee "native-cli-output/native-rectangle-${width}-angle-summary.log"
           done
           echo "PASS: intermediate Grid comparison measured; strict parity NOT ESTABLISHED"
 
