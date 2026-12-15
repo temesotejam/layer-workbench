@@ -320,8 +320,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49410923013 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16819470856 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49432926255 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16829059458 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -412,7 +412,64 @@ def load_explicit_angles(exact, angle):
     return result
 
 
-def compare_grid_angle(root, witness, candidate, explicit_angles=None):
+TEMPLATE_CASES = {"clear45": ("45", ""), "clear135": ("135", ""), "list45": ("45", "0,30")}
+
+
+def load_grid_templates(exact, angle, template):
+    assert (template["schema"], template["version"], template["api"]) == (1, "2.5.0", "0.7.0")
+    assert template["native_desktop_parity"] is False and template["printer_ready"] is False
+    assert template["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert template["explicit_init"] == exact["explicit_init"]
+    explicit = load_explicit_angles(exact, angle)
+    assert template["reference_gcode_digests"] == {
+        k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
+    assert set(template["cases"]) == set(TEMPLATE_CASES)
+    grids = {}
+    for label, (direction, value) in TEMPLATE_CASES.items():
+        case = template["cases"][label]
+        process = angle["cases"][direction]["process"]
+        assert "sparse_infill_rotate_template" not in process
+        assert case["process"] == {**process, "sparse_infill_rotate_template": value}
+        assert re.fullmatch(r"[0-9a-f]{64}", case["decoded_gcode_utf8_sha256"])
+        validate(case["layers"])
+        for a, b in zip(explicit[direction], case["layers"]):
+            for role in ("outer wall", "inner wall"):
+                assert a["roles"][role] == b["roles"][role], "Template changed wall control"
+        grids[label] = case["layers"]
+    return grids
+
+
+def template_pair_matrix(native, wasm):
+    """Independent comparisons, including within-engine template response."""
+    for grids in (native, wasm):
+        assert set(grids) == set(TEMPLATE_CASES)
+        for grid in grids.values():
+            validate(grid)
+            assert any(l["roles"]["sparse infill"]["strokes"] for l in grid)
+            for a, b in zip(grids["clear45"], grid):
+                for role in ("outer wall", "inner wall"):
+                    assert a["roles"][role] == b["roles"][role], "Template changed wall control"
+
+    def pair(a, b):
+        rows = [{"z_um": x["z_um"], "role": r,
+                 "classification": classify(x["roles"][r], y["roles"][r])}
+                for x, y in zip(a, b) for r in ROLES]
+        assert len(rows) == 800
+        return {"totals": dict(Counter(x["classification"] for x in rows)),
+                "by_role": {r: dict(Counter(x["classification"] for x in rows if x["role"] == r))
+                            for r in ROLES},
+                "changed_sparse_z_um": [x["z_um"] for x in rows if x["role"] == "sparse infill"
+                                        and x["classification"] not in ("ordered_match", "both_empty")],
+                "rows": rows}
+    return {
+        "cross_engine": {n+"/"+w: pair(ng, wg) for n, ng in native.items() for w, wg in wasm.items()},
+        "native_response": {k: pair(native["clear45"], native[k]) for k in ("clear135", "list45")},
+        "wasm_response": {k: pair(wasm["clear45"], wasm[k]) for k in ("clear135", "list45")},
+    }
+
+
+def compare_grid_angle(root, witness, candidate, explicit_angles=None, grid_template=None,
+                       native_template_candidate=None):
     # Existing compare() verifies source fixture, exact witness context,
     # raw/restricted agreement and the baseline modal census first.
     reference = compare(root, witness)
@@ -440,10 +497,25 @@ def compare_grid_angle(root, witness, candidate, explicit_angles=None):
         explicit = load_explicit_angles(exact, angle)
         result["explicit_angle_matrix"] = cross_angle_matrix(
             {"45": n45, "135": n135}, explicit)
-        result["explicit_browser_run"] = 49410923013
-        result["explicit_browser_artifact"] = 16819470856
+        result["explicit_browser_run"] = 49432926255
+        result["explicit_browser_artifact"] = 16829059458
         result["explicit_wasm_gcode_digests"] = {
             k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
+    if grid_template is not None:
+        assert explicit_angles is not None and native_template_candidate is not None
+        assert 1024 <= grid_template.stat().st_size <= 8_000_000
+        native_template_process = json.loads((root/"native-profiles/process-grid-template.json").read_text())
+        assert native_template_process == {**process, "sparse_infill_rotate_template": "0,30"}
+        # The original official profile and its 135-degree variant have an
+        # absent or empty template; the list is the only additional native slice.
+        template = json.loads(grid_template.read_text())
+        wasm_templates = load_grid_templates(exact, angle, template)
+        result["template_matrix"] = template_pair_matrix(
+            {"clear45": n45, "clear135": n135, "list45": load(native_template_candidate)},
+            wasm_templates)
+        result["template_native_baseline_state"] = "empty" if "sparse_infill_rotate_template" in process else "absent"
+        result["native_template_gcode_sha256"] = hashlib.sha256(native_template_candidate.read_bytes()).hexdigest()
+        result["template_wasm_gcode_digests"] = {k: v["decoded_gcode_utf8_sha256"] for k, v in template["cases"].items()}
     assert [(r["z_um"],r["role"],r["baseline"]) for r in result["rows"]] == [
         (r["z_um"],r["role"],r["classification"]) for r in reference["rows"]]
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
@@ -542,6 +614,26 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             cross_angle_matrix({"45": a, "135": b}, {"45": a, "135": a})
 
+    def test_template_pair_matrix(self):
+        def make(stroke):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            c.grid[200]["sparse infill"] = [stroke]
+            return c.result()
+        a, b = make(("0,0","1000,1000")), make(("0,0","1000,-1000"))
+        native = {"clear45": a, "clear135": b, "list45": b}
+        wasm = {"clear45": a, "clear135": a, "list45": b}
+        result = template_pair_matrix(native, wasm)
+        self.assertEqual(len(result["cross_engine"]), 9)
+        self.assertEqual(result["cross_engine"]["list45/list45"]["by_role"]["sparse infill"],
+                         {"ordered_match": 1, "both_empty": 99})
+        self.assertEqual(result["native_response"]["clear135"]["changed_sparse_z_um"], [200])
+        self.assertEqual(result["wasm_response"]["clear135"]["changed_sparse_z_um"], [])
+        b[0]["roles"]["outer wall"] = fingerprint([("0,0","2000,0")])
+        with self.assertRaises(AssertionError):
+            template_pair_matrix(native, wasm)
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -562,6 +654,8 @@ if __name__ == "__main__":
     parser.add_argument("--shape", type=Path)
     parser.add_argument("--grid-angle-candidate", type=Path)
     parser.add_argument("--explicit-angles", type=Path)
+    parser.add_argument("--grid-template", type=Path)
+    parser.add_argument("--native-template-candidate", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -572,7 +666,12 @@ if __name__ == "__main__":
         parser.error("--root and --witness required")
     if args.explicit_angles and not args.grid_angle_candidate:
         parser.error("--explicit-angles requires --grid-angle-candidate")
+    if bool(args.grid_template) != bool(args.native_template_candidate) or (
+            args.grid_template and not (args.grid_angle_candidate and args.explicit_angles)):
+        parser.error("template comparison requires both template files and angle comparison")
     if args.grid_angle_candidate:
-        print(json.dumps(compare_grid_angle(args.root,args.witness,args.grid_angle_candidate,args.explicit_angles), indent=2, allow_nan=False))
+        print(json.dumps(compare_grid_angle(args.root,args.witness,args.grid_angle_candidate,
+                                          args.explicit_angles,args.grid_template,
+                                          args.native_template_candidate), indent=2, allow_nan=False))
     else:
         print(json.dumps(compare(args.root,args.witness,args.resolution,args.shape), indent=2, allow_nan=False))
