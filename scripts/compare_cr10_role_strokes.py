@@ -320,8 +320,8 @@ def compare(root, witness, resolution=None, shape=None):
         assert 1024 <= shape.stat().st_size <= 8_000_000
         shape_result = compare_shape(census, w, json.loads(shape.read_text()), rows)
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
-            "browser_run": 49375282168 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
-            "browser_artifact": 16802153023 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
+            "browser_run": 49410923013 if shape_result is not None else (49350515013 if coarse is not None else 49324675513),
+            "browser_artifact": 16819470856 if shape_result is not None else (16792060990 if coarse is not None else 16775486067),
             "shape": shape_result,
             "coarse_grids": coarse,
             "coarse_limits": "Grid agreement is diagnostic only, not a metric tolerance; phase-dependent bin boundaries and collapsed endpoints can hide differences.",
@@ -363,7 +363,56 @@ def grid_angle_transition(baseline, candidate, wasm):
             "rows": rows}
 
 
-def compare_grid_angle(root, witness, candidate):
+def cross_angle_matrix(native, wasm):
+    """Compare both explicit directions without selecting a preferred angle."""
+    assert set(native) == {"45", "135"} and set(wasm) == {"45", "135"}
+    for grids in (native, wasm):
+        for grid in grids.values():
+            validate(grid)
+        for a, b in zip(grids["45"], grids["135"]):
+            for role in ("outer wall", "inner wall"):
+                assert a["roles"][role] == b["roles"][role], "Angle changed wall control"
+        assert all(any(l["roles"]["sparse infill"]["strokes"] for l in g)
+                   for g in grids.values()), "Missing sparse control"
+    matrix = {}
+    for na, ng in native.items():
+        for wa, wg in wasm.items():
+            rows = [{"z_um": a["z_um"], "role": r,
+                     "classification": classify(a["roles"][r], b["roles"][r])}
+                    for a, b in zip(ng, wg) for r in ROLES]
+            assert len(rows) == 800
+            matrix[na+"/"+wa] = {
+                "native_angle": na, "wasm_angle": wa,
+                "totals": dict(Counter(x["classification"] for x in rows)),
+                "by_role": {r: dict(Counter(x["classification"] for x in rows if x["role"] == r))
+                            for r in ROLES},
+                "rows": rows}
+    return matrix
+
+
+def load_explicit_angles(exact, angle):
+    assert (angle["schema"], angle["version"], angle["api"]) == (1, "2.5.0", "0.7.0")
+    assert angle["native_desktop_parity"] is False and angle["printer_ready"] is False
+    assert angle["source_stl_sha256"] == exact["source_stl_sha256"]
+    assert angle["explicit_init"] == exact["explicit_init"]
+    omitted = exact["cases"]["0"]
+    assert angle["omitted_reference_sha256"] == omitted["decoded_gcode_utf8_sha256"]["restricted"]
+    assert set(angle["cases"]) == {"45", "135"}
+    assert "infill_direction" not in exact["fixed_process"]
+    result = {}
+    for key, case in angle["cases"].items():
+        assert case["process"] == {**exact["fixed_process"], "precise_outer_wall": "0",
+                                   "infill_direction": key}
+        assert re.fullmatch(r"[0-9a-f]{64}", case["decoded_gcode_utf8_sha256"])
+        validate(case["layers"])
+        for a, b in zip(omitted["restricted"], case["layers"]):
+            for role in ("outer wall", "inner wall"):
+                assert a["roles"][role] == b["roles"][role]
+        result[key] = case["layers"]
+    return result
+
+
+def compare_grid_angle(root, witness, candidate, explicit_angles=None):
     # Existing compare() verifies source fixture, exact witness context,
     # raw/restricted agreement and the baseline modal census first.
     reference = compare(root, witness)
@@ -382,7 +431,19 @@ def compare_grid_angle(root, witness, candidate):
         return c.result()
     baseline = root/"native-parity-cube-gcode/plate_1.gcode"
     wasm = json.loads(witness.read_text())["cases"]["0"]["restricted"]
-    result = grid_angle_transition(load(baseline), load(candidate), wasm)
+    n45, n135 = load(baseline), load(candidate)
+    result = grid_angle_transition(n45, n135, wasm)
+    if explicit_angles is not None:
+        assert 1024 <= explicit_angles.stat().st_size <= 8_000_000
+        exact = json.loads(witness.read_text())
+        angle = json.loads(explicit_angles.read_text())
+        explicit = load_explicit_angles(exact, angle)
+        result["explicit_angle_matrix"] = cross_angle_matrix(
+            {"45": n45, "135": n135}, explicit)
+        result["explicit_browser_run"] = 49410923013
+        result["explicit_browser_artifact"] = 16819470856
+        result["explicit_wasm_gcode_digests"] = {
+            k: v["decoded_gcode_utf8_sha256"] for k, v in angle["cases"].items()}
     assert [(r["z_um"],r["role"],r["baseline"]) for r in result["rows"]] == [
         (r["z_um"],r["role"],r["classification"]) for r in reference["rows"]]
     return {"status": "DIAGNOSTIC_ONLY", "parity_pass": False, "printer_ready": False,
@@ -390,7 +451,7 @@ def compare_grid_angle(root, witness, candidate):
             "native_candidate_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
             "wasm_decoded_utf8_sha256": reference["wasm_decoded_utf8_sha256"],
             "native_infill_direction_degrees": [45,135], **result,
-            "limits": "Native-only angle intervention. A 90-degree change may be equivalent for grid; no change is a valid outcome. No effective WASM setting, cause, full parity or print safety inference."}
+            "limits": "Native angle intervention and optional explicit 2x2 angle matrix. Per-role planar stroke fingerprints only; separate input containers and profiles. No effective omitted WASM setting, cause, full parity or print safety inference."}
 
 
 class TestFingerprints(unittest.TestCase):
@@ -463,6 +524,24 @@ class TestFingerprints(unittest.TestCase):
         with self.assertRaises(AssertionError):
             grid_angle_transition(a,b,a)
 
+    def test_cross_angle_matrix(self):
+        def make(stroke):
+            c = RoleCensus()
+            for z in c.grid:
+                c.grid[z]["outer wall"] = [("0,0","1000,0")]
+            c.grid[200]["sparse infill"] = [stroke]
+            return c.result()
+        a = make(("0,0","1000,1000"))
+        b = make(("0,0","1000,-1000"))
+        matrix = cross_angle_matrix({"45": a, "135": b}, {"45": b, "135": a})
+        self.assertEqual(matrix["45/135"]["by_role"]["sparse infill"]["ordered_match"], 1)
+        self.assertEqual(matrix["135/45"]["by_role"]["sparse infill"]["ordered_match"], 1)
+        self.assertNotIn("ordered_match", matrix["45/45"]["by_role"]["sparse infill"])
+        self.assertEqual(matrix["45/45"]["by_role"]["sparse infill"]["both_empty"], 99)
+        b[0]["roles"]["outer wall"] = fingerprint([("0,0","2000,0")])
+        with self.assertRaises(AssertionError):
+            cross_angle_matrix({"45": a, "135": b}, {"45": a, "135": a})
+
     def test_filter(self):
         c=RoleCensus()
         p=lambda x: {"X":Decimal(x),"Y":Decimal(0)}
@@ -482,6 +561,7 @@ if __name__ == "__main__":
     parser.add_argument("--resolution", type=Path)
     parser.add_argument("--shape", type=Path)
     parser.add_argument("--grid-angle-candidate", type=Path)
+    parser.add_argument("--explicit-angles", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -490,7 +570,9 @@ if __name__ == "__main__":
         raise SystemExit(not result.wasSuccessful())
     if not args.root or not args.witness:
         parser.error("--root and --witness required")
+    if args.explicit_angles and not args.grid_angle_candidate:
+        parser.error("--explicit-angles requires --grid-angle-candidate")
     if args.grid_angle_candidate:
-        print(json.dumps(compare_grid_angle(args.root,args.witness,args.grid_angle_candidate), indent=2, allow_nan=False))
+        print(json.dumps(compare_grid_angle(args.root,args.witness,args.grid_angle_candidate,args.explicit_angles), indent=2, allow_nan=False))
     else:
         print(json.dumps(compare(args.root,args.witness,args.resolution,args.shape), indent=2, allow_nan=False))
