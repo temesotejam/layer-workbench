@@ -818,3 +818,19 @@ const bareUnknownAxis=parseGcodeToolpaths("M82\nG1 X10 E4\nG92 A0 B0\nG1 X20 E5"
 assert.deepEqual(bareUnknownAxis.layers[0].segments.map(s=>[s.x2,s.commandedPositiveEMm]),[[10,4],[20,1]]);
 assert.throws(()=>parseGcodeToolpaths("G20\nG92 E1E+308"),/Extrusion coordinate exceeds/);
 console.log("PASS: bare G92 origins, point events, arc centers, unknown axes and explicit E reset");
+
+// Pinned Repetier M402 restores a cached position, E register and feedrate.
+ // Without dialect/cache information, do not fabricate a connecting stroke.
+for(const restore of ["M402","M402 X","N17 M402 X Y"]){
+  const p=parseGcodeToolpaths("G90\nM82\nG0 X0 Y0 Z0.2\nG1 X10 E1 F1200\n"+
+    restore+"\nX15 E2\nG1 X20 Y10 Z0.2 E10\nG1 X30 E11");
+  const deposited=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  assert.deepEqual(deposited.map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+    [[0,10,1,1200],[20,30,1,null]],restore);
+  assert.equal(p.skippedUnlocatedMotions,2,restore);
+}
+const restoreRelative=parseGcodeToolpaths("G90\nM82\nG1 X10 E1 F1200\nM402\nG91\nG1 X5 E1\nG90\nG92 X0 Y0 Z0.2 E0\nG1 X4 E1 F600");
+assert.deepEqual(restoreRelative.layers.flatMap(l=>l.segments).filter(s=>s.extrusion)
+  .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),[[0,10,1,1200],[0,4,1,600]]);
+assert.equal(restoreRelative.skippedUnlocatedMotions,2);
+console.log("PASS: opaque M402 position restore invalidates XYZ/E/feed and linear mode until re-anchored");
