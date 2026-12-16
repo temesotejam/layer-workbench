@@ -772,3 +772,13 @@ console.log("PASS: pinned CR-10 explicit zero normal support expansion; no suppo
   }
 }
 console.log("PASS: pinned CR-10 process chain omits model alignment; no synthesized setting");
+
+// Actual pinned child carries the witnessed switch and both context fields.
+{
+  const key="precise_outer_wall";
+  const child=indexed.records.find(p=>p.name==="0.20mm Standard @Creality CR-10 0.4 nozzle");
+  assert.equal(child[key],"0");assert.equal(child.wall_generator,"classic");
+  assert.equal(child.wall_sequence,"inner wall/outer wall");
+  assert.equal(process.settings[key],"0");assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 precise-wall OFF in explicit Classic InnerOuter context");

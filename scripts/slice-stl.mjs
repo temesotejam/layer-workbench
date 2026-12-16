@@ -58,8 +58,9 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (!source || typeof source !== "object" || Array.isArray(source) ||
         Object.keys(source).length === 0)
       throw new Error("Selected Orca process profile has no supported settings.");
-    if (Object.hasOwn(source,"precise_outer_wall"))
-      throw new Error("precise_outer_wall is an explicit localhost override only");
+    if (Object.hasOwn(source,"precise_outer_wall") &&
+        (source.wall_generator!=="classic" || source.wall_sequence!=="inner wall/outer wall"))
+      throw new Error("Inherited precise_outer_wall requires explicit classic wall_generator and inner wall/outer wall sequence");
     if (Object.hasOwn(source,"tree_support_top_rate"))
       throw new Error("tree_support_top_rate is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_tip_diameter"))
@@ -99,6 +100,11 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (manual && Object.hasOwn(manual,"precise_outer_wall") &&
       (manual.wall_generator!=="classic" || manual.wall_sequence!=="inner wall/outer wall"))
     throw new Error("Explicit precise_outer_wall requires explicit classic wall_generator and inner wall/outer wall sequence");
+  // A manual wall mode change must not carry a witnessed inherited flag
+  // into an unwitnessed context. Reject before allocating a native session.
+  if (effective && Object.hasOwn(effective,"precise_outer_wall") &&
+      (effective.wall_generator!=="classic" || effective.wall_sequence!=="inner wall/outer wall"))
+    throw new Error("Effective precise_outer_wall requires classic InnerOuter context");
   // Zero selects a different algorithm. Require an explicit resolved percent
   // rather than silently relying on an unwitnessed native default or mm unit.
   if(effective?.support_threshold_angle==="0" && !Object.hasOwn(effective,"support_threshold_overlap"))

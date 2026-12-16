@@ -362,6 +362,18 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
       if(source){settings[key]=parseTestProcessOverrides({[key]:source[key]})[key];unsupported.delete(key);}
     }
+    // Admit the previously witnessed precise-wall switch only in an explicit
+    // resolved Classic InnerOuter context. Never invent a default or fall back
+    // to a parent flag when the nearest definition is unsupported.
+    if(type==="process"){
+      const key="precise_outer_wall";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && settings.wall_generator==="classic" &&
+          settings.wall_sequence==="inner wall/outer wall"){
+        settings[key]=parseTestProcessOverrides({[key]:source[key]})[key];
+        unsupported.delete(key);
+      }
+    }
     // Native OrcaSlicer exposes first-layer nozzle temperature as a
     // per-filament vector. Resolve it independently of steady nozzle temp;
     // forwarding a scalar or silently using the steady temperature would

@@ -2259,7 +2259,7 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
 }
 
 /* Restricted precise-wall admission: exact bool tokens, explicit witnessed context,
-   no imported key and no session allocation on invalid inputs. */
+   validated inherited context and no session allocation on invalid inputs. */
 {
   const fixed={wall_generator:"classic",wall_sequence:"inner wall/outer wall"};
   for(const flag of ["0","1"]){
@@ -2289,11 +2289,21 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
     {precise_outer_wall:"0"},inherited),/explicit classic/);
   assert.equal(inheritedRun.calls.length,0);
   const imported={...inherited,process:{settings:{...inherited.process.settings,precise_outer_wall:"0"}}};
-  const importedRun=mockedEngine();
-  await assert.rejects(()=>sliceMultiStlWithEngine(importedRun.engine,items,null,
-    {...fixed,precise_outer_wall:"1"},imported),/explicit localhost/);
-  assert.equal(importedRun.calls.length,0);
-  console.log("PASS: precise-wall exact tokens and explicit Classic InnerOuter context; invalid inputs fail before native session");
+  for(const [manual,expected] of [[null,"0"],[{...fixed,precise_outer_wall:"1"},"1"]]){
+    const run=mockedEngine();
+    await sliceMultiStlWithEngine(run.engine,items,null,manual,imported);
+    assert.equal(run.calls.find(c=>c.name==="applyProfile").value.precise_outer_wall,expected);
+  }
+  for(const manual of [{wall_generator:"arachne"},{wall_sequence:"outer wall/inner wall"}]){
+    const run=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(run.engine,items,null,manual,imported),/Effective precise_outer_wall/);
+    assert.equal(run.calls.length,0);
+  }
+  const invalid={...imported,process:{settings:{...imported.process.settings,wall_generator:"arachne"}}};
+  const rejected=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,fixed,invalid),/Inherited precise_outer_wall/);
+  assert.equal(rejected.calls.length,0);
+  console.log("PASS: precise-wall manual and inherited Classic InnerOuter context; invalid inputs fail before native session");
 }
 
 // Explicit native coBool must be forwarded exactly once, not injected into init.

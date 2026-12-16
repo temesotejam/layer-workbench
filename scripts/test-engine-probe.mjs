@@ -547,20 +547,29 @@ try {
   // only the single-tool native filament vector changes. The earlier omitted
   // material witness is a reference, not an inferred engine default.
   const flowProcess={...allCr10Witness.explicit_process,layer_height:0.2};
-  const flowWitness=async (ratio,overrides=flowProcess,fixture=cube)=>page.evaluate(async ({bytes,process,ratio})=>{
+  const flowWitness=async (ratio,overrides=flowProcess,fixture=cube,inheritedProcess=null)=>page.evaluate(async ({bytes,process,ratio,inheritedProcess})=>{
     if(!crossOriginIsolated||!['127.0.0.1','localhost'].includes(location.hostname))
       throw new Error('Local isolated diagnostic required');
     const {sliceMultiStlWithEngine,makeRestrictedInitConfig}=await import('./scripts/slice-stl.mjs');
     const collection={machine:{settings:{nozzle_diameter:0.4,printable_height:250}},
       filament:{settings:{nozzle_temperature:220,bed_temperature:55,filament_flow_ratio:[ratio]}},
       process:{settings:{layer_height:0.2}}};
+    if(inheritedProcess){
+      const {resolveOrcaProfileFamily}=await import('./scripts/orca-profile-collection.mjs');
+      collection.process=resolveOrcaProfileFamily([
+        {type:'process',name:'precise-parent',...inheritedProcess.parent},
+        {type:'process',name:'precise-child',inherits:'precise-parent',...inheritedProcess.child}
+      ],'process','precise-child');
+      if(collection.process.settings.precise_outer_wall!==inheritedProcess.expected)
+        throw new Error('Inherited precise-wall flag not resolved');
+    }
     const config=makeRestrictedInitConfig(collection);
     if(config.filament_flow_ratio.length!==1||config.filament_flow_ratio[0]!==String(Number(ratio)))
       throw new Error('Explicit native flow vector not preserved');
     const result=await sliceMultiStlWithEngine(globalThis.__layerDiagnosticEngine?.engine,
       [{bytes:new Uint8Array(bytes)}],null,process,collection);
     return {text:new TextDecoder().decode(result.gcode),config};
-  },{bytes:Array.from(fixture),process:overrides,ratio});
+  },{bytes:Array.from(fixture),process:overrides,ratio,inheritedProcess});
   const flowTotals=layers=>Object.fromEntries(allCr10Roles.map(role=>[role,
     layers.reduce((m,l)=>({strokes:m.strokes+l.roles[role].strokes,
       xy_mm:m.xy_mm+l.roles[role].xy_mm,e_mm:m.e_mm+l.roles[role].e_mm}),
@@ -943,8 +952,14 @@ try {
   let restrictedShape=null;
   let restrictedResolution=null;
   for(const flag of ['1','0']){
-    const process={...preciseFixed,precise_outer_wall:flag};
-    const {text,config}=await flowWitness('0.98',process);
+    const process={...preciseFixed};
+    // Keep all existing manual controls, except the three witnessed fields
+    // supplied through a real synthetic parent/child resolver.
+    delete process.wall_generator;delete process.wall_sequence;
+    const inheritedProcess={parent:{layer_height:0.2,wall_generator:'classic',
+      wall_sequence:'inner wall/outer wall',precise_outer_wall:'1'},
+      child:flag==='0'?{precise_outer_wall:'0'}:{},expected:flag};
+    const {text,config}=await flowWitness('0.98',process,cube,inheritedProcess);
     assert.deepEqual(config,flow098.config);
     const parsed=parseGcodeToolpaths(text);
     assert.ok(sameBounds(outerWallLayerSpans(parsed),wallOfficial));
