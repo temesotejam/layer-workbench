@@ -27,6 +27,12 @@ export const INHERITED_SUPPORT_DEFAULTS=Object.freeze({
 export const hasInheritedSupportDefaultContext=settings=>settings.enable_support==="0" &&
   settings.support_type==="normal(auto)" && settings.support_style==="default";
 
+// Pinned CR-10 disabled ironing: keep explicit native tokens only. Do not
+// admit enabled ironing or infer the disabled selector from ancillary values.
+export const INHERITED_IRONING_OFF_DEFAULTS=Object.freeze({
+  ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20",
+});
+
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
 // chain uses one-slot arrays in its parents and scalar tokens in the child.
 // Preserve a one-slot native vector; never interpret a multi-variant vector.
@@ -418,6 +424,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       for(const [key,value] of Object.entries(INHERITED_SUPPORT_DEFAULTS)){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+      }
+    }
+    // Preserve dormant ironing parameters only when the nearest explicit
+    // selector disables ironing. Missing and unsupported children stay unsupported.
+    if(type==="process"){
+      const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"ironing_type"));
+      if(selector?.ironing_type==="no ironing"){
+        for(const [key,value] of Object.entries(INHERITED_IRONING_OFF_DEFAULTS)){
+          const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+          if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+        }
       }
     }
     // Admit the previously witnessed precise-wall switch only in an explicit

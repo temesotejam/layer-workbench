@@ -807,3 +807,12 @@ for(const [key,value] of Object.entries({support_on_build_plate_only:"0",support
   assert.equal(combined.process.settings[key],value);assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: twenty-nine explicit pinned CR-10 support region/layout/material and raft defaults in OFF normal-auto default-style context");
+
+for(const [key,value] of Object.entries({ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20"})){
+  assert.equal(process.record[key],value);
+  assert.equal(process.settings[key],value);
+  assert.equal(combined.process.settings[key],value);
+  assert.ok(!process.unsupported.includes(key));
+}
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).ironing_speed),[undefined,"15","20"]);
+console.log("PASS: pinned CR-10 disabled ironing tokens, including child speed precedence");
