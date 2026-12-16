@@ -2315,3 +2315,25 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
     assert.equal(calls.length,0);
   }
 }
+
+ // Inherited alignment must use the same native profile path. Manual
+ // overrides take precedence, but cannot mask an invalid collection value.
+{
+  const key="align_infill_direction_to_model";
+  const withFlag=flag=>({...selected,process:{settings:{...selected.process.settings,[key]:flag}}});
+  for(const [inherited,manual,expected] of [["0",null,"0"],["1",null,"1"],["1",{[key]:"0"},"0"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,manual,withFlag(inherited));
+    const applied=calls.filter(c=>c.name==="applyProfile");
+    assert.equal(applied.length,1);
+    assert.equal(applied[0].value[key],expected);
+    assert.equal(applied[0].value.layer_height,selected.process.settings.layer_height);
+    assert.ok(!Object.hasOwn(calls.find(c=>c.name==="init").value,key));
+  }
+  for(const bad of [0,true,null,["1"],"true","1\n"]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{[key]:"0"},withFlag(bad)),/Unsupported native enum value/);
+    assert.equal(calls.length,0);
+  }
+}
+console.log("PASS: inherited model alignment forwarding and manual precedence; invalid collection fails before allocation");

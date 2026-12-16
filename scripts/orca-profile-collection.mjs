@@ -153,6 +153,8 @@ const PROCESS_ENUMS=Object.freeze({
   bottom_surface_pattern:new Set(["monotonic","monotonicline","rectilinear"]),
   // Pinned native coBool serialized as a string; no inferred default.
   infill_combination:new Set(["0","1"]),
+  // Pinned coBool, verified by the rotated CR-10 localhost witness. No default.
+  align_infill_direction_to_model:new Set(["0","1"]),
   // Pinned CR-10 classic wall generator explicitly enables thin-wall detection.
   detect_thin_wall:new Set(["0","1"]),
   // Preserve independent native single-wall surface toggles.
