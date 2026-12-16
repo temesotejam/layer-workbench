@@ -800,3 +800,10 @@ assert.equal(process.settings.support_style,"default");
 assert.equal(combined.process.settings.support_style,"default");
 assert.ok(!process.unsupported.includes("support_style"));
 console.log("PASS: pinned CR-10 explicit default support style in OFF normal-auto context");
+
+
+for(const [key,value] of Object.entries({support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1"})){
+  assert.equal(process.record[key],value);assert.equal(process.settings[key],value);
+  assert.equal(combined.process.settings[key],value);assert.ok(!process.unsupported.includes(key));
+}
+console.log("PASS: three explicit pinned CR-10 support region defaults in OFF normal-auto default-style context");
