@@ -87,6 +87,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       throw new Error("support_style is an explicit localhost override only");
     if (["hollow","lightning","rectilinear-grid"].includes(source.support_base_pattern))
       throw new Error(`support_base_pattern=${source.support_base_pattern} is an explicit localhost override only`);
+    if (Object.hasOwn(source,"enable_support") && source.enable_support!=="0")
+      throw new Error("Inherited enable_support must be explicit OFF; support ON requires a manual localhost override");
     fromCollection = parseTestProcessOverrides(source);
   }
   const manual = processOverrides === null ? null
@@ -406,12 +408,20 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const explicitStrategy = effectiveProcess && Object.hasOwn(effectiveProcess,"support_type");
   const supportType = explicitStrategy ? effectiveProcess.support_type : "normal(auto)";
   const supportStyle = effectiveProcess?.support_style ?? "default";
-  const initConfig = hasSupportToggle
+  // Inherited OFF is not an explicit manual support-generation experiment:
+  // forward the flag, and an angle only if supplied, without synthesizing
+  // a support strategy or a 70-degree fallback.
+  const manualSupportToggle=hasSupportToggle && processOverrides!==null &&
+    Object.hasOwn(processOverrides,"enable_support");
+  const initConfig = manualSupportToggle
     ? {...base,enable_support:effectiveProcess.enable_support,
         support_type:supportType,support_threshold_angle:threshold===undefined?70:Number(threshold),
-        ...(explicitStrategy?{support_style:supportStyle}:{})} : base;
+        ...(explicitStrategy?{support_style:supportStyle}:{})}
+    : hasSupportToggle
+      ? {...base,enable_support:"0",...(threshold===undefined?{}:{support_threshold_angle:Number(threshold)})}
+      : base;
   const appliedProcess = effectiveProcess===null ? null : {...effectiveProcess};
-  if (hasSupportToggle) {
+  if (manualSupportToggle) {
     appliedProcess.support_type=supportType;
     if (explicitStrategy) appliedProcess.support_style=supportStyle;
     if (threshold===undefined) appliedProcess.support_threshold_angle=70;

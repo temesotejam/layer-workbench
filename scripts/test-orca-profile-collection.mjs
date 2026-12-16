@@ -2173,3 +2173,24 @@ console.log("PASS: model alignment exact scalar inheritance, child OFF, absent d
   assert.ok(!Object.hasOwn(absent.settings,key));assert.ok(absent.unsupported.includes(key));
 }
 console.log("PASS: precise-wall inheritance restricted to explicit Classic InnerOuter");
+
+
+// Support OFF alone is safe to inherit; ON and malformed native tokens
+// remain unsupported, with no fallback to a parent's OFF.
+{
+  const key="enable_support";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"0"}:p);
+  const leaf=value=>parent.map(p=>p.name===selection.process?{...p,[key]:value}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"0");
+  assert.ok(!resolve(parent,selection).process.unsupported.includes(key));
+  assert.equal(resolve(leaf("0"),selection).process.settings[key],"0");
+  assert.ok(!Object.hasOwn(result.process.settings,key));
+  for(const value of ["1",0,1,true,false,null,["0"]," 0","0\n"]){
+    const actual=resolve(leaf(value),selection).process;
+    assert.ok(!Object.hasOwn(actual.settings,key));
+    assert.ok(actual.unsupported.includes(key));
+  }
+  const childOff=leaf("0").map(p=>p.name==="fdm_process_common"?{...p,[key]:"1"}:p);
+  assert.equal(resolve(childOff,selection).process.settings[key],"0");
+}
+console.log("PASS: inherited support OFF only; nearest unsupported child is never replaced by parent OFF");
