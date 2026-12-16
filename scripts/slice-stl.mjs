@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_REGION_DEFAULTS,hasInheritedSupportRegionContext} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -96,7 +96,15 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     // The default style is an exact collection-only token. Keep the existing
     // explicit manual tree-style parser and its validation unchanged.
     const {support_style: inheritedStyle, ...otherSettings}=source;
-    fromCollection = parseTestProcessOverrides(otherSettings);
+    const inheritedRegionDefaults={};
+    for(const [key,value] of Object.entries(INHERITED_SUPPORT_REGION_DEFAULTS)){
+      if(!Object.hasOwn(source,key))continue;
+      if(source[key]!==value || !hasInheritedSupportRegionContext(source))
+        throw new Error("Inherited support region default requires pinned value and explicit OFF/normal(auto)/default: "+key);
+      inheritedRegionDefaults[key]=value;
+      delete otherSettings[key];
+    }
+    fromCollection = {...parseTestProcessOverrides(otherSettings),...inheritedRegionDefaults};
     if (Object.hasOwn(source,"support_style"))
       fromCollection={...fromCollection,support_style:inheritedStyle};
   }

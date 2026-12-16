@@ -2229,3 +2229,24 @@ console.log("PASS: inherited normal-auto support strategy only in explicit OFF c
   }
 }
 console.log("PASS: inherited default support style only with explicit OFF and normal-auto");
+
+
+// Restricted region defaults: nearest definition wins; no synthetic defaults.
+{
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1"};
+  const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...context,...expected}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  for(const [key,value] of Object.entries(expected)){
+    const inherited=resolve(parent,selection).process;
+    assert.equal(inherited.settings[key],value);assert.ok(!inherited.unsupported.includes(key));
+    assert.equal(resolve(leaf({[key]:value}),selection).process.settings[key],value);
+    assert.equal(result.process.settings[key],undefined);
+    for(const extra of [{enable_support:"1"},{support_type:"tree(auto)"},{support_style:"grid"},
+      ...[value==="0"?"1":"0",Number(value),true,false,null,[value],value+" "].map(v=>({[key]:v}))]){
+      const actual=resolve(leaf(extra),selection).process;
+      assert.ok(!Object.hasOwn(actual.settings,key));assert.ok(actual.unsupported.includes(key));
+    }
+  }
+}
+console.log("PASS: explicit inherited pinned support region defaults; no fallback or implicit activation");

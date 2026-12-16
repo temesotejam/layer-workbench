@@ -2433,3 +2433,32 @@ console.log("PASS: inherited normal-auto reaches native init/profile without ena
   assert.equal(calls.length,0);
 }
 console.log("PASS: collection-only default support style forwarded without implicit ON; manual tree style rules retained");
+
+
+{
+  const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
+  const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1"};
+  for(const override of [null,{enable_support:"1"},{enable_support:"1",support_type:"tree(auto)",support_style:"organic"}]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset({...context,...expected}));
+    const applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(applied.enable_support,override?.enable_support??"0");
+    for(const [key,value] of Object.entries(expected))assert.equal(applied[key],value);
+  }
+  for(const [key,value] of Object.entries(expected)){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset(context));
+    assert.ok(!Object.hasOwn(calls.find(c=>c.name==="applyProfile").value,key));
+    for(const extra of [{[key]:value},{...context,support_style:"grid",[key]:value},
+      {...context,[key]:value==="0"?"1":"0"},{...context,[key]:[value]},{...context,[key]:Number(value)}]){
+      const {engine,calls}=mockedEngine();
+      await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(extra)),/Inherited support/);
+      assert.equal(calls.length,0);
+    }
+    const rejected=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,{[key]:value},preset(context)));
+    assert.equal(rejected.calls.length,0);
+  }
+}
+console.log("PASS: inherited region defaults reach native-json only when explicitly supplied; manual parser unchanged");
