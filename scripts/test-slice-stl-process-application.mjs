@@ -2583,7 +2583,7 @@ console.log("PASS: collection-only spiral OFF transport; manual and invalid cont
 console.log("PASS: collection-only overhang modification OFF transport and pre-allocation rejection");
 
 {
-  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"};
+  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0"};
   const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
   const {engine,calls}=mockedEngine();
   await sliceMultiStlWithEngine(engine,items,null,null,preset(expected));
@@ -2598,7 +2598,7 @@ console.log("PASS: collection-only overhang modification OFF transport and pre-a
     await assert.rejects(()=>sliceMultiStlWithEngine(manual.engine,items,null,{[key]:value},preset(expected)),/Unsupported process setting/);
     assert.equal(manual.calls.length,0);
   }
-  for(const extra of [{prime_tower_width:"60"},{...expected,enable_prime_tower:"1"},{...expected,prime_tower_width:"61"},{...expected,prime_volume:"46"},{...expected,prime_tower_brim_width:"-1"}]){
+  for(const extra of [{prime_tower_width:"60"},{...expected,enable_prime_tower:"1"},{...expected,prime_tower_width:"61"},{...expected,prime_volume:"46"},{...expected,prime_tower_brim_width:"-1"},{...expected,wipe_tower_extra_spacing:"100"},{...expected,wipe_tower_extra_spacing:"101%"},{...expected,wipe_tower_no_sparse_layers:"1"},{...expected,wipe_tower_cone_angle:"30"},{wipe_tower_bridging:"10"}]){
     const rejected=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,null,preset(extra)),/Inherited prime tower/);
     assert.equal(rejected.calls.length,0);

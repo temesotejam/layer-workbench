@@ -2330,7 +2330,7 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
 
  // Prime tower OFF child must override ON ancestors without synthesizing fields.
 {
-  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"};
+  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0"};
   const parents=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected,enable_prime_tower:"1"}:p);
   const leaf=extra=>parents.map(p=>p.name===selection.process?{...p,...extra}:p);
   for(const key of Object.keys(expected)){
@@ -2345,6 +2345,13 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
   }
   const missing=resolve(profiles.map(p=>p.name===selection.process?{...p,prime_tower_width:"60"}:p),selection).process;
   assert.ok(missing.unsupported.includes("prime_tower_width"));
+  const missingSpacingSelector=resolve(profiles.map(p=>p.name===selection.process?{...p,wipe_tower_extra_spacing:"100%"}:p),selection).process;
+  assert.ok(missingSpacingSelector.unsupported.includes("wipe_tower_extra_spacing"));
+  for(const bad of ["100","101%","99%",100]){
+    const rejected=resolve(leaf({enable_prime_tower:"0",wipe_tower_extra_spacing:bad}),selection).process;
+    assert.ok(!Object.hasOwn(rejected.settings,"wipe_tower_extra_spacing"));
+    assert.ok(rejected.unsupported.includes("wipe_tower_extra_spacing"));
+  }
   const explicitOnly=resolve(profiles.map(p=>p.name===selection.process?{...p,enable_prime_tower:"0"}:p),selection).process;
   assert.equal(explicitOnly.settings.enable_prime_tower,"0");
   assert.ok(!Object.hasOwn(explicitOnly.settings,"prime_tower_width"));
