@@ -2438,17 +2438,31 @@ console.log("PASS: collection-only default support style forwarded without impli
 {
   const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
   const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
-  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%",max_bridge_length:"10",tree_support_auto_brim:"1",tree_support_brim_width:"3",tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",tree_support_tip_diameter:"0.8",tree_support_top_rate:"30%",tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1"};
-  for(const override of [null,{enable_support:"1"},{enable_support:"1",support_type:"tree(auto)",support_style:"organic"}]){
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%",max_bridge_length:"10",tree_support_auto_brim:"1",tree_support_brim_width:"3",tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",tree_support_tip_diameter:"0.8",tree_support_top_rate:"30%",tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1",tree_support_branch_diameter:"2",tree_support_branch_angle:"45",tree_support_branch_diameter_angle:"5",tree_support_branch_distance:"5",tree_support_wall_count:"0"};
+  for(const override of [null,{enable_support:"1"},{enable_support:"1",support_type:"tree(auto)",support_style:"organic"},{enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong"}]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset({...context,...expected}));
     const applied=calls.find(c=>c.name==="applyProfile").value;
     assert.equal(applied.enable_support,override?.enable_support??"0");
     for(const [key,value] of Object.entries(expected)){
-      if(override?.enable_support==="1" && ["tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate","tree_support_branch_diameter_organic","tree_support_branch_distance_organic"].includes(key))
+      if(override?.enable_support==="1" && ["tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate","tree_support_branch_diameter_organic","tree_support_branch_distance_organic","tree_support_branch_diameter","tree_support_branch_angle","tree_support_branch_diameter_angle","tree_support_branch_distance","tree_support_wall_count"].includes(key))
         assert.ok(!Object.hasOwn(applied,key),`Dormant Organic default leaked into manual ON: ${key}`);
       else assert.equal(applied[key],value);
     }
+  }
+  // Explicit strong-tree controls may override dormant defaults; no borrowing.
+  const manualStrong={enable_support:"1",support_type:"tree(auto)",support_style:"tree_strong",
+    tree_support_branch_diameter:"5",tree_support_branch_angle:"40",tree_support_branch_diameter_angle:"5",tree_support_branch_distance:"5",tree_support_wall_count:"2"};
+  const strongRun=mockedEngine();
+  await sliceMultiStlWithEngine(strongRun.engine,items,null,manualStrong,preset({...context,...expected}));
+  for(const key of ["tree_support_branch_diameter","tree_support_branch_angle","tree_support_branch_diameter_angle","tree_support_branch_distance","tree_support_wall_count"]){
+    assert.equal(strongRun.calls.find(c=>c.name==="applyProfile").value[key],manualStrong[key]);
+    assert.ok(!Object.hasOwn(strongRun.calls.find(c=>c.name==="init").value,key));
+    if(key==="tree_support_wall_count")continue;
+    const partial={...manualStrong};delete partial[key];
+    const rejected=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,partial,preset({...context,...expected})),/tree_support_/);
+    assert.equal(rejected.calls.length,0);
   }
   // A complete witnessed manual tuple may override dormant settings, but an
   // incomplete manual tuple must not borrow missing controls from the preset.

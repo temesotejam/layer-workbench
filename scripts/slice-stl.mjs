@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_ORGANIC_DEFAULTS,hasInheritedSupportDefaultContext} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -61,18 +61,7 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (Object.hasOwn(source,"precise_outer_wall") &&
         (source.wall_generator!=="classic" || source.wall_sequence!=="inner wall/outer wall"))
       throw new Error("Inherited precise_outer_wall requires explicit classic wall_generator and inner wall/outer wall sequence");
-    // Source-pinned dormant Organic controls are checked by the
-    // exact-token/context allowlist below. Other tree controls stay manual-only.
-    if (Object.hasOwn(source,"tree_support_branch_diameter"))
-      throw new Error("tree_support_branch_diameter is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_branch_angle"))
-      throw new Error("tree_support_branch_angle is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_branch_diameter_angle"))
-      throw new Error("tree_support_branch_diameter_angle is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_wall_count"))
-      throw new Error("tree_support_wall_count is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_branch_distance"))
-      throw new Error("tree_support_branch_distance is an explicit localhost override only");
+    // Dormant tree controls are checked by the exact-token/context allowlist below.
     if (Object.hasOwn(source,"support_style") &&
         (source.support_style!=="default" || source.enable_support!=="0" || source.support_type!=="normal(auto)"))
       throw new Error("Inherited support_style requires default with explicit OFF and normal(auto); other styles are explicit localhost overrides only");
@@ -102,10 +91,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     : parseTestProcessOverrides(processOverrides);
   // Explicit user overrides take precedence, retaining the remaining inherited
   // process fields. Each source is independently allow-listed and bounded.
-  // Do not let dormant Organic profile defaults bypass manual ON tuple guards.
+  // Do not let dormant tree profile defaults bypass manual ON tuple guards.
   // Explicit manual values still take precedence through the existing parser.
   if (fromCollection && manual?.enable_support==="1")
-    for (const key of Object.keys(INHERITED_OFF_ONLY_ORGANIC_DEFAULTS)) delete fromCollection[key];
+    for (const key of Object.keys(INHERITED_OFF_ONLY_TREE_DEFAULTS)) delete fromCollection[key];
   const effective=fromCollection && manual ? {...fromCollection, ...manual}
     : fromCollection ?? manual;
   // Admit only the explicitly witnessed Classic / InnerOuter context.
