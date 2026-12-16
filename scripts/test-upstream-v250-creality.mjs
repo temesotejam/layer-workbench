@@ -826,3 +826,12 @@ for(const [key,value] of Object.entries({spiral_mode:"0",spiral_mode_smooth:"0",
 }
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).spiral_mode),["0","0","0"]);
 console.log("PASS: pinned CR-10 spiral OFF and dormant smoothing tokens");
+
+for(const [key,value] of Object.entries({make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0"})){
+  assert.equal(process.record[key],value);
+  assert.equal(process.settings[key],value);
+  assert.equal(combined.process.settings[key],value);
+  assert.ok(!process.unsupported.includes(key));
+  assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,value]);
+}
+console.log("PASS: pinned CR-10 overhang modification OFF and dormant angle/hole area");
