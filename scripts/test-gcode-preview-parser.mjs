@@ -870,3 +870,33 @@ for(const options of [{},{gcodeFlavor:"marlin"},{gcodeFlavor:"MakerWare"}]){
   assert.equal(neutral.skippedUnlocatedMotions,0);
 }
 console.log("PASS: explicit legacy flavor tool selectors, E re-anchoring, and dialect/malformed guards");
+
+ 
+// Native M132 clears selected G92 origins without moving XYZ or E.
+const recallOrigins=parseGcodeToolpaths([
+  "G90","M82","G1 X20 Y10 Z0.2 E4 F1200","G92",
+  "N12 M132 X E","X25 Y2 E5","M132Y0","G1 X30 Y15 E6"
+].join("\n"));
+assert.deepEqual(recallOrigins.layers.flatMap(l=>l.segments)
+  .map(s=>[s.x1,s.y1,s.x2,s.y2,s.z2,s.commandedPositiveEMm,s.feedrateMmMin]),
+  [[0,0,20,10,.2,4,1200],[20,10,25,12,.2,1,1200],[25,12,30,15,.2,1,1200]]);
+assert.equal(recallOrigins.skippedUnlocatedMotions,0);
+const recallRelative=parseGcodeToolpaths([
+  "G1 X20 Y10 E4","G92","M132 X Y E","G91","G1 X2 Y1 E1",
+  "G90","G1 X25 Y12 E6"
+].join("\n"));
+assert.deepEqual(recallRelative.layers[0].segments.map(s=>[s.x2,s.y2,s.commandedPositiveEMm]),
+  [[20,10,4],[22,11,1],[25,12,1]]);
+const recallUnknown=parseGcodeToolpaths("G1 X20 E4\nG28 X\nT0\nT1\nM132 X E\nG1 X5 E10\nG1 X10 E11");
+assert.equal(recallUnknown.skippedUnlocatedMotions,1);
+assert.deepEqual(recallUnknown.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm]),[[0,20,4],[5,10,1]]);
+const recallOther=parseGcodeToolpaths("G1 X20 E4\nG92\nM132\nM132 A B\nG1 X5 E1");
+assert.deepEqual(recallOther.layers[0].segments.map(s=>[s.x2,s.commandedPositiveEMm]),[[20,4],[25,1]]);
+const recallOpaque=parseGcodeToolpaths("G1 X20 E4\nM132 X Q1\nX30 E5\nG1 X5 Y0 Z0 E10\nG1 X10 E11");
+assert.equal(recallOpaque.skippedWorkspaceCommands,1);
+assert.equal(recallOpaque.skippedUnlocatedMotions,1);
+assert.deepEqual(recallOpaque.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm]),[[0,20,4],[5,10,1]]);
+const recallArc=parseGcodeToolpaths("G1 X20 Y10 E4\nG92\nM132 X Y E\nG90.1\nG3 X10 Y20 I10 J10 E5");
+assert.equal(recallArc.renderedArcs,1);
+assert.ok(recallArc.layers[0].segments.filter(s=>s.sourceMotion==="G3").every(s=>s.extrusion));
+console.log("PASS: M132 named origin reset without physical movement, including modal motion, unknown axes, and arcs");

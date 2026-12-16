@@ -205,6 +205,25 @@ export function parseGcodeToolpaths(source, options={}) {
       skippedWorkspaceCommands++;
       continue;
     }
+    // Pinned Orca process_M132 clears only named logical origin offsets.
+    // This is not a physical home move and must not set a position known.
+    // The native preview handles M132 without a flavor gate. Restrict the
+    // supported forms to bare/zero axis flags; A/B are not mapped to E.
+    if(cmd==="M132"){
+      const args=movementArgs.replace(/\s+/g,"");
+      if(!/^(?:[XYZEAB](?:0(?:\.0*)?)?)*$/.test(args)){
+        // An opaque offset change makes the previous frame unreliable.
+        modalLinear=null;
+        for(const axis of ["x","y","z"])knownXYZ[axis]=false;
+        knownE=false;
+        skippedWorkspaceCommands++;
+        continue;
+      }
+      for(const axis of ["X","Y","Z"])if(args.includes(axis))
+        xyzOrigin[axis.toLowerCase()]=0;
+      if(args.includes("E"))eOrigin=0;
+      continue;
+    }
     // Pinned Orca GCodeProcessor::process_M402 restores cached XYZ/E/F
     // for Repetier. This dialect-neutral preview has no verified cached
     // position or firmware context; never bridge an opaque restore.
