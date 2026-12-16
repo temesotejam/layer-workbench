@@ -2250,3 +2250,29 @@ console.log("PASS: inherited default support style only with explicit OFF and no
   }
 }
 console.log("PASS: explicit inherited pinned support region/layout/material and raft defaults; no fallback or implicit activation");
+
+// Disabled ironing is independently gated: nearest selector/value wins.
+{
+  const expected={ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20"};
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  for(const [key,value] of Object.entries(expected)){
+    const inherited=resolve(parent,selection).process;
+    assert.equal(inherited.settings[key],value);assert.ok(!inherited.unsupported.includes(key));
+    assert.equal(resolve(leaf({[key]:value}),selection).process.settings[key],value);
+    assert.equal(result.process.settings[key],undefined);
+    for(const bad of ["top",0,true,null,[value],value+" ",...(value.endsWith("%")?[value.slice(0,-1)]:[])]){
+      const rejected=resolve(leaf({[key]:bad}),selection).process;
+      assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
+    }
+  }
+  const enabled=resolve(leaf({ironing_type:"top"}),selection).process;
+  for(const key of Object.keys(expected)){
+    assert.ok(!Object.hasOwn(enabled.settings,key));assert.ok(enabled.unsupported.includes(key));
+  }
+  const missing=resolve(profiles.map(p=>p.name===selection.process?{...p,ironing_flow:"15%"}:p),selection).process;
+  assert.ok(missing.unsupported.includes("ironing_flow"));assert.equal(missing.settings.ironing_flow,undefined);
+  const overridden=resolve(leaf({ironing_speed:"15"}),selection).process;
+  assert.equal(overridden.settings.ironing_speed,undefined);assert.ok(overridden.unsupported.includes("ironing_speed"));
+}
+console.log("PASS: disabled ironing exact tokens; nearest child and missing selector fail closed");

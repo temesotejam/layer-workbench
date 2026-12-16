@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -83,7 +83,15 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       inheritedSupportDefaults[key]=value;
       delete otherSettings[key];
     }
-    fromCollection = {...parseTestProcessOverrides(otherSettings),...inheritedSupportDefaults};
+    const inheritedIroningDefaults={};
+    for(const [key,value] of Object.entries(INHERITED_IRONING_OFF_DEFAULTS)){
+      if(!Object.hasOwn(source,key))continue;
+      if(source.ironing_type!=="no ironing" || source[key]!==value)
+        throw new Error("Inherited ironing default "+key+" requires pinned value and explicit no ironing");
+      inheritedIroningDefaults[key]=value;
+      delete otherSettings[key];
+    }
+    fromCollection = {...parseTestProcessOverrides(otherSettings),...inheritedSupportDefaults,...inheritedIroningDefaults};
     if (Object.hasOwn(source,"support_style"))
       fromCollection={...fromCollection,support_style:inheritedStyle};
   }
