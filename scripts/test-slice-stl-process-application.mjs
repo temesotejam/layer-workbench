@@ -2347,3 +2347,34 @@ for (const style of ["tree_strong","tree_slim","tree_hybrid","organic"]) {
   }
 }
 console.log("PASS: inherited model alignment forwarding and manual precedence; invalid collection fails before allocation");
+
+
+// Direct resolved collections must not opt in to support ON. Inherited OFF
+// reaches both transport stages without synthesizing strategy or angle.
+{
+  const preset=(flag,extra={})=>({...selected,process:{settings:{
+    ...selected.process.settings,enable_support:flag,...extra}}});
+  for(const extra of [{},{support_threshold_angle:"30"}]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,null,preset("0",extra));
+    const init=calls.find(c=>c.name==="init").value;
+    const applied=calls.find(c=>c.name==="applyProfile").value;
+    assert.equal(init.enable_support,"0");assert.equal(applied.enable_support,"0");
+    assert.equal(init.support_type,undefined);assert.equal(applied.support_type,undefined);
+    assert.equal(init.support_threshold_angle,extra.support_threshold_angle===undefined?undefined:30);
+    assert.equal(applied.support_threshold_angle,extra.support_threshold_angle);
+  }
+  for(const flag of ["1",0,1,true,false,null,["0"],"0\n"]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{enable_support:"0"},preset(flag)),/Inherited enable_support/);
+    assert.equal(calls.length,0);
+  }
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,{enable_support:"1"},preset("0",{support_threshold_angle:"30"}));
+  const init=calls.find(c=>c.name==="init").value;
+  const applied=calls.find(c=>c.name==="applyProfile").value;
+  assert.equal(init.enable_support,"1");assert.equal(applied.enable_support,"1");
+  assert.equal(init.support_type,"normal(auto)");assert.equal(applied.support_type,"normal(auto)");
+  assert.equal(init.support_threshold_angle,30);assert.equal(applied.support_threshold_angle,"30");
+}
+console.log("PASS: inherited OFF reaches init and native-json without invented strategy or threshold; ON remains manual");

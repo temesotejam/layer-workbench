@@ -660,7 +660,7 @@ assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).suppor
 assert.equal(process.settings.support_threshold_angle,"30");
 assert.equal(combined.process.settings.support_threshold_angle,"30");
 assert.ok(!process.unsupported.includes("support_threshold_angle"));
-assert.equal(process.settings.enable_support,undefined,"Imported angle must not opt in to support generation");
+assert.equal(process.settings.enable_support,"0","Explicit pinned OFF must not opt in to support generation");
 console.log("PASS: pinned CR-10 positive support threshold retained without implicit support toggle");
 
 // None of these pinned records serializes overlap; never synthesize a default.
@@ -678,7 +678,7 @@ for(const [key,chain] of [
   assert.equal(combined.process.settings[key],chain.at(-1));
   assert.ok(!process.unsupported.includes(key));
 }
-assert.equal(process.settings.enable_support,undefined);
+assert.equal(process.settings.enable_support,"0");
 console.log("PASS: pinned CR-10 support spacing chain including common solid interface zero");
 
 {
@@ -688,7 +688,7 @@ console.log("PASS: pinned CR-10 support spacing chain including common solid int
   assert.equal(process.settings[key],"2");assert.equal(combined.process.settings[key],"2");
   assert.ok(!process.unsupported.includes(key));assert.ok(!process.unsupported.includes(bottom));
   assert.equal(process.settings[bottom],"2");assert.equal(combined.process.settings[bottom],"2");
-  assert.equal(process.settings.enable_support,undefined);
+  assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 top and bottom interface counts 2");
 
@@ -696,7 +696,7 @@ console.log("PASS: pinned CR-10 top and bottom interface counts 2");
   const key="support_bottom_interface_spacing";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"0.5"]);
   assert.equal(process.settings[key],"0.5");assert.equal(combined.process.settings[key],"0.5");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 explicitly specified bottom interface spacing; parents omit it");
 
@@ -704,7 +704,7 @@ console.log("PASS: pinned CR-10 explicitly specified bottom interface spacing; p
   const key="support_base_pattern";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["rectilinear","rectilinear","rectilinear"]);
   assert.equal(process.settings[key],"rectilinear");assert.equal(combined.process.settings[key],"rectilinear");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 normal support base pattern retained");
 
@@ -712,7 +712,7 @@ console.log("PASS: pinned CR-10 normal support base pattern retained");
   const key="support_interface_pattern";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"auto"]);
   assert.equal(process.settings[key],"auto");assert.equal(combined.process.settings[key],"auto");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 explicit auto support interface pattern; parents omit it");
 
@@ -720,7 +720,7 @@ console.log("PASS: pinned CR-10 explicit auto support interface pattern; parents
   const key="support_bottom_z_distance";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"0.2"]);
   assert.equal(process.settings[key],"0.2");assert.equal(combined.process.settings[key],"0.2");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 positive bottom Z distance retained; parents omit it");
 
@@ -728,7 +728,7 @@ console.log("PASS: pinned CR-10 positive bottom Z distance retained; parents omi
   const key="support_top_z_distance";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["0.15","0.2","0.2"]);
   assert.equal(process.settings[key],"0.2");assert.equal(combined.process.settings[key],"0.2");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 effective top Z distance .2 shadows common .15");
 
@@ -736,7 +736,7 @@ console.log("PASS: pinned CR-10 effective top Z distance .2 shadows common .15")
   const key="support_object_xy_distance";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),["0.5","0.35","0.35"]);
   assert.equal(process.settings[key],"0.35");assert.equal(combined.process.settings[key],"0.35");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
   // The pinned chain omits this key; do not synthesize the native default.
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).support_object_first_layer_gap),[undefined,undefined,undefined]);
   assert.equal(process.settings.support_object_first_layer_gap,undefined);
@@ -748,7 +748,7 @@ console.log("PASS: pinned CR-10 effective normal support XY clearance .35; no fi
   const key="raft_first_layer_expansion";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"2"]);
   assert.equal(process.settings[key],"2");assert.equal(combined.process.settings[key],"2");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 explicit first-layer expansion 2 mm; no support inference");
 
@@ -756,7 +756,7 @@ console.log("PASS: pinned CR-10 explicit first-layer expansion 2 mm; no support 
   const key="support_expansion";
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,"0"]);
   assert.equal(process.settings[key],"0");assert.equal(combined.process.settings[key],"0");
-  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,undefined);
+  assert.ok(!process.unsupported.includes(key));assert.equal(process.settings.enable_support,"0");
 }
 console.log("PASS: pinned CR-10 explicit zero normal support expansion; no support inference");
 
@@ -782,3 +782,9 @@ console.log("PASS: pinned CR-10 process chain omits model alignment; no synthesi
   assert.equal(process.settings[key],"0");assert.ok(!process.unsupported.includes(key));
 }
 console.log("PASS: pinned CR-10 precise-wall OFF in explicit Classic InnerOuter context");
+
+assert.equal(process.record.enable_support,"0");
+assert.equal(process.settings.enable_support,"0");
+assert.equal(combined.process.settings.enable_support,"0");
+assert.ok(!process.unsupported.includes("enable_support"));
+console.log("PASS: pinned CR-10 explicit support OFF, no automatic support opt-in");

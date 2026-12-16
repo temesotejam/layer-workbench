@@ -362,6 +362,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
       if(source){settings[key]=parseTestProcessOverrides({[key]:source[key]})[key];unsupported.delete(key);}
     }
+    // Import only an explicit native support OFF. ON remains a manual
+    // localhost opt-in. Use the nearest definition, never a parent's OFF
+    // when a child explicitly requests ON or an unsupported token.
+    if(type==="process"){
+      const key="enable_support";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="0"){
+        settings[key]="0";unsupported.delete(key);
+      }
+    }
     // Admit the previously witnessed precise-wall switch only in an explicit
     // resolved Classic InnerOuter context. Never invent a default or fall back
     // to a parent flag when the nearest definition is unsupported.

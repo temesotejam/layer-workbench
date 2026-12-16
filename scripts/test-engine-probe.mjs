@@ -11378,6 +11378,7 @@ try {
     // the existing sloped sphere, holding process and machine values fixed
     // except for the explicit lift mode. A missing spiral is inconclusive,
     // not evidence that Auto overhang selection is implemented correctly.
+    // Reuse the actual sloped sphere with an inherited OFF negative control.
     const sphereLiftRecords = [
       {type:'machine',name:'test machine base',nozzle_diameter:'0.4',printable_height:'250'},
       {type:'machine',name:'TestPrinter 0.4 nozzle',inherits:'test machine base',
@@ -11387,10 +11388,10 @@ try {
         nozzle_temperature:'210',bed_temperature:'55'},
       {type:'filament',name:'Generic PLA @TestPrinter',inherits:'Generic PLA @System',
         compatible_printers:['TestPrinter 0.4 nozzle']},
-      {type:'process',name:'process base',layer_height:'0.2',wall_loops:'2'},
+      {type:'process',name:'process base',layer_height:'0.2',wall_loops:'2',enable_support:'0'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
         layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',
-        enable_support:'0',compatible_printers:['TestPrinter 0.4 nozzle']},
+        compatible_printers:['TestPrinter 0.4 nozzle']},
     ];
     const sphereLiftCases=[];
     await prepare.locator('#lab-process').setInputFiles([]);
@@ -11415,6 +11416,10 @@ try {
         assert.match(status,/Orca raw preset selection/);
         const code=await prepare.locator('#lab-download').evaluate(async link=>
           await(await fetch(link.href)).text());
+        const supportAudit=auditSupportDeposition(parseGcodeToolpaths(code));
+        assert.equal(supportAudit.result,'no_tagged_support_body_or_interface',
+          'Inherited OFF must not produce tagged support deposition on the sloped sphere');
+        console.log('PASS: inherited support OFF sphere negative control ('+mode+')');
         const observed=sameLayerHopWitness(code,true);
         const positive=observed.filter(v=>v.height>0.001);
         const matching=positive.filter(v=>Math.abs(v.height-0.4)<0.002);
