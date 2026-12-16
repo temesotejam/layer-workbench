@@ -11394,7 +11394,8 @@ try {
         support_filament:'0',support_interface_filament:'0',support_interface_not_for_body:'1',raft_layers:'0',enforce_support_layers:'0',
         raft_contact_distance:'0.1',raft_expansion:'1.5',raft_first_layer_density:'90%',max_bridge_length:'10',tree_support_auto_brim:'1',tree_support_brim_width:'3',
         tree_support_branch_angle_organic:'40',tree_support_angle_slow:'25',tree_support_tip_diameter:'0.8',tree_support_top_rate:'30%',tree_support_branch_diameter_organic:'2',tree_support_branch_distance_organic:'1',tree_support_branch_diameter:'2',tree_support_branch_angle:'45',tree_support_branch_diameter_angle:'5',tree_support_branch_distance:'5',tree_support_wall_count:'0',
-        ironing_type:'no ironing',ironing_flow:'15%',ironing_spacing:'0.1',ironing_speed:'20'},
+        ironing_type:'no ironing',ironing_flow:'15%',ironing_spacing:'0.1',ironing_speed:'20',
+        spiral_mode:'0',spiral_mode_smooth:'0',spiral_mode_max_xy_smoothing:'200%'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
         layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',
         compatible_printers:['TestPrinter 0.4 nozzle']},
@@ -11422,7 +11423,15 @@ try {
         assert.match(status,/Orca raw preset selection/);
         const code=await prepare.locator('#lab-download').evaluate(async link=>
           await(await fetch(link.href)).text());
-        const supportAudit=auditSupportDeposition(parseGcodeToolpaths(code));
+        const sphereToolpaths=parseGcodeToolpaths(code);
+        const supportAudit=auditSupportDeposition(sphereToolpaths);
+        const outerStrokes=sphereToolpaths.layers.flatMap(layer=>layer.segments).filter(s=>
+          s.feature==='outer wall' && s.extrusion && s.sourceMotion==='G1' &&
+          s.commandedPositiveEMm>0 && Math.hypot(s.x2-s.x1,s.y2-s.y1)>0.001);
+        assert.ok(outerStrokes.length>10,'Need real planar outer-wall deposition for spiral OFF control');
+        assert.ok(outerStrokes.every(s=>Number.isFinite(s.z1)&&Number.isFinite(s.z2)&&Math.abs(s.z2-s.z1)<0.00001),
+          'Spiral OFF must preserve planar tagged linear outer-wall deposition');
+        console.log('PASS: inherited spiral OFF planar outer-wall control ('+mode+'): '+outerStrokes.length);
         assert.equal(supportAudit.result,'no_tagged_support_body_or_interface',
           'Inherited OFF must not produce tagged support deposition on the sloped sphere');
         assert.equal(supportAudit.roles.ironing.extrusion_xy_segments,0,

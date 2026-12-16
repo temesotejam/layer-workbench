@@ -33,6 +33,11 @@ export const INHERITED_IRONING_OFF_DEFAULTS=Object.freeze({
   ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20",
 });
 
+// Pinned CR-10 spiral vase OFF; smoothing parameters are dormant.
+export const INHERITED_SPIRAL_OFF_DEFAULTS=Object.freeze({
+  spiral_mode:"0",spiral_mode_smooth:"0",spiral_mode_max_xy_smoothing:"200%",
+});
+
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
 // chain uses one-slot arrays in its parents and scalar tokens in the child.
 // Preserve a one-slot native vector; never interpret a multi-variant vector.
@@ -432,6 +437,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"ironing_type"));
       if(selector?.ironing_type==="no ironing"){
         for(const [key,value] of Object.entries(INHERITED_IRONING_OFF_DEFAULTS)){
+          const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+          if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+        }
+      }
+    }
+    // Spiral mode and its dormant settings retain the nearest exact tokens.
+    // A missing or unsupported selector cannot authorize smoothing parameters.
+    if(type==="process"){
+      const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"spiral_mode"));
+      if(selector?.spiral_mode==="0"){
+        for(const [key,value] of Object.entries(INHERITED_SPIRAL_OFF_DEFAULTS)){
           const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
           if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
         }

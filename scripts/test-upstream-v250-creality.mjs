@@ -816,3 +816,13 @@ for(const [key,value] of Object.entries({ironing_type:"no ironing",ironing_flow:
 }
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).ironing_speed),[undefined,"15","20"]);
 console.log("PASS: pinned CR-10 disabled ironing tokens, including child speed precedence");
+
+ 
+for(const [key,value] of Object.entries({spiral_mode:"0",spiral_mode_smooth:"0",spiral_mode_max_xy_smoothing:"200%"})){
+  assert.equal(process.record[key],value);
+  assert.equal(process.settings[key],value);
+  assert.equal(combined.process.settings[key],value);
+  assert.ok(!process.unsupported.includes(key));
+}
+assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).spiral_mode),["0","0","0"]);
+console.log("PASS: pinned CR-10 spiral OFF and dormant smoothing tokens");

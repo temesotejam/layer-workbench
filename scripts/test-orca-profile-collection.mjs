@@ -2276,3 +2276,29 @@ console.log("PASS: explicit inherited pinned support region/layout/material and 
   assert.equal(overridden.settings.ironing_speed,undefined);assert.ok(overridden.unsupported.includes("ironing_speed"));
 }
 console.log("PASS: disabled ironing exact tokens; nearest child and missing selector fail closed");
+
+ 
+// Pinned spiral OFF settings; smoothing remains inactive and percent units survive.
+{
+  const expected={spiral_mode:"0",spiral_mode_smooth:"0",spiral_mode_max_xy_smoothing:"200%"};
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  for(const [key,value] of Object.entries(expected)){
+    const inherited=resolve(parent,selection).process;
+    assert.equal(inherited.settings[key],value);assert.ok(!inherited.unsupported.includes(key));
+    assert.equal(resolve(leaf({[key]:value}),selection).process.settings[key],value);
+    assert.equal(result.process.settings[key],undefined);
+    for(const bad of ["1",0,true,null,[value],value+" ",...(value.endsWith("%")?["200","201%"]:[])]){
+      const rejected=resolve(leaf({[key]:bad}),selection).process;
+      assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
+    }
+  }
+  const enabled=resolve(leaf({spiral_mode:"1"}),selection).process;
+  for(const key of Object.keys(expected)){
+    assert.ok(!Object.hasOwn(enabled.settings,key));assert.ok(enabled.unsupported.includes(key));
+  }
+  const missing=resolve(profiles.map(p=>p.name===selection.process?{...p,spiral_mode_max_xy_smoothing:"200%"}:p),selection).process;
+  assert.ok(missing.unsupported.includes("spiral_mode_max_xy_smoothing"));
+  assert.equal(missing.settings.spiral_mode_max_xy_smoothing,undefined);
+}
+console.log("PASS: spiral OFF exact tokens, nearest child and missing selector fail closed");
