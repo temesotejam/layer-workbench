@@ -836,7 +836,7 @@ for(const [key,value] of Object.entries({make_overhang_printable:"0",make_overha
 }
 console.log("PASS: pinned CR-10 overhang modification OFF and dormant angle/hole area");
 
-for(const [key,value] of Object.entries({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"})){
+for(const [key,value] of Object.entries({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0"})){
   assert.equal(process.record[key],value);
   assert.equal(process.settings[key],value);
   assert.equal(combined.process.settings[key],value);
@@ -844,6 +844,9 @@ for(const [key,value] of Object.entries({enable_prime_tower:"0",prime_tower_widt
 }
 for(const [key,expected] of Object.entries({
   enable_prime_tower:["1","1","0"],prime_tower_width:["60","60","60"],
-  prime_tower_brim_width:[undefined,undefined,"3"],prime_volume:[undefined,undefined,"45"]
+  prime_tower_brim_width:[undefined,undefined,"3"],prime_volume:[undefined,undefined,"45"],
+  wipe_tower_bridging:[undefined,undefined,"10"],wipe_tower_cone_angle:[undefined,undefined,"0"],
+  wipe_tower_extra_spacing:[undefined,undefined,"100%"],wipe_tower_no_sparse_layers:[undefined,"0","0"],
+  wipe_tower_rotation_angle:[undefined,undefined,"0"]
 }))assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),expected);
 console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled ancestors");
