@@ -835,3 +835,15 @@ for(const [key,value] of Object.entries({make_overhang_printable:"0",make_overha
   assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),[undefined,undefined,value]);
 }
 console.log("PASS: pinned CR-10 overhang modification OFF and dormant angle/hole area");
+
+for(const [key,value] of Object.entries({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"})){
+  assert.equal(process.record[key],value);
+  assert.equal(process.settings[key],value);
+  assert.equal(combined.process.settings[key],value);
+  assert.ok(!process.unsupported.includes(key));
+}
+for(const [key,expected] of Object.entries({
+  enable_prime_tower:["1","1","0"],prime_tower_width:["60","60","60"],
+  prime_tower_brim_width:[undefined,undefined,"3"],prime_volume:[undefined,undefined,"45"]
+}))assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),expected);
+console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled ancestors");

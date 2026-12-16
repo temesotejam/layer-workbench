@@ -2327,3 +2327,26 @@ console.log("PASS: spiral OFF exact tokens, nearest child and missing selector f
   assert.equal(missing.settings.make_overhang_printable_angle,undefined);
 }
 console.log("PASS: overhang modification OFF exact tokens and fail-closed inheritance");
+
+ // Prime tower OFF child must override ON ancestors without synthesizing fields.
+{
+  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"};
+  const parents=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected,enable_prime_tower:"1"}:p);
+  const leaf=extra=>parents.map(p=>p.name===selection.process?{...p,...extra}:p);
+  for(const key of Object.keys(expected)){
+    const off=resolve(leaf({enable_prime_tower:"0"}),selection).process;
+    assert.equal(off.settings[key],expected[key]);assert.ok(!off.unsupported.includes(key));
+    const enabled=resolve(parents,selection).process;
+    assert.ok(!Object.hasOwn(enabled.settings,key));assert.ok(enabled.unsupported.includes(key));
+    for(const bad of ["1",0,true,null,[expected[key]],expected[key]+" "]){
+      const rejected=resolve(leaf({enable_prime_tower:"0",[key]:bad}),selection).process;
+      assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
+    }
+  }
+  const missing=resolve(profiles.map(p=>p.name===selection.process?{...p,prime_tower_width:"60"}:p),selection).process;
+  assert.ok(missing.unsupported.includes("prime_tower_width"));
+  const explicitOnly=resolve(profiles.map(p=>p.name===selection.process?{...p,enable_prime_tower:"0"}:p),selection).process;
+  assert.equal(explicitOnly.settings.enable_prime_tower,"0");
+  assert.ok(!Object.hasOwn(explicitOnly.settings,"prime_tower_width"));
+}
+console.log("PASS: prime tower OFF child overrides ON ancestor; missing and invalid tokens fail closed");
