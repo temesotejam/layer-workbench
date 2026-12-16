@@ -2438,7 +2438,7 @@ console.log("PASS: collection-only default support style forwarded without impli
 {
   const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
   const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
-  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0"};
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%"};
   for(const override of [null,{enable_support:"1"},{enable_support:"1",support_type:"tree(auto)",support_style:"organic"}]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset({...context,...expected}));
@@ -2456,9 +2456,16 @@ console.log("PASS: collection-only default support style forwarded without impli
       await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(extra)),/Inherited support/);
       assert.equal(calls.length,0);
     }
+    if(value.endsWith("%")){
+      for(const bad of [value.slice(0,-1),"91%"]){
+        const rejectedPercent=mockedEngine();
+        await assert.rejects(()=>sliceMultiStlWithEngine(rejectedPercent.engine,items,null,null,preset({...context,[key]:bad})),/Inherited support/);
+        assert.equal(rejectedPercent.calls.length,0);
+      }
+    }
     const rejected=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,{[key]:value},preset(context)));
     assert.equal(rejected.calls.length,0);
   }
 }
-console.log("PASS: inherited region/layout/material and zero raft/enforced layers reach native-json only when explicitly supplied; manual parser unchanged");
+console.log("PASS: inherited region/layout/material and raft defaults reach native-json only when explicitly supplied; manual parser unchanged");

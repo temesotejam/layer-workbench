@@ -2233,7 +2233,7 @@ console.log("PASS: inherited default support style only with explicit OFF and no
 
 // Restricted region defaults: nearest definition wins; no synthetic defaults.
 {
-  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0"};
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%"};
   const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...context,...expected}:p);
   const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
@@ -2243,10 +2243,10 @@ console.log("PASS: inherited default support style only with explicit OFF and no
     assert.equal(resolve(leaf({[key]:value}),selection).process.settings[key],value);
     assert.equal(result.process.settings[key],undefined);
     for(const extra of [{enable_support:"1"},{support_type:"tree(auto)"},{support_style:"grid"},
-      ...[value==="0"?"1":"0",Number(value),true,false,null,[value],value+" "].map(v=>({[key]:v}))]){
+      ...[value==="0"?"1":"0",Number(value),true,false,null,[value],value+" ",...(value.endsWith("%")?[value.slice(0,-1),"91%"]:[])].map(v=>({[key]:v}))]){
       const actual=resolve(leaf(extra),selection).process;
       assert.ok(!Object.hasOwn(actual.settings,key));assert.ok(actual.unsupported.includes(key));
     }
   }
 }
-console.log("PASS: explicit inherited pinned support region/layout/material and zero raft/enforced layers; no fallback or implicit activation");
+console.log("PASS: explicit inherited pinned support region/layout/material and raft defaults; no fallback or implicit activation");
