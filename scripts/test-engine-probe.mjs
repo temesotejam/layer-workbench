@@ -11393,7 +11393,7 @@ try {
         bridge_no_support:'0',support_angle:'0',support_interface_loop_pattern:'0',independent_support_layer_height:'1',
         support_filament:'0',support_interface_filament:'0',support_interface_not_for_body:'1',raft_layers:'0',enforce_support_layers:'0',
         raft_contact_distance:'0.1',raft_expansion:'1.5',raft_first_layer_density:'90%',max_bridge_length:'10',tree_support_auto_brim:'1',tree_support_brim_width:'3',
-        tree_support_branch_angle_organic:'40',tree_support_angle_slow:'25',tree_support_tip_diameter:'0.8',tree_support_top_rate:'30%'},
+        tree_support_branch_angle_organic:'40',tree_support_angle_slow:'25',tree_support_tip_diameter:'0.8',tree_support_top_rate:'30%',tree_support_branch_diameter_organic:'2',tree_support_branch_distance_organic:'1'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
         layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',
         compatible_printers:['TestPrinter 0.4 nozzle']},
