@@ -43,6 +43,9 @@ export const INHERITED_OVERHANG_OFF_DEFAULTS=Object.freeze({
   make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0",
 });
 
+// Pinned CR-10 disables the classic prime tower; do not admit enabled towers.
+export const INHERITED_PRIME_TOWER_OFF_DEFAULTS=Object.freeze({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45"});
+
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
 // chain uses one-slot arrays in its parents and scalar tokens in the child.
 // Preserve a one-slot native vector; never interpret a multi-variant vector.
@@ -463,6 +466,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"make_overhang_printable"));
       if(selector?.make_overhang_printable==="0"){
         for(const [key,value] of Object.entries(INHERITED_OVERHANG_OFF_DEFAULTS)){
+          const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+          if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+        }
+      }
+    }
+    // The CR-10 child disables the tower although both ancestors enable it.
+    // Only nearest exact values under explicit OFF are admitted.
+    if(type==="process"){
+      const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"enable_prime_tower"));
+      if(selector?.enable_prime_tower==="0"){
+        for(const [key,value] of Object.entries(INHERITED_PRIME_TOWER_OFF_DEFAULTS)){
           const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
           if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
         }

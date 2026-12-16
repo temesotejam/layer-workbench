@@ -11395,9 +11395,10 @@ try {
         raft_contact_distance:'0.1',raft_expansion:'1.5',raft_first_layer_density:'90%',max_bridge_length:'10',tree_support_auto_brim:'1',tree_support_brim_width:'3',
         tree_support_branch_angle_organic:'40',tree_support_angle_slow:'25',tree_support_tip_diameter:'0.8',tree_support_top_rate:'30%',tree_support_branch_diameter_organic:'2',tree_support_branch_distance_organic:'1',tree_support_branch_diameter:'2',tree_support_branch_angle:'45',tree_support_branch_diameter_angle:'5',tree_support_branch_distance:'5',tree_support_wall_count:'0',
         ironing_type:'no ironing',ironing_flow:'15%',ironing_spacing:'0.1',ironing_speed:'20',
-        spiral_mode:'0',spiral_mode_smooth:'0',spiral_mode_max_xy_smoothing:'200%'},
+        spiral_mode:'0',spiral_mode_smooth:'0',spiral_mode_max_xy_smoothing:'200%',
+        enable_prime_tower:'1',prime_tower_width:'60',prime_tower_brim_width:'3',prime_volume:'45'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
-        layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',
+        layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',enable_prime_tower:'0',
         compatible_printers:['TestPrinter 0.4 nozzle']},
     ];
     const sphereLiftCases=[];
@@ -11433,6 +11434,12 @@ try {
         const code=await prepare.locator('#lab-download').evaluate(async link=>
           await(await fetch(link.href)).text());
         const sphereToolpaths=parseGcodeToolpaths(code);
+        // Pinned ExtrusionEntity::role_to_string(erWipeTower) is "Prime tower".
+        // Single-filament negative control only, not enabled/multi-material parity.
+        const primeTowerStrokes=sphereToolpaths.layers.flatMap(layer=>layer.segments).filter(s=>
+          s.extrusion && (s.feature==='prime tower' || s.feature==='wipe tower'));
+        assert.equal(primeTowerStrokes.length,0,'Explicit inherited prime tower OFF must not emit tagged tower deposition');
+        console.log('PASS: inherited prime tower OFF sphere negative control ('+mode+')');
         const supportAudit=auditSupportDeposition(sphereToolpaths);
         const outerStrokes=sphereToolpaths.layers.flatMap(layer=>layer.segments).filter(s=>
           s.feature==='outer wall' && s.extrusion && s.sourceMotion==='G1' &&

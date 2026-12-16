@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS,INHERITED_PRIME_TOWER_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -107,7 +107,15 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       inheritedOverhangDefaults[key]=value;
       delete otherSettings[key];
     }
-    fromCollection = {...parseTestProcessOverrides(otherSettings),...inheritedSupportDefaults,...inheritedIroningDefaults,...inheritedSpiralDefaults,...inheritedOverhangDefaults};
+    const inheritedPrimeTowerDefaults={};
+    for(const [key,value] of Object.entries(INHERITED_PRIME_TOWER_OFF_DEFAULTS)){
+      if(!Object.hasOwn(source,key))continue;
+      if(source.enable_prime_tower!=="0" || source[key]!==value)
+        throw new Error("Inherited prime tower default "+key+" requires pinned value and explicit enable_prime_tower=0");
+      inheritedPrimeTowerDefaults[key]=value;
+      delete otherSettings[key];
+    }
+    fromCollection = {...parseTestProcessOverrides(otherSettings),...inheritedSupportDefaults,...inheritedIroningDefaults,...inheritedSpiralDefaults,...inheritedOverhangDefaults,...inheritedPrimeTowerDefaults};
     if (Object.hasOwn(source,"support_style"))
       fromCollection={...fromCollection,support_style:inheritedStyle};
   }
