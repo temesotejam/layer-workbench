@@ -2151,3 +2151,25 @@ console.log("PASS: normal expansion inheritance, explicit zero, independent base
     assert.throws(()=>resolve(child(bad),selection),/Invalid native process enum/);
 }
 console.log("PASS: model alignment exact scalar inheritance, child OFF, absent default and rejected malformed values");
+
+// The pinned CR-10 precise-wall flag is admitted only for explicit Classic
+// InnerOuter. Nearest child definition wins; no default or context inference.
+{
+  const key="precise_outer_wall";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,[key]:"1",wall_generator:"classic",wall_sequence:"inner wall/outer wall"}:p);
+  const leaf=changes=>parent.map(p=>p.name===selection.process?{...p,...changes}:p);
+  assert.equal(resolve(parent,selection).process.settings[key],"1");
+  const off=resolve(leaf({[key]:"0"}),selection).process;
+  assert.equal(off.settings[key],"0");assert.ok(!off.unsupported.includes(key));
+  assert.ok(!Object.hasOwn(result.process.settings,key));
+  for(const changes of [{wall_generator:"arachne"},{wall_sequence:"outer wall/inner wall"},{wall_sequence:"inner-outer-inner wall"}]){
+    const other=resolve(leaf(changes),selection).process;
+    assert.ok(!Object.hasOwn(other.settings,key));assert.ok(other.unsupported.includes(key));
+  }
+  for(const bad of [0,1,true,false,null,["1"],"2","1\n"," 1"])
+    assert.throws(()=>resolve(leaf({[key]:bad}),selection),/native enum/);
+  const missing=profiles.map(p=>p.name===selection.process?{...p,[key]:"0"}:p);
+  const absent=resolve(missing,selection).process;
+  assert.ok(!Object.hasOwn(absent.settings,key));assert.ok(absent.unsupported.includes(key));
+}
+console.log("PASS: precise-wall inheritance restricted to explicit Classic InnerOuter");
