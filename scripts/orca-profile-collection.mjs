@@ -5,13 +5,14 @@ import {parseTestProcessOverrides,isTestAccelerationKey,isTestJerkKey} from "./t
 // tool accepts an explicitly selected local collection of those JSON records.
 // It does not execute start/end G-code and does not approve print safety.
 const MAX_RECORDS=96,MAX_DEPTH=20;
-// Pinned CR-10 values equal the upstream coBool defaults. Collection-only:
+// Pinned CR-10 region/layout values equal upstream coBool/coFloat defaults. Collection-only:
 // preserve exact tokens with explicit support OFF / normal(auto) / default.
-export const INHERITED_SUPPORT_REGION_DEFAULTS=Object.freeze({
+export const INHERITED_SUPPORT_DEFAULTS=Object.freeze({
   support_on_build_plate_only:"0",support_critical_regions_only:"0",
   support_remove_small_overhang:"1",
+  bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",
 });
-export const hasInheritedSupportRegionContext=settings=>settings.enable_support==="0" &&
+export const hasInheritedSupportDefaultContext=settings=>settings.enable_support==="0" &&
   settings.support_type==="normal(auto)" && settings.support_style==="default";
 
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
@@ -401,8 +402,8 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
     }
     // Only the nearest exact pinned defaults are admitted. Missing and
     // non-default child tokens remain absent/unsupported, never parent fallbacks.
-    if(type==="process" && hasInheritedSupportRegionContext(settings)){
-      for(const [key,value] of Object.entries(INHERITED_SUPPORT_REGION_DEFAULTS)){
+    if(type==="process" && hasInheritedSupportDefaultContext(settings)){
+      for(const [key,value] of Object.entries(INHERITED_SUPPORT_DEFAULTS)){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
       }

@@ -11389,7 +11389,8 @@ try {
       {type:'filament',name:'Generic PLA @TestPrinter',inherits:'Generic PLA @System',
         compatible_printers:['TestPrinter 0.4 nozzle']},
       {type:'process',name:'process base',layer_height:'0.2',wall_loops:'2',enable_support:'0',support_type:'normal(auto)',support_style:'default',
-        support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'1'},
+        support_on_build_plate_only:'0',support_critical_regions_only:'0',support_remove_small_overhang:'1',
+        bridge_no_support:'0',support_angle:'0',support_interface_loop_pattern:'0',independent_support_layer_height:'1'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
         layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',
         compatible_printers:['TestPrinter 0.4 nozzle']},
@@ -11420,7 +11421,7 @@ try {
         const supportAudit=auditSupportDeposition(parseGcodeToolpaths(code));
         assert.equal(supportAudit.result,'no_tagged_support_body_or_interface',
           'Inherited OFF must not produce tagged support deposition on the sloped sphere');
-        console.log('PASS: inherited support OFF + normal(auto) + default style + region defaults sphere negative control ('+mode+')');
+        console.log('PASS: inherited support OFF + normal(auto) + default style + region/layout defaults sphere negative control ('+mode+')');
         const observed=sameLayerHopWitness(code,true);
         const positive=observed.filter(v=>v.height>0.001);
         const matching=positive.filter(v=>Math.abs(v.height-0.4)<0.002);
