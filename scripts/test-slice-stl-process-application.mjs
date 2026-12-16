@@ -2378,3 +2378,32 @@ console.log("PASS: inherited model alignment forwarding and manual precedence; i
   assert.equal(init.support_threshold_angle,30);assert.equal(applied.support_threshold_angle,"30");
 }
 console.log("PASS: inherited OFF reaches init and native-json without invented strategy or threshold; ON remains manual");
+
+
+{
+  const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
+  const off={enable_support:"0",support_type:"normal(auto)"};
+  for(const [override,flag,type,style] of [[null,"0","normal(auto)",undefined],
+    [{enable_support:"1"},"1","normal(auto)",undefined],
+    [{enable_support:"0"},"0","normal(auto)",undefined],
+    [{enable_support:"1",support_type:"tree(auto)"},"1","tree(auto)","default"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset(off));
+    for(const name of ["init","applyProfile"]){
+      const value=calls.find(c=>c.name===name).value;
+      assert.equal(value.enable_support,flag);assert.equal(value.support_type,type);
+      assert.equal(value.support_style,style);
+      if(override===null)assert.equal(value.support_threshold_angle,undefined);
+    }
+  }
+  for(const extra of [{support_type:"normal(auto)"},{enable_support:"0",support_type:"tree(auto)"},
+    {enable_support:"0",support_type:["normal(auto)"]},{enable_support:"0",support_type:null}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(extra)),/Inherited support_type/);
+    assert.equal(calls.length,0);
+  }
+  const {engine,calls}=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{support_type:"normal(auto)"},preset(off)),/Explicit support_type/);
+  assert.equal(calls.length,0);
+}
+console.log("PASS: inherited normal-auto reaches native init/profile without enabling support or synthesizing style");

@@ -89,6 +89,9 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       throw new Error(`support_base_pattern=${source.support_base_pattern} is an explicit localhost override only`);
     if (Object.hasOwn(source,"enable_support") && source.enable_support!=="0")
       throw new Error("Inherited enable_support must be explicit OFF; support ON requires a manual localhost override");
+    if (Object.hasOwn(source,"support_type") &&
+        (source.support_type!=="normal(auto)" || source.enable_support!=="0"))
+      throw new Error("Inherited support_type requires normal(auto) and explicit enable_support=0");
     fromCollection = parseTestProcessOverrides(source);
   }
   const manual = processOverrides === null ? null
@@ -189,10 +192,12 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
   if (["lightning","rectilinear-grid"].includes(manual?.support_base_pattern) &&
       (manual.support_base_pattern_spacing!=="2.5" || manual.support_line_width!=="0.42"))
     throw new Error(`Explicit support_base_pattern=${manual.support_base_pattern} requires explicit support_base_pattern_spacing=2.5 and support_line_width=0.42`);
-  // Strategy selection is explicit and only admitted with support enabled.
-  // No automatic selection from a vendor profile or a manual/enforcer mode.
+  // A manually selected strategy still requires enabled support. The only
+  // inherited strategy is normal(auto) with OFF; it cannot opt in to support.
   if (effective && Object.hasOwn(effective,"support_type")) {
-    if (effective.enable_support!=="1")
+    if (effective.enable_support!=="1" &&
+        (Object.hasOwn(manual??{},"support_type") || effective.enable_support!=="0" ||
+         effective.support_type!=="normal(auto)"))
       throw new Error("Explicit support_type requires enable_support=1");
     if (effective.support_type==="tree(auto)" &&
         Object.hasOwn(effective,"support_expansion") && effective.support_expansion!=="0")
@@ -408,6 +413,7 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const explicitStrategy = effectiveProcess && Object.hasOwn(effectiveProcess,"support_type");
   const supportType = explicitStrategy ? effectiveProcess.support_type : "normal(auto)";
   const supportStyle = effectiveProcess?.support_style ?? "default";
+  const manualStrategy = Object.hasOwn(processOverrides??{},"support_type");
   // Inherited OFF is not an explicit manual support-generation experiment:
   // forward the flag, and an angle only if supplied, without synthesizing
   // a support strategy or a 70-degree fallback.
@@ -416,14 +422,14 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const initConfig = manualSupportToggle
     ? {...base,enable_support:effectiveProcess.enable_support,
         support_type:supportType,support_threshold_angle:threshold===undefined?70:Number(threshold),
-        ...(explicitStrategy?{support_style:supportStyle}:{})}
+        ...(manualStrategy?{support_style:supportStyle}:{})}
     : hasSupportToggle
-      ? {...base,enable_support:"0",...(threshold===undefined?{}:{support_threshold_angle:Number(threshold)})}
+      ? {...base,enable_support:"0",...(explicitStrategy?{support_type:supportType}:{}),...(threshold===undefined?{}:{support_threshold_angle:Number(threshold)})}
       : base;
   const appliedProcess = effectiveProcess===null ? null : {...effectiveProcess};
   if (manualSupportToggle) {
     appliedProcess.support_type=supportType;
-    if (explicitStrategy) appliedProcess.support_style=supportStyle;
+    if (manualStrategy) appliedProcess.support_style=supportStyle;
     if (threshold===undefined) appliedProcess.support_threshold_angle=70;
   }
   const session = await engine.createSession();
