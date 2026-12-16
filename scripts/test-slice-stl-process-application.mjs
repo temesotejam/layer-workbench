@@ -2450,6 +2450,27 @@ console.log("PASS: collection-only default support style forwarded without impli
       else assert.equal(applied[key],value);
     }
   }
+  // A complete witnessed manual tuple may override dormant settings, but an
+  // incomplete manual tuple must not borrow missing controls from the preset.
+  const manualOrganic={enable_support:"1",support_type:"tree(auto)",support_style:"organic",
+    tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1",
+    tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",
+    tree_support_tip_diameter:"0.6",tree_support_top_rate:"5%",
+    support_interface_top_layers:"0",support_interface_bottom_layers:"0",
+    support_base_pattern:"rectilinear",support_base_pattern_spacing:"2.5",support_line_width:"0.42"};
+  const manualRun=mockedEngine();
+  await sliceMultiStlWithEngine(manualRun.engine,items,null,manualOrganic,preset({...context,...expected}));
+  const manualApplied=manualRun.calls.find(c=>c.name==="applyProfile").value;
+  for(const key of ["tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"]){
+    assert.equal(manualApplied[key],manualOrganic[key]);
+    assert.ok(!Object.hasOwn(manualRun.calls.find(c=>c.name==="init").value,key));
+  }
+  for(const key of ["tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter"]){
+    const partial={...manualOrganic};delete partial[key];
+    const rejected=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,partial,preset({...context,...expected})),/tree_support_/);
+    assert.equal(rejected.calls.length,0);
+  }
   for(const [key,value] of Object.entries(expected)){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,null,preset(context));

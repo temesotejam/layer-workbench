@@ -61,14 +61,8 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (Object.hasOwn(source,"precise_outer_wall") &&
         (source.wall_generator!=="classic" || source.wall_sequence!=="inner wall/outer wall"))
       throw new Error("Inherited precise_outer_wall requires explicit classic wall_generator and inner wall/outer wall sequence");
-    if (Object.hasOwn(source,"tree_support_top_rate"))
-      throw new Error("tree_support_top_rate is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_tip_diameter"))
-      throw new Error("tree_support_tip_diameter is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_angle_slow"))
-      throw new Error("tree_support_angle_slow is an explicit localhost override only");
-    if (Object.hasOwn(source,"tree_support_branch_angle_organic"))
-      throw new Error("tree_support_branch_angle_organic is an explicit localhost override only");
+    // The four source-pinned dormant Organic controls are checked by the
+    // exact-token/context allowlist below. Other Organic controls stay manual-only.
     if (Object.hasOwn(source,"tree_support_branch_distance_organic"))
       throw new Error("tree_support_branch_distance_organic is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_diameter_organic"))
@@ -100,7 +94,7 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     for(const [key,value] of Object.entries(INHERITED_SUPPORT_DEFAULTS)){
       if(!Object.hasOwn(source,key))continue;
       if(source[key]!==value || !hasInheritedSupportDefaultContext(source))
-        throw new Error("Inherited support default requires pinned value and explicit OFF/normal(auto)/default: "+key);
+        throw new Error("Inherited support default "+key+" requires pinned value and explicit OFF/normal(auto)/default");
       inheritedSupportDefaults[key]=value;
       delete otherSettings[key];
     }
