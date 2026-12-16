@@ -372,6 +372,15 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]="0";unsupported.delete(key);
       }
     }
+    // Preserve the witnessed normal-auto strategy only alongside explicit OFF.
+    // A nearer unsupported strategy or toggle must not fall back to a parent.
+    if(type==="process" && settings.enable_support==="0"){
+      const key="support_type";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="normal(auto)"){
+        settings[key]=source[key];unsupported.delete(key);
+      }
+    }
     // Admit the previously witnessed precise-wall switch only in an explicit
     // resolved Classic InnerOuter context. Never invent a default or fall back
     // to a parent flag when the nearest definition is unsupported.

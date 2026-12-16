@@ -788,3 +788,9 @@ assert.equal(process.settings.enable_support,"0");
 assert.equal(combined.process.settings.enable_support,"0");
 assert.ok(!process.unsupported.includes("enable_support"));
 console.log("PASS: pinned CR-10 explicit support OFF, no automatic support opt-in");
+
+assert.equal(process.record.support_type,"normal(auto)");
+assert.equal(process.settings.support_type,"normal(auto)");
+assert.equal(combined.process.settings.support_type,"normal(auto)");
+assert.ok(!process.unsupported.includes("support_type"));
+console.log("PASS: pinned CR-10 explicit normal-auto strategy in support OFF context");

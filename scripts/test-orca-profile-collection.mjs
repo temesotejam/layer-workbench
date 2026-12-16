@@ -2194,3 +2194,22 @@ console.log("PASS: precise-wall inheritance restricted to explicit Classic Inner
   assert.equal(resolve(childOff,selection).process.settings[key],"0");
 }
 console.log("PASS: inherited support OFF only; nearest unsupported child is never replaced by parent OFF");
+
+
+// Normal-auto is only admitted with an explicit resolved support OFF.
+{
+  const key="support_type";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,enable_support:"0",[key]:"normal(auto)"}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  const inherited=resolve(parent,selection).process;
+  assert.equal(inherited.settings[key],"normal(auto)");assert.ok(!inherited.unsupported.includes(key));
+  assert.equal(resolve(leaf({[key]:"normal(auto)"}),selection).process.settings[key],"normal(auto)");
+  assert.equal(result.process.settings[key],undefined);
+  for(const extra of [{enable_support:"1"},{enable_support:0},...[ "tree(auto)","normal(manual)","tree(manual)","normal(auto) ",["normal(auto)"],null,true ].map(value=>({[key]:value}))]){
+    const actual=resolve(leaf(extra),selection).process;
+    assert.equal(actual.settings[key],undefined);assert.ok(actual.unsupported.includes(key));
+  }
+  const withoutToggle=parent.map(p=>{const {enable_support,...rest}=p;return rest;});
+  assert.equal(resolve(withoutToggle,selection).process.settings[key],undefined);
+}
+console.log("PASS: inherited normal-auto support strategy only in explicit OFF context");
