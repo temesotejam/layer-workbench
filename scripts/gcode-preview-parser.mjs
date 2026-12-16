@@ -194,6 +194,19 @@ export function parseGcodeToolpaths(source, options={}) {
       skippedWorkspaceCommands++;
       continue;
     }
+    // Pinned Orca GCodeProcessor::process_M402 restores cached XYZ/E/F
+    // for Repetier. This dialect-neutral preview has no verified cached
+    // position or firmware context; never bridge an opaque restore.
+    // Other firmware may use M402 for probe motion. Fail closed in either
+    // case, until explicit coordinates/E re-anchor the diagnostic.
+    if(cmd==="M402"){
+      modalLinear=null;
+      for(const axis of ["x","y","z"])knownXYZ[axis]=false;
+      knownE=false;
+      state.feedrateMmMin=null;
+      skippedUnlocatedMotions++;
+      continue;
+    }
     if(cmd==="G90"){state.absoluteXYZ=true;continue;}
     if(cmd==="G91"){state.absoluteXYZ=false;continue;}
     if(cmd==="G90.1"){state.absoluteArcCenters=true;continue;}
