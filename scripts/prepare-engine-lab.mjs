@@ -642,7 +642,11 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       const chosenPreset = presetBundle.files?.length
         ? await readProcessPresetBundle(presetBundle.files[0],presetName.value.trim())
         : null;
-      const processOverrides = nativeCollection?.process.settings ?? chosenPreset?.settings ?? await readTestProcessFile(processFile.files?.[0]);
+      // The collection is already resolved by the slice adapter. Passing its
+      // settings again as manual overrides loses provenance and can trigger
+      // explicit-only guards or synthesize support defaults for inherited OFF.
+      const processOverrides = nativeCollection ? null
+        : chosenPreset?.settings ?? await readTestProcessFile(processFile.files?.[0]);
       const result = await sliceMultiStlWithEngine(loaded.engine, models, progress => {
         status.textContent = "Slicing: " + (progress?.percent ?? "?") + "% · " + (progress?.stage ?? "");
       }, processOverrides, nativeCollection);
