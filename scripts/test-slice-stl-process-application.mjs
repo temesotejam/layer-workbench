@@ -2438,13 +2438,17 @@ console.log("PASS: collection-only default support style forwarded without impli
 {
   const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
   const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
-  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%",max_bridge_length:"10",tree_support_auto_brim:"1",tree_support_brim_width:"3"};
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1",support_filament:"0",support_interface_filament:"0",support_interface_not_for_body:"1",raft_layers:"0",enforce_support_layers:"0",raft_contact_distance:"0.1",raft_expansion:"1.5",raft_first_layer_density:"90%",max_bridge_length:"10",tree_support_auto_brim:"1",tree_support_brim_width:"3",tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",tree_support_tip_diameter:"0.8",tree_support_top_rate:"30%"};
   for(const override of [null,{enable_support:"1"},{enable_support:"1",support_type:"tree(auto)",support_style:"organic"}]){
     const {engine,calls}=mockedEngine();
     await sliceMultiStlWithEngine(engine,items,null,override,preset({...context,...expected}));
     const applied=calls.find(c=>c.name==="applyProfile").value;
     assert.equal(applied.enable_support,override?.enable_support??"0");
-    for(const [key,value] of Object.entries(expected))assert.equal(applied[key],value);
+    for(const [key,value] of Object.entries(expected)){
+      if(override?.enable_support==="1" && ["tree_support_branch_angle_organic","tree_support_angle_slow","tree_support_tip_diameter","tree_support_top_rate"].includes(key))
+        assert.ok(!Object.hasOwn(applied,key),`Dormant Organic default leaked into manual ON: ${key}`);
+      else assert.equal(applied[key],value);
+    }
   }
   for(const [key,value] of Object.entries(expected)){
     const {engine,calls}=mockedEngine();

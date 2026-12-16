@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,hasInheritedSupportDefaultContext} from "./orca-profile-collection.mjs";
+import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_ORGANIC_DEFAULTS,hasInheritedSupportDefaultContext} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -112,6 +112,10 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     : parseTestProcessOverrides(processOverrides);
   // Explicit user overrides take precedence, retaining the remaining inherited
   // process fields. Each source is independently allow-listed and bounded.
+  // Do not let dormant Organic profile defaults bypass manual ON tuple guards.
+  // Explicit manual values still take precedence through the existing parser.
+  if (fromCollection && manual?.enable_support==="1")
+    for (const key of Object.keys(INHERITED_OFF_ONLY_ORGANIC_DEFAULTS)) delete fromCollection[key];
   const effective=fromCollection && manual ? {...fromCollection, ...manual}
     : fromCollection ?? manual;
   // Admit only the explicitly witnessed Classic / InnerOuter context.
