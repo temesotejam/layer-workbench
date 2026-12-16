@@ -10,7 +10,7 @@ const MAX_RECORDS=96,MAX_DEPTH=20;
 // These Organic controls are already manual-only under witnessed geometry tuples.
 // Keep inherited tokens dormant if a caller explicitly enables support.
 export const INHERITED_OFF_ONLY_ORGANIC_DEFAULTS=Object.freeze({
-  tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",tree_support_tip_diameter:"0.8",tree_support_top_rate:"30%",
+  tree_support_branch_angle_organic:"40",tree_support_angle_slow:"25",tree_support_tip_diameter:"0.8",tree_support_top_rate:"30%",tree_support_branch_diameter_organic:"2",tree_support_branch_distance_organic:"1",
 });
 export const INHERITED_SUPPORT_DEFAULTS=Object.freeze({
   support_on_build_plate_only:"0",support_critical_regions_only:"0",
