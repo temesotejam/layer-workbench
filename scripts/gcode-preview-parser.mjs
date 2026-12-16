@@ -132,7 +132,18 @@ export function parseGcodeToolpaths(source, options={}) {
     }
     const line=input.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase();
     if(!line)continue;
-    const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line);
+    // Pinned Orca emits M135 Tn for MakerWare and M108 Tn for Sailfish.
+    // These M-codes have other meanings in other dialects. Never infer a
+    // firmware flavor from G-code comments or the presence of the command.
+    // Only a caller with an explicitly verified flavor may opt in.
+    const legacyToolMatch=options.gcodeFlavor==="makerware"
+      ? /^(?:N\d+\s+)?M135\s*T(\d+)\s*$/.exec(line)
+      : options.gcodeFlavor==="sailfish"
+        ? /^(?:N\d+\s+)?M108\s*T(\d+)\s*$/.exec(line)
+        : null;
+    // T255 is a Bambu unload sentinel, not a legacy M-code selector.
+    const legacyTool=legacyToolMatch && Number(legacyToolMatch[1])<255 ? legacyToolMatch : null;
+    const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
       if(id===255)activeTool=null; // vendor unload sentinel, not a material path
