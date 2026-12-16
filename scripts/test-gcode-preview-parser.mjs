@@ -900,3 +900,32 @@ const recallArc=parseGcodeToolpaths("G1 X20 Y10 E4\nG92\nM132 X Y E\nG90.1\nG3 X
 assert.equal(recallArc.renderedArcs,1);
 assert.ok(recallArc.layers[0].segments.filter(s=>s.sourceMotion==="G3").every(s=>s.extrusion));
 console.log("PASS: M132 named origin reset without physical movement, including modal motion, unknown axes, and arcs");
+
+
+// Native Bambu M1020 carries a filament S and optional logical nozzle H.
+// H is not a material label and even a same-filament nozzle change can
+// invalidate the absolute E register. No firmware or nozzle mapping inferred.
+const bambuSelect=parseGcodeToolpaths([
+  "M82","T0","G1 X10 E5","M1020 S2 H1","G92 E0","G1 X20 E1",
+  "N12 M1020 S2 H0 ; nozzle change","G1 X30 E100","G1 X40 E101",
+  "M1020S3H-1","M83","G1 X50 E1","M82","G1 X60 E200","G1 X70 E201",
+  "M1020 S4","G92 E0","G1 X80 E1"
+].join("\n"));
+assert.deepEqual(bambuSelect.selectedToolIds,[0,2,3,4]);
+assert.equal(bambuSelect.skippedUnlocatedMotions,2);
+assert.deepEqual(bambuSelect.layers[0].segments.filter(s=>s.extrusion)
+  .map(s=>[s.x1,s.x2,s.toolId,s.commandedPositiveEMm]),
+  [[0,10,0,5],[10,20,2,1],[30,40,2,1],[40,50,3,1],[60,70,3,1],[70,80,4,1]]);
+for(const invalid of ["M1020","M1020 S255 H0","M1020 S-1","M1020 S2 H-2",
+  "M1020 S2 H256","M1020 S2.5 H0","M1020 S2 S3","M1020 S2 H0 H1",
+  "M1020 S2 Q1","M1020 S999999999999999999999999","M1020 S2 H999999999999999999999"]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1",invalid,"G1 X20 E10","G1 X30 E11"].join("\n"));
+  assert.deepEqual(p.selectedToolIds,[0],invalid);
+  assert.equal(p.skippedUnlocatedMotions,1,invalid);
+  assert.deepEqual(p.layers[0].segments.filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[20,30,null]],invalid);
+}
+const bambuComment=parseGcodeToolpaths("T0\nG1 X10 E1\n; M1020 S2 H1\nM10201 S3 H0\nG1 X20 E2");
+assert.deepEqual(bambuComment.selectedToolIds,[0]);
+assert.deepEqual(bambuComment.extrusionSegmentsByTool,{"0":2});
+console.log("PASS: M1020 filament labels, nozzle-independent E guard and malformed selector handling");

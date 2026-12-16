@@ -143,6 +143,27 @@ export function parseGcodeToolpaths(source, options={}) {
         : null;
     // T255 is a Bambu unload sentinel, not a legacy M-code selector.
     const legacyTool=legacyToolMatch && Number(legacyToolMatch[1])<255 ? legacyToolMatch : null;
+    // Pinned Orca Bambu writer emits M1020 S<filament> H<nozzle>;
+    // the processor also accepts the H-less form. S labels the filament,
+    // never the physical nozzle H. A nozzle change (even with unchanged S)
+    // may change the E register, so require explicit absolute-E re-anchoring.
+    const bambuSelector=/^(?:N\d+\s*)?M1020(?=[A-Z\s]|$)/.test(line);
+    if(bambuSelector){
+      const match=/^(?:N\d+\s*)?M1020\s*S(\d+)(?:\s*H(-1|\d+))?\s*$/.exec(line);
+      const filament=match?Number(match[1]):-1;
+      const nozzle=match?.[2]===undefined?-1:Number(match[2]);
+      knownE=false;
+      if(Number.isSafeInteger(filament)&&filament>=0&&filament<255&&
+         Number.isSafeInteger(nozzle)&&nozzle>=-1&&nozzle<255){
+        activeTool=filament;
+        lastExplicitTool=filament;
+        selectedTools.add(filament);
+      }else{
+        // Ambiguous selector: do not carry a previous material label.
+        activeTool=null;
+      }
+      continue;
+    }
     const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
