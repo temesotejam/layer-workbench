@@ -2233,7 +2233,7 @@ console.log("PASS: inherited default support style only with explicit OFF and no
 
 // Restricted region defaults: nearest definition wins; no synthetic defaults.
 {
-  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1"};
+  const expected={support_on_build_plate_only:"0",support_critical_regions_only:"0",support_remove_small_overhang:"1",bridge_no_support:"0",support_angle:"0",support_interface_loop_pattern:"0",independent_support_layer_height:"1"};
   const context={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...context,...expected}:p);
   const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
@@ -2249,4 +2249,4 @@ console.log("PASS: inherited default support style only with explicit OFF and no
     }
   }
 }
-console.log("PASS: explicit inherited pinned support region defaults; no fallback or implicit activation");
+console.log("PASS: explicit inherited pinned support region/layout defaults; no fallback or implicit activation");
