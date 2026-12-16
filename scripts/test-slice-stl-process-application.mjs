@@ -2407,3 +2407,29 @@ console.log("PASS: inherited OFF reaches init and native-json without invented s
   assert.equal(calls.length,0);
 }
 console.log("PASS: inherited normal-auto reaches native init/profile without enabling support or synthesizing style");
+
+{
+  const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
+  const off={enable_support:"0",support_type:"normal(auto)",support_style:"default"};
+  for(const [override,flag,type,style] of [[null,"0","normal(auto)","default"],
+    [{enable_support:"1"},"1","normal(auto)","default"],
+    [{enable_support:"1",support_type:"tree(auto)",support_style:"organic"},"1","tree(auto)","organic"]]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,override,preset(off));
+    for(const name of ["init","applyProfile"]){
+      const value=calls.find(c=>c.name===name).value;
+      assert.equal(value.enable_support,flag);assert.equal(value.support_type,type);assert.equal(value.support_style,style);
+      if(override===null)assert.equal(value.support_threshold_angle,undefined);
+    }
+  }
+  for(const extra of [{support_style:"default"},{enable_support:"0",support_style:"default"},
+    {...off,support_style:"grid"},{...off,support_style:["default"]},{...off,support_style:null}]){
+    const {engine,calls}=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,null,preset(extra)),/Inherited support_style/);
+    assert.equal(calls.length,0);
+  }
+  const {engine,calls}=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(engine,items,null,{enable_support:"1",support_type:"tree(auto)",support_style:"default"},preset(off)),/native enum/);
+  assert.equal(calls.length,0);
+}
+console.log("PASS: collection-only default support style forwarded without implicit ON; manual tree style rules retained");

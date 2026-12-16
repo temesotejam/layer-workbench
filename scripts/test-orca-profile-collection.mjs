@@ -2213,3 +2213,19 @@ console.log("PASS: inherited support OFF only; nearest unsupported child is neve
   assert.equal(resolve(withoutToggle,selection).process.settings[key],undefined);
 }
 console.log("PASS: inherited normal-auto support strategy only in explicit OFF context");
+
+// Collection-only default style, preserving explicit OFF and normal-auto context.
+{
+  const key="support_style";
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,enable_support:"0",support_type:"normal(auto)",[key]:"default"}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  const inherited=resolve(parent,selection).process;
+  assert.equal(inherited.settings[key],"default");assert.ok(!inherited.unsupported.includes(key));
+  assert.equal(resolve(leaf({[key]:"default"}),selection).process.settings[key],"default");
+  assert.equal(result.process.settings[key],undefined);
+  for(const extra of [{enable_support:"1"},{support_type:"tree(auto)"},...["grid","snug","organic","default ",["default"],null,true].map(value=>({[key]:value}))]){
+    const actual=resolve(leaf(extra),selection).process;
+    assert.equal(actual.settings[key],undefined);assert.ok(actual.unsupported.includes(key));
+  }
+}
+console.log("PASS: inherited default support style only with explicit OFF and normal-auto");
