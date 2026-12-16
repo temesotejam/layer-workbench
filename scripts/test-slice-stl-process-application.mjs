@@ -2557,3 +2557,27 @@ console.log("PASS: collection-only disabled ironing transport; manual and invali
   }
 }
 console.log("PASS: collection-only spiral OFF transport; manual and invalid contexts rejected before allocation");
+
+{
+  const expected={make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0"};
+  const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,null,preset(expected));
+  const applied=calls.find(c=>c.name==="applyProfile").value;
+  const init=calls.find(c=>c.name==="init").value;
+  for(const [key,value] of Object.entries(expected)){
+    assert.equal(applied[key],value);assert.ok(!Object.hasOwn(init,key));
+    const bad=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(bad.engine,items,null,null,preset({...expected,[key]:[value]})),/Inherited overhang/);
+    assert.equal(bad.calls.length,0);
+    const manual=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(manual.engine,items,null,{[key]:value},preset(expected)),/Unsupported process setting/);
+    assert.equal(manual.calls.length,0);
+  }
+  for(const extra of [{make_overhang_printable_angle:"55"},{...expected,make_overhang_printable:"1"},{...expected,make_overhang_printable_angle:"91"},{...expected,make_overhang_printable_hole_size:"1"}]){
+    const rejected=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,null,preset(extra)),/Inherited overhang/);
+    assert.equal(rejected.calls.length,0);
+  }
+}
+console.log("PASS: collection-only overhang modification OFF transport and pre-allocation rejection");

@@ -2302,3 +2302,28 @@ console.log("PASS: disabled ironing exact tokens; nearest child and missing sele
   assert.equal(missing.settings.spiral_mode_max_xy_smoothing,undefined);
 }
 console.log("PASS: spiral OFF exact tokens, nearest child and missing selector fail closed");
+
+// Preserve pinned geometry-modification OFF tokens, never synthesize a selector.
+{
+  const expected={make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0"};
+  const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected}:p);
+  const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
+  for(const [key,value] of Object.entries(expected)){
+    const inherited=resolve(parent,selection).process;
+    assert.equal(inherited.settings[key],value);assert.ok(!inherited.unsupported.includes(key));
+    assert.equal(resolve(leaf({[key]:value}),selection).process.settings[key],value);
+    assert.equal(result.process.settings[key],undefined);
+    for(const bad of ["1",0,true,null,[value],value+" ",...(key.endsWith("angle")?["54","55%","91"]:[])]){
+      const rejected=resolve(leaf({[key]:bad}),selection).process;
+      assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
+    }
+  }
+  const enabled=resolve(leaf({make_overhang_printable:"1"}),selection).process;
+  for(const key of Object.keys(expected)){
+    assert.ok(!Object.hasOwn(enabled.settings,key));assert.ok(enabled.unsupported.includes(key));
+  }
+  const missing=resolve(profiles.map(p=>p.name===selection.process?{...p,make_overhang_printable_angle:"55"}:p),selection).process;
+  assert.ok(missing.unsupported.includes("make_overhang_printable_angle"));
+  assert.equal(missing.settings.make_overhang_printable_angle,undefined);
+}
+console.log("PASS: overhang modification OFF exact tokens and fail-closed inheritance");

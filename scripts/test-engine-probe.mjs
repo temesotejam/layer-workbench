@@ -11401,10 +11401,19 @@ try {
         compatible_printers:['TestPrinter 0.4 nozzle']},
     ];
     const sphereLiftCases=[];
+    const overhangOffDefaults={make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0"};
+    let baselineOuterGeometry;
+    // Same sphere, same Slope Lift, same resolved settings except the three
+    // explicit OFF tokens. Compare nonempty undirected G1 outer-wall geometry.
+    const outerGeometry=strokes=>strokes.map(s=>{
+      const point=(x,y,z)=>[x,y,z].map(n=>Math.round(n*1000)).join(',');
+      return [point(s.x1,s.y1,s.z1),point(s.x2,s.y2,s.z2)].sort().join('/');
+    }).sort();
     await prepare.locator('#lab-process').setInputFiles([]);
     try {
-      for(const mode of ['Slope Lift','Auto Lift']){
+      for(const [mode,explicitOverhangOff] of [['Slope Lift',false],['Slope Lift',true],['Auto Lift',true]]){
         sphereLiftRecords[1].z_hop_types=mode;
+        if(explicitOverhangOff) Object.assign(sphereLiftRecords[4],overhangOffDefaults);
         await prepare.locator('#lab-orca-profiles').setInputFiles({
           name:'sphere-lift-records.json',mimeType:'application/json',
           buffer:Buffer.from(JSON.stringify({vendor_index:indexedRawOrca.vendor_index,
@@ -11431,6 +11440,13 @@ try {
         assert.ok(outerStrokes.length>10,'Need real planar outer-wall deposition for spiral OFF control');
         assert.ok(outerStrokes.every(s=>Number.isFinite(s.z1)&&Number.isFinite(s.z2)&&Math.abs(s.z2-s.z1)<0.00001),
           'Spiral OFF must preserve planar tagged linear outer-wall deposition');
+        const geometry=outerGeometry(outerStrokes);
+        if(!explicitOverhangOff){baselineOuterGeometry=geometry;continue;}
+        if(mode==='Slope Lift'){
+          assert.deepEqual(geometry,baselineOuterGeometry,
+            'Explicit overhang modification OFF must preserve tagged linear outer-wall geometry');
+          console.log('PASS: overhang modification OFF versus omitted on same sphere: '+geometry.length+' G1 outer-wall strokes (0.001mm quantization)');
+        }
         console.log('PASS: inherited spiral OFF planar outer-wall control ('+mode+'): '+outerStrokes.length);
         assert.equal(supportAudit.result,'no_tagged_support_body_or_interface',
           'Inherited OFF must not produce tagged support deposition on the sloped sphere');

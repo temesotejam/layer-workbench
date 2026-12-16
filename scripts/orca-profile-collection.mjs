@@ -38,6 +38,11 @@ export const INHERITED_SPIRAL_OFF_DEFAULTS=Object.freeze({
   spiral_mode:"0",spiral_mode_smooth:"0",spiral_mode_max_xy_smoothing:"200%",
 });
 
+// Pinned CR-10 geometry modification is explicitly OFF. Hole size is mm².
+export const INHERITED_OVERHANG_OFF_DEFAULTS=Object.freeze({
+  make_overhang_printable:"0",make_overhang_printable_angle:"55",make_overhang_printable_hole_size:"0",
+});
+
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
 // chain uses one-slot arrays in its parents and scalar tokens in the child.
 // Preserve a one-slot native vector; never interpret a multi-variant vector.
@@ -448,6 +453,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"spiral_mode"));
       if(selector?.spiral_mode==="0"){
         for(const [key,value] of Object.entries(INHERITED_SPIRAL_OFF_DEFAULTS)){
+          const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+          if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+        }
+      }
+    }
+    // Never enable geometry modification or fall back past an invalid child.
+    if(type==="process"){
+      const selector=[...chain].reverse().find(p=>Object.hasOwn(p,"make_overhang_printable"));
+      if(selector?.make_overhang_printable==="0"){
+        for(const [key,value] of Object.entries(INHERITED_OVERHANG_OFF_DEFAULTS)){
           const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
           if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
         }
