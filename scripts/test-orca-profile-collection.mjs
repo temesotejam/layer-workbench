@@ -2330,7 +2330,7 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
 
  // Prime tower OFF child must override ON ancestors without synthesizing fields.
 {
-  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0"};
+  const expected={enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0",flush_into_infill:"0",flush_into_support:"1"};
   const parents=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected,enable_prime_tower:"1"}:p);
   const leaf=extra=>parents.map(p=>p.name===selection.process?{...p,...extra}:p);
   for(const key of Object.keys(expected)){
@@ -2338,7 +2338,7 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
     assert.equal(off.settings[key],expected[key]);assert.ok(!off.unsupported.includes(key));
     const enabled=resolve(parents,selection).process;
     assert.ok(!Object.hasOwn(enabled.settings,key));assert.ok(enabled.unsupported.includes(key));
-    for(const bad of ["1",0,true,null,[expected[key]],expected[key]+" "]){
+    for(const bad of [expected[key]==="1"?"0":"1",0,true,null,[expected[key]],expected[key]+" "]){
       const rejected=resolve(leaf({enable_prime_tower:"0",[key]:bad}),selection).process;
       assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
     }
@@ -2355,5 +2355,9 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
   const explicitOnly=resolve(profiles.map(p=>p.name===selection.process?{...p,enable_prime_tower:"0"}:p),selection).process;
   assert.equal(explicitOnly.settings.enable_prime_tower,"0");
   assert.ok(!Object.hasOwn(explicitOnly.settings,"prime_tower_width"));
+  assert.ok(!Object.hasOwn(explicitOnly.settings,"flush_into_support"));
+  const objectScope=resolve(leaf({enable_prime_tower:"0",flush_into_objects:"0"}),selection).process;
+  assert.ok(objectScope.unsupported.includes("flush_into_objects"));
+  assert.ok(!Object.hasOwn(objectScope.settings,"flush_into_objects"));
 }
 console.log("PASS: prime tower OFF child overrides ON ancestor; missing and invalid tokens fail closed");

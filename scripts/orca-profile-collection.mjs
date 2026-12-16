@@ -44,7 +44,7 @@ export const INHERITED_OVERHANG_OFF_DEFAULTS=Object.freeze({
 });
 
 // Pinned CR-10 disables the classic prime tower; do not admit enabled towers.
-export const INHERITED_PRIME_TOWER_OFF_DEFAULTS=Object.freeze({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0"});
+export const INHERITED_PRIME_TOWER_OFF_DEFAULTS=Object.freeze({enable_prime_tower:"0",prime_tower_width:"60",prime_tower_brim_width:"3",prime_volume:"45",wipe_tower_bridging:"10",wipe_tower_cone_angle:"0",wipe_tower_extra_spacing:"100%",wipe_tower_no_sparse_layers:"0",wipe_tower_rotation_angle:"0",flush_into_infill:"0",flush_into_support:"1"});
 
 // Pinned PrintConfig.cpp coFloats: one selected extruder only. The CR-10
 // chain uses one-slot arrays in its parents and scalar tokens in the child.

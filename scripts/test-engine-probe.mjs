@@ -11397,7 +11397,7 @@ try {
         ironing_type:'no ironing',ironing_flow:'15%',ironing_spacing:'0.1',ironing_speed:'20',
         spiral_mode:'0',spiral_mode_smooth:'0',spiral_mode_max_xy_smoothing:'200%',
         enable_prime_tower:'1',prime_tower_width:'60',prime_tower_brim_width:'3',prime_volume:'45',
-        wipe_tower_bridging:'10',wipe_tower_cone_angle:'0',wipe_tower_extra_spacing:'100%',wipe_tower_no_sparse_layers:'0',wipe_tower_rotation_angle:'0'},
+        wipe_tower_bridging:'10',wipe_tower_cone_angle:'0',wipe_tower_extra_spacing:'100%',wipe_tower_no_sparse_layers:'0',wipe_tower_rotation_angle:'0',flush_into_infill:'0',flush_into_support:'1'},
       {type:'process',name:'0.16 Fine @TestPrinter',inherits:'process base',
         layer_height:'0.16',wall_loops:'4',enable_arc_fitting:'enabled',enable_prime_tower:'0',
         compatible_printers:['TestPrinter 0.4 nozzle']},
