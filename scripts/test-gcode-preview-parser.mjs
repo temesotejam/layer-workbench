@@ -834,3 +834,39 @@ assert.deepEqual(restoreRelative.layers.flatMap(l=>l.segments).filter(s=>s.extru
   .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),[[0,10,1,1200],[0,4,1,600]]);
 assert.equal(restoreRelative.skippedUnlocatedMotions,2);
 console.log("PASS: opaque M402 position restore invalidates XYZ/E/feed and linear mode until re-anchored");
+
+
+// The legacy Orca writer/processor uses dialect-specific M-code selectors.
+// Test only explicit flavor opt-in; temperature-wait or other M-code uses
+// must not create phantom material switches in the default preview.
+for(const [gcodeFlavor,selector,other] of [
+  ["makerware","M135","M108"],["sailfish","M108","M135"]
+]){
+  const legacy=parseGcodeToolpaths([
+    "G90","M82",selector+" T0","G1 X10 E5",
+    "N17 "+selector+" T1 ; tool change","G1 X20 E100","G1 X30 E101",
+    selector+"T1","G1 X40 E102"
+  ].join("\n"),{gcodeFlavor});
+  assert.deepEqual(legacy.selectedToolIds,[0,1]);
+  assert.equal(legacy.skippedUnlocatedMotions,1);
+  assert.deepEqual(legacy.layers[0].segments.filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.toolId,s.commandedPositiveEMm]),[[0,10,0,5],[20,30,1,1],[30,40,1,1]]);
+  const reset=parseGcodeToolpaths("T0\nG1 X10 E5\n"+selector+" T2\nG92 E0\nG1 X20 E1",{gcodeFlavor});
+  assert.deepEqual(reset.extrusionSegmentsByTool,{"0":1,"2":1});
+  assert.equal(reset.skippedUnlocatedMotions,0);
+  const relative=parseGcodeToolpaths("T0\nG1 X10 E5\n"+selector+" T2\nM83\nG1 X20 E0.4\nM82\nG1 X30 E20\nG1 X40 E21",{gcodeFlavor});
+  assert.deepEqual(relative.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[10,20,2],[30,40,2]]);
+  assert.equal(relative.skippedUnlocatedMotions,1);
+  const ignored=[other+" T2",selector+" S1",selector+" T1 T2",selector+" T1.5",selector+" T-1",selector+" T255",selector+" T1000",selector+" T999999999999999999999999"];
+  const rejected=parseGcodeToolpaths(["T0","G1 X10 E1",...ignored,"G1 X20 E2"].join("\n"),{gcodeFlavor});
+  assert.deepEqual(rejected.selectedToolIds,[0]);
+  assert.deepEqual(rejected.extrusionSegmentsByTool,{"0":2});
+  assert.equal(rejected.skippedUnlocatedMotions,0);
+}
+for(const options of [{},{gcodeFlavor:"marlin"},{gcodeFlavor:"MakerWare"}]){
+  const neutral=parseGcodeToolpaths("T0\nG1 X10 E1\n; gcode_flavor = makerware\nM135 T2\nM108 T3\nG1 X20 E2",options);
+  assert.deepEqual(neutral.selectedToolIds,[0]);
+  assert.deepEqual(neutral.extrusionSegmentsByTool,{"0":2});
+  assert.equal(neutral.skippedUnlocatedMotions,0);
+}
+console.log("PASS: explicit legacy flavor tool selectors, E re-anchoring, and dialect/malformed guards");
