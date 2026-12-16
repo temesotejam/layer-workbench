@@ -381,6 +381,15 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=source[key];unsupported.delete(key);
       }
     }
+    // Preserve only the pinned default style with explicit OFF and normal-auto.
+    // A nearer unsupported value must never fall back to a parent.
+    if(type==="process" && settings.enable_support==="0" && settings.support_type==="normal(auto)"){
+      const key="support_style";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="default"){
+        settings[key]=source[key];unsupported.delete(key);
+      }
+    }
     // Admit the previously witnessed precise-wall switch only in an explicit
     // resolved Classic InnerOuter context. Never invent a default or fall back
     // to a parent flag when the nearest definition is unsupported.

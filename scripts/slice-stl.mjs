@@ -83,8 +83,9 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
       throw new Error("tree_support_wall_count is an explicit localhost override only");
     if (Object.hasOwn(source,"tree_support_branch_distance"))
       throw new Error("tree_support_branch_distance is an explicit localhost override only");
-    if (Object.hasOwn(source,"support_style"))
-      throw new Error("support_style is an explicit localhost override only");
+    if (Object.hasOwn(source,"support_style") &&
+        (source.support_style!=="default" || source.enable_support!=="0" || source.support_type!=="normal(auto)"))
+      throw new Error("Inherited support_style requires default with explicit OFF and normal(auto); other styles are explicit localhost overrides only");
     if (["hollow","lightning","rectilinear-grid"].includes(source.support_base_pattern))
       throw new Error(`support_base_pattern=${source.support_base_pattern} is an explicit localhost override only`);
     if (Object.hasOwn(source,"enable_support") && source.enable_support!=="0")
@@ -92,7 +93,12 @@ export function resolveRestrictedProcessSettings(processOverrides = null, profil
     if (Object.hasOwn(source,"support_type") &&
         (source.support_type!=="normal(auto)" || source.enable_support!=="0"))
       throw new Error("Inherited support_type requires normal(auto) and explicit enable_support=0");
-    fromCollection = parseTestProcessOverrides(source);
+    // The default style is an exact collection-only token. Keep the existing
+    // explicit manual tree-style parser and its validation unchanged.
+    const {support_style: inheritedStyle, ...otherSettings}=source;
+    fromCollection = parseTestProcessOverrides(otherSettings);
+    if (Object.hasOwn(source,"support_style"))
+      fromCollection={...fromCollection,support_style:inheritedStyle};
   }
   const manual = processOverrides === null ? null
     : parseTestProcessOverrides(processOverrides);
@@ -412,6 +418,7 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const threshold = effectiveProcess?.support_threshold_angle;
   const explicitStrategy = effectiveProcess && Object.hasOwn(effectiveProcess,"support_type");
   const supportType = explicitStrategy ? effectiveProcess.support_type : "normal(auto)";
+  const explicitStyle = Object.hasOwn(effectiveProcess??{},"support_style");
   const supportStyle = effectiveProcess?.support_style ?? "default";
   const manualStrategy = Object.hasOwn(processOverrides??{},"support_type");
   // Inherited OFF is not an explicit manual support-generation experiment:
@@ -422,9 +429,9 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
   const initConfig = manualSupportToggle
     ? {...base,enable_support:effectiveProcess.enable_support,
         support_type:supportType,support_threshold_angle:threshold===undefined?70:Number(threshold),
-        ...(manualStrategy?{support_style:supportStyle}:{})}
+        ...((manualStrategy||explicitStyle)?{support_style:supportStyle}:{})}
     : hasSupportToggle
-      ? {...base,enable_support:"0",...(explicitStrategy?{support_type:supportType}:{}),...(threshold===undefined?{}:{support_threshold_angle:Number(threshold)})}
+      ? {...base,enable_support:"0",...(explicitStrategy?{support_type:supportType}:{}),...(explicitStyle?{support_style:supportStyle}:{}),...(threshold===undefined?{}:{support_threshold_angle:Number(threshold)})}
       : base;
   const appliedProcess = effectiveProcess===null ? null : {...effectiveProcess};
   if (manualSupportToggle) {
