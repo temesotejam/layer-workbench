@@ -36,8 +36,20 @@ class SourceWitnessTests(unittest.TestCase):
 
     def test_expected_lock_count(self):
         self.assertEqual(sum(len(files) for _, _, files in LOCK), 18)
-        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 10)
-        self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 8)
+        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 21)
+        self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 10)
+
+    def test_bundled_and_math_license_witnesses_present(self):
+        notices = {repo: files for repo, _, files in DEPENDENCY_NOTICE_LOCK}
+        for repo, paths in {
+            "assimp/assimp": ("contrib/zlib/LICENSE", "contrib/zlib/README"),
+            "stevengj/nlopt": ("src/algs/luksan/COPYRIGHT", "src/algs/slsqp/COPYRIGHT",
+                               "src/algs/cobyla/COPYRIGHT", "src/algs/bobyqa/COPYRIGHT"),
+            "CGAL/cgal": ("Installation/LICENSE", "Installation/LICENSE.GPL",
+                          "Installation/LICENSE.LGPL", "LICENSE.md"),
+            "boostorg/boost": ("LICENSE_1_0.txt",),
+        }.items():
+            self.assertTrue(set(paths).issubset(notices[repo]), repo)
 
     def test_dependency_notice_lock_has_immutable_unique_entries(self):
         seen = set()
