@@ -280,8 +280,8 @@ export function parseGcodeToolpaths(source, options={}) {
       continue;
     }
     // Pinned Orca saves XYZ/E/F with Repetier M401 and restores them
-    // with M402. Only implement the unambiguous bare pair for a caller
-    // explicitly selecting this flavor. No physical restore path is drawn.
+    // with M402. Support a bare save and a bare or axis-flag restore
+    // for an explicit Repetier caller. No physical restore path is drawn.
     if(cmd==="M401" && options.gcodeFlavor==="repetier"){
       repetierPositionCache=movementArgs.trim()==="" && knownXYZ.x &&
         knownXYZ.y && knownXYZ.z && knownE
@@ -292,18 +292,27 @@ export function parseGcodeToolpaths(source, options={}) {
     }
     if(cmd==="M402"){
       modalLinear=null;
-      if(options.gcodeFlavor==="repetier" && movementArgs.trim()==="" &&
+      // A named XYZ subset restores only those axes; E and cached feed
+      // are restored regardless. Limit this subset to unique bare flags.
+      const flags=movementArgs.replace(/\s+/g,"");
+      const validFlags=/^[XYZ]*$/.test(flags) && new Set(flags).size===flags.length;
+      if(options.gcodeFlavor==="repetier" && validFlags &&
          repetierPositionCache && repetierPositionCache.toolId===activeTool){
-        const {x,y,z,e,feedrateMmMin}=repetierPositionCache;
-        Object.assign(state,{x,y,z,e,feedrateMmMin});
-        knownXYZ.x=knownXYZ.y=knownXYZ.z=true;
+        for(const axis of ["x","y","z"]){
+          if(!flags || flags.includes(axis.toUpperCase())){
+            state[axis]=repetierPositionCache[axis];
+            knownXYZ[axis]=true;
+          }
+        }
+        const {e,feedrateMmMin}=repetierPositionCache;
+        Object.assign(state,{e,feedrateMmMin});
         knownE=true;
         // The native processor restores the position, not the logical
         // origin offsets. Count the undisplayed restore, not a fake stroke.
         skippedUnlocatedMotions++;
         continue;
       }
-      // Unknown cache, other dialect, or unsupported partial/F form:
+      // Unknown cache, other dialect, or unsupported flag/F form:
       // preserve the existing fail-closed coordinate-discontinuity guard.
       for(const axis of ["x","y","z"])knownXYZ[axis]=false;
       knownE=false;

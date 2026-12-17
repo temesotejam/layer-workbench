@@ -1008,7 +1008,9 @@ assert.deepEqual(cachedRelative.layers[0].segments.map(s=>[s.x1,s.x2,s.commanded
 for(const [save,restore,options] of [
   ["M401","M402",{}],
   ["M401","M402",{gcodeFlavor:"marlin"}],
-  ["M401","M402 X",{gcodeFlavor:"repetier"}],
+  ["M401","M402 XX",{gcodeFlavor:"repetier"}],
+  ["M401","M402 X0",{gcodeFlavor:"repetier"}],
+  ["M401","M402 E",{gcodeFlavor:"repetier"}],
   ["M401","M402 F900",{gcodeFlavor:"repetier"}],
   ["M401 X","M402",{gcodeFlavor:"repetier"}],
   ["; M401","M402",{gcodeFlavor:"repetier"}],
@@ -1027,3 +1029,22 @@ const unknownCache=parseGcodeToolpaths("G1 X10 E1\nG28 X\nM401\nG1 X20 Y0 Z0 E2\
 assert.equal(unknownCache.skippedUnlocatedMotions,3);
 assert.deepEqual(unknownCache.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.x2]),[[0,10],[30,40]]);
 console.log("PASS: explicit Repetier bare M401/M402 cache, E/feed restore and fail-closed fallback");
+
+// Native Repetier M402 with named XYZ flags leaves other axes in place,
+// while restoring cached E and feed. The restore itself is not rendered.
+for(const [restore,x,y,z] of [["M402 X",10,40,3],["N17 M402 Y Z",30,20,1],["M402XZ",10,40,1]]){
+  const partial=parseGcodeToolpaths(["T0","G1 X10 Y20 Z1 E1 F600","M401",
+    "G1 X30 Y40 Z3 E4 F1200",restore,"G91","G1 X2 Y3 Z0.1 E0.5"].join("\n"),{gcodeFlavor:"repetier"});
+  const segments=partial.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  assert.equal(segments.length,3,restore);
+  const last=segments.find(s=>s.commandedPositiveEMm===0.5);
+  assert.deepEqual([last.x1,last.y1,last.z1,last.x2,last.y2,last.feedrateMmMin],
+    [x,y,z,x+2,y+3,600],restore);
+  assert.equal(partial.skippedUnlocatedMotions,1,restore);
+}
+const partialAbsolute=parseGcodeToolpaths("G1 X10 Y20 E1 F600\nM401\nG1 X30 Y40 E4 F1200\nM402 X\nG1 X12 E2",{gcodeFlavor:"repetier"});
+assert.deepEqual(partialAbsolute.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.y1,s.x2,s.y2,s.commandedPositiveEMm,s.feedrateMmMin]),[[0,0,10,20,1,600],[10,20,30,40,3,1200],[10,40,12,40,1,600]]);
+const unknownUnselected=parseGcodeToolpaths("G1 X10 Y20 E1\nM401\nG28 Y\nM402 X\nG1 X12 E2\nG1 X14 Y22 E3\nG1 X16 E4",{gcodeFlavor:"repetier"});
+assert.equal(unknownUnselected.skippedUnlocatedMotions,3);
+assert.deepEqual(unknownUnselected.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.x2]),[[0,10],[14,16]]);
+console.log("PASS: Repetier partial XYZ restores preserve unselected state and recover cached E/feed");
