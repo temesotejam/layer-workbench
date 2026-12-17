@@ -164,6 +164,22 @@ export function parseGcodeToolpaths(source, options={}) {
       }
       continue;
     }
+    // The pinned processor also accepts T<filament> H<logical-nozzle>.
+    // A same-filament explicit nozzle selector can change the E register.
+    // Do not let malformed H arguments fall through to the bare-T path.
+    const nozzleSelector=/^(?:N\d+\s*)?T(\d+)\s*H/.exec(line);
+    if(nozzleSelector && Number(nozzleSelector[1])<255){
+      const match=/^(?:N\d+\s*)?T(\d+)\s*H(-1|\d+)\s*$/.exec(line);
+      const id=Number(nozzleSelector[1]);
+      const nozzle=match?Number(match[2]):-2;
+      knownE=false;
+      if(Number.isSafeInteger(nozzle)&&nozzle>=-1&&nozzle<255){
+        activeTool=id;
+        lastExplicitTool=id;
+        selectedTools.add(id);
+      }else activeTool=null;
+      continue;
+    }
     const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);

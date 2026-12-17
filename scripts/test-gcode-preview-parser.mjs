@@ -929,3 +929,30 @@ const bambuComment=parseGcodeToolpaths("T0\nG1 X10 E1\n; M1020 S2 H1\nM10201 S3 
 assert.deepEqual(bambuComment.selectedToolIds,[0]);
 assert.deepEqual(bambuComment.extrusionSegmentsByTool,{"0":2});
 console.log("PASS: M1020 filament labels, nozzle-independent E guard and malformed selector handling");
+
+
+// A T selector with H is filament-first, just like M1020. Even a
+// same-filament H selector requires an absolute-E re-anchor.
+const nozzleSelect=parseGcodeToolpaths([
+  "M82","T0","G1 X10 E5","T0 H1","G1 X20 E100","G1 X30 E101",
+  "N12 T0H0 ; switch nozzle","G92 E0","G1 X40 E1",
+  "T2 H-1","M83","G1 X50 E1","M82","G1 X60 E200","G1 X70 E201",
+  "T2","G1 X80 E202"
+].join("\n"));
+assert.deepEqual(nozzleSelect.selectedToolIds,[0,2]);
+assert.equal(nozzleSelect.skippedUnlocatedMotions,2);
+assert.deepEqual(nozzleSelect.layers[0].segments.filter(s=>s.extrusion)
+  .map(s=>[s.x1,s.x2,s.toolId,s.commandedPositiveEMm]),
+  [[0,10,0,5],[20,30,0,1],[30,40,0,1],[40,50,2,1],[60,70,2,1],[70,80,2,1]]);
+for(const invalid of ["T1 H","T1 H-2","T1 H255","T1 H1.5","T1 H1 H2","T1 H1 Q2","T1 H999999999999999999999"]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1",invalid,"G1 X20 E100","G1 X30 E101"].join("\n"));
+  assert.deepEqual(p.selectedToolIds,[0],invalid);
+  assert.equal(p.skippedUnlocatedMotions,1,invalid);
+  assert.deepEqual(p.layers[0].segments.filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[20,30,null]],invalid);
+}
+const nozzleSentinel=parseGcodeToolpaths("T0\nG1 X10 E1\n; T1 H2\nT1000 H0\nG1 X20 E2\nT255 H0\nG1 X30 E3");
+assert.deepEqual(nozzleSentinel.selectedToolIds,[0]);
+assert.equal(nozzleSentinel.skippedUnlocatedMotions,0);
+assert.deepEqual(nozzleSentinel.extrusionSegmentsByTool,{"0":2,unselected:1});
+console.log("PASS: explicit T nozzle selectors, absolute-E discontinuity and reserved selector isolation");
