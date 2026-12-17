@@ -165,6 +165,54 @@ class ComparatorTests(unittest.TestCase):
         self.assertIsNone(self.run_compare('G1 X1 X2 E1\n', 'G1 X1 E1\n')
                           ['sparse_infill_planar_g1_collinear_z'])
 
+    def test_sparse_disjoint_x_coverage_localizes_and_conserves(self):
+        from decimal import Decimal as D
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X10 E1\n'
+                  'G0 X30\nG1 X40 E1\nG0 Z0.4\nG0 X30\nG1 X40 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X4 E1\n'
+                'G1 X10 E1\nG0 X30\nG1 X35 E1\n'
+                'G0 Z0.4\nG0 X30 Y1\nG1 X40 E1\n')
+        key = 'sparse_infill_planar_g1_disjoint_x_z'
+        self.assertIsNone(self.run_compare(native, wasm)[key])
+        result = self.run_compare(native, wasm, sparse_x_gap=(D(10), D(30)))
+        self.assertFalse(result['match'])
+        rows = result[key]
+        self.assertEqual(rows['left']['shared_mm'], '10')
+        self.assertEqual(rows['left']['different_z_levels'], 0)
+        self.assertEqual(rows['right']['shared_mm'], '5')
+        self.assertEqual(rows['right']['native_only_mm'], '15')
+        self.assertEqual(rows['right']['wasm_only_mm'], '10')
+        self.assertEqual(rows['right']['largest_z_differences'][0]['z_mm'], '0.4')
+        for field in ('shared_mm', 'native_only_mm', 'wasm_only_mm'):
+            self.assertEqual(sum(D(row[field]) for row in rows.values()),
+                             D(result['sparse_infill_planar_g1_collinear_z'][field]))
+
+    def test_sparse_disjoint_x_refuses_crossing_gap_empty_and_invalid(self):
+        from decimal import Decimal as D
+        from compare_gcode import sparse_disjoint_x_coverage
+        key = 'sparse_infill_planar_g1_disjoint_x_z'
+        left = 'M83\n;TYPE:Sparse infill\nG1 X10 E1\n'
+        pair = left + 'G0 X30\nG1 X40 E1\n'
+        for other in (left, pair + 'G1 X0 E1\n',
+                      pair + 'G0 X15\nG1 X20 E1\n'):
+            # Both-empty right is tested separately; an absent region on
+            # just one side remains a useful mismatch, not a refusal.
+            result = self.run_compare(pair, other, sparse_x_gap=(D(10), D(30)))
+            if other == left:
+                self.assertEqual(result[key]['right']['native_only_mm'], '10')
+            else:
+                self.assertIsNone(result[key])
+                self.assertIsNotNone(result['sparse_infill_planar_g1_collinear_z'])
+        self.assertIsNone(self.run_compare(left, left, sparse_x_gap=(D(10), D(30)))[key])
+        self.assertIsNone(self.run_compare(pair, pair + 'G1 X2 X3 E1\n',
+                                          sparse_x_gap=(D(10), D(30)))[key])
+        a, b = PlanarStrokeCensus(limit=0), PlanarStrokeCensus()
+        a.add(D(0), {'X': D(0), 'Y': D(0)}, {'X': D(1), 'Y': D(0)}, 'sparse infill')
+        self.assertIsNone(sparse_disjoint_x_coverage(a, b, D(10), D(30)))
+        for bounds in ((D(30), D(10)), (D(10), D(10)), (D('NaN'), D(30))):
+            with self.assertRaises(ValueError):
+                sparse_disjoint_x_coverage(a, b, *bounds)
+
     def test_numeric_canonicalization_does_not_round_distinct_words(self):
         first = 'M900 K0.12345678901234567890123456781\nG1 X1 E1\n'
         second = 'M900 K0.12345678901234567890123456782\nG1 X1 E1\n'
