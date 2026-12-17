@@ -139,8 +139,8 @@ export function createLayerPreview(container) {
     threeD.show(parsed,{featureFilter:selectedFeature,preserveView:true});
   });
   return {
-    show(gcode) {
-      return this.showParsed(parseGcodeToolpaths(gcode));
+    show(gcode, options={}) {
+      return this.showParsed(parseGcodeToolpaths(gcode,options));
     },
     // Only accept data from the shared bounded parser, not arbitrary files.
     showParsed(data) {

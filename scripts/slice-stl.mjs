@@ -489,7 +489,12 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
     const gcodeText = new TextDecoder().decode(gcode);
     if (!/(?:^|\n)G1\s/m.test(gcodeText))
       throw new Error("Generated G-code has no G1 motion commands.");
-    return {gcode, statistics: result?.statistics ?? null, response};
+    // Only the validated, forwarded init setting is provenance for the
+    // local preview. Do not infer a dialect from G-code or native defaults.
+    // This is the requested dialect, not an engine readback assertion.
+    const previewOptions = Object.hasOwn(initConfig,"gcode_flavor")
+      ? {gcodeFlavor:initConfig.gcode_flavor} : {};
+    return {gcode, statistics: result?.statistics ?? null, response, previewOptions};
   } finally {
     await session.dispose();
   }

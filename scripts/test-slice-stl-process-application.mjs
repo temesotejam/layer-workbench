@@ -43,6 +43,7 @@ const items=[{bytes:new Uint8Array(134)}];
   const {engine,calls}=mockedEngine();
   const result=await sliceMultiStlWithEngine(engine,items,null,null,selected);
   assert.equal(result.gcode.byteLength,actualGcode.byteLength);
+  assert.deepEqual(result.previewOptions,{});
   assert.deepEqual(calls.map(call=>call.name),
     ["createSession","init","applyProfile","setObjects","slice","getAsset","dispose"]);
   assert.equal(calls[1].value.nozzle_temperature,"220");
@@ -988,7 +989,8 @@ console.log("PASS: restricted input shaping init scalar forwarding and pre-sessi
   const preset=settings=>({...selected,machine:{settings:{...selected.machine.settings,...settings}}});
   for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
     const {engine,calls}=mockedEngine();
-    await sliceMultiStlWithEngine(engine,items,null,null,preset({...bundle,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    const result=await sliceMultiStlWithEngine(engine,items,null,null,preset({...bundle,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    assert.deepEqual(result.previewOptions,{gcodeFlavor:flavor});
     const init=calls.find(c=>c.name==="init").value;
     assert.equal(init.gcode_flavor,flavor);
     assert.equal(init.emit_machine_limits_to_gcode,gate);
@@ -1006,7 +1008,8 @@ console.log("PASS: restricted input shaping init scalar forwarding and pre-sessi
   const omitted=Object.fromEntries(Object.entries(bundle).filter(([key])=>!optional.includes(key)));
   for(const flavor of ["marlin","marlin2","reprapfirmware"])for(const gate of ["0","1"]){
     const {engine,calls}=mockedEngine();
-    await sliceMultiStlWithEngine(engine,items,null,null,preset({...omitted,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    const result=await sliceMultiStlWithEngine(engine,items,null,null,preset({...omitted,gcode_flavor:flavor,emit_machine_limits_to_gcode:gate}));
+    assert.deepEqual(result.previewOptions,{gcodeFlavor:flavor});
     const init=calls.find(c=>c.name==="init").value;
     assert.equal(init.gcode_flavor,flavor);
     assert.equal(init.emit_machine_limits_to_gcode,gate);

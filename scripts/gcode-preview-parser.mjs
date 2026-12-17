@@ -79,6 +79,7 @@ export function parseGcodeToolpaths(source, options={}) {
   let activeTool=null;
   // T255 clears the display label, not the last known real T selector.
   let lastExplicitTool=null;
+  let reprapToolDeselected=false;
   const selectedTools=new Set();
   const extrusionsByTool=new Map(),extrusionsByFeature=new Map();
   // Feature attribution uses only explicit slicer comment tags, never free-text
@@ -201,6 +202,16 @@ export function parseGcodeToolpaths(source, options={}) {
       }else activeTool=null;
       continue;
     }
+    // Pinned Orca recognizes T-1 as a RepRap tool deselection, not a
+    // material ID. For the explicit diagnostic dialect, drop the label and
+    // require a fresh E anchor both now and on the next real selection.
+    if(options.gcodeFlavor==="reprapfirmware" && /^(?:N\d+\s*)?T-1\s*$/.test(line)){
+      activeTool=null;
+      knownE=false;
+      repetierPositionCache=null;
+      reprapToolDeselected=true;
+      continue;
+    }
     const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
@@ -215,7 +226,8 @@ export function parseGcodeToolpaths(source, options={}) {
         // A cache is valid only within one uninterrupted tool/register
         // context. Returning to the same label does not prove that context.
         if(activeTool!==id)repetierPositionCache=null;
-        if(lastExplicitTool!==null && lastExplicitTool!==id)knownE=false;
+        if(reprapToolDeselected || (lastExplicitTool!==null && lastExplicitTool!==id))knownE=false;
+        reprapToolDeselected=false;
         activeTool=id;
         lastExplicitTool=id;
         selectedTools.add(id);
