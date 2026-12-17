@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from compare_gcode import (compare, PlanarStrokeCensus, planar_stroke_comparison,
-                           sparse_stroke_z_comparison, command_census, feature_stroke_coverage)
+                           sparse_stroke_z_comparison, command_census, feature_stroke_coverage,
+                           feature_endpoint_proximity)
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -72,6 +73,47 @@ class ComparatorTests(unittest.TestCase):
         c = PlanarStrokeCensus()
         c.add(Decimal('0.0000000000001'), p, q, 'skirt')
         self.assertIsNone(feature_stroke_coverage(c, b))
+
+    def test_feature_endpoint_proximity_thresholds_and_strict_gate(self):
+        native = ('M83\nG0 Z0.2\n;TYPE:Inner wall\nG1 X10 E1\n'
+                  'G0 X0 Y5\nG1 X10 E1\nG0 X0 Y10\nG1 X10 E1\n'
+                  'G0 X0 Y15\nG1 X10 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Inner wall\nG0 X10 Y0.001\nG1 X0 E1\n'
+                'G0 X0 Y5.01\nG1 X10 E1\nG0 X0 Y10.1\nG1 X10 E1\n'
+                'G0 X0 Y15.2\nG1 X10 E1\n')
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        roles = report['feature_planar_g1_endpoint_proximity']
+        expected = {'exact_unmatched_moves': 4, 'nearby_at_0_001_mm': 1,
+                    'nearby_at_0_01_mm': 2, 'nearby_at_0_1_mm': 3,
+                    'without_nearby_at_0_1_mm': 1}
+        self.assertEqual(roles['inner wall'], {'native': expected, 'wasm': expected})
+        self.assertIsNone(self.run_compare(native + 'G1 X1 X2 E1\n', wasm)
+                          ['feature_planar_g1_endpoint_proximity'])
+
+    def test_feature_endpoint_proximity_roles_z_duplicates_and_budget(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(), PlanarStrokeCensus()
+        def add(c, z, y, role):
+            c.add(Decimal(z), {'X': Decimal(-1), 'Y': Decimal(y)},
+                  {'X': Decimal(1), 'Y': Decimal(y)}, role)
+        add(a, '0.2', '-0.001', 'skirt')
+        add(a, '0.2', '-0.001', 'skirt')
+        add(b, '0.2', '0', 'skirt')
+        add(a, '0.4', '0', 'skirt')
+        add(a, '0.2', '0', 'inner wall')
+        result = feature_endpoint_proximity(a, b)
+        self.assertEqual(result['skirt']['native']['nearby_at_0_001_mm'], 2)
+        self.assertEqual(result['skirt']['native']['without_nearby_at_0_1_mm'], 1)
+        self.assertEqual(result['skirt']['wasm']['nearby_at_0_001_mm'], 1)
+        self.assertEqual(result['inner wall']['native']['without_nearby_at_0_1_mm'], 1)
+        self.assertIsNone(feature_endpoint_proximity(a, b, candidate_limit=0))
+        limited = PlanarStrokeCensus(limit=0)
+        add(limited, '0.2', '0', 'skirt')
+        self.assertIsNone(feature_endpoint_proximity(limited, b))
+        invalid = PlanarStrokeCensus()
+        add(invalid, '0.0000000000001', '0', 'skirt')
+        self.assertIsNone(feature_endpoint_proximity(invalid, b))
 
     def test_stroke_census_distinguishes_order_and_direction(self):
         native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X20\nG1 X30 E1\n'
