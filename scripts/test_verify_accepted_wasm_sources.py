@@ -1,6 +1,6 @@
 import base64
 import unittest
-from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK
+from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK
 
 
 class SourceWitnessTests(unittest.TestCase):
@@ -36,6 +36,17 @@ class SourceWitnessTests(unittest.TestCase):
 
     def test_expected_lock_count(self):
         self.assertEqual(sum(len(files) for _, _, files in LOCK), 18)
+        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 10)
+        self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 8)
+
+    def test_dependency_notice_lock_has_immutable_unique_entries(self):
+        seen = set()
+        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK:
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+            for path, digest in files.items():
+                self.assertRegex(digest, r"^[0-9a-f]{40}$")
+                self.assertNotIn((repo, ref, path), seen)
+                seen.add((repo, ref, path))
 
 
 if __name__ == "__main__":
