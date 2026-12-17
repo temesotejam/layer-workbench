@@ -847,6 +847,35 @@ def shared_z_footprint_differences(native_layers, wasm_layers,
     return total, examples
 
 
+# A single insertion can shift every following indexed command. Keep the strict
+# gate intact, and separately count exact canonical command multiplicities.
+MAX_COMMAND_CENSUS = 200_000
+
+
+def command_census(native, wasm, limit=MAX_COMMAND_CENSUS):
+    """Bounded lexical evidence only; order and machine state still matter."""
+    if len(native) + len(wasm) > limit:
+        return None
+    a = [command for _, command in native]
+    b = [command for _, command in wasm]
+    prefix = 0
+    while prefix < min(len(a), len(b)) and a[prefix] == b[prefix]:
+        prefix += 1
+    suffix = 0
+    while suffix < min(len(a), len(b)) - prefix and a[-1-suffix] == b[-1-suffix]:
+        suffix += 1
+    ac, bc = Counter(a), Counter(b)
+    shared = sum((ac & bc).values())
+    return {
+        'shared_exact_commands': shared,
+        'native_only_commands': len(a) - shared,
+        'wasm_only_commands': len(b) - shared,
+        'common_prefix_commands': prefix,
+        'common_suffix_commands': suffix,
+        'same_command_multiset': ac == bc,
+    }
+
+
 def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
     if min_extrusion_moves < 0:
         raise ValueError('minimum extrusion moves must not be negative')
@@ -1008,6 +1037,7 @@ def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
         'wasm_sha256': hashlib.sha256(wasm.read_bytes()).hexdigest(),
         'match': mismatch_count == 0 and not issues,
         'mismatched_commands': mismatch_count,
+        'canonical_command_census': command_census(a, b),
         'first_differences': differences,
     }
 
