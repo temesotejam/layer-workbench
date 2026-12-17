@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from compare_gcode import (compare, PlanarStrokeCensus, planar_stroke_comparison,
-                           sparse_stroke_z_comparison)
+                           sparse_stroke_z_comparison, command_census)
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -14,6 +14,28 @@ class ComparatorTests(unittest.TestCase):
             return compare(first, second, **kwargs)
 
 
+
+    def test_command_census_insertion_does_not_relax_strict_gate(self):
+        base = 'M83\nG1 X10 E1\nG1 X20 E1\nG1 X30 E1\n'
+        inserted = base.replace('G1 X20', 'M400\nG1 X20')
+        report = self.run_compare(base, inserted)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['mismatched_commands'], 3)
+        self.assertEqual(report['canonical_command_census'], {
+            'shared_exact_commands': 4, 'native_only_commands': 0,
+            'wasm_only_commands': 1, 'common_prefix_commands': 2,
+            'common_suffix_commands': 2, 'same_command_multiset': False,
+        })
+
+    def test_command_census_order_duplicates_and_bounds(self):
+        a = [(1, 'G1 X1'), (2, 'G1 X2'), (3, 'G1 X1')]
+        b = [(1, 'G1 X1'), (2, 'G1 X1'), (3, 'G1 X2')]
+        self.assertTrue(command_census(a, b)['same_command_multiset'])
+        self.assertEqual(command_census(a, b)['common_prefix_commands'], 1)
+        self.assertEqual(command_census(a, b[:2])['native_only_commands'], 1)
+        self.assertEqual(command_census(a, a)['common_suffix_commands'], 0)
+        self.assertIsNone(command_census(a, b, limit=5))
+        self.assertEqual(command_census([], [])['shared_exact_commands'], 0)
 
     def test_stroke_census_distinguishes_order_and_direction(self):
         native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X20\nG1 X30 E1\n'
