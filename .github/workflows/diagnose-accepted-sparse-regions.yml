@@ -43,6 +43,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          metadata="${RUNNER_TEMP}/accepted-wasm-14871278509.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --max-filesize 65536 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509" \
+            -o "${metadata}"
+          python3 ../diagnostic-source/scripts/verify_accepted_wasm_archive.py --metadata-only "${metadata}"
           archive="${RUNNER_TEMP}/accepted-wasm-14871278509.zip"
           curl --fail --location --silent --show-error --retry 2 --max-time 120 \
             --max-filesize 12000000 \

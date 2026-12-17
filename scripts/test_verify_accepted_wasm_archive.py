@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 import stat
 import tempfile
@@ -6,7 +7,7 @@ import unittest
 import warnings
 import zipfile
 
-from verify_accepted_wasm_archive import verify_and_extract, WASM_HEADER
+from verify_accepted_wasm_archive import verify_and_extract, verify_metadata, EXPECTED_SHA256, WASM_HEADER
 
 
 class AcceptedArchiveTests(unittest.TestCase):
@@ -70,6 +71,46 @@ class AcceptedArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_and_extract(self.archive, self.dest, digest)
         self.assertEqual(sentinel.read_text(), "unchanged")
+
+
+class AcceptedMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+        self.metadata = {
+            "id": 14871278509,
+            "name": "layer-workbench-orcaslicer-v2.5.0-wasm",
+            "digest": "sha256:" + EXPECTED_SHA256,
+            "size_in_bytes": 9030187,
+            "expired": False,
+            "expires_at": "2026-12-23T23:09:21Z",
+            "workflow_run": {
+                "id": 45284215349,
+                "repository_id": 1453622619,
+                "head_sha": "f2b3c08bdc97ca551df924e82a2d5929f35654fe",
+            },
+        }
+
+    def test_pinned_identity(self):
+        self.assertEqual(verify_metadata(self.metadata, self.now),
+                         datetime(2026, 12, 23, 23, 9, 21, tzinfo=timezone.utc))
+
+    def test_wrong_identity_or_expiry_refused(self):
+        for key, value in [
+            ("id", 1), ("name", "other"), ("digest", None),
+            ("size_in_bytes", 1), ("expired", True),
+            ("expires_at", "2026-12-18T00:00:00Z"),
+            ("expires_at", "invalidZ"), ("expires_at", None),
+            ("expires_at", "2026-12-23T23:09:21"),
+            ("workflow_run", None),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_metadata(dict(self.metadata, **{key: value}), self.now)
+        for key in self.metadata["workflow_run"]:
+            with self.subTest(run_key=key), self.assertRaises(ValueError):
+                verify_metadata(dict(self.metadata, workflow_run=dict(
+                    self.metadata["workflow_run"], **{key: "wrong"})), self.now)
+        with self.assertRaises(ValueError):
+            verify_metadata([], self.now)
 
 
 if __name__ == "__main__":
