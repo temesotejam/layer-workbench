@@ -1,7 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
-from compare_gcode import compare, PlanarStrokeCensus, planar_stroke_comparison
+from compare_gcode import (compare, PlanarStrokeCensus, planar_stroke_comparison,
+                           sparse_stroke_z_comparison)
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -58,6 +59,53 @@ class ComparatorTests(unittest.TestCase):
         a.add(0, p, q)
         self.assertFalse(a.directed)
         self.assertIsNone(planar_stroke_comparison(a, b))
+
+    def test_sparse_stroke_z_localizes_equal_count_and_length_changes(self):
+        # Same number of sparse moves and total length, different endpoints.
+        # Reverse one matching stroke, duplicate another and move one Z.
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X10 E1\n'
+                  'G0 X0\nG1 X10 E1\nG0 Z0.4\nG0 X0\nG1 X10 E1\n'
+                  ';TYPE:Outer wall\nG1 X20 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG0 X10\nG1 X0 E1\n'
+                'G0 X20\nG1 X30 E1\nG0 Z0.6\nG0 X0\nG1 X10 E1\n'
+                ';TYPE:Outer wall\nG1 X40 E1\n')
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['sparse_infill_planar_g1_stroke_z'], {
+            'native_tagged_moves': 3, 'wasm_tagged_moves': 3,
+            'shared_undirected_moves': 1,
+            'native_only_undirected_moves': 2, 'wasm_only_undirected_moves': 2,
+            'different_z_levels': 3,
+            'native_only_whole_stroke_mm': '20', 'wasm_only_whole_stroke_mm': '20',
+            'first_z_differences': [
+                {'z_mm': '0.2', 'native_only_moves': 1, 'wasm_only_moves': 1,
+                 'native_only_whole_stroke_mm': '10', 'wasm_only_whole_stroke_mm': '10'},
+                {'z_mm': '0.4', 'native_only_moves': 1, 'wasm_only_moves': 0,
+                 'native_only_whole_stroke_mm': '10', 'wasm_only_whole_stroke_mm': '0'},
+                {'z_mm': '0.6', 'native_only_moves': 0, 'wasm_only_moves': 1,
+                 'native_only_whole_stroke_mm': '0', 'wasm_only_whole_stroke_mm': '10'},
+            ],
+        })
+        equal = self.run_compare(native, native)['sparse_infill_planar_g1_stroke_z']
+        self.assertEqual(equal['different_z_levels'], 0)
+        self.assertEqual(equal['native_only_whole_stroke_mm'], '0')
+        self.assertEqual(equal['shared_undirected_moves'], 3)
+
+    def test_sparse_stroke_z_bounded_and_invalid(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(limit=20), PlanarStrokeCensus(limit=20)
+        p, q = {'X': Decimal(0), 'Y': Decimal(0)}, {'X': Decimal(3), 'Y': Decimal(4)}
+        for i in range(20):
+            a.add(Decimal(i), p, q, 'sparse infill')
+        result = sparse_stroke_z_comparison(a, b)
+        self.assertEqual(result['different_z_levels'], 20)
+        self.assertEqual(len(result['first_z_differences']), 15)
+        self.assertEqual(result['native_only_whole_stroke_mm'], '100')
+        a.add(Decimal(20), p, q, 'outer wall')
+        self.assertFalse(a.sparse_undirected)
+        self.assertIsNone(sparse_stroke_z_comparison(a, b))
+        self.assertIsNone(self.run_compare('G1 X1 X2 E1\n', 'G1 X1 E1\n')
+                          ['sparse_infill_planar_g1_stroke_z'])
 
     def test_numeric_canonicalization_does_not_round_distinct_words(self):
         first = 'M900 K0.12345678901234567890123456781\nG1 X1 E1\n'
