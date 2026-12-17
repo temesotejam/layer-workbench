@@ -244,7 +244,7 @@ jobs:
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-embedded
           sha256sum -c "${RUNNER_TEMP}/same-archive.sha256"
 
-      - name: Repeat same-archive slice with single and both anchor settings zero
+      - name: Repeat same-archive slice with all three anchor controls
         shell: bash
         run: |
           set -euo pipefail
@@ -254,7 +254,31 @@ jobs:
           # and archive member changed. No geometry or other preset edits.
           python3 scripts/make_anchor_zero_control.py "$root/browser-source-preserving-edited.3mf" "$root/anchor-zero.3mf"
           python3 scripts/make_anchor_zero_control.py "$root/anchor-zero.3mf" "$root/both-zero.3mf" --max-only
-          for control in anchor-zero both-zero; do
+          python3 scripts/make_anchor_zero_control.py "$root/browser-source-preserving-edited.3mf" "$root/max-zero.3mf" --max-only
+          # The historical browser harness has only short-zero and both-zero
+          # flags. Extend that exact pinned harness on this disposable runner,
+          # fail closed if any expected source fragment changes.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('scripts/test-native-cli-3mf-to-wasm.mjs')
+          source = path.read_text(encoding='utf-8')
+          edits = [
+              ("'--slice-both-zero'].includes", "'--slice-both-zero','--slice-max-zero'].includes"),
+              ("const bothZero=args[0]==='--slice-both-zero';",
+               "const bothZero=args[0]==='--slice-both-zero';\nconst maxZero=args[0]==='--slice-max-zero';"),
+              ("||anchorZero||bothZero;", "||anchorZero||bothZero||maxZero;"),
+              ("(bothZero?'both-zero.3mf':", "(maxZero?'max-zero.3mf':bothZero?'both-zero.3mf':"),
+              ("(bothZero?'both-zero-wasm.gcode':", "(maxZero?'max-zero-wasm.gcode':bothZero?'both-zero-wasm.gcode':"),
+              ("bothZeroControl:bothZero,", "bothZeroControl:bothZero,maxZeroControl:maxZero,"),
+          ]
+          for before, after in edits:
+              if source.count(before) != 1:
+                  raise SystemExit('Pinned browser harness adaptation refused')
+              source = source.replace(before, after)
+          path.write_text(source, encoding='utf-8')
+          PY
+          node --check scripts/test-native-cli-3mf-to-wasm.mjs
+          for control in anchor-zero both-zero max-zero; do
             input="$root/$control.3mf"
             sha256sum "$input" > "${RUNNER_TEMP}/$control.sha256"
             out="$root/$control-native"
@@ -274,7 +298,9 @@ jobs:
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-anchor-zero
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-both-zero
           sha256sum -c "${RUNNER_TEMP}/anchor-zero.sha256"
+          timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-max-zero
           sha256sum -c "${RUNNER_TEMP}/both-zero.sha256"
+          sha256sum -c "${RUNNER_TEMP}/max-zero.sha256"
 
       - name: Measure current bounded diagnostics without relaxing strict comparison
         shell: bash
@@ -419,5 +445,53 @@ jobs:
           print('ACCEPTED_SINGLE_ANCHOR_ZERO_REGIONS ' + json.dumps(single_report, sort_keys=True), flush=True)
           if 'unexpected' in single_report['single_config']:
               raise SystemExit('Serialized single-control settings contradict intervention')
+          # Fourth factorial cell: retain the baseline short-anchor value.
+          ma = root / 'max-zero.3mf'
+          mn = root / 'max-zero-native/plate_1.gcode'
+          mw = root / 'max-zero-wasm.gcode'
+          if sorted(mn.parent.rglob('*.gcode')) != [mn]:
+              raise SystemExit('Expected exactly one maximum-control plate')
+          if not all(1024 <= p.stat().st_size <= 12_000_000 for p in (mn, mw)):
+              raise SystemExit('Invalid maximum-control G-code size')
+          if _world_facets(ma) != rows:
+              raise SystemExit('Maximum-control geometry changed')
+          maximum = compare(mn, mw, min_extrusion_moves=100, sparse_x_gap=(left, right))
+          mg = maximum['sparse_infill_planar_g1_collinear_z']
+          mr = maximum['sparse_infill_planar_g1_disjoint_x_z']
+          if maximum['input_issues'] or mg is None or mr is None:
+              raise SystemExit('Maximum-control diagnostic unavailable')
+          if not mg['native_tagged_strokes'] or not mg['wasm_tagged_strokes']:
+              raise SystemExit('Maximum-control lacks positive sparse witness')
+          def max_config_status(before_path, after_path):
+              before, after = parse_config(before_path), parse_config(after_path)
+              if before is None or after is None or any(k not in before or k not in after for k in keys):
+                  return 'unavailable'
+              return ('expected' if before[keys[0]] not in ('0', '0%')
+                      and after[keys[0]] == before[keys[0]]
+                      and before[keys[1]] not in ('0', '0%')
+                      and after[keys[1]] in ('0', '0%') else 'unexpected')
+          max_report = dict(
+              source_sha256=hashlib.sha256(ma.read_bytes()).hexdigest(),
+              baseline_source_sha256=summary['source_sha256'],
+              max_config=[max_config_status(native, mn), max_config_status(wasm, mw)],
+              max_zero={k: compact(v) for k, v in mr.items()},
+              max_mismatched_commands=maximum['mismatched_commands'],
+              max_strict_match=maximum['match'],
+              effective_full_profile_equivalence_verified=False, usable_for_printing=False)
+          print('ACCEPTED_MAX_ANCHOR_ZERO_REGIONS ' + json.dumps(max_report, sort_keys=True), flush=True)
+          if 'unexpected' in max_report['max_config']:
+              raise SystemExit('Serialized maximum-control settings contradict intervention')
+          # Distinguish residual ordered mismatch from deposited feature totals.
+          # These are fixed-label numeric diagnostics, never raw commands.
+          for name, comparison in (('baseline', result), ('short-zero', single),
+                                   ('both-zero', control), ('max-zero', maximum)):
+              metrics = {k: comparison[k] for k in (
+                  'match', 'mismatched_commands', 'native_commands', 'wasm_commands',
+                  'native_extrusion_moves', 'wasm_extrusion_moves',
+                  'counted_linear_xy_delta_mm', 'counted_positive_e_delta_mm',
+                  'feature_category_deltas', 'feature_z_difference_count',
+                  'first_feature_z_differences')}
+              print('ACCEPTED_ANCHOR_RESIDUAL ' + json.dumps(
+                  dict(condition=name, **metrics), sort_keys=True), flush=True)
           PY
           # No raw G-code, archives, upstream profiles or WASM are uploaded.
