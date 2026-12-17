@@ -7,6 +7,7 @@ command comparison; it cannot by itself prove complete feature parity.
 import argparse
 from collections import Counter
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -349,6 +350,74 @@ def sparse_stroke_z_comparison(native, wasm):
              'native_only_whole_stroke_mm': rounded_mm(by_z[z]['native_mm']),
              'wasm_only_whole_stroke_mm': rounded_mm(by_z[z]['wasm_mm'])}
             for z in sorted(by_z)[:15]
+        ],
+    }
+
+
+def sparse_collinear_z_coverage(native, wasm):
+    """Exact collinear union of tagged planar G1 paths, independent of splits.
+
+    This is observed centreline coverage, not material volume or a tolerance
+    match. Repeated strokes count once; crossing points have zero length.
+    Bound coordinate magnitude and precision before rational arithmetic.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    groups = {}
+    for side, census in enumerate((native, wasm)):
+        for z, start, end in census.sparse_undirected:
+            if any(not v.is_finite() or abs(v) > 1000000
+                   or v.as_tuple().exponent < -12
+                   for v in (z, *start, *end)):
+                return None
+            # Use the dominant axis as interval parameter, so |slope| <= 1.
+            x0, y0 = map(Fraction, start)
+            x1, y1 = map(Fraction, end)
+            if x0 == x1 and y0 == y1:
+                continue
+            swap = abs(y1 - y0) > abs(x1 - x0)
+            if swap:
+                x0, y0, x1, y1 = y0, x0, y1, x1
+            slope = (y1 - y0) / (x1 - x0)
+            key = (z, swap, slope, y0 - slope * x0)
+            events = groups.setdefault(key, {})
+            for x, delta in ((min(x0, x1), 1), (max(x0, x1), -1)):
+                event = events.setdefault(x, [0, 0])
+                event[side] += delta
+    by_z = {}
+    for (z, swap, slope, intercept), events in sorted(groups.items()):
+        # Exact rational sweep; convert only the final length to Decimal.
+        counts = [0, 0]
+        widths = [Fraction(0), Fraction(0), Fraction(0)]
+        previous = None
+        for x, delta in sorted(events.items()):
+            if previous is not None and any(counts):
+                kind = 0 if all(counts) else 1 if counts[0] else 2
+                widths[kind] += x - previous
+            counts = [a + b for a, b in zip(counts, delta)]
+            previous = x
+        factor = (1 + (Decimal(slope.numerator) /
+                       Decimal(slope.denominator)) ** 2).sqrt()
+        row = by_z.setdefault(z, [Decimal(0)] * 3)
+        for i, width in enumerate(widths):
+            row[i] += Decimal(width.numerator) / Decimal(width.denominator) * factor
+
+    def lengths(row):
+        return dict(zip(('shared_mm', 'native_only_mm', 'wasm_only_mm'),
+                        map(rounded_mm, row)))
+
+    changed = [(z, row) for z, row in by_z.items() if row[1] or row[2]]
+    changed.sort(key=lambda item: (-(item[1][1] + item[1][2]), item[0]))
+    totals = [sum((row[i] for row in by_z.values()), Decimal(0))
+              for i in range(3)]
+    return {
+        **lengths(totals),
+        'native_tagged_strokes': sum(native.sparse_undirected.values()),
+        'wasm_tagged_strokes': sum(wasm.sparse_undirected.values()),
+        'different_z_levels': len(changed),
+        'largest_z_differences': [
+            {'z_mm': format(z.normalize(), 'f'), **lengths(row)}
+            for z, row in changed[:15]
         ],
     }
 
@@ -871,6 +940,9 @@ def compare(native, wasm, min_extrusion_moves=0):
         # Exact tagged sparse infill strokes by Z; diagnostic only, not coverage.
         'sparse_infill_planar_g1_stroke_z': None if native_layers is None or wasm_layers is None
             else sparse_stroke_z_comparison(native_strokes, wasm_strokes),
+        # Exact line-union coverage, distinct from whole-stroke differences.
+        'sparse_infill_planar_g1_collinear_z': None if native_layers is None or wasm_layers is None
+            else sparse_collinear_z_coverage(native_strokes, wasm_strokes),
         'outer_wall_planar_g1_bounds': None if native_layers is None or wasm_layers is None
             else outer_wall_bounds_comparison(native_strokes, wasm_strokes),
         'minimum_extrusion_moves': min_extrusion_moves,
