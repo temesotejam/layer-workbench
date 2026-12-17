@@ -35,6 +35,23 @@ jobs:
           persist-credentials: false
       - name: Test current comparator
         run: python3 -m unittest discover -s ../diagnostic-source/scripts -p test_compare_gcode.py -v
+      - name: Verify archive guard regressions
+        run: python3 -m unittest discover -s ../diagnostic-source/scripts -p test_verify_accepted_wasm_archive.py -v
+      - name: Fetch and verify exact accepted WASM archive before extraction (no rebuild)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/accepted-wasm-14871278509.zip"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 \
+            --max-filesize 12000000 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509/zip" \
+            -o "${archive}"
+          python3 ../diagnostic-source/scripts/verify_accepted_wasm_archive.py \
+            "${archive}" engine-test-artifacts
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -156,14 +173,6 @@ jobs:
             --baseline native-cli-output/native-v250-project.3mf \
             --candidate native-cli-output/native-v250-project-translated.3mf \
             --build-index 0 --translate-mm 12 -7 0
-      - name: Fetch accepted WASM candidate (no rebuild)
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          run-id: 45284215349
-          github-token: ${{ github.token }}
-          path: fixture/engine-test-artifacts
       - name: Native CLI project to isolated Chrome WASM
         shell: bash
         run: |
