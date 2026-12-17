@@ -157,9 +157,9 @@ export function parseGcodeToolpaths(source, options={}) {
     // firmware flavor from G-code comments or the presence of the command.
     // Only a caller with an explicitly verified flavor may opt in.
     const legacyToolMatch=options.gcodeFlavor==="makerware"
-      ? /^(?:N\d+\s+)?M135\s*T(\d+)\s*$/.exec(line)
+      ? /^(?:N\d+\s*)?M135\s*T(\d+)\s*$/.exec(line)
       : options.gcodeFlavor==="sailfish"
-        ? /^(?:N\d+\s+)?M108\s*T(\d+)\s*$/.exec(line)
+        ? /^(?:N\d+\s*)?M108\s*T(\d+)\s*$/.exec(line)
         : null;
     // T255 is a Bambu unload sentinel, not a legacy M-code selector.
     const legacyTool=legacyToolMatch && Number(legacyToolMatch[1])<255 ? legacyToolMatch : null;
@@ -212,7 +212,7 @@ export function parseGcodeToolpaths(source, options={}) {
       reprapToolDeselected=true;
       continue;
     }
-    const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
+    const toolMatch=/^(?:N\d+\s*)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
       if(id===255){
