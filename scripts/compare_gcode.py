@@ -422,6 +422,59 @@ def sparse_collinear_z_coverage(native, wasm):
     }
 
 
+def sparse_disjoint_x_coverage(native, wasm, left_max, right_min):
+    """Localize sparse G1 coverage to two explicitly separated fixture regions.
+
+    Require every tagged stroke to lie wholly on one side of the supplied
+    open gap. Do not guess ownership from endpoints, comments or object IDs.
+    A crossing or gap stroke makes attribution unavailable; global comparison
+    is unaffected. Region names refer to spatial regions, not native objects.
+    """
+    bounds = (left_max, right_min)
+    if any(not isinstance(v, Decimal) or not v.is_finite()
+           or abs(v) > 1000000 or v.as_tuple().exponent < -12
+           for v in bounds) or left_max >= right_min:
+        raise ValueError('expected finite, ordered disjoint X region bounds')
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    regions = {name: [PlanarStrokeCensus(), PlanarStrokeCensus()]
+               for name in ('left', 'right')}
+    for side, census in enumerate((native, wasm)):
+        for key, count in census.sparse_undirected.items():
+            z, start, end = key
+            if any(not v.is_finite() or abs(v) > 1000000
+                   or v.as_tuple().exponent < -12
+                   for v in (z, *start, *end)):
+                return None
+            if max(start[0], end[0]) <= left_max:
+                name = 'left'
+            elif min(start[0], end[0]) >= right_min:
+                name = 'right'
+            else:
+                return None
+            target = regions[name][side]
+            target.sparse_undirected[key] += count
+            target.moves += count
+    # Do not label an entirely empty region as evidence of a second object.
+    if any(not any(c.moves for c in pair) for pair in regions.values()):
+        return None
+    reports = {name: sparse_collinear_z_coverage(*pair)
+               for name, pair in regions.items()}
+    whole = sparse_collinear_z_coverage(native, wasm)
+    if whole is None or any(row is None for row in reports.values()):
+        return None
+    # Disjoint half-planes cannot share a nonzero interval. Check conservation
+    # at the existing six-decimal report precision (three rounded operands).
+    for field in ('shared_mm', 'native_only_mm', 'wasm_only_mm'):
+        if abs(sum(Decimal(row[field]) for row in reports.values())
+               - Decimal(whole[field])) > Decimal('0.000002'):
+            return None
+    for field in ('native_tagged_strokes', 'wasm_tagged_strokes'):
+        if sum(row[field] for row in reports.values()) != whole[field]:
+            return None
+    return reports
+
+
 def outer_wall_bounds_comparison(native, wasm):
     """Compare explicit outer-wall G1 endpoint bounds, not physical wall width.
 
@@ -794,7 +847,7 @@ def shared_z_footprint_differences(native_layers, wasm_layers,
     return total, examples
 
 
-def compare(native, wasm, min_extrusion_moves=0):
+def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
     if min_extrusion_moves < 0:
         raise ValueError('minimum extrusion moves must not be negative')
     a, b = canonical(native), canonical(wasm)
@@ -943,6 +996,10 @@ def compare(native, wasm, min_extrusion_moves=0):
         # Exact line-union coverage, distinct from whole-stroke differences.
         'sparse_infill_planar_g1_collinear_z': None if native_layers is None or wasm_layers is None
             else sparse_collinear_z_coverage(native_strokes, wasm_strokes),
+        # Explicit, fixture-only attribution; never infer a separator.
+        'sparse_infill_planar_g1_disjoint_x_z': None if sparse_x_gap is None
+            or native_layers is None or wasm_layers is None
+            else sparse_disjoint_x_coverage(native_strokes, wasm_strokes, *sparse_x_gap),
         'outer_wall_planar_g1_bounds': None if native_layers is None or wasm_layers is None
             else outer_wall_bounds_comparison(native_strokes, wasm_strokes),
         'minimum_extrusion_moves': min_extrusion_moves,
@@ -961,10 +1018,20 @@ def main():
     parser.add_argument('--report', type=Path)
     parser.add_argument('--min-extrusion-moves', type=int, default=0,
                         help='Optional minimum number of positive-E XY/arc moves on each side')
+    parser.add_argument('--sparse-x-gap', type=Decimal, nargs=2,
+                        metavar=('LEFT_MAX', 'RIGHT_MIN'),
+                        help='Optional known empty X gap for a disjoint two-region fixture')
     args = parser.parse_args()
+    if args.sparse_x_gap is not None:
+        try:
+            sparse_disjoint_x_coverage(PlanarStrokeCensus(), PlanarStrokeCensus(),
+                                       *args.sparse_x_gap)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.min_extrusion_moves < 0:
         parser.error('--min-extrusion-moves must be nonnegative')
-    report = compare(args.native, args.wasm, min_extrusion_moves=args.min_extrusion_moves)
+    report = compare(args.native, args.wasm, min_extrusion_moves=args.min_extrusion_moves,
+                     sparse_x_gap=args.sparse_x_gap)
     output = json.dumps(report, ensure_ascii=False, indent=2)
     print(output)
     if args.report:
