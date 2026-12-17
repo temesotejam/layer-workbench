@@ -1048,3 +1048,28 @@ const unknownUnselected=parseGcodeToolpaths("G1 X10 Y20 E1\nM401\nG28 Y\nM402 X\
 assert.equal(unknownUnselected.skippedUnlocatedMotions,3);
 assert.deepEqual(unknownUnselected.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.x2]),[[0,10],[14,16]]);
 console.log("PASS: Repetier partial XYZ restores preserve unselected state and recover cached E/feed");
+
+// A cached Repetier position must not regain validity merely because the
+// visible material label returns to its prior value after a discontinuity.
+for(const transition of [
+  "T1\nT0", "T255\nT0", "T0 H1", "T0 Hbad\nT0",
+  "M1020 S0 H1", "M1020 Sbad\nT0", "; MANUAL_TOOL_CHANGE T0",
+  "; MANUAL_TOOL_CHANGE Tbad\nT0"
+]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1 F600","M401",transition,
+    "G92 E1","G1 X20 E2 F1200","M402","G1 X30 Y0 Z0 E10",
+    "G1 X40 E11"].join("\n"),{gcodeFlavor:"repetier",manualFilamentChange:true});
+  assert.equal(p.skippedUnlocatedMotions,2,transition);
+  assert.deepEqual(p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+    [[0,10,1,600],[10,20,1,1200],[30,40,1,null]],transition);
+}
+for(const transition of ["T0","T1000","T1\nT0\nG92 E1\nM401"]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1 F600","M401",transition,
+    "G1 X20 E2 F1200","M402","G1 X15 E2"].join("\n"),{gcodeFlavor:"repetier"});
+  assert.equal(p.skippedUnlocatedMotions,1,transition);
+  assert.deepEqual(p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+    [[0,10,1,600],[10,20,1,1200],[10,15,1,600]],transition);
+}
+console.log("PASS: Repetier cache cannot cross a tool/register discontinuity; a fresh save re-establishes it");

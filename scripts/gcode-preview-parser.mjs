@@ -127,6 +127,7 @@ export function parseGcodeToolpaths(source, options={}) {
       const id=tag?Number(tag[1]):-1;
       // The writer follows this tag with reset_e(true); conservatively
       // require an E anchor even for a same-filament manual change.
+      repetierPositionCache=null;
       knownE=false;
       if(Number.isSafeInteger(id)&&id>=0&&id<255){
         activeTool=id;
@@ -170,6 +171,7 @@ export function parseGcodeToolpaths(source, options={}) {
       const match=/^(?:N\d+\s*)?M1020\s*S(\d+)(?:\s*H(-1|\d+))?\s*$/.exec(line);
       const filament=match?Number(match[1]):-1;
       const nozzle=match?.[2]===undefined?-1:Number(match[2]);
+      repetierPositionCache=null;
       knownE=false;
       if(Number.isSafeInteger(filament)&&filament>=0&&filament<255&&
          Number.isSafeInteger(nozzle)&&nozzle>=-1&&nozzle<255){
@@ -190,6 +192,7 @@ export function parseGcodeToolpaths(source, options={}) {
       const match=/^(?:N\d+\s*)?T(\d+)\s*H(-1|\d+)\s*$/.exec(line);
       const id=Number(nozzleSelector[1]);
       const nozzle=match?Number(match[2]):-2;
+      repetierPositionCache=null;
       knownE=false;
       if(Number.isSafeInteger(nozzle)&&nozzle>=-1&&nozzle<255){
         activeTool=id;
@@ -201,11 +204,17 @@ export function parseGcodeToolpaths(source, options={}) {
     const toolMatch=/^(?:N\d+\s+)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
-      if(id===255)activeTool=null; // vendor unload sentinel, not a material path
+      if(id===255){
+        repetierPositionCache=null;
+        activeTool=null; // vendor unload sentinel, not a material path
+      }
       else if(Number.isSafeInteger(id)&&id>=0&&id<255){
         // An actual tool change may restore/reset the firmware's E register.
         // Never compare absolute E across different explicit T selectors.
         // A repeated T or reserved vendor selector does not invalidate it.
+        // A cache is valid only within one uninterrupted tool/register
+        // context. Returning to the same label does not prove that context.
+        if(activeTool!==id)repetierPositionCache=null;
         if(lastExplicitTool!==null && lastExplicitTool!==id)knownE=false;
         activeTool=id;
         lastExplicitTool=id;
