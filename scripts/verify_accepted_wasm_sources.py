@@ -37,6 +37,8 @@ LOCK = (
 DEPENDENCY_NOTICE_LOCK = (
     ("assimp/assimp", "c35200e38ea8f058812b83de2ef32c6093b0ece2", {
         "LICENSE": "acaaf016ee370fb6bb6ede8d7cb47861a6f680b0",
+        "contrib/zlib/LICENSE": "ab8ee6f71428c3e4646b12b64ad387cde33462e5",
+        "contrib/zlib/README": "41777d06d7e13271b0d71b05f80878ba2d698f2e",
     }),
     ("google/draco", "8786740086a9f4d83f44aa83badfbea4dce7a1b5", {
         "LICENSE": "30109545483a9b9889532c2bd5254c6fee4eb121",
@@ -60,6 +62,19 @@ DEPENDENCY_NOTICE_LOCK = (
     }),
     ("stevengj/nlopt", "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71", {
         "COPYING": "f3d4c84c2b0748726458b8626423d665eb617d73",
+        "src/algs/luksan/COPYRIGHT": "8e2f44e288352fd2efec7d48fb282360aa1e6d6e",
+        "src/algs/cobyla/COPYRIGHT": "f5e0d951eae1e09270581c54f0e33cca8691be05",
+        "src/algs/slsqp/COPYRIGHT": "dbdb06203355a240e2e2444f47689e140d04f351",
+        "src/algs/bobyqa/COPYRIGHT": "ef653d496c8ed8ac6b3d3bee5bd5d3c74ec2eabe",
+    }),
+    ("CGAL/cgal", "28811b671a12b5caa9e3688569dadbc6b3728fe6", {
+        "LICENSE.md": "a0cf2daa92e6a28eb09301310afb1322769d8218",
+        "Installation/LICENSE": "858658468a5dcabdf64b6dd7de0d6d723c0f23cd",
+        "Installation/LICENSE.GPL": "ae0725d8014cb2722268be0a882b1a4eba35fc87",
+        "Installation/LICENSE.LGPL": "1cd6ad68146f1a943ec41de57e778850ce51d581",
+    }),
+    ("boostorg/boost", "564e2ac16907019696cdaba8a93e3588ec596062", {
+        "LICENSE_1_0.txt": "36b7cd93cdfbac762f5be4c6ce276df2ea6305c2",
     }),
 )
 MAX_BYTES = 1_000_000
