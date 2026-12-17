@@ -117,6 +117,22 @@ export function parseGcodeToolpaths(source, options={}) {
     // ; FEATURE:... . Never classify an inline or arbitrary comment as a
     // confirmed feature. A feature label alone is not proof of extrusion.
     const comment=input.trim();
+    // The pinned Orca writer uses a reserved comment instead of a T
+    // command for manual filament changes. The native processor gates it
+    // on manual_filament_change; do not infer that setting from input text.
+    if(options.manualFilamentChange===true && /^; MANUAL_TOOL_CHANGE(?:\s|$)/.test(comment)){
+      const tag=/^; MANUAL_TOOL_CHANGE T(\d+)(?: ; change extruder)?$/.exec(comment);
+      const id=tag?Number(tag[1]):-1;
+      // The writer follows this tag with reset_e(true); conservatively
+      // require an E anchor even for a same-filament manual change.
+      knownE=false;
+      if(Number.isSafeInteger(id)&&id>=0&&id<255){
+        activeTool=id;
+        lastExplicitTool=id;
+        selectedTools.add(id);
+      }else activeTool=null;
+      continue;
+    }
     // Accept only standalone Orca/compatible wipe delimiters, not
     // inline prose or WIPE_TOWER_START/END (different semantics).
     const wipeTag=/^;\s*WIPE_(START|END)\s*$/.exec(comment);

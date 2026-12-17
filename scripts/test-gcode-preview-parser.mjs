@@ -956,3 +956,37 @@ assert.deepEqual(nozzleSentinel.selectedToolIds,[0]);
 assert.equal(nozzleSentinel.skippedUnlocatedMotions,0);
 assert.deepEqual(nozzleSentinel.extrusionSegmentsByTool,{"0":2,unselected:1});
 console.log("PASS: explicit T nozzle selectors, absolute-E discontinuity and reserved selector isolation");
+
+// Manual tool-change tags are emitted as comment-only lines by the
+// pinned writer. Only an explicitly opted-in caller may interpret them.
+const manualTagSource=[
+  "M82","T0","G1 X10 E5","; MANUAL_TOOL_CHANGE T2 ; change extruder",
+  "G92 E0","G1 X20 E1","; MANUAL_TOOL_CHANGE T2","G1 X30 E100","G1 X40 E101",
+  "; MANUAL_TOOL_CHANGE T3","M83","G1 X50 E1","M82","G1 X60 E200","G1 X70 E201"
+].join("\n");
+const manualTag=parseGcodeToolpaths(manualTagSource,{manualFilamentChange:true});
+assert.deepEqual(manualTag.selectedToolIds,[0,2,3]);
+assert.equal(manualTag.skippedUnlocatedMotions,2);
+assert.deepEqual(manualTag.layers[0].segments.filter(s=>s.extrusion)
+  .map(s=>[s.x1,s.x2,s.toolId,s.commandedPositiveEMm]),
+  [[0,10,0,5],[10,20,2,1],[30,40,2,1],[40,50,3,1],[60,70,3,1]]);
+for(const invalid of ["; MANUAL_TOOL_CHANGE","; MANUAL_TOOL_CHANGE T-1",
+  "; MANUAL_TOOL_CHANGE T255","; MANUAL_TOOL_CHANGE T2.5","; MANUAL_TOOL_CHANGE T2 T3",
+  "; MANUAL_TOOL_CHANGE T999999999999999999999","; MANUAL_TOOL_CHANGE T2 H1",
+  "; MANUAL_TOOL_CHANGE T2 ; unrelated"]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1",invalid,"G1 X20 E100","G1 X30 E101"].join("\n"),{manualFilamentChange:true});
+  assert.deepEqual(p.selectedToolIds,[0],invalid);
+  assert.equal(p.skippedUnlocatedMotions,1,invalid);
+  assert.deepEqual(p.layers[0].segments.filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[20,30,null]],invalid);
+}
+for(const options of [{},{manualFilamentChange:false},{manualFilamentChange:"true"}]){
+  const p=parseGcodeToolpaths("T0\nG1 X10 E1\n; manual_filament_change = 1\n; MANUAL_TOOL_CHANGE T2\nG1 X20 E2",options);
+  assert.deepEqual(p.selectedToolIds,[0]);
+  assert.deepEqual(p.extrusionSegmentsByTool,{"0":2});
+  assert.equal(p.skippedUnlocatedMotions,0);
+}
+const manualProse=parseGcodeToolpaths("T0\nG1 X10 E1\n; mention MANUAL_TOOL_CHANGE T2\n; MANUAL_TOOL_CHANGE_OTHER T3\nG1 X20 E2 ; MANUAL_TOOL_CHANGE T4\nG1 X30 E3",{manualFilamentChange:true});
+assert.deepEqual(manualProse.selectedToolIds,[0]);
+assert.deepEqual(manualProse.extrusionSegmentsByTool,{"0":3});
+console.log("PASS: explicitly enabled manual tool tags, E re-anchoring, malformed and comment isolation");
