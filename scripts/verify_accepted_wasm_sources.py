@@ -1,6 +1,9 @@
 """Read-only source witness for historical accepted WASM. Not a license clearance."""
 import base64
 import hashlib
+import gzip
+import io
+import tarfile
 import json
 import subprocess
 
@@ -79,6 +82,88 @@ DEPENDENCY_NOTICE_LOCK = (
 )
 MAX_BYTES = 1_000_000
 
+# Stock release recipes and the historical adapter patch, not installed-cache proof.
+PORT_RECIPE_LOCK = (
+    ("emscripten-core/emscripten", "1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5", {
+        "LICENSE": "70cabe388d27da221bd769c50b427a35354f4f1d",
+        "tools/ports/zlib.py": "f10696458b094aca80a3d905ee8d9d3c07ccb5d2",
+        "tools/ports/libpng.py": "925a43f0027634a36d292e3f52b1851962420c34",
+        "tools/ports/libjpeg.py": "23edf867684bc86b71b1a13bc1b01f76a5439146",
+    }),
+    ("emscripten-core/emsdk", "3d6d8ee910466516a53e665b86458faa81dae9ba", {
+        "emscripten-releases-tags.json": "a0ebe24c5ea465117bf6398348471b75341c04b9",
+    }),
+    ("Hiosdra/OrcaWasm", "60a09e04f1990be39c8f6f35dffef1a2c9e224c4", {
+        "scripts/prepare-emscripten-eh.py": "94d6c7bf148951502e9d7c9841c0ee12bc11aea2",
+    }),
+)
+# URLs and SHA-512 values from the pinned stock 3.1.74 port recipes.
+# These are source archives, not the linked archives or historical cache.
+PORT_ARCHIVES = (
+    ("zlib-1.2.13",
+     "https://github.com/madler/zlib/archive/refs/tags/v1.2.13.tar.gz",
+     "44b834fbfb50cca229209b8dbe1f96b258f19a49f5df23b80970b716371d856a4adf525edb4c6e0e645b180ea949cb90f5365a1d896160f297f56794dd888659",
+     ("zlib-1.2.13/zlib.h", "zlib-1.2.13/README")),
+    ("libpng-1.6.39",
+     "https://storage.googleapis.com/webassembly/emscripten-ports/libpng-1.6.39.tar.gz",
+     "19851afffbe2ffde62d918f7e9017dec778a7ce9c60c75cdc65072f086e6cdc9d9895eb7b207535a84cb5f4ead77ebc2aa9d80025f153662903023e1f7ab9bae",
+     ("libpng-1.6.39/LICENSE",)),
+    ("jpeg-9c",
+     "https://storage.googleapis.com/webassembly/emscripten-ports/jpegsrc.v9c.tar.gz",
+     "b2affe9a1688bd49fc033f4682c4a242d4ee612f1affaef532f5adcb4602efc4433c4a52a4b3d69e7440ff1f6413b1b041b419bc90efd6d697999961a9a6afb7",
+     ("jpeg-9c/README",)),
+)
+MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
+MAX_EXPANDED_BYTES = 64 * 1024 * 1024
+
+
+def verify_port_archive(data, expected, paths):
+    # Authenticate the compressed bytes before any decompression or tar parsing.
+    if not 0 < len(data) <= MAX_ARCHIVE_BYTES or hashlib.sha512(data).hexdigest() != expected:
+        raise ValueError("port source archive identity mismatch")
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+        expanded = stream.read(MAX_EXPANDED_BYTES + 1)
+    if len(expanded) > MAX_EXPANDED_BYTES:
+        raise ValueError("port source archive expansion limit")
+    notices = {}
+    # Never extract files to disk; read only the fixed regular notice members.
+    with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
+        for member in archive:
+            if member.name not in paths:
+                continue
+            if member.name in notices or not member.isfile() or not 0 < member.size <= MAX_BYTES:
+                raise ValueError("invalid or duplicate port notice member")
+            with archive.extractfile(member) as stream:
+                notice = stream.read(MAX_BYTES + 1)
+            if len(notice) != member.size or not notice.strip():
+                raise ValueError("invalid port notice bytes")
+            notices[member.name] = hashlib.sha256(notice).hexdigest()
+    if set(notices) != set(paths):
+        raise ValueError("missing port notice member")
+    return notices
+
+
+def download_port_archive(url):
+    # No GitHub token header; HTTPS only, with explicit byte/time bounds.
+    result = subprocess.run(
+        ["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+         "--proto", "=https", "--proto-redir", "=https",
+         "--max-filesize", str(MAX_ARCHIVE_BYTES), "--max-time", "60", url],
+        check=True, capture_output=True, timeout=65)
+    return result.stdout
+
+
+def verify_port_archives(fetch=download_port_archive):
+    count = 0
+    for name, url, digest, paths in PORT_ARCHIVES:
+        notices = verify_port_archive(fetch(url), digest, paths)
+        print(f"PASS source archive {name}: SHA-512 {digest}")
+        for path, sha256 in sorted(notices.items()):
+            print(f"PASS notice {path}: SHA-256 {sha256}")
+        count += 1
+    return count
+
+
 
 def blob_id(data):
     # Git object identity, not a new cryptographic authenticity assertion.
@@ -112,7 +197,7 @@ def verify_sources(fetch=api):
     if anchor.get("object", {}).get("sha") != SOURCE:
         raise ValueError("historical checkout anchor moved")
     count = 0
-    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK:
+    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK:
         for path, expected in files.items():
             verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
             count += 1
@@ -124,3 +209,4 @@ if __name__ == "__main__":
     count = verify_sources()
     print(f"PASS: {count} selected source and dependency notice blobs and historical branch anchor; "
           "NOT complete corresponding-source or redistribution clearance")
+    print(f"PASS: {verify_port_archives()} pinned port source archives; NOT historical cache or link proof")
