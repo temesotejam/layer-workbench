@@ -257,16 +257,21 @@ class PlanarStrokeCensus:
         self.limit = limit
         self.moves = 0
         self.directed = Counter()
+        self.sparse_undirected = Counter()
         self.outer_wall_bounds = {}
 
     def add(self, z, start, end, feature=None):
         self.moves += 1
         if self.moves > self.limit:
             self.directed.clear()
+            self.sparse_undirected.clear()
             self.outer_wall_bounds.clear()
             return
         self.directed[(z, (start['X'], start['Y']),
                        (end['X'], end['Y']))] += 1
+        if feature == 'sparse infill':
+            self.sparse_undirected[(z, *sorted(((start['X'], start['Y']),
+                                               (end['X'], end['Y']))))] += 1
         if feature == 'outer wall':
             bounds = self.outer_wall_bounds.get(z)
             for point in (start, end):
@@ -302,6 +307,49 @@ def planar_stroke_comparison(native, wasm):
         'shared_undirected_moves': undirected_shared,
         'native_only_undirected_moves': native.moves - undirected_shared,
         'wasm_only_undirected_moves': wasm.moves - undirected_shared,
+    }
+
+
+def sparse_stroke_z_comparison(native, wasm):
+    """Localize exact tagged sparse-infill endpoint multiset differences by Z.
+
+    A split or reversed stroke is not interpreted as geometric coverage:
+    reversal is equivalent, segmentation is not. Lengths sum unmatched
+    whole strokes with multiplicity, not uncovered line coverage. No XY
+    endpoints or source commands are returned and strict parity is unchanged.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    a, b = native.sparse_undirected, wasm.sparse_undirected
+    shared = a & b
+    native_only, wasm_only = a - b, b - a
+    by_z = {}
+    for side, strokes in (('native', native_only), ('wasm', wasm_only)):
+        for (z, start, end), count in strokes.items():
+            row = by_z.setdefault(z, {'native_moves': 0, 'wasm_moves': 0,
+                                      'native_mm': Decimal(0), 'wasm_mm': Decimal(0)})
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            row[side + '_moves'] += count
+            row[side + '_mm'] += (dx * dx + dy * dy).sqrt() * count
+    return {
+        'native_tagged_moves': sum(a.values()),
+        'wasm_tagged_moves': sum(b.values()),
+        'shared_undirected_moves': sum(shared.values()),
+        'native_only_undirected_moves': sum(native_only.values()),
+        'wasm_only_undirected_moves': sum(wasm_only.values()),
+        'different_z_levels': len(by_z),
+        'native_only_whole_stroke_mm': rounded_mm(sum(
+            (row['native_mm'] for row in by_z.values()), Decimal(0))),
+        'wasm_only_whole_stroke_mm': rounded_mm(sum(
+            (row['wasm_mm'] for row in by_z.values()), Decimal(0))),
+        'first_z_differences': [
+            {'z_mm': format(z.normalize(), 'f'),
+             'native_only_moves': by_z[z]['native_moves'],
+             'wasm_only_moves': by_z[z]['wasm_moves'],
+             'native_only_whole_stroke_mm': rounded_mm(by_z[z]['native_mm']),
+             'wasm_only_whole_stroke_mm': rounded_mm(by_z[z]['wasm_mm'])}
+            for z in sorted(by_z)[:15]
+        ],
     }
 
 
@@ -820,6 +868,9 @@ def compare(native, wasm, min_extrusion_moves=0):
         # Null for malformed input or a bounded census overflow.
         'planar_g1_stroke_census': None if native_layers is None or wasm_layers is None
             else planar_stroke_comparison(native_strokes, wasm_strokes),
+        # Exact tagged sparse infill strokes by Z; diagnostic only, not coverage.
+        'sparse_infill_planar_g1_stroke_z': None if native_layers is None or wasm_layers is None
+            else sparse_stroke_z_comparison(native_strokes, wasm_strokes),
         'outer_wall_planar_g1_bounds': None if native_layers is None or wasm_layers is None
             else outer_wall_bounds_comparison(native_strokes, wasm_strokes),
         'minimum_extrusion_moves': min_extrusion_moves,
