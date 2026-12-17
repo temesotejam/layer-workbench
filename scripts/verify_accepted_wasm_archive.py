@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import io
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 import stat
 import tempfile
@@ -11,6 +13,33 @@ EXPECTED_SHA256 = "790528256ca48391a1e967194eb0d0c3970a5ebf13507bd42d97645bbc857
 MAX_ARCHIVE = 12_000_000
 LIMITS = {"slicer-mt.js": 2_000_000, "slicer-mt.wasm": 64_000_000}
 WASM_HEADER = b"\x00asm\x01\x00\x00\x00"
+
+
+def verify_metadata(metadata, now=None):
+    """Check the REST identity and expiry before downloading any binary."""
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid artifact metadata")
+    run = metadata.get("workflow_run")
+    if (
+        metadata.get("id") != 14871278509
+        or metadata.get("name") != "layer-workbench-orcaslicer-v2.5.0-wasm"
+        or metadata.get("digest") != "sha256:" + EXPECTED_SHA256
+        or metadata.get("size_in_bytes") != 9030187
+        or metadata.get("expired") is not False
+        or not isinstance(run, dict)
+        or run.get("id") != 45284215349
+        or run.get("repository_id") != 1453622619
+        or run.get("head_sha") != "f2b3c08bdc97ca551df924e82a2d5929f35654fe"
+    ):
+        raise ValueError("Accepted artifact identity or availability mismatch")
+    expiry_text = metadata.get("expires_at")
+    if not isinstance(expiry_text, str) or not expiry_text.endswith("Z"):
+        raise ValueError("Invalid artifact expiry")
+    expiry = datetime.fromisoformat(expiry_text[:-1] + "+00:00")
+    now = datetime.now(timezone.utc) if now is None else now
+    if expiry <= now:
+        raise ValueError("Accepted artifact has expired")
+    return expiry
 
 
 def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
@@ -60,10 +89,25 @@ def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path)
-    parser.add_argument("destination", type=Path)
+    parser.add_argument("archive", type=Path, nargs="?")
+    parser.add_argument("destination", type=Path, nargs="?")
+    parser.add_argument("--metadata-only", type=Path)
     args = parser.parse_args()
     try:
+        if args.metadata_only is not None:
+            if args.archive is not None or args.destination is not None:
+                parser.error("--metadata-only is a separate preflight")
+            with args.metadata_only.open("rb") as source:
+                raw = source.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("Artifact metadata exceeds size limit")
+            expiry = verify_metadata(json.loads(raw))
+            print("PASS: accepted artifact REST identity; expires " + expiry.isoformat())
+            if (expiry - datetime.now(timezone.utc)).total_seconds() < 7 * 86400:
+                print("WARNING: accepted artifact expires within seven days")
+            return
+        if args.archive is None or args.destination is None:
+            parser.error("archive and destination required")
         hashes = verify_and_extract(args.archive, args.destination)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         parser.exit(1, "Accepted WASM archive verification refused: " + type(exc).__name__ + "\n")
