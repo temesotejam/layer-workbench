@@ -244,6 +244,34 @@ jobs:
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-embedded
           sha256sum -c "${RUNNER_TEMP}/same-archive.sha256"
 
+      - name: Repeat same-archive slice with both anchor settings zero
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          root="${PWD}/native-cli-output"
+          # Each intervention independently verifies the exact single setting
+          # and archive member changed. No geometry or other preset edits.
+          python3 scripts/make_anchor_zero_control.py "$root/browser-source-preserving-edited.3mf" "$root/anchor-zero.3mf"
+          python3 scripts/make_anchor_zero_control.py "$root/anchor-zero.3mf" "$root/both-zero.3mf" --max-only
+          input="$root/both-zero.3mf"
+          sha256sum "$input" > "${RUNNER_TEMP}/both-zero.sha256"
+          out="$root/both-zero-native"
+          mkdir "$out"
+          timeout 180s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+            "$input" --arrange 0 --slice 0 --outputdir "$out" \
+            > "$out/native-slice.log" 2>&1
+          test -s "$out/plate_1.gcode"
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-both-zero
+          sha256sum -c "${RUNNER_TEMP}/both-zero.sha256"
+
       - name: Measure current bounded diagnostics without relaxing strict comparison
         shell: bash
         run: |
@@ -302,5 +330,49 @@ jobs:
           print('ACCEPTED_SPARSE_REGION_REPLAY ' + json.dumps(summary, sort_keys=True), flush=True)
           print('Strict ordered G-code comparison: ' + ('PASS' if result['match'] else 'FAIL'))
           print('PASS: bounded diagnostic measurement only; not a strict parity gate')
+          from audit_gcode_infill_config import parse_config
+          control_archive = root / 'both-zero.3mf'
+          cn = root / 'both-zero-native/plate_1.gcode'
+          cw = root / 'both-zero-wasm.gcode'
+          if sorted(cn.parent.rglob('*.gcode')) != [cn]:
+              raise SystemExit('Expected exactly one control plate')
+          if not all(1024 <= p.stat().st_size <= 12_000_000 for p in (cn, cw)):
+              raise SystemExit('Invalid control G-code size')
+          if _world_facets(control_archive) != rows:
+              raise SystemExit('Control geometry changed')
+          control = compare(cn, cw, min_extrusion_moves=100, sparse_x_gap=(left, right))
+          cg = control['sparse_infill_planar_g1_collinear_z']
+          cr = control['sparse_infill_planar_g1_disjoint_x_z']
+          if control['input_issues'] or cg is None or cr is None:
+              raise SystemExit('Control diagnostic unavailable')
+          if not cg['native_tagged_strokes'] or not cg['wasm_tagged_strokes']:
+              raise SystemExit('Control lacks positive sparse witness')
+          keys = ('infill_anchor', 'infill_anchor_max')
+          # Serialized config is not engine effective/per-region readback.
+          # Report only whether the two requested settings are observable.
+          def config_status(path, zero):
+              config = parse_config(path)
+              if config is None or any(k not in config for k in keys):
+                  return 'unavailable'
+              values = [config[k] for k in keys]
+              if zero:
+                  return 'expected' if all(v in ('0', '0%') for v in values) else 'unexpected'
+              return 'expected' if all(v not in ('0', '0%') for v in values) else 'unexpected'
+          def compact(metrics):
+              return {k: metrics[k] for k in ('native_only_mm', 'wasm_only_mm',
+                      'shared_mm', 'different_z_levels')}
+          report = dict(
+              source_sha256=hashlib.sha256(control_archive.read_bytes()).hexdigest(),
+              baseline_source_sha256=summary['source_sha256'],
+              baseline_config=[config_status(native, False), config_status(wasm, False)],
+              control_config=[config_status(cn, True), config_status(cw, True)],
+              baseline={k: compact(v) for k, v in regions.items()},
+              control={k: compact(v) for k, v in cr.items()},
+              baseline_strict_match=result['match'], control_strict_match=control['match'],
+              control_mismatched_commands=control['mismatched_commands'],
+              effective_full_profile_equivalence_verified=False, usable_for_printing=False)
+          print('ACCEPTED_ANCHOR_ZERO_REGIONS ' + json.dumps(report, sort_keys=True), flush=True)
+          if 'unexpected' in report['baseline_config'] + report['control_config']:
+              raise SystemExit('Serialized anchor settings contradict intervention')
           PY
           # No raw G-code, archives, upstream profiles or WASM are uploaded.
