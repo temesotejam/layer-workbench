@@ -1,0 +1,306 @@
+# CI-only replay of the accepted baseline from historical experiment #45704156131.
+# Recreate its fixture at the exact tested source revision; run the CURRENT comparator.
+# Measurement success is separate from strict G-code equality. No WASM rebuild or promotion.
+name: Diagnose accepted v2.5.0 same-archive sparse regions
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/diagnose-accepted-sparse-regions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: diagnose-accepted-sparse-regions
+  cancel-in-progress: false
+jobs:
+  measure-accepted:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: fixture
+    steps:
+      - name: Checkout current diagnostic source
+        uses: actions/checkout@v4
+        with:
+          path: diagnostic-source
+          persist-credentials: false
+      - name: Checkout historical comparison fixture
+        uses: actions/checkout@v4
+        with:
+          ref: c4ff91c2c8bcccdb5818cc56087cb22509e1005e
+          path: fixture
+          persist-credentials: false
+      - name: Test current comparator
+        run: python3 -m unittest discover -s ../diagnostic-source/scripts -p test_compare_gcode.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate browser test and matching regressions
+        run: |
+          node --check scripts/test-native-cli-3mf-to-wasm.mjs
+          node --check scripts/preserve-native-source-translation.mjs
+          node scripts/test-audit-native-3mf-world-facets.mjs
+          python3 -m unittest discover -s scripts -p test_edit_native_3mf_build_transform.py -v
+          python3 -m unittest discover -s scripts -p test_verify_native_3mf_edit_effect.py -v
+          python3 -m unittest discover -s scripts -p test_compare_native_3mf_world_facets.py -v
+          python3 -m unittest discover -s scripts -p test_audit_native_3mf_metadata_loss.py -v
+          python3 -m unittest discover -s scripts -p test_verify_native_gcode_repeatability.py -v
+          python3 -m unittest discover -s scripts -p test_gcode_lexical_attribution.py -v
+          python3 -m unittest discover -s scripts -p test_audit_gcode_infill_config.py -v
+          python3 -m unittest discover -s scripts -p test_make_anchor_zero_control.py -v
+          npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2
+      - name: Download the official v2.5.0 Linux AppImage only inside CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p native-cli-output
+          asset="OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          url="https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/${asset}"
+          curl --fail --location --show-error --silent --retry 3 \
+            --retry-all-errors --max-time 360 --max-filesize 800000000 \
+            "${url}" -o "${RUNNER_TEMP}/${asset}"
+          test "$(wc -c < "${RUNNER_TEMP}/${asset}")" -gt 50000000
+          file "${RUNNER_TEMP}/${asset}" | tee native-cli-output/appimage-format.txt
+          grep -q 'ELF' native-cli-output/appimage-format.txt
+          sha256sum "${RUNNER_TEMP}/${asset}" | tee native-cli-output/official-v250-appimage.sha256
+          # Observed on the official release asset in two independent PR CI downloads.
+          actual="$(sha256sum "${RUNNER_TEMP}/${asset}" | cut -d ' ' -f1)"
+          test "${actual}" = "d13eb0a9cd618ed080ab6b82c64c0a60c4501aac91e88d5ac2c3b526fb141a7c"
+          chmod +x "${RUNNER_TEMP}/${asset}"
+      - name: Install the host libraries required by the official AppImage
+        timeout-minutes: 13
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Hosted runners sometimes select a very slow regional EC2
+          # Ubuntu mirror; the last two PR probes reached the job timeout
+          # while downloading ordinary dependencies. Change only that mirror
+          # on this ephemeral runner, retaining Ubuntu's signed repositories
+          # and its separate security source.
+          for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources; do
+            if [ -f "${source}" ] && grep -Eq '([a-z0-9-]+\.)?ec2\.archive\.ubuntu\.com' "${source}"; then
+              sudo sed -i -E 's@https?://[a-z0-9.-]+\.ec2\.archive\.ubuntu\.com/ubuntu@http://archive.ubuntu.com/ubuntu@g' "${source}"
+              echo "Switched regional EC2 archive mirror to standard Ubuntu archive in ${source}"
+            fi
+          done
+          # Avoid a full index refresh on every hosted runner. Download first
+          # (no dpkg changes) with a wall-clock bound; refresh signed indexes
+          # only if the preinstalled lists are absent/stale or a fetch fails.
+          packages=(libopengl0 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libglu1-mesa)
+          opts=(-o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if ! sudo timeout --kill-after=10s 180s apt-get "${opts[@]}" install -y --download-only --no-install-recommends "${packages[@]}"; then
+            echo "::warning::Initial dependency download failed or timed out; refreshing signed Ubuntu indexes"
+            sudo timeout --kill-after=10s 240s apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+            sudo timeout --kill-after=10s 240s apt-get "${opts[@]}" install -y --download-only --no-install-recommends "${packages[@]}"
+          fi
+          # No network access during dpkg installation; missing archives fail.
+          sudo DEBIAN_FRONTEND=noninteractive apt-get "${opts[@]}" install -y --no-download --no-install-recommends "${packages[@]}"
+      - name: Prepare pinned full native v2.5.0 machine, process and filament presets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/test-prepare-native-v250-presets.mjs
+          # Upstream JSON stays ephemeral on the runner. Source revision is
+          # pinned in the fetcher and asserted again during materialization.
+          python3 scripts/fetch-upstream-v250-fixture.py
+          node scripts/prepare-native-v250-presets.mjs \
+            upstream-v250-creality-fixture.json upstream-v250-filament-fixture.json \
+            native-cli-output/native-profiles
+          # Preserve only the provenance and digest manifest in CI artifacts.
+          cp native-cli-output/native-profiles/manifest.json native-cli-output/native-profiles-manifest.log
+
+      - name: Generate official native multipart project in CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          python3 scripts/make_3mf_two_build_fixture.py --output native-cli-output/two-build-items.3mf
+          project="${PWD}/native-cli-output/native-v250-project.3mf"
+          timeout 180s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            native-cli-output/two-build-items.3mf \
+            --load-settings "native-cli-output/native-profiles/process.json;native-cli-output/native-profiles/machine.json" \
+            --load-filaments native-cli-output/native-profiles/filament.json \
+            --arrange 0 --export-3mf "${project}" \
+            > native-cli-output/native-project-export.log 2>&1 || {
+              tail -n 120 native-cli-output/native-project-export.log
+              exit 1
+            }
+          test -s "${project}"
+          python3 scripts/verify_native_3mf_package.py --input "${project}"
+          # Independently compose Core build and external-component transforms.
+          # Keep the original oriented facets private to this disposable runner.
+          python3 - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from compare_native_3mf_world_facets import _world_facets
+          rows = _world_facets('native-cli-output/native-v250-project.3mf')
+          if [row['triangle_count'] for row in rows] != [12, 12]:
+              raise SystemExit('Unexpected native fixture facet counts')
+          Path('native-cli-output/native-world-facets.json').write_text(
+              json.dumps([row['oriented_facets'] for row in rows]))
+          PY
+      - name: Translate one native build item offline and audit non-target bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/edit_native_3mf_build_transform.py \
+            --input native-cli-output/native-v250-project.3mf \
+            --output native-cli-output/native-v250-project-translated.3mf \
+            --build-index 0 --translate-mm 12 -7 0
+          python3 scripts/verify_native_3mf_edit_effect.py \
+            --baseline native-cli-output/native-v250-project.3mf \
+            --candidate native-cli-output/native-v250-project-translated.3mf \
+            --build-index 0 --translate-mm 12 -7 0
+      - name: Fetch accepted WASM candidate (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: layer-workbench-orcaslicer-v2.5.0-wasm
+          repository: temesotejam/layer-workbench
+          run-id: 45284215349
+          github-token: ${{ github.token }}
+          path: fixture/engine-test-artifacts
+      - name: Native CLI project to isolated Chrome WASM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/test-native-cli-3mf-to-wasm.mjs
+          node scripts/test-native-cli-3mf-to-wasm.mjs --translated
+          node scripts/test-native-cli-3mf-to-wasm.mjs --private-edit
+
+      - name: Quantify native config and package loss without printing settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Positive control: the independent offline translation preserved
+          # metadata member bytes. Do not lower this gate for WASM.
+          python3 scripts/audit_native_3mf_metadata_loss.py \
+            --baseline native-cli-output/native-v250-project.3mf \
+            --candidate native-cli-output/native-v250-project-translated.3mf \
+            --require-identical-config
+          # Best effort intentionally allows metadata loss. Report counts
+          # even when the candidate has no native config members. Geometry
+          # acceptance and strict preservation rejection remain separate.
+          python3 scripts/audit_native_3mf_metadata_loss.py \
+            --baseline native-cli-output/native-v250-project.3mf \
+            --candidate native-cli-output/wasm-private-edited.3mf
+
+      - name: Require source-preserving browser edit to keep every non-target member
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Select the left-hand original build independently from Core facets.
+          index="$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          groups=json.loads(Path('native-cli-output/native-world-facets.json').read_text())
+          assert len(groups)==2
+          bounds=[(min(p[0] for f in g for p in f),max(p[0] for f in g for p in f)) for g in groups]
+          index=min(range(2),key=lambda i:bounds[i][0])
+          assert bounds[index][1]+12<bounds[1-index][0]
+          print(index)
+          PY
+          )"
+          python3 scripts/verify_native_3mf_edit_effect.py \
+            --baseline native-cli-output/native-v250-project.3mf \
+            --candidate native-cli-output/browser-source-preserving-edited.3mf \
+            --build-index "${index}" --translate-mm 12 -7 0
+          python3 scripts/audit_native_3mf_metadata_loss.py \
+            --baseline native-cli-output/native-v250-project.3mf \
+            --candidate native-cli-output/browser-source-preserving-edited.3mf \
+            --require-identical-config
+
+      - name: Slice same archive with official native and accepted WASM
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          input="${PWD}/native-cli-output/browser-source-preserving-edited.3mf"
+          sha256sum "${input}" > "${RUNNER_TEMP}/same-archive.sha256"
+          out="${PWD}/native-cli-output/same-archive-native"
+          mkdir "${out}"
+          timeout 180s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" \
+            "${input}" --arrange 0 --slice 0 --outputdir "${out}" \
+            > "${out}/native-slice.log" 2>&1
+          test -s "${out}/plate_1.gcode"
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-embedded
+          sha256sum -c "${RUNNER_TEMP}/same-archive.sha256"
+
+      - name: Measure current bounded diagnostics without relaxing strict comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import sys
+          from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from compare_native_3mf_world_facets import _world_facets
+          sys.path.insert(0, '../diagnostic-source/scripts')
+          from compare_gcode import compare
+          root = Path('native-cli-output')
+          archive = root / 'browser-source-preserving-edited.3mf'
+          native = root / 'same-archive-native/plate_1.gcode'
+          wasm = root / 'same-archive-wasm.gcode'
+          if sorted(native.parent.rglob('*.gcode')) != [native]:
+              raise SystemExit('Expected exactly one native plate')
+          if not all(1024 <= p.stat().st_size <= 12_000_000 for p in (native, wasm)):
+              raise SystemExit('Invalid diagnostic G-code size')
+          # Source geometry, never G-code, defines the disjoint spatial regions.
+          rows = _world_facets(archive)
+          if [row['triangle_count'] for row in rows] != [12, 12]:
+              raise SystemExit('Expected two independent cube build items')
+          ranges = []
+          for row in rows:
+              xs = [Decimal(str(p[0])) for f in row['oriented_facets'] for p in f]
+              if not xs or any(not x.is_finite() for x in xs):
+                  raise SystemExit('Invalid fixture coordinates')
+              ranges.append((min(xs), max(xs)))
+          ranges.sort()
+          quantum = Decimal('0.001')
+          left = ranges[0][1].quantize(quantum, rounding=ROUND_CEILING)
+          right = ranges[1][0].quantize(quantum, rounding=ROUND_FLOOR)
+          if right <= left:
+              raise SystemExit('Fixture does not define a disjoint X gap')
+          result = compare(native, wasm, min_extrusion_moves=100, sparse_x_gap=(left, right))
+          if result['input_issues']:
+              raise SystemExit('Invalid strict comparison input')
+          whole = result['sparse_infill_planar_g1_collinear_z']
+          regions = result['sparse_infill_planar_g1_disjoint_x_z']
+          if whole is None or regions is None:
+              raise SystemExit('Sparse coverage unavailable; do not infer object attribution')
+          if not whole['native_tagged_strokes'] or not whole['wasm_tagged_strokes']:
+              raise SystemExit('No positive sparse-infill witness')
+          summary = {k: result[k] for k in ('match', 'mismatched_commands', 'native_commands',
+                    'wasm_commands', 'native_extrusion_moves', 'wasm_extrusion_moves',
+                    'native_sha256', 'wasm_sha256')}
+          summary.update(source_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                         accepted_wasm_run=45284215349, fixture_revision='c4ff91c2c8bcccdb5818cc56087cb22509e1005e',
+                         sparse_global=whole, sparse_regions=regions,
+                         identical_source_archive=True, effective_full_profile_equivalence_verified=False,
+                         usable_for_printing=False)
+          print('ACCEPTED_SPARSE_REGION_REPLAY ' + json.dumps(summary, sort_keys=True), flush=True)
+          print('Strict ordered G-code comparison: ' + ('PASS' if result['match'] else 'FAIL'))
+          print('PASS: bounded diagnostic measurement only; not a strict parity gate')
+          PY
+          # No raw G-code, archives, upstream profiles or WASM are uploaded.
