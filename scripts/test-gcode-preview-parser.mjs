@@ -990,3 +990,40 @@ const manualProse=parseGcodeToolpaths("T0\nG1 X10 E1\n; mention MANUAL_TOOL_CHAN
 assert.deepEqual(manualProse.selectedToolIds,[0]);
 assert.deepEqual(manualProse.extrusionSegmentsByTool,{"0":3});
 console.log("PASS: explicitly enabled manual tool tags, E re-anchoring, malformed and comment isolation");
+
+
+// A verified Repetier dialect can re-anchor from a prior bare M401.
+// The M402 move itself is intentionally omitted, including modal lines
+// immediately after the restore; only subsequent explicit motion is drawn.
+const cachedRestore=parseGcodeToolpaths([
+  "T0","G90","M82","G1 X10 E1 F1200","M401","G1 X20 E3 F2400",
+  "M402","X99 E99","G1 X15 E2","N17 M402","G1 X12 E1.5"
+].join("\n"),{gcodeFlavor:"repetier"});
+assert.deepEqual(cachedRestore.layers.flatMap(l=>l.segments).filter(s=>s.extrusion)
+  .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+  [[0,10,1,1200],[10,20,2,2400],[10,15,1,1200],[10,12,0.5,1200]]);
+assert.equal(cachedRestore.skippedUnlocatedMotions,2);
+const cachedRelative=parseGcodeToolpaths("G1 X10 E1 F600\nM401\nG1 X20 E2\nM402\nG91\nG1 X2 E0.5",{gcodeFlavor:"repetier"});
+assert.deepEqual(cachedRelative.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm]),[[0,10,1],[10,20,1],[10,12,0.5]]);
+for(const [save,restore,options] of [
+  ["M401","M402",{}],
+  ["M401","M402",{gcodeFlavor:"marlin"}],
+  ["M401","M402 X",{gcodeFlavor:"repetier"}],
+  ["M401","M402 F900",{gcodeFlavor:"repetier"}],
+  ["M401 X","M402",{gcodeFlavor:"repetier"}],
+  ["; M401","M402",{gcodeFlavor:"repetier"}],
+  ["M401","M402",{gcodeFlavor:"Repetier"}],
+  ["M401\nM401 X","M402",{gcodeFlavor:"repetier"}],
+  ["M401\nT1\nG92 E1","M402",{gcodeFlavor:"repetier"}]
+]){
+  const p=parseGcodeToolpaths(["T0","G1 X10 E1 F1200",save,"G1 X20 E3 F2400",restore,
+    "G1 X30 Y0 Z0 E10","G1 X40 E11"].join("\n"),options);
+  assert.equal(p.skippedUnlocatedMotions,2,save+" "+restore);
+  assert.deepEqual(p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion)
+    .map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+    [[0,10,1,1200],[10,20,2,2400],[30,40,1,null]],save+" "+restore);
+}
+const unknownCache=parseGcodeToolpaths("G1 X10 E1\nG28 X\nM401\nG1 X20 Y0 Z0 E2\nM402\nG1 X30 Y0 Z0 E3\nG1 X40 E4",{gcodeFlavor:"repetier"});
+assert.equal(unknownCache.skippedUnlocatedMotions,3);
+assert.deepEqual(unknownCache.layers[0].segments.filter(s=>s.extrusion).map(s=>[s.x1,s.x2]),[[0,10],[30,40]]);
+console.log("PASS: explicit Repetier bare M401/M402 cache, E/feed restore and fail-closed fallback");

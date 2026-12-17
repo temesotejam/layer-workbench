@@ -71,6 +71,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // after unknown motion modes/coordinate discontinuities, require an
   // explicit G0/G1 before interpreting a bare axis line again.
   let modalLinear=null;
+  // Only an explicitly selected Repetier dialect can establish this cache.
+  let repetierPositionCache=null;
   // Tool selectors in G-code label paths, NOT physical extruder IDs or filament colors.
   // Reserved/vendor tool commands (e.g. T1000) do not set a label.
   // Bambu X1E emits T255 while unloading AMS filament: clear the label.
@@ -277,13 +279,32 @@ export function parseGcodeToolpaths(source, options={}) {
       if(args.includes("E"))eOrigin=0;
       continue;
     }
-    // Pinned Orca GCodeProcessor::process_M402 restores cached XYZ/E/F
-    // for Repetier. This dialect-neutral preview has no verified cached
-    // position or firmware context; never bridge an opaque restore.
-    // Other firmware may use M402 for probe motion. Fail closed in either
-    // case, until explicit coordinates/E re-anchor the diagnostic.
+    // Pinned Orca saves XYZ/E/F with Repetier M401 and restores them
+    // with M402. Only implement the unambiguous bare pair for a caller
+    // explicitly selecting this flavor. No physical restore path is drawn.
+    if(cmd==="M401" && options.gcodeFlavor==="repetier"){
+      repetierPositionCache=movementArgs.trim()==="" && knownXYZ.x &&
+        knownXYZ.y && knownXYZ.z && knownE
+        ? {x:state.x,y:state.y,z:state.z,e:state.e,
+          feedrateMmMin:state.feedrateMmMin,toolId:activeTool}
+        : null;
+      continue;
+    }
     if(cmd==="M402"){
       modalLinear=null;
+      if(options.gcodeFlavor==="repetier" && movementArgs.trim()==="" &&
+         repetierPositionCache && repetierPositionCache.toolId===activeTool){
+        const {x,y,z,e,feedrateMmMin}=repetierPositionCache;
+        Object.assign(state,{x,y,z,e,feedrateMmMin});
+        knownXYZ.x=knownXYZ.y=knownXYZ.z=true;
+        knownE=true;
+        // The native processor restores the position, not the logical
+        // origin offsets. Count the undisplayed restore, not a fake stroke.
+        skippedUnlocatedMotions++;
+        continue;
+      }
+      // Unknown cache, other dialect, or unsupported partial/F form:
+      // preserve the existing fail-closed coordinate-discontinuity guard.
       for(const axis of ["x","y","z"])knownXYZ[axis]=false;
       knownE=false;
       state.feedrateMmMin=null;
