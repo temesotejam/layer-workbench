@@ -107,6 +107,64 @@ class ComparatorTests(unittest.TestCase):
         self.assertIsNone(self.run_compare('G1 X1 X2 E1\n', 'G1 X1 E1\n')
                           ['sparse_infill_planar_g1_stroke_z'])
 
+    def test_sparse_collinear_z_split_reverse_duplicate(self):
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X10 E1\n'
+                  'G0 X0\nG1 X10 E1\nG0 X0 Y10\nG1 Y20 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;FEATURE:Sparse infill\nG0 X10\n'
+                'G1 X4 E1\nG1 X0 E1\nG0 X0 Y20\nG1 Y10 E1\n')
+        result = self.run_compare(native, wasm)
+        self.assertFalse(result['match'])
+        self.assertGreater(result['sparse_infill_planar_g1_stroke_z']
+                           ['native_only_undirected_moves'], 0)
+        self.assertEqual(result['sparse_infill_planar_g1_collinear_z'], {
+            'shared_mm': '20', 'native_only_mm': '0', 'wasm_only_mm': '0',
+            'native_tagged_strokes': 3, 'wasm_tagged_strokes': 3,
+            'different_z_levels': 0, 'largest_z_differences': [],
+        })
+
+    def test_sparse_collinear_z_partial_overlap_and_parallel(self):
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X6 Y8 E1\n'
+                  'G0 Z0.4\nG0 X0 Y0\nG1 X20 E1\n'
+                  ';TYPE:Outer wall\nG1 X100 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG0 X3 Y4\n'
+                'G1 X9 Y12 E1\nG0 Z0.4\nG0 X0 Y1\nG1 X20 E1\n')
+        result = self.run_compare(native, wasm)['sparse_infill_planar_g1_collinear_z']
+        self.assertEqual(result, {
+            'shared_mm': '5', 'native_only_mm': '25', 'wasm_only_mm': '25',
+            'native_tagged_strokes': 2, 'wasm_tagged_strokes': 2,
+            'different_z_levels': 2,
+            'largest_z_differences': [
+                {'z_mm': '0.4', 'shared_mm': '0',
+                 'native_only_mm': '20', 'wasm_only_mm': '20'},
+                {'z_mm': '0.2', 'shared_mm': '5',
+                 'native_only_mm': '5', 'wasm_only_mm': '5'},
+            ],
+        })
+
+    def test_sparse_collinear_z_limits_and_crossings(self):
+        from decimal import Decimal as D
+        from compare_gcode import sparse_collinear_z_coverage
+        a, b = PlanarStrokeCensus(limit=20), PlanarStrokeCensus(limit=20)
+        def point(x, y):
+            return {'X': D(x), 'Y': D(y)}
+        for z in range(20):
+            a.add(D(z), point(0, 0), point(z + 1, 0), 'sparse infill')
+            b.add(D(z), point(0, -1), point(0, 1), 'sparse infill')
+        result = sparse_collinear_z_coverage(a, b)
+        self.assertEqual(result['shared_mm'], '0')
+        self.assertEqual(result['native_only_mm'], '210')
+        self.assertEqual(result['wasm_only_mm'], '40')
+        self.assertEqual(result['different_z_levels'], 20)
+        self.assertEqual(len(result['largest_z_differences']), 15)
+        self.assertEqual(result['largest_z_differences'][0]['z_mm'], '19')
+        a.add(D(21), point(0, 0), point(1, 1), 'sparse infill')
+        self.assertIsNone(sparse_collinear_z_coverage(a, b))
+        c = PlanarStrokeCensus()
+        c.add(D(0), point(0, 0), point('0.0000000000001', 0), 'sparse infill')
+        self.assertIsNone(sparse_collinear_z_coverage(c, PlanarStrokeCensus()))
+        self.assertIsNone(self.run_compare('G1 X1 X2 E1\n', 'G1 X1 E1\n')
+                          ['sparse_infill_planar_g1_collinear_z'])
+
     def test_numeric_canonicalization_does_not_round_distinct_words(self):
         first = 'M900 K0.12345678901234567890123456781\nG1 X1 E1\n'
         second = 'M900 K0.12345678901234567890123456782\nG1 X1 E1\n'
