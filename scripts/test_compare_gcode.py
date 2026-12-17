@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from compare_gcode import (compare, PlanarStrokeCensus, planar_stroke_comparison,
-                           sparse_stroke_z_comparison, command_census)
+                           sparse_stroke_z_comparison, command_census, feature_stroke_coverage)
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -36,6 +36,42 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(command_census(a, a)['common_suffix_commands'], 0)
         self.assertIsNone(command_census(a, b, limit=5))
         self.assertEqual(command_census([], [])['shared_exact_commands'], 0)
+
+    def test_feature_coverage_distinguishes_split_shift_and_unknown_tags(self):
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X10 E1\n'
+                  'G0 X0 Y5\n;TYPE:Inner wall\nG1 X10 E1\n'
+                  'G0 X0 Y10\n;TYPE:private-label-a\nG1 X10 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X5 E0.5\nG1 X10 E0.5\n'
+                'G0 X0 Y6\n;TYPE:Inner wall\nG1 X10 E1\n'
+                'G0 X0 Y10\n;TYPE:private-label-b\nG1 X10 E1\n')
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        roles = report['feature_planar_g1_coverage']
+        self.assertEqual(set(roles), {'sparse infill', 'inner wall', 'unclassified'})
+        sparse = roles['sparse infill']
+        self.assertEqual(sparse['shared_mm'], '10')
+        self.assertEqual(sparse['native_only_mm'], '0')
+        self.assertEqual(sparse['native_only_undirected_moves'], 1)
+        self.assertEqual(sparse['wasm_only_undirected_moves'], 2)
+        self.assertEqual(roles['inner wall']['native_only_mm'], '10')
+        self.assertEqual(roles['inner wall']['wasm_only_mm'], '10')
+        self.assertEqual(roles['inner wall']['different_z_levels'], 1)
+        self.assertEqual(roles['unclassified']['shared_mm'], '10')
+        self.assertIsNone(self.run_compare(native + 'G1 X1 X2 E1\n', wasm)
+                          ['feature_planar_g1_coverage'])
+
+    def test_feature_coverage_bounds_and_missing_role(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(limit=1), PlanarStrokeCensus(limit=1)
+        p, q = {'X': Decimal(0), 'Y': Decimal(0)}, {'X': Decimal(1), 'Y': Decimal(0)}
+        a.add(Decimal('0.2'), p, q, 'skirt')
+        self.assertEqual(feature_stroke_coverage(a, b)['skirt']['native_only_mm'], '1')
+        a.add(Decimal('0.2'), p, q, 'skirt')
+        self.assertFalse(a.feature_undirected)
+        self.assertIsNone(feature_stroke_coverage(a, b))
+        c = PlanarStrokeCensus()
+        c.add(Decimal('0.0000000000001'), p, q, 'skirt')
+        self.assertIsNone(feature_stroke_coverage(c, b))
 
     def test_stroke_census_distinguishes_order_and_direction(self):
         native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X20\nG1 X30 E1\n'

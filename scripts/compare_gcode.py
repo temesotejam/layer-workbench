@@ -259,6 +259,7 @@ class PlanarStrokeCensus:
         self.moves = 0
         self.directed = Counter()
         self.sparse_undirected = Counter()
+        self.feature_undirected = {}
         self.outer_wall_bounds = {}
 
     def add(self, z, start, end, feature=None):
@@ -266,13 +267,16 @@ class PlanarStrokeCensus:
         if self.moves > self.limit:
             self.directed.clear()
             self.sparse_undirected.clear()
+            self.feature_undirected.clear()
             self.outer_wall_bounds.clear()
             return
         self.directed[(z, (start['X'], start['Y']),
                        (end['X'], end['Y']))] += 1
+        key = (z, *sorted(((start['X'], start['Y']), (end['X'], end['Y']))))
+        label = feature if feature in KNOWN_FEATURE_TAGS else 'unclassified'
+        self.feature_undirected.setdefault(label, Counter())[key] += 1
         if feature == 'sparse infill':
-            self.sparse_undirected[(z, *sorted(((start['X'], start['Y']),
-                                               (end['X'], end['Y']))))] += 1
+            self.sparse_undirected[key] += 1
         if feature == 'outer wall':
             bounds = self.outer_wall_bounds.get(z)
             for point in (start, end):
@@ -363,9 +367,14 @@ def sparse_collinear_z_coverage(native, wasm):
     """
     if native.moves > native.limit or wasm.moves > wasm.limit:
         return None
+    return collinear_z_coverage(native.sparse_undirected, wasm.sparse_undirected)
+
+
+def collinear_z_coverage(native_strokes, wasm_strokes):
+    """Internal bounded-input line-union calculation for a single role."""
     groups = {}
-    for side, census in enumerate((native, wasm)):
-        for z, start, end in census.sparse_undirected:
+    for side, strokes in enumerate((native_strokes, wasm_strokes)):
+        for z, start, end in strokes:
             if any(not v.is_finite() or abs(v) > 1000000
                    or v.as_tuple().exponent < -12
                    for v in (z, *start, *end)):
@@ -412,14 +421,38 @@ def sparse_collinear_z_coverage(native, wasm):
               for i in range(3)]
     return {
         **lengths(totals),
-        'native_tagged_strokes': sum(native.sparse_undirected.values()),
-        'wasm_tagged_strokes': sum(wasm.sparse_undirected.values()),
+        'native_tagged_strokes': sum(native_strokes.values()),
+        'wasm_tagged_strokes': sum(wasm_strokes.values()),
         'different_z_levels': len(changed),
         'largest_z_differences': [
             {'z_mm': format(z.normalize(), 'f'), **lengths(row)}
             for z, row in changed[:15]
         ],
     }
+
+
+def feature_stroke_coverage(native, wasm):
+    """Fixed-label endpoint and line-union differences, not print parity.
+
+    Compare roles independently. Unknown tags stay unclassified; no XY
+    coordinates, raw comments, extrusion amounts or traversal order emitted.
+    The existing overall census limit also bounds the sum of role strokes.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    reports = {}
+    for label in sorted(set(native.feature_undirected) | set(wasm.feature_undirected)):
+        a = native.feature_undirected.get(label, Counter())
+        b = wasm.feature_undirected.get(label, Counter())
+        coverage = collinear_z_coverage(a, b)
+        if coverage is None:
+            return None
+        reports[label] = {
+            **coverage,
+            'native_only_undirected_moves': sum((a - b).values()),
+            'wasm_only_undirected_moves': sum((b - a).values()),
+        }
+    return reports
 
 
 def sparse_disjoint_x_coverage(native, wasm, left_max, right_min):
@@ -1019,6 +1052,9 @@ def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
         # Null for malformed input or a bounded census overflow.
         'planar_g1_stroke_census': None if native_layers is None or wasm_layers is None
             else planar_stroke_comparison(native_strokes, wasm_strokes),
+        # Per-role exact endpoint and geometric union evidence, independent of order.
+        'feature_planar_g1_coverage': None if native_layers is None or wasm_layers is None
+            else feature_stroke_coverage(native_strokes, wasm_strokes),
         # Exact tagged sparse infill strokes by Z; diagnostic only, not coverage.
         'sparse_infill_planar_g1_stroke_z': None if native_layers is None or wasm_layers is None
             else sparse_stroke_z_comparison(native_strokes, wasm_strokes),
