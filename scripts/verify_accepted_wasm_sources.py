@@ -33,6 +33,35 @@ LOCK = (
         "CMakeLists.txt": "6a3405b0156971901088bcf68efd2d6a3f5899e2",
     }),
 )
+# Release-tag snapshots resolved on 2026-12-18; not proof of historical cached inputs.
+DEPENDENCY_NOTICE_LOCK = (
+    ("assimp/assimp", "c35200e38ea8f058812b83de2ef32c6093b0ece2", {
+        "LICENSE": "acaaf016ee370fb6bb6ede8d7cb47861a6f680b0",
+    }),
+    ("google/draco", "8786740086a9f4d83f44aa83badfbea4dce7a1b5", {
+        "LICENSE": "30109545483a9b9889532c2bd5254c6fee4eb121",
+    }),
+    ("nlohmann/json", "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03", {
+        "LICENSE.MIT": "1c1f7a690d815db3a79ea3d4c9138a497e2e7702",
+    }),
+    ("USCiLab/cereal", "ebef1e929807629befafbb2918ea1a08c7194554", {
+        "LICENSE": "e3efbec440095e2a566493b3afc1f87a1236fa5e",
+    }),
+    ("uxlfoundation/oneTBB", "8603fefcc672f90561ae348dbd60f81f38e8a8e3", {
+        "LICENSE.txt": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+        "third-party-programs.txt": "c088429c2eb0b35fe798686c7bd172e99f30b22f",
+    }),
+    ("Open-Cascade-SAS/OCCT", "bd2a789f15235755ce4d1a3b07379a2e062fdc2e", {
+        "LICENSE_LGPL_21.txt": "732811e4f1faf71870b7350f211b26e00d7bfbe9",
+        "OCCT_LGPL_EXCEPTION.txt": "263d14ef75d9172e59213d880605729eed3041fc",
+    }),
+    ("libexpat/libexpat", "654d2de0da85662fcc7644a7acd7c2dd2cfb21f0", {
+        "expat/COPYING": "ce9e5939291e45f9633f540efc6ae58a26c041ef",
+    }),
+    ("stevengj/nlopt", "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71", {
+        "COPYING": "f3d4c84c2b0748726458b8626423d665eb617d73",
+    }),
+)
 MAX_BYTES = 1_000_000
 
 
@@ -68,7 +97,7 @@ def verify_sources(fetch=api):
     if anchor.get("object", {}).get("sha") != SOURCE:
         raise ValueError("historical checkout anchor moved")
     count = 0
-    for repo, ref, files in LOCK:
+    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK:
         for path, expected in files.items():
             verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
             count += 1
@@ -78,5 +107,5 @@ def verify_sources(fetch=api):
 
 if __name__ == "__main__":
     count = verify_sources()
-    print(f"PASS: {count} selected source blobs and historical branch anchor; "
+    print(f"PASS: {count} selected source and dependency notice blobs and historical branch anchor; "
           "NOT complete corresponding-source or redistribution clearance")
