@@ -1073,3 +1073,26 @@ for(const transition of ["T0","T1000","T1\nT0\nG92 E1\nM401"]){
     [[0,10,1,600],[10,20,1,1200],[10,15,1,600]],transition);
 }
 console.log("PASS: Repetier cache cannot cross a tool/register discontinuity; a fresh save re-establishes it");
+
+
+// Explicit RepRap T-1 deselects; it is not a material selector. Absolute E
+// is ambiguous across both deselection and reselection, even of the same T.
+const reprapSource="T0\nG1 X10 E1\nN17 T-1\nG1 X20 E100\nG1 X30 E101\nT0\nG1 X40 E200\nG1 X50 E201";
+const reprapPreview=parseGcodeToolpaths(reprapSource,{gcodeFlavor:"reprapfirmware"});
+assert.deepEqual(reprapPreview.selectedToolIds,[0]);
+assert.deepEqual(reprapPreview.layers[0].segments.map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[20,30,null],[40,50,0]]);
+assert.equal(reprapPreview.skippedUnlocatedMotions,2);
+for(const opts of [{},{gcodeFlavor:"marlin2"},{gcodeFlavor:"RepRapFirmware"}]){
+  const p=parseGcodeToolpaths(reprapSource,opts);
+  assert.equal(p.skippedUnlocatedMotions,0);
+  assert.equal(p.extrusions,5);
+  assert.ok(p.layers[0].segments.every(s=>s.toolId===0));
+}
+const reprapRelative=parseGcodeToolpaths("T0\nG1 X10 E1\nT-1\nM83\nG1 X20 E0.5\nT0\nG92 E0\nM82\nG1 X30 E1",{gcodeFlavor:"reprapfirmware"});
+assert.deepEqual(reprapRelative.layers[0].segments.map(s=>[s.toolId,s.commandedPositiveEMm]),[[0,1],[null,0.5],[0,1]]);
+for(const invalid of ["T-10","T-1 X","T-1.0","; T-1"]){
+  const p=parseGcodeToolpaths("T0\nG1 X10 E1\n"+invalid+"\nG1 X20 E2",{gcodeFlavor:"reprapfirmware"});
+  assert.equal(p.extrusions,2);
+  assert.ok(p.layers[0].segments.every(s=>s.toolId===0));
+}
+console.log("PASS: explicit RepRap deselection and same-tool E re-anchor, default dialect unchanged");

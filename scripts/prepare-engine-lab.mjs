@@ -655,7 +655,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       download.hidden = false;
       let previewInfo = "";
       try {
-        const pathData = preview.show(new TextDecoder().decode(result.gcode));
+        const pathData = preview.show(new TextDecoder().decode(result.gcode),result.previewOptions);
         previewInfo = " Preview: " + pathData.layers.length + " Z levels.";
       } catch (previewError) {
         previewInfo = " Preview unavailable: " + previewError.message;
