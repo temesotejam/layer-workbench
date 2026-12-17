@@ -244,7 +244,7 @@ jobs:
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-embedded
           sha256sum -c "${RUNNER_TEMP}/same-archive.sha256"
 
-      - name: Repeat same-archive slice with both anchor settings zero
+      - name: Repeat same-archive slice with single and both anchor settings zero
         shell: bash
         run: |
           set -euo pipefail
@@ -254,14 +254,16 @@ jobs:
           # and archive member changed. No geometry or other preset edits.
           python3 scripts/make_anchor_zero_control.py "$root/browser-source-preserving-edited.3mf" "$root/anchor-zero.3mf"
           python3 scripts/make_anchor_zero_control.py "$root/anchor-zero.3mf" "$root/both-zero.3mf" --max-only
-          input="$root/both-zero.3mf"
-          sha256sum "$input" > "${RUNNER_TEMP}/both-zero.sha256"
-          out="$root/both-zero-native"
-          mkdir "$out"
-          timeout 180s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
-            "$input" --arrange 0 --slice 0 --outputdir "$out" \
-            > "$out/native-slice.log" 2>&1
-          test -s "$out/plate_1.gcode"
+          for control in anchor-zero both-zero; do
+            input="$root/$control.3mf"
+            sha256sum "$input" > "${RUNNER_TEMP}/$control.sha256"
+            out="$root/$control-native"
+            mkdir "$out"
+            timeout 180s env APPIMAGE_EXTRACT_AND_RUN=1 "$app" \
+              "$input" --arrange 0 --slice 0 --outputdir "$out" \
+              > "$out/native-slice.log" 2>&1
+            test -s "$out/plate_1.gcode"
+          done
           python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -269,7 +271,9 @@ jobs:
             if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
             sleep 1
           done
+          timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-anchor-zero
           timeout 240s node scripts/test-native-cli-3mf-to-wasm.mjs --slice-both-zero
+          sha256sum -c "${RUNNER_TEMP}/anchor-zero.sha256"
           sha256sum -c "${RUNNER_TEMP}/both-zero.sha256"
 
       - name: Measure current bounded diagnostics without relaxing strict comparison
@@ -374,5 +378,46 @@ jobs:
           print('ACCEPTED_ANCHOR_ZERO_REGIONS ' + json.dumps(report, sort_keys=True), flush=True)
           if 'unexpected' in report['baseline_config'] + report['control_config']:
               raise SystemExit('Serialized anchor settings contradict intervention')
+          # Isolate removing short anchors while preserving maximum connection length.
+          single_archive = root / 'anchor-zero.3mf'
+          sn = root / 'anchor-zero-native/plate_1.gcode'
+          sw = root / 'anchor-zero-wasm.gcode'
+          if sorted(sn.parent.rglob('*.gcode')) != [sn]:
+              raise SystemExit('Expected exactly one single-control plate')
+          if not all(1024 <= p.stat().st_size <= 12_000_000 for p in (sn, sw)):
+              raise SystemExit('Invalid single-control G-code size')
+          if _world_facets(single_archive) != rows:
+              raise SystemExit('Single-control geometry changed')
+          single = compare(sn, sw, min_extrusion_moves=100, sparse_x_gap=(left, right))
+          sg = single['sparse_infill_planar_g1_collinear_z']
+          sr = single['sparse_infill_planar_g1_disjoint_x_z']
+          if single['input_issues'] or sg is None or sr is None:
+              raise SystemExit('Single-control diagnostic unavailable')
+          if not sg['native_tagged_strokes'] or not sg['wasm_tagged_strokes']:
+              raise SystemExit('Single-control lacks positive sparse witness')
+          def single_config_status(before_path, after_path):
+              before, after = parse_config(before_path), parse_config(after_path)
+              if before is None or after is None or any(k not in before or k not in after for k in keys):
+                  return 'unavailable'
+              return ('expected' if before[keys[0]] not in ('0', '0%')
+                      and after[keys[0]] in ('0', '0%')
+                      and before[keys[1]] not in ('0', '0%')
+                      and after[keys[1]] == before[keys[1]] else 'unexpected')
+          single_report = dict(
+              source_sha256=hashlib.sha256(single_archive.read_bytes()).hexdigest(),
+              baseline_source_sha256=summary['source_sha256'],
+              both_zero_source_sha256=report['source_sha256'],
+              single_config=[single_config_status(native, sn), single_config_status(wasm, sw)],
+              baseline=report['baseline'], both_zero=report['control'],
+              single_zero={k: compact(v) for k, v in sr.items()},
+              baseline_mismatched_commands=result['mismatched_commands'],
+              single_mismatched_commands=single['mismatched_commands'],
+              both_zero_mismatched_commands=control['mismatched_commands'],
+              baseline_strict_match=result['match'], single_strict_match=single['match'],
+              both_zero_strict_match=control['match'],
+              effective_full_profile_equivalence_verified=False, usable_for_printing=False)
+          print('ACCEPTED_SINGLE_ANCHOR_ZERO_REGIONS ' + json.dumps(single_report, sort_keys=True), flush=True)
+          if 'unexpected' in single_report['single_config']:
+              raise SystemExit('Serialized single-control settings contradict intervention')
           PY
           # No raw G-code, archives, upstream profiles or WASM are uploaded.
