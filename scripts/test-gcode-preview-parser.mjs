@@ -1096,3 +1096,20 @@ for(const invalid of ["T-10","T-1 X","T-1.0","; T-1"]){
   assert.ok(p.layers[0].segments.every(s=>s.toolId===0));
 }
 console.log("PASS: explicit RepRap deselection and same-tool E re-anchor, default dialect unchanged");
+
+// Compact N prefixes use the same grammar as numbered motion and explicit
+// logical-nozzle selectors. Do not lose material attribution or E re-anchoring.
+for(const [opts,selector] of [[{}, "T2"],[{gcodeFlavor:"makerware"},"M135 T2"],[{gcodeFlavor:"sailfish"},"M108 T2"]]){
+  const numbered=prefix=>parseGcodeToolpaths("T0\nG1 X10 E1\n"+prefix+selector+"\nG1 X20 E100\nG1 X30 E101",opts);
+  const spaced=numbered("N17 ");
+  assert.deepEqual(numbered("N17"),spaced);
+  assert.deepEqual(spaced.selectedToolIds,[0,2]);
+  assert.equal(spaced.skippedUnlocatedMotions,1);
+  assert.deepEqual(spaced.layers[0].segments.map(s=>[s.x1,s.x2,s.toolId]),[[0,10,0],[20,30,2]]);
+}
+for(const command of ["N17M135 T2","N17M108 T2"]){
+  const p=parseGcodeToolpaths("T0\nG1 X10 E1\n"+command+"\nG1 X20 E2");
+  assert.deepEqual(p.selectedToolIds,[0]);
+  assert.equal(p.extrusions,2);
+}
+console.log("PASS: compact numbered ordinary and explicit legacy tool selections");
