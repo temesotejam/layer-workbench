@@ -7054,6 +7054,27 @@ try {
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0]});
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
+    // Prove the actual DOM preview consumes explicit caller dialect options;
+    // a synthetic command fixture avoids adding another native slice.
+    const dialectWitness=await prepare.evaluate(async()=>{
+      const {createLayerPreview}=await import('/scripts/gcode-layer-preview.mjs');
+      const root=document.createElement('div');document.body.append(root);
+      const preview=createLayerPreview(root);
+      const source='T0\nG1 X10 E1\nN17T-1\nG1 X20 E100\nG1 X30 E101\nN18T0\nG1 X40 E200\nG1 X50 E201';
+      try{
+        const snapshot=options=>{
+          const parsed=preview.show(source,options);
+          return {extrusions:parsed.extrusions,omitted:parsed.skippedUnlocatedMotions,
+            tools:parsed.layers.flatMap(l=>l.segments.map(s=>s.toolId)),
+            two:Number(root.querySelector('#lab-toolpath-canvas').dataset.segmentCount),
+            three:Number(root.querySelector('#lab-3d-canvas').dataset.segmentCount)};
+        };
+        return {explicit:snapshot({gcodeFlavor:'reprapfirmware'}),omitted:snapshot(undefined)};
+      }finally{preview.clear();root.remove();}
+    });
+    assert.deepEqual(dialectWitness,{explicit:{extrusions:3,omitted:2,tools:[0,null,0],two:3,three:3},
+      omitted:{extrusions:5,omitted:0,tools:[0,0,0,0,0],two:5,three:5}});
+    console.log('PASS: isolated Chrome explicit RepRap preview context and omitted-context reset, compact tool selectors');
     // Separate point events and layer visibility on an explicit-E fixture.
     const pointWitness=await prepare.evaluate(async()=>{
       const {createLayerPreview}=await import('/scripts/gcode-layer-preview.mjs');
