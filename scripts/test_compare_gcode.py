@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from compare_gcode import (compare, PlanarStrokeCensus, planar_stroke_comparison,
                            sparse_stroke_z_comparison, command_census, feature_stroke_coverage,
-                           feature_endpoint_proximity)
+                           feature_endpoint_proximity, feature_endpoint_incidence)
 
 class ComparatorTests(unittest.TestCase):
     def run_compare(self, native, wasm, **kwargs):
@@ -114,6 +114,51 @@ class ComparatorTests(unittest.TestCase):
         invalid = PlanarStrokeCensus()
         add(invalid, '0.0000000000001', '0', 'skirt')
         self.assertIsNone(feature_endpoint_proximity(invalid, b))
+
+    def test_endpoint_incidence_distinguishes_rewired_edges_from_changed_vertices(self):
+        native = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 X10 E1\n'
+                  'G0 X0 Y10\nG1 X10 E1\n')
+        wasm = ('M83\nG0 Z0.2\n;TYPE:Sparse infill\nG1 Y10 E1\n'
+                'G0 X10 Y0\nG1 Y10 E1\n')
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        row = report['feature_planar_g1_endpoint_incidence']['sparse infill']
+        self.assertEqual(row, {
+            'native_unmatched_edges': 2, 'wasm_unmatched_edges': 2,
+            'shared_vertices': 4, 'native_only_vertices': 0,
+            'wasm_only_vertices': 0, 'shared_vertices_with_different_degree': 0,
+            'native_only_endpoint_incidence': 0, 'wasm_only_endpoint_incidence': 0,
+            'same_residual_incidence': True,
+        })
+        split = self.run_compare('M83\nG1 X10 E1\n',
+                                 'M83\nG1 X5 E0.5\nG1 X10 E0.5\n')
+        row = split['feature_planar_g1_endpoint_incidence']['unclassified']
+        self.assertEqual(row['wasm_only_vertices'], 1)
+        self.assertEqual(row['wasm_only_endpoint_incidence'], 2)
+        self.assertFalse(row['same_residual_incidence'])
+        self.assertIsNone(self.run_compare(native + 'G1 X1 X2 E1\n', wasm)
+                          ['feature_planar_g1_endpoint_incidence'])
+
+    def test_endpoint_incidence_respects_duplicates_role_z_and_bounds(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(), PlanarStrokeCensus()
+        p, q = {'X': Decimal(0), 'Y': Decimal(0)}, {'X': Decimal(1), 'Y': Decimal(0)}
+        a.add(Decimal('0.2'), p, q, 'skirt')
+        a.add(Decimal('0.2'), p, q, 'skirt')
+        b.add(Decimal('0.2'), q, p, 'skirt')
+        b.add(Decimal('0.4'), p, q, 'skirt')
+        b.add(Decimal('0.2'), p, q, 'inner wall')
+        rows = feature_endpoint_incidence(a, b)
+        self.assertEqual(rows['skirt']['native_only_vertices'], 2)
+        self.assertEqual(rows['skirt']['wasm_only_vertices'], 2)
+        self.assertEqual(rows['inner wall']['wasm_only_endpoint_incidence'], 2)
+        self.assertTrue(feature_endpoint_incidence(a, a)['skirt']['same_residual_incidence'])
+        limited = PlanarStrokeCensus(limit=0)
+        limited.add(Decimal('0.2'), p, q, 'skirt')
+        self.assertIsNone(feature_endpoint_incidence(a, limited))
+        invalid = PlanarStrokeCensus()
+        invalid.add(Decimal('0.0000000000001'), p, q, 'skirt')
+        self.assertIsNone(feature_endpoint_incidence(a, invalid))
 
     def test_stroke_census_distinguishes_order_and_direction(self):
         native = 'M83\nG0 Z0.2\nG1 X10 E1\nG0 X20\nG1 X30 E1\n'

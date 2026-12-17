@@ -524,6 +524,52 @@ def feature_endpoint_proximity(native, wasm, candidate_limit=1_000_000):
     return reports
 
 
+def feature_endpoint_incidence(native, wasm):
+    """Compare vertices and degrees of exact-unmatched, undirected strokes.
+
+    Cancel identical edges first, then compare endpoint incidence within each
+    recognized role and exact deposited Z. Equal incidence with different
+    edges suggests changed connectivity, not necessarily the same toolpath.
+    Splitting an edge introduces a vertex. Counts retain multiplicity and do
+    not expose positions, source comments, or commands.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+
+    def incidence(strokes):
+        vertices = Counter()
+        for (z, start, end), count in strokes.items():
+            vertices[(z, start)] += count
+            vertices[(z, end)] += count
+        return vertices
+
+    reports = {}
+    for role in sorted(set(native.feature_undirected) | set(wasm.feature_undirected)):
+        a = native.feature_undirected.get(role, Counter())
+        b = wasm.feature_undirected.get(role, Counter())
+        for strokes in (a, b):
+            for z, start, end in strokes:
+                if any(not v.is_finite() or abs(v) > 1000000
+                       or v.as_tuple().exponent < -12
+                       for v in (z, *start, *end)):
+                    return None
+        left, right = a - b, b - a
+        n, w = incidence(left), incidence(right)
+        shared = n.keys() & w.keys()
+        reports[role] = {
+            'native_unmatched_edges': sum(left.values()),
+            'wasm_unmatched_edges': sum(right.values()),
+            'shared_vertices': len(shared),
+            'native_only_vertices': len(n.keys() - w.keys()),
+            'wasm_only_vertices': len(w.keys() - n.keys()),
+            'shared_vertices_with_different_degree': sum(n[v] != w[v] for v in shared),
+            'native_only_endpoint_incidence': sum((n - w).values()),
+            'wasm_only_endpoint_incidence': sum((w - n).values()),
+            'same_residual_incidence': n == w,
+        }
+    return reports
+
+
 def sparse_disjoint_x_coverage(native, wasm, left_max, right_min):
     """Localize sparse G1 coverage to two explicitly separated fixture regions.
 
@@ -1127,6 +1173,9 @@ def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
         # Nearby exact-unmatched endpoints are a diagnostic, never a match gate.
         'feature_planar_g1_endpoint_proximity': None if native_layers is None or wasm_layers is None
             else feature_endpoint_proximity(native_strokes, wasm_strokes),
+        # Residual endpoint graph evidence: not a parity or print gate.
+        'feature_planar_g1_endpoint_incidence': None if native_layers is None or wasm_layers is None
+            else feature_endpoint_incidence(native_strokes, wasm_strokes),
         # Exact tagged sparse infill strokes by Z; diagnostic only, not coverage.
         'sparse_infill_planar_g1_stroke_z': None if native_layers is None or wasm_layers is None
             else sparse_stroke_z_comparison(native_strokes, wasm_strokes),
