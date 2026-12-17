@@ -1,0 +1,27 @@
+name: Verify accepted v2.5.0 source witness
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-accepted-wasm-sources.yml"
+      - "scripts/verify_accepted_wasm_sources.py"
+      - "scripts/test_verify_accepted_wasm_sources.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test source identity guard
+        run: python3 -m unittest discover -s scripts -p 'test_verify_accepted_wasm_sources.py' -v
+      - name: Verify pinned source and notice bytes (read only, no WASM)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_accepted_wasm_sources.py

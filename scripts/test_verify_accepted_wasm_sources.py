@@ -1,0 +1,42 @@
+import base64
+import unittest
+from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK
+
+
+class SourceWitnessTests(unittest.TestCase):
+    def setUp(self):
+        self.data = b"hello\n"
+        self.sha = blob_id(self.data)
+        self.item = {"type": "file", "path": "LICENSE", "sha": self.sha,
+                     "encoding": "base64", "size": len(self.data),
+                     "content": base64.b64encode(self.data).decode()}
+
+    def test_git_blob_known_vector(self):
+        self.assertEqual(self.sha, "ce013625030ba8dba906f756967f9e9ca394464a")
+        verify_blob(self.item, "LICENSE", self.sha)
+
+    def test_mismatch_and_invalid_content(self):
+        for key, value in [
+            ("path", "OTHER"), ("sha", "wrong"), ("type", "symlink"),
+            ("encoding", "none"), ("size", 0), ("size", True),
+            ("size", 1_000_001), ("content", "!"),
+            ("content", base64.b64encode(b"world\n").decode()),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_blob(dict(self.item, **{key: value}), "LICENSE", self.sha)
+
+    def test_moved_anchor_stops_before_source_fetch(self):
+        calls = []
+        def fetch(endpoint):
+            calls.append(endpoint)
+            return {"object": {"sha": "wrong"}}
+        with self.assertRaises(ValueError):
+            verify_sources(fetch)
+        self.assertEqual(len(calls), 1)
+
+    def test_expected_lock_count(self):
+        self.assertEqual(sum(len(files) for _, _, files in LOCK), 18)
+
+
+if __name__ == "__main__":
+    unittest.main()
