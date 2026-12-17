@@ -455,6 +455,75 @@ def feature_stroke_coverage(native, wasm):
     return reports
 
 
+def feature_endpoint_proximity(native, wasm, candidate_limit=1_000_000):
+    """Classify exact-unmatched planar G1 endpoints by nearby counterparts.
+
+    Same role and exact Z only. For each unmatched stroke independently,
+    compare both orientations using maximum absolute XY endpoint error.
+    This is an existential witness, not a bijection or a relaxed parity gate:
+    multiple strokes may have the same nearby counterpart. Multiplicity is
+    retained in counts. No XY positions or raw commands leave this function.
+    """
+    if native.moves > native.limit or wasm.moves > wasm.limit:
+        return None
+    thresholds = tuple(map(Decimal, ('0.001', '0.01', '0.1')))
+    cell = thresholds[-1]
+    remaining = candidate_limit
+
+    def grid(point):
+        return tuple(math.floor(v / cell) for v in point)
+
+    def directed_counts(source, target):
+        nonlocal remaining
+        index = {}
+        for z, start, end in target:
+            for p, q in ((start, end), (end, start)):
+                index.setdefault((z, *grid(p)), []).append((p, q))
+        counts = [0] * len(thresholds)
+        for (z, start, end), count in source.items():
+            i, j = grid(start)
+            best = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for p, q in index.get((z, i + dx, j + dy), ()):
+                        remaining -= 1
+                        if remaining < 0:
+                            return None
+                        error = max(abs(a - b) for a, b in
+                                    zip((*start, *end), (*p, *q)))
+                        if best is None or error < best:
+                            best = error
+            if best is not None:
+                for k, threshold in enumerate(thresholds):
+                    if best <= threshold:
+                        counts[k] += count
+        return {
+            'exact_unmatched_moves': sum(source.values()),
+            'nearby_at_0_001_mm': counts[0],
+            'nearby_at_0_01_mm': counts[1],
+            'nearby_at_0_1_mm': counts[2],
+            'without_nearby_at_0_1_mm': sum(source.values()) - counts[2],
+        }
+
+    reports = {}
+    for role in sorted(set(native.feature_undirected) | set(wasm.feature_undirected)):
+        a = native.feature_undirected.get(role, Counter())
+        b = wasm.feature_undirected.get(role, Counter())
+        for strokes in (a, b):
+            for z, start, end in strokes:
+                if any(not v.is_finite() or abs(v) > 1000000
+                       or v.as_tuple().exponent < -12
+                       for v in (z, *start, *end)):
+                    return None
+        left, right = a - b, b - a
+        n = directed_counts(left, right)
+        w = directed_counts(right, left)
+        if n is None or w is None:
+            return None
+        reports[role] = {'native': n, 'wasm': w}
+    return reports
+
+
 def sparse_disjoint_x_coverage(native, wasm, left_max, right_min):
     """Localize sparse G1 coverage to two explicitly separated fixture regions.
 
@@ -1055,6 +1124,9 @@ def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
         # Per-role exact endpoint and geometric union evidence, independent of order.
         'feature_planar_g1_coverage': None if native_layers is None or wasm_layers is None
             else feature_stroke_coverage(native_strokes, wasm_strokes),
+        # Nearby exact-unmatched endpoints are a diagnostic, never a match gate.
+        'feature_planar_g1_endpoint_proximity': None if native_layers is None or wasm_layers is None
+            else feature_endpoint_proximity(native_strokes, wasm_strokes),
         # Exact tagged sparse infill strokes by Z; diagnostic only, not coverage.
         'sparse_infill_planar_g1_stroke_z': None if native_layers is None or wasm_layers is None
             else sparse_stroke_z_comparison(native_strokes, wasm_strokes),

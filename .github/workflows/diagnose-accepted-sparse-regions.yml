@@ -491,7 +491,8 @@ jobs:
                   'counted_linear_xy_delta_mm', 'counted_positive_e_delta_mm',
                   'feature_category_deltas', 'feature_z_difference_count',
                   'first_feature_z_differences', 'canonical_command_census',
-                  'planar_g1_stroke_census', 'feature_planar_g1_coverage')}
+                  'planar_g1_stroke_census', 'feature_planar_g1_coverage',
+                  'feature_planar_g1_endpoint_proximity')}
               print('ACCEPTED_ANCHOR_RESIDUAL ' + json.dumps(
                   dict(condition=name, **metrics), sort_keys=True), flush=True)
           PY
