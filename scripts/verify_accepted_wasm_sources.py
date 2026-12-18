@@ -27,6 +27,7 @@ LOCK = (
     ("Hiosdra/OrcaWasm", "60a09e04f1990be39c8f6f35dffef1a2c9e224c4", {
         "LICENSE": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
         "NOTICE.md": "176f871233426b3836db64cf1a99cca629b788bb",
+        "bridge/CMakeLists.txt": "c919e7454e982ac02977faeb8ad5f92bb704509d",
         "bridge/slicer.cpp": "62a9858010c53d597afcce3fab08aaa14c3cde4f",
         "patches/apply.py": "d4531bc578ac51f8d610f3e96701467bb2fac8f7",
         "scripts/build-local-wsl.sh": "d83202911d500fe917f2368b76d8bdb3e0f87b26",
@@ -34,6 +35,7 @@ LOCK = (
     }),
     ("OrcaSlicer/OrcaSlicer", "40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19", {
         "LICENSE.txt": "dba13ed2ddf783ee8118c6a581dbf75305f816a3",
+        "src/libslic3r/CMakeLists.txt": "034f8b577a3d8e6bd85931e4f0a0718439a81442",
         "CMakeLists.txt": "6a3405b0156971901088bcf68efd2d6a3f5899e2",
     }),
 )
@@ -76,6 +78,15 @@ DEPENDENCY_NOTICE_LOCK = (
         "Installation/LICENSE": "858658468a5dcabdf64b6dd7de0d6d723c0f23cd",
         "Installation/LICENSE.GPL": "ae0725d8014cb2722268be0a882b1a4eba35fc87",
         "Installation/LICENSE.LGPL": "1cd6ad68146f1a943ec41de57e778850ce51d581",
+    }),
+    # This fork has no standalone COPYING.txt in the pinned tree. Preserve
+    # source-level notice witnesses; these do not replace the full license text.
+    ("SoftFever/Orca-deps-libnoise", "f25d5331570ae109f0e645cb729ecab155612714", {
+        "README.md": "646c843b89cef3cfd35dad7b4bf9d16805f76f58",
+        "CMakeLists.txt": "12e590ec077097deb419a796fa174ac1f8e0a8eb",
+        "src/noise.h": "ace5858191dc036c6b9a3c56a32939aea0c39022",
+        "src/noisegen.cpp": "6004c47cba67ce9b8062b558308f9a474a658fbc",
+        "src/vectortable.h": "3724610e484fd567da4257f9cb424a92bca511b8",
     }),
     ("boostorg/boost", "564e2ac16907019696cdaba8a93e3588ec596062", {
         "LICENSE_1_0.txt": "36b7cd93cdfbac762f5be4c6ce276df2ea6305c2",

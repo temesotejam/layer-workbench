@@ -39,9 +39,9 @@ class SourceWitnessTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_expected_lock_count(self):
-        self.assertEqual(sum(len(files) for _, _, files in LOCK), 18)
-        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 21)
-        self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 10)
+        self.assertEqual(sum(len(files) for _, _, files in LOCK), 20)
+        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 26)
+        self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 11)
 
     def test_bundled_and_math_license_witnesses_present(self):
         notices = {repo: files for repo, _, files in DEPENDENCY_NOTICE_LOCK}
@@ -54,6 +54,17 @@ class SourceWitnessTests(unittest.TestCase):
             "boostorg/boost": ("LICENSE_1_0.txt",),
         }.items():
             self.assertTrue(set(paths).issubset(notices[repo]), repo)
+
+    def test_libnoise_notice_and_link_chain_witnesses(self):
+        notices = {repo: files for repo, _, files in DEPENDENCY_NOTICE_LOCK}
+        self.assertEqual(set(notices["SoftFever/Orca-deps-libnoise"]), {
+            "README.md", "CMakeLists.txt", "src/noise.h", "src/noisegen.cpp",
+            "src/vectortable.h",
+        })
+        source = {repo: files for repo, _, files in LOCK}
+        self.assertIn("src/libslic3r/CMakeLists.txt", source["OrcaSlicer/OrcaSlicer"])
+        self.assertIn("bridge/CMakeLists.txt", source["Hiosdra/OrcaWasm"])
+        self.assertIn("wasm/CMakeLists.txt", source["Hiosdra/OrcaWasm"])
 
     def test_dependency_notice_lock_has_immutable_unique_entries(self):
         seen = set()
