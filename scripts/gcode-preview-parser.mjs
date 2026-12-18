@@ -68,6 +68,8 @@ export function parseGcodeToolpaths(source, options={}) {
   let commandedNozzleTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
+  // Standalone slicer dimension annotations, not inferred or measured geometry.
+  let annotatedWidthMm=null,annotatedHeightMm=null;
   // G92 changes the logical origin, not the located physical XYZ point.
   const xyzOrigin={x:0,y:0,z:0};
   // Bare G92 also sets the native preview's E origin.
@@ -110,6 +112,8 @@ export function parseGcodeToolpaths(source, options={}) {
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     byZ.get(key).segments.push({x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
       feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,lastPressureAdvanceCommand,
+      annotatedWidthMm:extrusion?annotatedWidthMm:null,
+      annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
       sourceMotion,
       // Positive commanded filament-axis E for this LINEAR stroke only.
@@ -158,6 +162,19 @@ export function parseGcodeToolpaths(source, options={}) {
     if(/^;\s*(?:TYPE|FEATURE)\s*:/i.test(comment)){
       const tag=/^;\s*(?:TYPE|FEATURE)\s*:\s*([^;\r\n]{1,80})\s*$/i.exec(comment);
       activeFeature=tag?.[1]?.trim().toLowerCase().replace(/\s+/g," ") || null;
+      continue;
+    }
+    // Orca reserved LINE_WIDTH/LAYER_HEIGHT and compatible WIDTH/HEIGHT.
+    // These comment values are millimetres independent of G20/G21. Accept
+    // only a standalone numeric annotation; zero or malformed values clear
+    // that witness. The 100 mm cap is a diagnostic bound, not a printer limit.
+    const dimension=/^;\s*(LINE_WIDTH|LAYER_HEIGHT|WIDTH|HEIGHT)\s*:\s*(.*?)\s*$/.exec(comment);
+    if(dimension){
+      const token=dimension[2];
+      const value=/^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)?Number(token):NaN;
+      const witness=Number.isFinite(value)&&value>0&&value<=100?value:null;
+      if(dimension[1]==="LINE_WIDTH"||dimension[1]==="WIDTH")annotatedWidthMm=witness;
+      else annotatedHeightMm=witness;
       continue;
     }
     const line=input.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase();

@@ -1200,3 +1200,20 @@ const paArc=parseGcodeToolpaths("G0 X10\nSET_PRESSURE_ADVANCE ADVANCE=0.1\nG3 X0
 assert.ok(paArc.layers[0].segments.filter(s=>s.extrusion).length>1);
 assert.ok(paArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.lastPressureAdvanceCommand===0.1));
 console.log("PASS: last explicit PA command metadata, writer forms, modal moves, arcs and invalid input");
+
+
+// Explicit slicer annotations only: no width/height inferred from Z or E.
+const dimensionWitness=parseGcodeToolpaths("G1 X1 E1\n; LAYER_HEIGHT: 0.2\n; LINE_WIDTH: 0.42\nX2 E2\nG0 X3\n;WIDTH:0.5\n;HEIGHT:0.15\nG1 X4 E3\nX5 E4 ; WIDTH:0.9\n; WIDTH:0\nX6 E5\n; HEIGHT:bad\nX7 E6");
+assert.deepEqual(dimensionWitness.layers[0].segments.map(s=>[s.annotatedWidthMm,s.annotatedHeightMm]),
+  [[null,null],[0.42,0.2],[null,null],[0.5,0.15],[0.5,0.15],[null,0.15],[null,null]]);
+for(const invalid of ["-0.4","NaN","Infinity","101","0.4mm","0.4 ; note","1e999",""]){
+  const p=parseGcodeToolpaths(" ; LINE_WIDTH: 0.4\nG1 X1 E1\n; LINE_WIDTH: "+invalid+"\nX2 E2\n; WIDTH:.5\nX3 E3");
+  assert.deepEqual(p.layers[0].segments.map(s=>s.annotatedWidthMm),[0.4,null,0.5],invalid);
+}
+const dimensionsInch=parseGcodeToolpaths("G20\n; LAYER_HEIGHT: 0.2\n; LINE_WIDTH: 4e-1\nG0 X1\nG3 X0 Y1 I-1 J0 E1");
+const dimensionArcs=dimensionsInch.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+assert.ok(dimensionArcs.length>1);
+assert.ok(dimensionArcs.every(s=>s.annotatedWidthMm===0.4&&s.annotatedHeightMm===0.2));
+const dimensionsWipe=parseGcodeToolpaths(";WIDTH:0.4\n;HEIGHT:0.2\nG1 X1 E1\n; WIPE_START\nG1 X2 E2\n; WIPE_END\nG1 X3 E3");
+assert.deepEqual(dimensionsWipe.layers[0].segments.map(s=>[s.annotatedWidthMm,s.annotatedHeightMm]),[[0.4,0.2],[null,null],[0.4,0.2]]);
+console.log("PASS: explicit width and height annotations, invalidation, arcs, inch units and wipe exclusion");
