@@ -138,6 +138,23 @@ MATH_ARCHIVES = (
      "277807353a6726978996945af13e52829e3abd7a9a5b7fb2793894e18f1fcbb2",
      ("mpfr-4.2.1/COPYING", "mpfr-4.2.1/COPYING.LESSER")),
 )
+# Stable upstream release package selected by BCR, NOT the unpinned GitLab
+# tag-generated tar.gz used by the historical adapter. Keep that distinction.
+RELEASE_PACKAGE_LOCK = (
+    ("bazelbuild/bazel-central-registry", "3d2dbca02c6b7cf204cf53e3e50d772ca8d69185", {
+        "modules/eigen/5.0.1/source.json": "db90611e940864bbe26ce6edaac79913a7ab70f9",
+    }),
+    ("OrcaSlicer/OrcaSlicer", "40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19", {
+        "deps/Eigen/Eigen.cmake": "2a9cc7105c2f83779a62be8d13e7db621fa0307b",
+    }),
+)
+EIGEN_PACKAGE = (
+    "https://gitlab.com/libeigen/eigen/-/package_files/246179253/download",
+    "e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec",
+    tuple("eigen-5.0.1/" + name for name in (
+        "LICENSE", "COPYING.README", "COPYING.MPL2", "COPYING.APACHE",
+        "COPYING.BSD", "COPYING.MINPACK")),
+)
 MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
 MAX_EXPANDED_BYTES = 64 * 1024 * 1024
 
@@ -147,16 +164,19 @@ def verify_port_archive(data, expected, paths):
     return verify_source_archive(data, expected, paths, compression="gzip")
 
 
-def verify_source_archive(data, expected, paths, *, compression):
-    # Authenticate compressed bytes before decoding, with explicit format.
+def verify_source_archive(data, expected, paths, *, compression, algorithm=None):
+    # Compression and digest are separate, explicitly bounded choices.
     if compression == "gzip":
-        digest = hashlib.sha512
+        algorithm = algorithm or "sha512"
         decoder = lambda buffer: gzip.GzipFile(fileobj=buffer)
     elif compression == "xz":
-        digest = hashlib.sha256
+        algorithm = algorithm or "sha256"
         decoder = lzma.LZMAFile
     else:
         raise ValueError("unsupported source archive compression")
+    if algorithm not in ("sha256", "sha512"):
+        raise ValueError("unsupported source archive digest")
+    digest = {"sha256": hashlib.sha256, "sha512": hashlib.sha512}[algorithm]
     if not 0 < len(data) <= MAX_ARCHIVE_BYTES or digest(data).hexdigest() != expected:
         raise ValueError("source archive identity mismatch")
     with decoder(io.BytesIO(data)) as stream:
@@ -212,6 +232,16 @@ def verify_math_archives(fetch=download_port_archive):
     return len(MATH_ARCHIVES)
 
 
+def verify_eigen_package(fetch=download_port_archive):
+    url, digest, paths = EIGEN_PACKAGE
+    notices = verify_source_archive(fetch(url), digest, paths,
+                                    compression="gzip", algorithm="sha256")
+    print(f"PASS Eigen 5.0.1 stable source package SHA-256 {digest}")
+    for path, sha256 in sorted(notices.items()):
+        print(f"PASS notice {path}: SHA-256 {sha256}")
+    return len(notices)
+
+
 def blob_id(data):
     # Git object identity, not a new cryptographic authenticity assertion.
     return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data,
@@ -244,7 +274,7 @@ def verify_sources(fetch=api):
     if anchor.get("object", {}).get("sha") != SOURCE:
         raise ValueError("historical checkout anchor moved")
     count = 0
-    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK:
+    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK:
         for path, expected in files.items():
             verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
             count += 1
@@ -258,3 +288,4 @@ if __name__ == "__main__":
           "NOT complete corresponding-source or redistribution clearance")
     print(f"PASS: {verify_port_archives()} pinned port source archives; NOT historical cache or link proof")
     print(f"PASS: {verify_math_archives()} pinned GNU math source archives; NOT historical cache or link proof")
+    print(f"PASS: {verify_eigen_package()} Eigen stable package notices; NOT historical archive/cache proof")
