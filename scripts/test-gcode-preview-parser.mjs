@@ -1229,7 +1229,11 @@ console.log("PASS: explicit width and height annotations, invalidation, arcs, in
   assert.ok(Math.abs(s[0].estimatedCommandedFlowMm3S-area)<1e-12);
   assert.ok(Math.abs(s[1].estimatedCommandedFlowMm3S-area*20/13)<1e-12);
   assert.equal(s[2].estimatedCommandedFlowMm3S,null);
-  assert.equal(s[3].estimatedCommandedFlowMm3S,null);
+  // The existing parser rejects F0 motion rather than drawing it.
+  assert.equal(s.length,3);
+  assert.equal(data.skippedMalformedMotion,1);
+  const missingF=parseGcodeToolpaths("M83\nG1 X10 E1",opts);
+  assert.equal(missingF.layers[0].segments[0].estimatedCommandedFlowMm3S,null);
   for(const diameter of [undefined,null,0,-1,Infinity,NaN,"1.75",11]){
     const d=parseGcodeToolpaths(source,{assumedLinearFilamentDiameterMm:diameter});
     assert.equal(d.flowEstimateEnabled,false);
