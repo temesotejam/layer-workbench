@@ -132,7 +132,10 @@ class ComparatorTests(unittest.TestCase):
             'residual_components': dict(components=1, balanced_components=1,
                 simple_alternating_cycles=1, imbalanced_components=0,
                 native_edges_in_balanced_components=2, wasm_edges_in_balanced_components=2,
-                vertices_in_simple_alternating_cycles=4),
+                vertices_in_simple_alternating_cycles=4,
+                simple_alternating_open_paths=0, opposite_engine_end_paths=0,
+                same_engine_end_paths=0, native_edges_in_open_paths=0,
+                wasm_edges_in_open_paths=0, max_open_path_edges=0),
         })
         split = self.run_compare('M83\nG1 X10 E1\n',
                                  'M83\nG1 X5 E0.5\nG1 X10 E0.5\n')
@@ -166,10 +169,43 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(rows['skirt']['residual_components'], dict(
             components=3, balanced_components=2, simple_alternating_cycles=1,
             imbalanced_components=1, native_edges_in_balanced_components=6,
-            wasm_edges_in_balanced_components=6, vertices_in_simple_alternating_cycles=4))
+            wasm_edges_in_balanced_components=6, vertices_in_simple_alternating_cycles=4,
+            simple_alternating_open_paths=1, opposite_engine_end_paths=0,
+            same_engine_end_paths=1, native_edges_in_open_paths=1,
+            wasm_edges_in_open_paths=0, max_open_path_edges=1))
         self.assertEqual(rows['inner wall']['residual_components']['imbalanced_components'], 1)
         self.assertTrue(all(v == 0 for v in
             feature_endpoint_incidence(a, a)['skirt']['residual_components'].values()))
+
+    def test_alternating_open_paths_distinguish_endpoint_ownership_and_branching(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(), PlanarStrokeCensus()
+        def add(c, p, q, z='0.2'):
+            c.add(Decimal(z), {'X': Decimal(p), 'Y': Decimal(0)},
+                  {'X': Decimal(q), 'Y': Decimal(0)}, 'sparse infill')
+        # Even alternating path, one endpoint from each engine.
+        for c, p, q in ((a, 0, 1), (b, 1, 2), (a, 2, 3), (b, 3, 4)):
+            add(c, p, q)
+        # Odd alternating path, both endpoints native.
+        for c, p, q in ((a, 10, 11), (b, 11, 12), (a, 12, 13)):
+            add(c, p, q)
+        # Split segment: shared interior has two same-colour incidences.
+        for c, p, q in ((a, 20, 22), (b, 20, 21), (b, 21, 22)):
+            add(c, p, q)
+        # Duplicate edges and a self-loop must not masquerade as a simple path.
+        add(a, 30, 31)
+        add(a, 30, 31)
+        add(b, 31, 32)
+        add(a, 40, 40)
+        add(b, 40, 41)
+        report = feature_endpoint_incidence(a, b)['sparse infill']['residual_components']
+        self.assertEqual(report['imbalanced_components'], 5)
+        self.assertEqual(report['simple_alternating_open_paths'], 2)
+        self.assertEqual(report['opposite_engine_end_paths'], 1)
+        self.assertEqual(report['same_engine_end_paths'], 1)
+        self.assertEqual(report['native_edges_in_open_paths'], 4)
+        self.assertEqual(report['wasm_edges_in_open_paths'], 3)
+        self.assertEqual(report['max_open_path_edges'], 4)
 
     def test_endpoint_incidence_respects_duplicates_role_z_and_bounds(self):
         from decimal import Decimal
