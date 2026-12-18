@@ -45,12 +45,31 @@ export function isPlanarLayerSegment(segment, layerZ) {
   return Number.isFinite(layerZ)&&Number.isFinite(z1)&&Number.isFinite(z2)
     && Math.abs(z1-z2)<=1e-7 && Math.abs(z1-layerZ)<=0.0005001;
 }
+// Nominal flow for a known linear E stroke, not actual nozzle throughput.
+// The caller must independently establish one filament diameter and length-E
+// semantics for the whole file; never assume 1.75 mm or infer physical routing.
+function nominalLinearFlow(segment, diameterMm) {
+  if(!segment.extrusion || !["G0","G1"].includes(segment.sourceMotion))return null;
+  const e=segment.commandedPositiveEMm,f=segment.feedrateMmMin;
+  if(!Number.isFinite(e)||e<=0||!Number.isFinite(f)||f<=0)return null;
+  const length=Math.hypot(segment.x2-segment.x1,segment.y2-segment.y1,segment.z2-segment.z1);
+  if(!Number.isFinite(length)||length<=EPS)return null;
+  const flow=Math.PI*(diameterMm/2)**2*(e/length)*(f/60);
+  return Number.isFinite(flow)&&flow>0?flow:null;
+}
 export function parseGcodeToolpaths(source, options={}) {
   if(typeof source!=="string" || source.length>(options.maxChars??20_000_000))
     throw new Error("Invalid or oversized G-code preview input");
   const maxSegments=options.maxSegments??200_000;
   if(!Number.isSafeInteger(maxSegments)||maxSegments<0||maxSegments>1_000_000)
     throw new Error("Invalid preview segment budget");
+  const sourceLines=source.split(/\r?\n/);
+  const diameter=options.assumedLinearFilamentDiameterMm;
+  // Refuse a whole file with an explicit volumetric-E or incompatible
+  // feed mode switch. No macro execution or per-tool diameter inference.
+  const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
+    && !sourceLines.some(raw=>/^(?:N\d+\s*)?(?:M\s*200|G\s*(?:93|95))(?=$|[^0-9.])/.test(
+      raw.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase()));
   const byZ=new Map();
   // Stationary commanded E changes are point events, not geometric strokes.
   const retractionEvents=[];
@@ -110,7 +129,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const layerZ=Math.round(groupZ*1000)/1000;
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
-    byZ.get(key).segments.push({x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
+    const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
       feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,lastPressureAdvanceCommand,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
@@ -119,7 +138,9 @@ export function parseGcodeToolpaths(source, options={}) {
       // Positive commanded filament-axis E for this LINEAR stroke only.
       // Not melted volume, extrusion width, or physical deposition; arcs
       // deliberately remain null (no invented per-tessellation E split).
-      commandedPositiveEMm,...(wiping?{wipe:true}:{}),...(options.includeSourceLine===true?{sourceLine}:{})});
+      commandedPositiveEMm,...(wiping?{wipe:true}:{}),...(options.includeSourceLine===true?{sourceLine}:{})};
+    if(flowEstimateEnabled)segment.estimatedCommandedFlowMm3S=nominalLinearFlow(segment,diameter);
+    byZ.get(key).segments.push(segment);
     if(extrusion){
       deposited++;
       extrusionsByTool.set(activeTool,(extrusionsByTool.get(activeTool)??0)+1);
@@ -127,7 +148,7 @@ export function parseGcodeToolpaths(source, options={}) {
     }else travels++;
   }
   let sourceLine=0;
-  for(const input of source.split(/\r?\n/)){
+  for(const input of sourceLines){
     sourceLine++;
     // Slicer feature annotations are comment-only lines: ;TYPE:... or
     // ; FEATURE:... . Never classify an inline or arbitrary comment as a
@@ -725,7 +746,7 @@ export function parseGcodeToolpaths(source, options={}) {
     renderedArcs++;
   }
   const layers=[...byZ.values()].sort((a,b)=>a.z-b.z);
-  return {layers,retractionEvents,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
+  return {layers,retractionEvents,flowEstimateEnabled,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
     selectedToolIds:[...selectedTools].sort((a,b)=>a-b),
     extrusionSegmentsByTool:Object.fromEntries([...extrusionsByTool].map(([id,n])=>[id===null?"unselected":String(id),n])),
     extrusionSegmentsByFeature:Object.fromEntries([...extrusionsByFeature].map(([name,n])=>[name===null?"unclassified":name,n]))};

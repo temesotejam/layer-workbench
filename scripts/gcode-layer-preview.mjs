@@ -173,7 +173,21 @@ export function createLayerPreview(container) {
     }
     const widthInfo=dimensionInfo("annotatedWidthMm","line width");
     const heightInfo=dimensionInfo("annotatedHeightMm","layer height");
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${paInfo}${widthInfo}${heightInfo}${omittedInfo}`;
+    // Only show the opt-in estimate; never imply actual nozzle throughput.
+    let flowInfo="";
+    if(parsed.flowEstimateEnabled===true){
+      let min=Infinity,max=-Infinity,unknown=0;
+      for(const segment of visible){
+        if(!segment.extrusion)continue;
+        const v=segment.estimatedCommandedFlowMm3S;
+        if(!Number.isFinite(v)||v<=0){unknown++;continue;}
+        min=Math.min(min,v);max=Math.max(max,v);
+      }
+      flowInfo=Number.isFinite(min)
+        ? ` · nominal linear-E flow ${min.toFixed(3)}–${max.toFixed(3)} mm³/s (assumed diameter; ${unknown} unknown)`
+        : " · nominal linear-E flow unavailable";
+    }
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${paInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
