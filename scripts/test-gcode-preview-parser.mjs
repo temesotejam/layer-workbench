@@ -1217,3 +1217,37 @@ assert.ok(dimensionArcs.every(s=>s.annotatedWidthMm===0.4&&s.annotatedHeightMm==
 const dimensionsWipe=parseGcodeToolpaths(";WIDTH:0.4\n;HEIGHT:0.2\nG1 X1 E1\n; WIPE_START\nG1 X2 E2\n; WIPE_END\nG1 X3 E3");
 assert.deepEqual(dimensionsWipe.layers[0].segments.map(s=>[s.annotatedWidthMm,s.annotatedHeightMm]),[[0.4,0.2],[null,null],[0.4,0.2]]);
 console.log("PASS: explicit width and height annotations, invalidation, arcs, inch units and wipe exclusion");
+
+// Nominal volumetric flow is opt-in, not a default diameter or a measured rate.
+{
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const source="M83\nG1 X10 E1 F600\nG1 X13 Y4 Z12 E2\nG0 X20\nG1 X30 E1 F0";
+  const data=parseGcodeToolpaths(source,opts);
+  assert.equal(data.flowEstimateEnabled,true);
+  const s=data.layers.flatMap(l=>l.segments);
+  const area=Math.PI*(1.75/2)**2;
+  assert.ok(Math.abs(s[0].estimatedCommandedFlowMm3S-area)<1e-12);
+  assert.ok(Math.abs(s[1].estimatedCommandedFlowMm3S-area*20/13)<1e-12);
+  assert.equal(s[2].estimatedCommandedFlowMm3S,null);
+  assert.equal(s[3].estimatedCommandedFlowMm3S,null);
+  for(const diameter of [undefined,null,0,-1,Infinity,NaN,"1.75",11]){
+    const d=parseGcodeToolpaths(source,{assumedLinearFilamentDiameterMm:diameter});
+    assert.equal(d.flowEstimateEnabled,false);
+    assert.ok(d.layers.flatMap(l=>l.segments).every(s=>s.estimatedCommandedFlowMm3S===undefined));
+  }
+  for(const command of ["M200 D1.75","N42M200D0*10","g93","G95","M200 D0"]){
+    const d=parseGcodeToolpaths(source+"\n"+command,opts);
+    assert.equal(d.flowEstimateEnabled,false,command);
+    assert.ok(d.layers.flatMap(l=>l.segments).every(s=>s.estimatedCommandedFlowMm3S===undefined));
+  }
+  assert.equal(parseGcodeToolpaths(source+"\n; M200 D1.75",opts).flowEstimateEnabled,true);
+  const arc=parseGcodeToolpaths("M83\nG0 X10\nG3 X0 Y10 I-10 J0 E1 F600",opts);
+  assert.ok(arc.layers.flatMap(l=>l.segments).filter(s=>s.extrusion).length>1);
+  assert.ok(arc.layers.flatMap(l=>l.segments).every(s=>s.estimatedCommandedFlowMm3S===null));
+  const wipe=parseGcodeToolpaths("M83\n; WIPE_START\nG1 X10 E1 F600\n; WIPE_END\nG1 X20 E1",opts);
+  assert.equal(wipe.layers[0].segments[0].estimatedCommandedFlowMm3S,null);
+  assert.ok(Math.abs(wipe.layers[0].segments[1].estimatedCommandedFlowMm3S-area)<1e-12);
+  const inch=parseGcodeToolpaths("G20\nM83\nG1 X1 E0.1 F60",opts);
+  assert.ok(Math.abs(inch.layers[0].segments[0].estimatedCommandedFlowMm3S-area*2.54)<1e-10);
+}
+console.log("PASS: opt-in nominal linear E flow, XYZ length, units, no default diameter, incompatible modes and unknown arcs");
