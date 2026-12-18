@@ -66,6 +66,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // Do not carry a setpoint through a tool/nozzle selection or guess a
   // temperature for a filament from a different selector context.
   let commandedNozzleTempC=null;
+  // Last explicitly parsed PA command (any target), not effective per-tool PA.
+  let lastPressureAdvanceCommand=null;
   // G92 changes the logical origin, not the located physical XYZ point.
   const xyzOrigin={x:0,y:0,z:0};
   // Bare G92 also sets the native preview's E origin.
@@ -107,7 +109,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     byZ.get(key).segments.push({x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,
+      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,lastPressureAdvanceCommand,
       // Retain the original command before tessellating a G2/G3 arc.
       sourceMotion,
       // Positive commanded filament-axis E for this LINEAR stroke only.
@@ -278,6 +280,32 @@ export function parseGcodeToolpaths(source, options={}) {
         if(!Number.isFinite(state.e))
           throw new Error("Extrusion coordinate exceeds preview limits");
         if(absoluteE)knownE=true;
+      }
+      continue;
+    }
+    // Pinned v2.5.0 GCodeProcessor records a scalar from M900 K,
+    // M572 S and SET_PRESSURE_ADVANCE ADVANCE=. Its writer also emits
+    // addressed variants. Record only the last explicit command value,
+    // not a per-nozzle effective setting or a physical compensation.
+    // The finite display bound is not a firmware safety range.
+    const paCommand=/^(?:N\d+\s*)?(M900|M572|SET_PRESSURE_ADVANCE|M233)(?=[A-Z\s]|$)/.exec(line);
+    if(paCommand){
+      const args=line.slice(paCommand[0].length);
+      let match=null;
+      if(paCommand[1]==="M900"){
+        match=/^\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)(?:\s*T\d{1,3}|\s*L1000\s*M10)?\s*$/.exec(args);
+      }else if(paCommand[1]==="M572"){
+        match=/^\s*(?:D\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
+      }else if(paCommand[1]==="SET_PRESSURE_ADVANCE"){
+        match=/^\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+EXTRUDER=EXTRUDER\d{0,3})?\s*$/.exec(args);
+      }
+      if(match){
+        const value=Number(match[1]);
+        lastPressureAdvanceCommand=Number.isFinite(value)&&value>=0&&value<=1000?value:null;
+      }else if(args.trim() || paCommand[1]==="M233"){
+        // Unsupported addressing, alternate models, malformed values or
+        // Repetier's distinct M233 model must not silently retain a value.
+        lastPressureAdvanceCommand=null;
       }
       continue;
     }
