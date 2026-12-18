@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -54,3 +54,31 @@ assert.equal(new Set(COMMANDED_PA_BANDS.map(b=>b.color)).size,COMMANDED_PA_BANDS
 assert.ok(COMMANDED_PA_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(commandedPALegend(),/last PA command, any target; not effective per-tool PA or measured pressure/);
 console.log("PASS: last PA command palette, unknown distinct from zero, exact bucket boundaries");
+
+const widthCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["0.2","unknown"],[false,"unknown"],[0,"unknown"],[-0.01,"unknown"],[100.01,"unknown"],
+  [0.001,"low"],[0.2,"low"],[0.2+0.000001,"medium"],[0.4,"medium"],
+  [0.4+0.000001,"high"],[0.6,"high"],[0.6+0.000001,"very-high"],[0.8,"very-high"],
+  [0.8+0.000001,"highest"],[100,"highest"],
+];
+for(const [value,id] of widthCases)assert.equal(annotatedWidthBand(value).id,id,String(value));
+assert.equal(new Set(ANNOTATED_WIDTH_BANDS.map(b=>b.id)).size,ANNOTATED_WIDTH_BANDS.length);
+assert.equal(new Set(ANNOTATED_WIDTH_BANDS.map(b=>b.color)).size,ANNOTATED_WIDTH_BANDS.length);
+assert.ok(ANNOTATED_WIDTH_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(annotatedWidthLegend(),/explicit line width annotation.*not inferred or measured bead geometry/);
+console.log("PASS: explicit line width palette, unknown and exact bucket boundaries");
+
+const heightCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["0.2","unknown"],[false,"unknown"],[0,"unknown"],[-0.01,"unknown"],[100.01,"unknown"],
+  [0.001,"low"],[0.1,"low"],[0.1+0.000001,"medium"],[0.2,"medium"],
+  [0.2+0.000001,"high"],[0.3,"high"],[0.3+0.000001,"very-high"],[0.4,"very-high"],
+  [0.4+0.000001,"highest"],[100,"highest"],
+];
+for(const [value,id] of heightCases)assert.equal(annotatedHeightBand(value).id,id,String(value));
+assert.equal(new Set(ANNOTATED_HEIGHT_BANDS.map(b=>b.id)).size,ANNOTATED_HEIGHT_BANDS.length);
+assert.equal(new Set(ANNOTATED_HEIGHT_BANDS.map(b=>b.color)).size,ANNOTATED_HEIGHT_BANDS.length);
+assert.ok(ANNOTATED_HEIGHT_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(annotatedHeightLegend(),/explicit layer height annotation.*not inferred or measured bead geometry/);
+console.log("PASS: explicit layer height palette, unknown and exact bucket boundaries");
