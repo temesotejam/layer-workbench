@@ -1160,3 +1160,23 @@ const fanArc=parseGcodeToolpaths("G0 X10\nM106 S255\nG3 X0 Y10 I-10 J0 E1");
 assert.ok(fanArc.layers[0].segments.filter(s=>s.extrusion).length>1);
 assert.ok(fanArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.commandedPartFanPercent===100));
 console.log("PASS: commanded part cooling PWM metadata, modal moves, arcs and invalid input");
+
+
+// Current-context nozzle temperature witness, not actual temperature or
+// a full firmware/filament routing model. No setpoint is inferred initially.
+const temps=parseGcodeToolpaths("G1 X1 E1 F600\nM104 S200\nX2 E2\nN17M109R215S210\nX3 E3\nVM104 S220\nX4 E4\nVM109 R225\nX5 E5\nM104 S0\nX6 E6");
+assert.deepEqual(temps.layers[0].segments.map(s=>s.commandedNozzleTempC),[null,200,215,220,225,0]);
+assert.ok(temps.layers[0].segments.every(s=>s.feedrateMmMin===600));
+assert.equal(temps.extrusions,6);
+const tempInch=parseGcodeToolpaths("G20\nM109 S205\nG1 X1 E1\nM109\nG1 X2 E2");
+assert.deepEqual(tempInch.layers[0].segments.map(s=>s.commandedNozzleTempC),[205,205]);
+for(const bad of ["M104 S-1","M109 R1001","M104 T1 S220","M109 R210 T0","M104 R200","M109 Sfoo","M104 S210 S220","VM109 X1"]){
+  const p=parseGcodeToolpaths("M104 S200\nG1 X1 E1\n"+bad+"\nX2 E2\nM109 S210\nX3 E3");
+  assert.deepEqual(p.layers[0].segments.map(s=>s.commandedNozzleTempC),[200,null,210],bad);
+}
+const tempTool=parseGcodeToolpaths("T0\nM104 S200\nM83\nG1 X1 E1\nT1\nG1 X2 E1\nM104 S220\nG1 X3 E1\nT0\nG1 X4 E1\nT0 H1\nG1 X5 E1");
+assert.deepEqual(tempTool.layers[0].segments.map(s=>s.commandedNozzleTempC),[200,null,220,null,null]);
+const tempArc=parseGcodeToolpaths("G0 X10\nM109 S210\nG3 X0 Y10 I-10 J0 E1");
+assert.ok(tempArc.layers[0].segments.filter(s=>s.extrusion).length>1);
+assert.ok(tempArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.commandedNozzleTempC===210));
+console.log("PASS: explicit current-context nozzle temperature metadata, modal moves, arcs and invalid input");
