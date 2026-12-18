@@ -20,3 +20,22 @@ export function commandedSpeedLegend() {
   return COMMANDED_SPEED_BANDS.map(b=>b.label).join(" · ")+
     " (modal F; commanded only, not measured)";
 }
+
+/** Diagnostic fixed PWM bands, not native palette or measured fan RPM. */
+export const COMMANDED_FAN_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Fan unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"off",label:"0%",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–25%",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 25–50%",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 50–75%",color:"#f0d66e"}),
+  Object.freeze({id:"highest",label:"> 75–100%",color:"#ff9a61"}),
+]);
+export function commandedFanBand(percent) {
+  if(typeof percent!=="number" || !Number.isFinite(percent) || percent<0 || percent>100)
+    return COMMANDED_FAN_BANDS[0];
+  return COMMANDED_FAN_BANDS[percent===0?1:percent<=25?2:percent<=50?3:percent<=75?4:5];
+}
+export function commandedFanLegend() {
+  return COMMANDED_FAN_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit part fan PWM; commanded only, not measured)";
+}
