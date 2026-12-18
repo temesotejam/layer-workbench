@@ -1,0 +1,62 @@
+name: Probe v2.5.0 equal-join contour phase
+on:
+  pull_request:
+    paths:
+      - 'scripts/patch-v250-infill-contour-phase.py'
+      - 'scripts/test-v250-infill-contour-phase.cpp'
+      - '.github/workflows/probe-v250-infill-contour-phase.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage exact upstream blob and refuse modified input
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 60 --max-filesize 1000000 \
+            https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/src/libslic3r/Fill/FillBase.cpp \
+            -o "${RUNNER_TEMP}/FillBase.cpp"
+          python3 scripts/patch-v250-infill-contour-phase.py "${RUNNER_TEMP}/FillBase.cpp" "${RUNNER_TEMP}/phase-candidate"
+          if python3 scripts/patch-v250-infill-contour-phase.py "${RUNNER_TEMP}/phase-candidate/FillBase.cpp" "${RUNNER_TEMP}/bad-candidate"; then
+            echo 'Unexpectedly accepted patched source'
+            exit 1
+          fi
+          test ! -e "${RUNNER_TEMP}/bad-candidate"
+      - name: Native C++ selection policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -UNDEBUG \
+            -I"${RUNNER_TEMP}/phase-candidate" scripts/test-v250-infill-contour-phase.cpp \
+            -o "${RUNNER_TEMP}/phase-native"
+          "${RUNNER_TEMP}/phase-native"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /opt/emsdk
+          key: emsdk-ubuntu-mt-3.1.74-native-eh-v1
+      - name: Install pinned SDK if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -x /opt/emsdk/emsdk ]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git /opt/emsdk
+          fi
+          /opt/emsdk/emsdk install 3.1.74
+          /opt/emsdk/emsdk activate 3.1.74
+      - name: Emscripten C++ selection policy
+        shell: bash
+        run: |
+          set -eo pipefail
+          source /opt/emsdk/emsdk_env.sh
+          em++ --version
+          em++ -std=c++17 -O2 -Wall -Wextra -Werror -UNDEBUG -sASSERTIONS=1 -sENVIRONMENT=node \
+            -I"${RUNNER_TEMP}/phase-candidate" scripts/test-v250-infill-contour-phase.cpp \
+            -o "${RUNNER_TEMP}/phase-wasm.js"
+          node "${RUNNER_TEMP}/phase-wasm.js"
+      # No full engine rebuild, binary upload, or Pages activation.
