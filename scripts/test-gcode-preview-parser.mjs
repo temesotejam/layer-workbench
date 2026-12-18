@@ -1113,3 +1113,31 @@ for(const command of ["N17M135 T2","N17M108 T2"]){
   assert.equal(p.extrusions,2);
 }
 console.log("PASS: compact numbered ordinary and explicit legacy tool selections");
+
+ 
+// Pinned Orca virtual flush (VG1) advances E/F, but has no visible move.
+// The next absolute move must be measured from the updated E register,
+// not the pre-flush position. Neither stationary events nor geometry are added.
+const virtualFlush=parseGcodeToolpaths("G90\nM82\nG1 X10 E1 F600\nN17VG1E6F300\nG1 X20 E7");
+assert.deepEqual(virtualFlush.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm,s.feedrateMmMin]),
+  [[0,10,1,600],[10,20,1,300]]);
+assert.equal(virtualFlush.retractionEvents.length,0);
+assert.equal(virtualFlush.extrusions,2);
+const relativeFlush=parseGcodeToolpaths("G1 X10 E1\nM83\nVG1 E5 F300\nM82\nG1 X20 E7");
+assert.deepEqual(relativeFlush.layers[0].segments.map(s=>s.commandedPositiveEMm),[1,1]);
+assert.equal(relativeFlush.retractionEvents.length,0);
+const inchFlush=parseGcodeToolpaths("G20\nG1 X1 E1\nVG1 E2 F300\nG1 X2 E3");
+assert.ok(Math.abs(inchFlush.layers[0].segments.at(-1).commandedPositiveEMm-25.4)<1e-9);
+assert.equal(inchFlush.layers[0].segments.at(-1).feedrateMmMin,300);
+const toolFlush=parseGcodeToolpaths("T0\nG1 X10 E1\nT1\nVG1 E100\nG1 X20 E101");
+assert.deepEqual(toolFlush.layers[0].segments.map(s=>[s.toolId,s.commandedPositiveEMm]),[[0,1],[1,1]]);
+const invalidFlush=parseGcodeToolpaths("G1 X10 E1\nVG1 X50 E5\nG1 X60 Y0 Z0 E6\nG1 X70 E7");
+assert.equal(invalidFlush.skippedMalformedMotion,1);
+assert.deepEqual(invalidFlush.layers[0].segments.map(s=>[s.x1,s.x2]),[[0,10],[60,70]]);
+for(const invalid of ["VG1 Eoops","VG1 E3 F0","VG1 E2 E3"]){
+  const p=parseGcodeToolpaths("G1 X10 E1\n"+invalid+"\nG1 X20 E100\nG1 X30 E101");
+  assert.equal(p.skippedMalformedMotion,1,invalid);
+  assert.deepEqual(p.layers[0].segments.map(s=>[s.x1,s.x2,s.commandedPositiveEMm]),[[0,10,1],[20,30,1]],invalid);
+}
+assert.throws(()=>parseGcodeToolpaths("G20\nVG1 E1E+308"),/Extrusion coordinate/);
+console.log("PASS: VG1 virtual flush modal E/F, no virtual geometry or retraction events");
