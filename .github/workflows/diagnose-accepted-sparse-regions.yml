@@ -520,6 +520,12 @@ jobs:
                   if (parts['simple_alternating_open_paths'] !=
                       parts['opposite_engine_end_paths'] + parts['same_engine_end_paths']
                       or parts['simple_alternating_open_paths'] > parts['imbalanced_components']
+                      or not (0 <= parts['opposite_end_within_0_001_mm'] <=
+                              parts['opposite_end_within_0_01_mm'] <=
+                              parts['opposite_end_within_0_1_mm'] <=
+                              parts['opposite_engine_end_paths'])
+                      or parts['opposite_end_same_x'] + parts['opposite_end_same_y'] >
+                              parts['opposite_engine_end_paths']
                       or parts['native_edges_in_open_paths'] > row['native_unmatched_edges']
                       or parts['wasm_edges_in_open_paths'] > row['wasm_unmatched_edges']):
                       raise SystemExit('Inconsistent alternating open-path counts')

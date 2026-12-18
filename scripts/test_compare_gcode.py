@@ -135,7 +135,10 @@ class ComparatorTests(unittest.TestCase):
                 vertices_in_simple_alternating_cycles=4,
                 simple_alternating_open_paths=0, opposite_engine_end_paths=0,
                 same_engine_end_paths=0, native_edges_in_open_paths=0,
-                wasm_edges_in_open_paths=0, max_open_path_edges=0),
+                wasm_edges_in_open_paths=0, max_open_path_edges=0,
+                opposite_end_same_x=0, opposite_end_same_y=0,
+                opposite_end_within_0_001_mm=0, opposite_end_within_0_01_mm=0,
+                opposite_end_within_0_1_mm=0),
         })
         split = self.run_compare('M83\nG1 X10 E1\n',
                                  'M83\nG1 X5 E0.5\nG1 X10 E0.5\n')
@@ -172,7 +175,10 @@ class ComparatorTests(unittest.TestCase):
             wasm_edges_in_balanced_components=6, vertices_in_simple_alternating_cycles=4,
             simple_alternating_open_paths=1, opposite_engine_end_paths=0,
             same_engine_end_paths=1, native_edges_in_open_paths=1,
-            wasm_edges_in_open_paths=0, max_open_path_edges=1))
+            wasm_edges_in_open_paths=0, max_open_path_edges=1,
+            opposite_end_same_x=0, opposite_end_same_y=0,
+            opposite_end_within_0_001_mm=0, opposite_end_within_0_01_mm=0,
+            opposite_end_within_0_1_mm=0))
         self.assertEqual(rows['inner wall']['residual_components']['imbalanced_components'], 1)
         self.assertTrue(all(v == 0 for v in
             feature_endpoint_incidence(a, a)['skirt']['residual_components'].values()))
@@ -206,6 +212,31 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(report['native_edges_in_open_paths'], 4)
         self.assertEqual(report['wasm_edges_in_open_paths'], 3)
         self.assertEqual(report['max_open_path_edges'], 4)
+
+    def test_opposite_open_endpoint_displacement(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(), PlanarStrokeCensus()
+        # Each component is two alternating edges sharing one vertex.
+        # Separate layers avoid accidental connectivity. Near thresholds
+        # are inclusive, use max axis displacement, and never merge vertices.
+        for i, (dx, dy) in enumerate((
+                ('0', '0.001'), ('0.001000000001', '0'),
+                ('0.01', '0.01'), ('0.1', '-0.1'), ('0.100000000001', '0'))):
+            z = Decimal(i + 1)
+            p = {'X': Decimal(0), 'Y': Decimal(0)}
+            q = {'X': Decimal(2), 'Y': Decimal(2)}
+            end = {'X': Decimal(dx), 'Y': Decimal(dy)}
+            a.add(z, p, q, 'sparse infill')
+            b.add(z, q, end, 'sparse infill')
+        row = feature_endpoint_incidence(a, b)['sparse infill']['residual_components']
+        self.assertEqual(row['opposite_engine_end_paths'], 5)
+        self.assertEqual(row['opposite_end_same_x'], 1)
+        self.assertEqual(row['opposite_end_same_y'], 2)
+        self.assertEqual(row['opposite_end_within_0_001_mm'], 1)
+        self.assertEqual(row['opposite_end_within_0_01_mm'], 3)
+        self.assertEqual(row['opposite_end_within_0_1_mm'], 4)
+        reverse = feature_endpoint_incidence(b, a)['sparse infill']['residual_components']
+        self.assertEqual(row, reverse)
 
     def test_endpoint_incidence_respects_duplicates_role_z_and_bounds(self):
         from decimal import Decimal
