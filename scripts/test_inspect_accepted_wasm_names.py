@@ -56,6 +56,14 @@ class NameWitnessTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 inspect_names(bad)
 
+    def test_long_name_bounded_by_section_not_arbitrary_limit(self):
+        report = inspect_names(module([(0, "x" * 70000), (1, "luksan_plis")]))
+        self.assertGreater(report["max_function_name_field_bytes"], 65536)
+        self.assertEqual(report["entry_point_matches"]["luksan_plis"], 1)
+        with self.assertRaises(ValueError):
+            inspect_names(WASM_HEADER + section(0, string("name") +
+                          section(1, b"\x01\x00" + leb(70000) + b"x")))
+
     def test_leb_bounds(self):
         self.assertEqual(u32(b"\xff\xff\xff\xff\x0f", 0, 5), (2**32 - 1, 5))
         for bad in (b"\x80", b"\xff\xff\xff\xff\x10", b"\x80" * 6):

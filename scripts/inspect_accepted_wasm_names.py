@@ -9,7 +9,6 @@ from verify_accepted_wasm_archive import WASM_HEADER, LIMITS
 
 ACCEPTED_WASM_SHA256 = "5dee955581fdbb4fefeebadc16a5728f6160d5662c0d2fbdf182103a2138aa1f"
 MAX_NAMES = 1_000_000
-MAX_NAME_BYTES = 65536
 # Named in NLopt v2.7.1 src/algs/luksan/COPYRIGHT. Names alone
 # cannot establish identity, inclusion of inlined code, or permission.
 RESTRICTED = ("pbun", "pnew", "pvar", "psen")
@@ -33,8 +32,10 @@ def u32(data, pos, end):
 
 def name(data, pos, end):
     size, pos = u32(data, pos, end)
-    if size > MAX_NAME_BYTES or size > end - pos:
-        raise ValueError("Invalid name length")
+    # The complete module is already bounded. Large C++ template names are legal;
+    # bound the name by its enclosing section, not an arbitrary per-name cap.
+    if size > end - pos:
+        raise ValueError("Name exceeds enclosing section")
     return data[pos:pos + size].decode("utf-8"), pos + size
 
 
@@ -55,6 +56,7 @@ def inspect_names(data):
     report = {
         "name_section_present": False, "function_name_map_present": False,
         "named_functions": 0, "luksan_prefix_matches": 0,
+        "max_function_name_field_bytes": 0,
         "entry_point_matches": dict.fromkeys(ENTRY_POINTS, 0),
         "restricted_name_matches": dict.fromkeys(RESTRICTED, 0),
     }
@@ -83,7 +85,10 @@ def inspect_names(data):
                 if index <= previous:
                     raise ValueError("Unordered or duplicate function index")
                 previous = index
+                before = pos
                 symbol, pos = name(data, pos, stop)
+                report["max_function_name_field_bytes"] = max(
+                    report["max_function_name_field_bytes"], pos - before)
                 # C names may have a leading underscore or trailing clone suffix.
                 symbol = symbol.lstrip("_").lower()
                 stem = symbol.split(".", 1)[0]
