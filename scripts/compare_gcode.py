@@ -564,12 +564,17 @@ def feature_endpoint_incidence(native, wasm):
                       same_engine_end_paths=0,
                       native_edges_in_open_paths=0,
                       wasm_edges_in_open_paths=0,
-                      max_open_path_edges=0)
+                      max_open_path_edges=0,
+                      opposite_end_same_x=0, opposite_end_same_y=0,
+                      opposite_end_within_0_001_mm=0,
+                      opposite_end_within_0_01_mm=0,
+                      opposite_end_within_0_1_mm=0)
         while remaining:
             root = remaining.pop()
             stack = [root]
             balanced = simple = open_path = True
             native_ends = wasm_ends = 0
+            native_end = wasm_end = None
             nd = wd = size = 0
             while stack:
                 v = stack.pop()
@@ -583,6 +588,10 @@ def feature_endpoint_incidence(native, wasm):
                 degree = (n[v], w[v])
                 native_ends += degree == (1, 0)
                 wasm_ends += degree == (0, 1)
+                if degree == (1, 0):
+                    native_end = v[1]
+                elif degree == (0, 1):
+                    wasm_end = v[1]
                 open_path &= degree in ((1, 0), (0, 1), (1, 1)) and v not in adjacency[v]
                 for q in adjacency[v]:
                     if q in remaining:
@@ -604,6 +613,18 @@ def feature_endpoint_incidence(native, wasm):
                     counts['simple_alternating_open_paths'] += 1
                     counts['opposite_engine_end_paths' if native_ends == wasm_ends
                            else 'same_engine_end_paths'] += 1
+                    if native_ends == wasm_ends == 1:
+                        # Compare the two exclusive vertices only; exact Z and
+                        # role are fixed by the component. L-infinity distance
+                        # is diagnostic, not a tolerance in the parity gate.
+                        dx, dy = (abs(a - b) for a, b in zip(native_end, wasm_end))
+                        delta = max(dx, dy)
+                        counts['opposite_end_same_x'] += dx == 0
+                        counts['opposite_end_same_y'] += dy == 0
+                        for limit, key in ((Decimal('0.001'), 'opposite_end_within_0_001_mm'),
+                                           (Decimal('0.01'), 'opposite_end_within_0_01_mm'),
+                                           (Decimal('0.1'), 'opposite_end_within_0_1_mm')):
+                            counts[key] += delta <= limit
                     counts['native_edges_in_open_paths'] += nd // 2
                     counts['wasm_edges_in_open_paths'] += wd // 2
                     counts['max_open_path_edges'] = max(counts['max_open_path_edges'],
