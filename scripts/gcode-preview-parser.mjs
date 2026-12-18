@@ -234,6 +234,40 @@ export function parseGcodeToolpaths(source, options={}) {
       }
       continue;
     }
+    // Pinned v2.5.0 process_VG1 updates the modal E/F registers for
+    // virtual flush accounting but does not store a visible move vertex.
+    // Support only the E/F subset; never draw a virtual flush as extrusion,
+    // retraction, or travel. No physical volume or time is inferred.
+    const virtualMove=/^(?:N\d+\s*)?VG1(?=[A-Z\s]|$)/.exec(line);
+    if(virtualMove){
+      modalLinear=null;
+      const args=line.slice(virtualMove[0].length);
+      // Native VG1 converts axis coordinates to mm, but F is already mm/min.
+      const words=parseMovementWords(args,1);
+      if(words===null || Object.keys(words).some(key=>!"EF".includes(key)) ||
+         ("F" in words && (words.F<=0 || words.F>10_000_000))){
+        // Unknown virtual positioning is not a valid physical anchor.
+        if(/[XYZ]/.test(args)){
+          knownXYZ.x=false;knownXYZ.y=false;knownXYZ.z=false;
+        }
+        knownE=false;
+        state.feedrateMmMin=null;
+        repetierPositionCache=null;
+        skippedMalformedMotion++;
+        continue;
+      }
+      if("F" in words)state.feedrateMmMin=words.F;
+      if("E" in words){
+        const absoluteE=state.absoluteXYZ&&state.absoluteE;
+        if(absoluteE && !knownE)eOrigin=0;
+        const value=words.E*state.units;
+        state.e=absoluteE?value+eOrigin:state.e+value;
+        if(!Number.isFinite(state.e))
+          throw new Error("Extrusion coordinate exceeds preview limits");
+        if(absoluteE)knownE=true;
+      }
+      continue;
+    }
     const m=/^(?:N\d+\s*)?(G\d+(?:\.\d+)?|M\d+)(?=[A-Z\s]|$)/.exec(line);
     // A parameter-only line inherits the last unambiguous G0/G1 motion,
     // including optional N line numbers and compact "X20E1" notation.
