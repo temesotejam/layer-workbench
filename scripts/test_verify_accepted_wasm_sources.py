@@ -15,9 +15,27 @@ class SourceWitnessTests(unittest.TestCase):
                      "encoding": "base64", "size": len(self.data),
                      "content": base64.b64encode(self.data).decode()}
 
+    def test_luksan_compiled_source_inventory_and_lexical_counts(self):
+        from verify_accepted_wasm_sources import LUKSAN_SOURCE_LOCK, restricted_luksan_token_counts
+        self.assertEqual(len(LUKSAN_SOURCE_LOCK), 1)
+        repo, ref, paths = LUKSAN_SOURCE_LOCK[0]
+        self.assertEqual(repo, "stevengj/nlopt")
+        self.assertEqual(ref, "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71")
+        self.assertEqual(set(paths), {"CMakeLists.txt", *(
+            "src/algs/luksan/" + n for n in (
+                "README", "luksan.h", "mssubs.c", "pssubs.c", "plis.c", "plip.c", "pnet.c"))})
+        self.assertEqual(restricted_luksan_token_counts(
+            b"PBUN(); _luksan_PNEW__; /* PSEN */ pvar_ not_pvar pvariance luksan_pvar_extra"),
+            {"pbun": 1, "pnew": 1, "pvar": 1, "psen": 1})
+        self.assertEqual(restricted_luksan_token_counts(b"unrelated"),
+                         dict.fromkeys(("pbun", "pnew", "pvar", "psen"), 0))
+        for bad in (b"", "PBUN", b"x" * 1_000_001):
+            with self.subTest(bad=type(bad)), self.assertRaises(ValueError):
+                restricted_luksan_token_counts(bad)
+
     def test_git_blob_known_vector(self):
         self.assertEqual(self.sha, "ce013625030ba8dba906f756967f9e9ca394464a")
-        verify_blob(self.item, "LICENSE", self.sha)
+        self.assertEqual(verify_blob(self.item, "LICENSE", self.sha), self.data)
 
     def test_mismatch_and_invalid_content(self):
         for key, value in [
@@ -67,8 +85,9 @@ class SourceWitnessTests(unittest.TestCase):
         self.assertIn("wasm/CMakeLists.txt", source["Hiosdra/OrcaWasm"])
 
     def test_dependency_notice_lock_has_immutable_unique_entries(self):
+        from verify_accepted_wasm_sources import LUKSAN_SOURCE_LOCK
         seen = set()
-        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK:
+        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK + LUKSAN_SOURCE_LOCK:
             self.assertRegex(ref, r"^[0-9a-f]{40}$")
             for path, digest in files.items():
                 self.assertRegex(digest, r"^[0-9a-f]{40}$")
