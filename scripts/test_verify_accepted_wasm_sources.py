@@ -4,7 +4,7 @@ import io
 import lzma
 import tarfile
 import unittest
-from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive, MATH_ARCHIVES, verify_source_archive, verify_math_archives
+from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive, MATH_ARCHIVES, verify_source_archive, verify_math_archives, RELEASE_PACKAGE_LOCK, EIGEN_PACKAGE, verify_eigen_package
 
 
 class SourceWitnessTests(unittest.TestCase):
@@ -68,7 +68,7 @@ class SourceWitnessTests(unittest.TestCase):
 
     def test_dependency_notice_lock_has_immutable_unique_entries(self):
         seen = set()
-        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK:
+        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK:
             self.assertRegex(ref, r"^[0-9a-f]{40}$")
             for path, digest in files.items():
                 self.assertRegex(digest, r"^[0-9a-f]{40}$")
@@ -135,6 +135,34 @@ class SourceWitnessTests(unittest.TestCase):
                 verify_source_archive(data, bad_digest, paths, compression="xz")
         with self.assertRaises(ValueError):
             verify_source_archive(data, digest, (path,), compression="gzip")
+
+    def test_eigen_stable_package_identity_and_explicit_gzip_sha256(self):
+        self.assertEqual(sum(len(files) for _, _, files in RELEASE_PACKAGE_LOCK), 2)
+        url, digest, paths = EIGEN_PACKAGE
+        self.assertTrue(url.startswith("https://gitlab.com/libeigen/eigen/-/package_files/"))
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        self.assertEqual(set(paths), {"eigen-5.0.1/" + n for n in (
+            "LICENSE", "COPYING.README", "COPYING.MPL2", "COPYING.APACHE",
+            "COPYING.BSD", "COPYING.MINPACK")})
+        output = io.BytesIO()
+        with tarfile.open(fileobj=output, mode="w:gz") as archive:
+            member = tarfile.TarInfo(paths[0])
+            payload = b"notice"
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+        data = output.getvalue()
+        sha = hashlib.sha256(data).hexdigest()
+        self.assertEqual(verify_source_archive(data, sha, paths[:1],
+                                              compression="gzip", algorithm="sha256"),
+                         {paths[0]: hashlib.sha256(payload).hexdigest()})
+        with self.assertRaises(ValueError):
+            verify_source_archive(data, sha, paths[:1], compression="gzip")
+        with self.assertRaises(ValueError):
+            verify_source_archive(data, sha, paths, compression="gzip", algorithm="sha256")
+        with self.assertRaises(ValueError):
+            verify_source_archive(data, sha, paths[:1], compression="gzip", algorithm="md5")
+        with self.assertRaises(ValueError):
+            verify_eigen_package(lambda _: data)
 
 
 if __name__ == "__main__":
