@@ -1141,3 +1141,22 @@ for(const invalid of ["VG1 Eoops","VG1 E3 F0","VG1 E2 E3"]){
 }
 assert.throws(()=>parseGcodeToolpaths("G20\nVG1 E1E+308"),/Extrusion coordinate/);
 console.log("PASS: VG1 virtual flush modal E/F, no virtual geometry or retraction events");
+
+// Pinned Orca v2.5.0: M106 absent P/P1 tracks part cooling, not
+// auxiliary fans; M107 clears it. PWM is independent of inch mode.
+// These are commanded values only, not measured fan speed.
+const fanWitness=parseGcodeToolpaths("G1 X1 E1\nM106 S127.5\nX2 E2\nN17M106P2S255\nX3 E3\nM106 P1 S0\nX4 E4\nM106\nX5 E5\nM107\nX6 E6");
+assert.deepEqual(fanWitness.layers[0].segments.map(s=>s.commandedPartFanPercent),
+  [null,50,50,0,100,0]);
+assert.equal(fanWitness.extrusions,6);
+const fanInch=parseGcodeToolpaths("G20\nM106 P1 S51\nG1 X1 E1\nM107 P1\nG1 X2 E2");
+assert.deepEqual(fanInch.layers[0].segments.map(s=>s.commandedPartFanPercent),[20,0]);
+for(const bad of ["M106 S256","M106 S-1","M106 S50 S100","M106 Sfoo","M106 P1.5","M107 X1"]){
+  const p=parseGcodeToolpaths("M106 S255\nG1 X1 E1\n"+bad+"\nX2 E2\nM106 P1\nX3 E3");
+  assert.deepEqual(p.layers[0].segments.map(s=>[s.x2,s.commandedPartFanPercent]),
+    [[1,100],[2,null],[3,100]],bad);
+}
+const fanArc=parseGcodeToolpaths("G0 X10\nM106 S255\nG3 X0 Y10 I-10 J0 E1");
+assert.ok(fanArc.layers[0].segments.filter(s=>s.extrusion).length>1);
+assert.ok(fanArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.commandedPartFanPercent===100));
+console.log("PASS: commanded part cooling PWM metadata, modal moves, arcs and invalid input");

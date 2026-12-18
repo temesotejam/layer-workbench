@@ -59,6 +59,9 @@ export function parseGcodeToolpaths(source, options={}) {
   // home offsets are unknown to this renderer. Re-anchor only through G92
   // or a subsequent absolute command that names the affected axis.
   const knownXYZ={x:true,y:true,z:true};
+  // Explicit part-cooling command witness, not measured fan RPM or airflow.
+  // Unknown until a supported command establishes the value.
+  let commandedPartFanPercent=null;
   // G92 changes the logical origin, not the located physical XYZ point.
   const xyzOrigin={x:0,y:0,z:0};
   // Bare G92 also sets the native preview's E origin.
@@ -100,7 +103,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     byZ.get(key).segments.push({x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,
+      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,
       // Retain the original command before tessellating a G2/G3 arc.
       sourceMotion,
       // Positive commanded filament-axis E for this LINEAR stroke only.
@@ -278,6 +281,24 @@ export function parseGcodeToolpaths(source, options={}) {
     const movementArgs=m?line.slice(m[0].length):implicitWords;
     // Accept leading-zero G-codes, e.g. G02/G03, without rewriting G90.1.
     if(/^G\d+$/.test(cmd))cmd="G"+String(Number(cmd.slice(1)));
+    // Pinned Orca v2.5.0 process_M106 treats absent P or P1 as
+    // part cooling; other P values do not affect that channel. M107
+    // clears it. Only bounded S/P numeric words are interpreted here.
+    // PWM is dimensionless, so G20 must not scale either parameter.
+    if(cmd==="M106"||cmd==="M107"){
+      const fan=parseMovementWords(movementArgs,1);
+      if(fan===null || Object.keys(fan).some(key=>!(cmd==="M106"?"SP":"P").includes(key)) ||
+         ("P" in fan && (!Number.isSafeInteger(fan.P)||fan.P<0||fan.P>255)) ||
+         ("S" in fan && (fan.S<0||fan.S>255))){
+        commandedPartFanPercent=null;
+        continue;
+      }
+      if(cmd==="M107")commandedPartFanPercent=0;
+      else if(!("P" in fan)||fan.P===1)
+        commandedPartFanPercent=("S" in fan?fan.S:255)*100/255;
+      // Non-motion command: keep the current XYZ/E/F and modal G0/G1.
+      continue;
+    }
     if(cmd==="G28"){
       modalLinear=null;
       // G28 can home one or all axes. Do not invent a home coordinate or

@@ -18,7 +18,7 @@ export function createLayerPreview(container) {
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -124,7 +124,20 @@ export function createLayerPreview(container) {
     const feedInfo=Number.isFinite(minFeed)
       ? ` · commanded F ${minFeed.toFixed(1)}–${maxFeed.toFixed(1)} mm/s`
       : " · commanded F unavailable";
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${omittedInfo}`;
+    // Show only explicit command witnesses on visible planar extrusion.
+    // Unknown strokes are reported separately, never interpreted as 0%.
+    let minFan=Infinity,maxFan=-Infinity,unknownFan=0;
+    for(const segment of visible){
+      if(!segment.extrusion)continue;
+      const fan=segment.commandedPartFanPercent;
+      if(!Number.isFinite(fan)||fan<0||fan>100){unknownFan++;continue;}
+      minFan=Math.min(minFan,fan);
+      maxFan=Math.max(maxFan,fan);
+    }
+    const fanInfo=Number.isFinite(minFan)
+      ? ` · commanded part fan ${minFan.toFixed(1)}–${maxFan.toFixed(1)}%${unknownFan?` (${unknownFan} unknown)`:""}`
+      : " · commanded part fan unavailable";
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
