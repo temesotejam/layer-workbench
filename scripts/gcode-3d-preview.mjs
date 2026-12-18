@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices} from "./gcode-3d-vertices.mjs";
 import {ALL_GCODE_PATHS,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
@@ -16,11 +16,11 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <h3>3D G-code paths (experimental)</h3>
     <label>Selected layer <input id="lab-3d-layer-range" type="range" min="0" max="0" value="0" step="1"></label>
     <label>Layer display <select id="lab-3d-layer-mode" aria-label="3D layer display mode"><option value="through">Through selected layer</option><option value="single">Selected layer only</option></select></label>
-    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option></select></label>
+    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="pa">Last PA command (any target)</option></select></label>
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
     <div id="lab-3d-canvas" aria-label="3D G-code toolpath preview" role="img"></div>
-    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
+    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. PA mode groups the last explicit pressure advance command for any target, not effective per-tool compensation or measured pressure. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
   `;
   container.appendChild(section);
   const host=section.querySelector("#lab-3d-canvas");
@@ -52,6 +52,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     speed:{bands:COMMANDED_SPEED_BANDS,band:s=>commandedSpeedBand(s.feedrateMmMin),legend:commandedSpeedLegend},
     fan:{bands:COMMANDED_FAN_BANDS,band:s=>commandedFanBand(s.commandedPartFanPercent),legend:commandedFanLegend},
     temperature:{bands:COMMANDED_TEMPERATURE_BANDS,band:s=>commandedTemperatureBand(s.commandedNozzleTempC),legend:commandedTemperatureLegend},
+    pa:{bands:COMMANDED_PA_BANDS,band:s=>commandedPABand(s.lastPressureAdvanceCommand),legend:commandedPALegend},
   };
   function metricMaterial(mode,id) {
     const key=mode+":"+id;
@@ -130,7 +131,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const retainLayer=preserveView&&lastData===data;
       const savedLayer=Number(slider.value);
       lastData=data;lastFeature=featureFilter;
-      const colorMode=["speed","fan","temperature"].includes(colorSelect.value)?colorSelect.value:"tool";
+      const colorMode=["speed","fan","temperature","pa"].includes(colorSelect.value)?colorSelect.value:"tool";
       const metric=metrics[colorMode];
       const previousTarget=controls.target.clone();
       const previousPosition=camera.position.clone();
