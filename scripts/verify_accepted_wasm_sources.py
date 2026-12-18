@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import gzip
+import lzma
 import io
 import tarfile
 import json
@@ -113,18 +114,44 @@ PORT_ARCHIVES = (
      "b2affe9a1688bd49fc033f4682c4a242d4ee612f1affaef532f5adcb4602efc4433c4a52a4b3d69e7440ff1f6413b1b041b419bc90efd6d697999961a9a6afb7",
      ("jpeg-9c/README",)),
 )
+# Historical adapter's GNU FTP inputs. GMP digest: Buildroot 2024.02
+# package/gmp/gmp.hash (PGP-checked by its maintainers); MPFR digest:
+# upstream 2023-08-22 release announcement. Not historical cache proof.
+MATH_ARCHIVES = (
+    ("gmp-6.3.0",
+     "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+     "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+     ("gmp-6.3.0/COPYING", "gmp-6.3.0/COPYING.LESSERv3", "gmp-6.3.0/COPYINGv2")),
+    ("mpfr-4.2.1",
+     "https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.1.tar.xz",
+     "277807353a6726978996945af13e52829e3abd7a9a5b7fb2793894e18f1fcbb2",
+     ("mpfr-4.2.1/COPYING", "mpfr-4.2.1/COPYING.LESSER")),
+)
 MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
 MAX_EXPANDED_BYTES = 64 * 1024 * 1024
 
 
 def verify_port_archive(data, expected, paths):
-    # Authenticate the compressed bytes before any decompression or tar parsing.
-    if not 0 < len(data) <= MAX_ARCHIVE_BYTES or hashlib.sha512(data).hexdigest() != expected:
-        raise ValueError("port source archive identity mismatch")
-    with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+    # Keep stock ports' SHA-512/gzip behavior unchanged.
+    return verify_source_archive(data, expected, paths, compression="gzip")
+
+
+def verify_source_archive(data, expected, paths, *, compression):
+    # Authenticate compressed bytes before decoding, with explicit format.
+    if compression == "gzip":
+        digest = hashlib.sha512
+        decoder = lambda buffer: gzip.GzipFile(fileobj=buffer)
+    elif compression == "xz":
+        digest = hashlib.sha256
+        decoder = lzma.LZMAFile
+    else:
+        raise ValueError("unsupported source archive compression")
+    if not 0 < len(data) <= MAX_ARCHIVE_BYTES or digest(data).hexdigest() != expected:
+        raise ValueError("source archive identity mismatch")
+    with decoder(io.BytesIO(data)) as stream:
         expanded = stream.read(MAX_EXPANDED_BYTES + 1)
     if len(expanded) > MAX_EXPANDED_BYTES:
-        raise ValueError("port source archive expansion limit")
+        raise ValueError("source archive expansion limit")
     notices = {}
     # Never extract files to disk; read only the fixed regular notice members.
     with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
@@ -163,6 +190,15 @@ def verify_port_archives(fetch=download_port_archive):
         count += 1
     return count
 
+
+
+def verify_math_archives(fetch=download_port_archive):
+    for name, url, digest, paths in MATH_ARCHIVES:
+        notices = verify_source_archive(fetch(url), digest, paths, compression="xz")
+        print(f"PASS source archive {name}: SHA-256 {digest}")
+        for path, sha256 in sorted(notices.items()):
+            print(f"PASS notice {path}: SHA-256 {sha256}")
+    return len(MATH_ARCHIVES)
 
 
 def blob_id(data):
@@ -210,3 +246,4 @@ if __name__ == "__main__":
     print(f"PASS: {count} selected source and dependency notice blobs and historical branch anchor; "
           "NOT complete corresponding-source or redistribution clearance")
     print(f"PASS: {verify_port_archives()} pinned port source archives; NOT historical cache or link proof")
+    print(f"PASS: {verify_math_archives()} pinned GNU math source archives; NOT historical cache or link proof")

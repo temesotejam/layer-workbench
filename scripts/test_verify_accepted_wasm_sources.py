@@ -1,9 +1,10 @@
 import base64
 import hashlib
 import io
+import lzma
 import tarfile
 import unittest
-from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive
+from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive, MATH_ARCHIVES, verify_source_archive, verify_math_archives
 
 
 class SourceWitnessTests(unittest.TestCase):
@@ -99,6 +100,30 @@ class SourceWitnessTests(unittest.TestCase):
             bad = make(entries)
             with self.subTest(entries=entries), self.assertRaises(ValueError):
                 verify_port_archive(bad, hashlib.sha512(bad).hexdigest(), (path,))
+
+
+    def test_math_archive_recipe_and_xz_validation(self):
+        self.assertEqual(len(MATH_ARCHIVES), 2)
+        for name, url, digest, paths in MATH_ARCHIVES:
+            self.assertTrue(url.endswith(".tar.xz"))
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            self.assertTrue(all(p.startswith(name + "/") for p in paths))
+        output = io.BytesIO()
+        path = "math/COPYING"
+        payload = b"notice"
+        with tarfile.open(fileobj=output, mode="w") as archive:
+            member = tarfile.TarInfo(path)
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+        data = lzma.compress(output.getvalue())
+        digest = hashlib.sha256(data).hexdigest()
+        self.assertEqual(verify_source_archive(data, digest, (path,), compression="xz"),
+                         {path: hashlib.sha256(payload).hexdigest()})
+        for bad_digest, paths in [("0" * 64, (path,)), (digest, ("missing",))]:
+            with self.assertRaises(ValueError):
+                verify_source_archive(data, bad_digest, paths, compression="xz")
+        with self.assertRaises(ValueError):
+            verify_source_archive(data, digest, (path,), compression="gzip")
 
 
 if __name__ == "__main__":
