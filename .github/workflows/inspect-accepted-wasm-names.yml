@@ -1,0 +1,50 @@
+name: Inspect accepted v2.5.0 WASM function names
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/inspect-accepted-wasm-names.yml'
+      - 'scripts/inspect_accepted_wasm_names.py'
+      - 'scripts/test_inspect_accepted_wasm_names.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  names:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test name metadata reader
+        run: python3 -m unittest discover -s scripts -p test_inspect_accepted_wasm_names.py -v
+      - name: Fetch and verify exact accepted WASM archive before extraction (no rebuild)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="${RUNNER_TEMP}/accepted-wasm-14871278509.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --max-filesize 65536 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509" \
+            -o "${metadata}"
+          python3 scripts/verify_accepted_wasm_archive.py --metadata-only "${metadata}"
+          archive="${RUNNER_TEMP}/accepted-wasm-14871278509.zip"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 \
+            --max-filesize 12000000 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509/zip" \
+            -o "${archive}"
+          python3 scripts/verify_accepted_wasm_archive.py \
+            "${archive}" engine-test-artifacts
+      - name: Inspect optional function names without executing WASM
+        run: python3 scripts/inspect_accepted_wasm_names.py engine-test-artifacts/slicer-mt.wasm
