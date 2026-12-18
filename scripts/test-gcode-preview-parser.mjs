@@ -1180,3 +1180,23 @@ const tempArc=parseGcodeToolpaths("G0 X10\nM109 S210\nG3 X0 Y10 I-10 J0 E1");
 assert.ok(tempArc.layers[0].segments.filter(s=>s.extrusion).length>1);
 assert.ok(tempArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.commandedNozzleTempC===210));
 console.log("PASS: explicit current-context nozzle temperature metadata, modal moves, arcs and invalid input");
+
+
+// Explicit last PA command metadata: scalar, including addressed writer
+// forms, not the effective value for the current filament or nozzle.
+const paWitness=parseGcodeToolpaths("G1 X1 E1 F600\nM900 K0.05\nX2 E2\nN17M572D0S0.08\nX3 E3\nSET_PRESSURE_ADVANCE ADVANCE=0.12 EXTRUDER=extruder1\nX4 E4\nM900 K0.02 L1000 M10\nX5 E5\nM900 K0 T1\nX6 E6");
+assert.deepEqual(paWitness.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[null,0.05,0.08,0.12,0.02,0]);
+assert.equal(paWitness.extrusions,6);
+assert.ok(paWitness.layers[0].segments.every(s=>s.feedrateMmMin===600));
+const paInch=parseGcodeToolpaths("G20\nM900 K0.045\nG1 X1 E1\nM900\nX2 E2");
+assert.deepEqual(paInch.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.045,0.045]);
+for(const bad of ["M900 K-1","M900 K1001","M900 K1E+999","M900 K0.1 K0.2","M900 K0.1junk","M572 D0:1 S0.2","M572 Sfoo","SET_PRESSURE_ADVANCE ADVANCE=0.1 ADVANCE=0.2","SET_PRESSURE_ADVANCE ADVANCE=0.1 SMOOTH_TIME=0.04","M233 X0.1 Y0.1"]){
+  const p=parseGcodeToolpaths("M900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E2\nM572 S0\nX3 E3");
+  assert.deepEqual(p.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.05,null,0],bad);
+}
+const paTool=parseGcodeToolpaths("T0\nM900 K0.04 T1\nM83\nG1 X1 E1\nT1\nG1 X2 E1");
+assert.deepEqual(paTool.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.04,0.04]);
+const paArc=parseGcodeToolpaths("G0 X10\nSET_PRESSURE_ADVANCE ADVANCE=0.1\nG3 X0 Y10 I-10 J0 E1");
+assert.ok(paArc.layers[0].segments.filter(s=>s.extrusion).length>1);
+assert.ok(paArc.layers[0].segments.filter(s=>s.extrusion).every(s=>s.lastPressureAdvanceCommand===0.1));
+console.log("PASS: last explicit PA command metadata, writer forms, modal moves, arcs and invalid input");

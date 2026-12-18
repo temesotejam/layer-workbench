@@ -18,7 +18,7 @@ export function createLayerPreview(container) {
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -147,7 +147,18 @@ export function createLayerPreview(container) {
     const tempInfo=Number.isFinite(minTemp)
       ? ` · commanded nozzle setpoint ${minTemp.toFixed(1)}–${maxTemp.toFixed(1)} °C${unknownTemp?` (${unknownTemp} unknown)`:""}`
       : " · commanded nozzle setpoint unavailable";
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${omittedInfo}`;
+    let minPA=Infinity,maxPA=-Infinity,unknownPA=0;
+    for(const segment of visible){
+      if(!segment.extrusion)continue;
+      const pa=segment.lastPressureAdvanceCommand;
+      if(!Number.isFinite(pa)||pa<0||pa>1000){unknownPA++;continue;}
+      minPA=Math.min(minPA,pa);
+      maxPA=Math.max(maxPA,pa);
+    }
+    const paInfo=Number.isFinite(minPA)
+      ? ` · last PA command (any target) ${minPA}–${maxPA}${unknownPA?` (${unknownPA} unknown)`:""}`
+      : " · last PA command unavailable";
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${paInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
