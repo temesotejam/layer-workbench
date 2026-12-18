@@ -62,6 +62,10 @@ export function parseGcodeToolpaths(source, options={}) {
   // Explicit part-cooling command witness, not measured fan RPM or airflow.
   // Unknown until a supported command establishes the value.
   let commandedPartFanPercent=null;
+  // Explicit current-context temperature command, not measured heat.
+  // Do not carry a setpoint through a tool/nozzle selection or guess a
+  // temperature for a filament from a different selector context.
+  let commandedNozzleTempC=null;
   // G92 changes the logical origin, not the located physical XYZ point.
   const xyzOrigin={x:0,y:0,z:0};
   // Bare G92 also sets the native preview's E origin.
@@ -103,7 +107,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     byZ.get(key).segments.push({x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,
+      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,
       // Retain the original command before tessellating a G2/G3 arc.
       sourceMotion,
       // Positive commanded filament-axis E for this LINEAR stroke only.
@@ -127,6 +131,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // command for manual filament changes. The native processor gates it
     // on manual_filament_change; do not infer that setting from input text.
     if(options.manualFilamentChange===true && /^; MANUAL_TOOL_CHANGE(?:\s|$)/.test(comment)){
+      commandedNozzleTempC=null;
       const tag=/^; MANUAL_TOOL_CHANGE T(\d+)(?: ; change extruder)?$/.exec(comment);
       const id=tag?Number(tag[1]):-1;
       // The writer follows this tag with reset_e(true); conservatively
@@ -172,6 +177,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // may change the E register, so require explicit absolute-E re-anchoring.
     const bambuSelector=/^(?:N\d+\s*)?M1020(?=[A-Z\s]|$)/.test(line);
     if(bambuSelector){
+      commandedNozzleTempC=null;
       const match=/^(?:N\d+\s*)?M1020\s*S(\d+)(?:\s*H(-1|\d+))?\s*$/.exec(line);
       const filament=match?Number(match[1]):-1;
       const nozzle=match?.[2]===undefined?-1:Number(match[2]);
@@ -193,6 +199,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // Do not let malformed H arguments fall through to the bare-T path.
     const nozzleSelector=/^(?:N\d+\s*)?T(\d+)\s*H/.exec(line);
     if(nozzleSelector && Number(nozzleSelector[1])<255){
+      commandedNozzleTempC=null;
       const match=/^(?:N\d+\s*)?T(\d+)\s*H(-1|\d+)\s*$/.exec(line);
       const id=Number(nozzleSelector[1]);
       const nozzle=match?Number(match[2]):-2;
@@ -209,6 +216,7 @@ export function parseGcodeToolpaths(source, options={}) {
     // material ID. For the explicit diagnostic dialect, drop the label and
     // require a fresh E anchor both now and on the next real selection.
     if(options.gcodeFlavor==="reprapfirmware" && /^(?:N\d+\s*)?T-1\s*$/.test(line)){
+      commandedNozzleTempC=null;
       activeTool=null;
       knownE=false;
       repetierPositionCache=null;
@@ -219,10 +227,12 @@ export function parseGcodeToolpaths(source, options={}) {
     if(toolMatch){
       const id=Number(toolMatch[1]);
       if(id===255){
+        commandedNozzleTempC=null;
         repetierPositionCache=null;
         activeTool=null; // vendor unload sentinel, not a material path
       }
       else if(Number.isSafeInteger(id)&&id>=0&&id<255){
+        if(activeTool!==id)commandedNozzleTempC=null;
         // An actual tool change may restore/reset the firmware's E register.
         // Never compare absolute E across different explicit T selectors.
         // A repeated T or reserved vendor selector does not invalidate it.
@@ -271,7 +281,7 @@ export function parseGcodeToolpaths(source, options={}) {
       }
       continue;
     }
-    const m=/^(?:N\d+\s*)?(G\d+(?:\.\d+)?|M\d+)(?=[A-Z\s]|$)/.exec(line);
+    const m=/^(?:N\d+\s*)?(G\d+(?:\.\d+)?|M\d+|VM10[49])(?=[A-Z\s]|$)/.exec(line);
     // A parameter-only line inherits the last unambiguous G0/G1 motion,
     // including optional N line numbers and compact "X20E1" notation.
     // Never guess a modal arc, firmware macro, or unsupported coordinate form.
@@ -281,6 +291,22 @@ export function parseGcodeToolpaths(source, options={}) {
     const movementArgs=m?line.slice(m[0].length):implicitWords;
     // Accept leading-zero G-codes, e.g. G02/G03, without rewriting G90.1.
     if(/^G\d+$/.test(cmd))cmd="G"+String(Number(cmd.slice(1)));
+    // Pinned Orca process_M104/VM104 and M109/VM109 track a filament
+    // temperature setpoint (M109 gives R precedence over S). Support the
+    // unaddressed subset only: T-addressed forms, other words and malformed
+    // values invalidate the witness rather than guessing filament routing.
+    // The value is in Celsius, independently of the linear unit mode.
+    if(["M104","M109","VM104","VM109"].includes(cmd)){
+      const wait=cmd.endsWith("109");
+      const temp=parseMovementWords(movementArgs,1);
+      if(temp===null || Object.keys(temp).some(key=>!(wait?"SR":"S").includes(key)) ||
+         Object.values(temp).some(value=>value<0||value>1000)){
+        commandedNozzleTempC=null;
+      }else if("R" in temp || "S" in temp){
+        commandedNozzleTempC=temp.R??temp.S;
+      }
+      continue;
+    }
     // Pinned Orca v2.5.0 process_M106 treats absent P or P1 as
     // part cooling; other P values do not affect that channel. M107
     // clears it. Only bounded S/P numeric words are interpreted here.

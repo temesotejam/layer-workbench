@@ -137,7 +137,17 @@ export function createLayerPreview(container) {
     const fanInfo=Number.isFinite(minFan)
       ? ` · commanded part fan ${minFan.toFixed(1)}–${maxFan.toFixed(1)}%${unknownFan?` (${unknownFan} unknown)`:""}`
       : " · commanded part fan unavailable";
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${omittedInfo}`;
+    let minTemp=Infinity,maxTemp=-Infinity,unknownTemp=0;
+    for(const segment of visible){
+      if(!segment.extrusion)continue;
+      const temp=segment.commandedNozzleTempC;
+      if(!Number.isFinite(temp)||temp<0||temp>1000){unknownTemp++;continue;}
+      minTemp=Math.min(minTemp,temp);maxTemp=Math.max(maxTemp,temp);
+    }
+    const tempInfo=Number.isFinite(minTemp)
+      ? ` · commanded nozzle setpoint ${minTemp.toFixed(1)}–${maxTemp.toFixed(1)} °C${unknownTemp?` (${unknownTemp} unknown)`:""}`
+      : " · commanded nozzle setpoint unavailable";
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
