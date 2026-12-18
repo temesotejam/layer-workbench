@@ -79,3 +79,41 @@ export function commandedPALegend() {
   return COMMANDED_PA_BANDS.map(b=>b.label).join(" · ")+
     " (last PA command, any target; not effective per-tool PA or measured pressure)";
 }
+
+// Explicit slicer comment witnesses only; fixed diagnostic bands in mm.
+export const ANNOTATED_WIDTH_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Width unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"low",label:"≤ 0.2 mm",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 0.2–0.4 mm",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 0.4–0.6 mm",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 0.6–0.8 mm",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 0.8 mm",color:"#dc7198"}),
+]);
+export function annotatedWidthBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<=0 || value>100)
+    return ANNOTATED_WIDTH_BANDS[0];
+  return ANNOTATED_WIDTH_BANDS[value<=0.2?1:value<=0.4?2:value<=0.6?3:value<=0.8?4:5];
+}
+export function annotatedWidthLegend() {
+  return ANNOTATED_WIDTH_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit line width annotation; not inferred or measured bead geometry)";
+}
+
+// Explicit slicer comment witnesses only; fixed diagnostic bands in mm.
+export const ANNOTATED_HEIGHT_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Height unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"low",label:"≤ 0.1 mm",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 0.1–0.2 mm",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 0.2–0.3 mm",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 0.3–0.4 mm",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 0.4 mm",color:"#dc7198"}),
+]);
+export function annotatedHeightBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<=0 || value>100)
+    return ANNOTATED_HEIGHT_BANDS[0];
+  return ANNOTATED_HEIGHT_BANDS[value<=0.1?1:value<=0.2?2:value<=0.3?3:value<=0.4?4:5];
+}
+export function annotatedHeightLegend() {
+  return ANNOTATED_HEIGHT_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit layer height annotation; not inferred or measured bead geometry)";
+}
