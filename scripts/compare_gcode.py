@@ -543,6 +543,52 @@ def feature_endpoint_incidence(native, wasm):
             vertices[(z, end)] += count
         return vertices
 
+    def components(left, right, n, w):
+        # Vertices carry exact Z; roles are already separated by the caller.
+        # Cancelled edges cannot connect residual components. The graph has at
+        # most twice the bounded residual stroke count in distinct vertices.
+        adjacency = {}
+        for strokes in (left, right):
+            for z, start, end in strokes:
+                p, q = (z, start), (z, end)
+                adjacency.setdefault(p, set()).add(q)
+                adjacency.setdefault(q, set()).add(p)
+        remaining = set(adjacency)
+        counts = dict(components=0, balanced_components=0,
+                      simple_alternating_cycles=0, imbalanced_components=0,
+                      native_edges_in_balanced_components=0,
+                      wasm_edges_in_balanced_components=0,
+                      vertices_in_simple_alternating_cycles=0)
+        while remaining:
+            root = remaining.pop()
+            stack = [root]
+            balanced = simple = True
+            nd = wd = size = 0
+            while stack:
+                v = stack.pop()
+                size += 1
+                nd += n[v]
+                wd += w[v]
+                balanced &= n[v] == w[v]
+                simple &= n[v] == w[v] == 1
+                for q in adjacency[v]:
+                    if q in remaining:
+                        remaining.remove(q)
+                        stack.append(q)
+            counts['components'] += 1
+            if balanced:
+                counts['balanced_components'] += 1
+                counts['native_edges_in_balanced_components'] += nd // 2
+                counts['wasm_edges_in_balanced_components'] += wd // 2
+                # Each vertex has one edge of each colour: a connected
+                # alternating cycle, not evidence of traversal order.
+                if simple:
+                    counts['simple_alternating_cycles'] += 1
+                    counts['vertices_in_simple_alternating_cycles'] += size
+            else:
+                counts['imbalanced_components'] += 1
+        return counts
+
     reports = {}
     for role in sorted(set(native.feature_undirected) | set(wasm.feature_undirected)):
         a = native.feature_undirected.get(role, Counter())
@@ -566,6 +612,7 @@ def feature_endpoint_incidence(native, wasm):
             'native_only_endpoint_incidence': sum((n - w).values()),
             'wasm_only_endpoint_incidence': sum((w - n).values()),
             'same_residual_incidence': n == w,
+            'residual_components': components(left, right, n, w),
         }
     return reports
 

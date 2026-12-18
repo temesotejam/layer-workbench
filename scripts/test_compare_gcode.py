@@ -129,6 +129,10 @@ class ComparatorTests(unittest.TestCase):
             'wasm_only_vertices': 0, 'shared_vertices_with_different_degree': 0,
             'native_only_endpoint_incidence': 0, 'wasm_only_endpoint_incidence': 0,
             'same_residual_incidence': True,
+            'residual_components': dict(components=1, balanced_components=1,
+                simple_alternating_cycles=1, imbalanced_components=0,
+                native_edges_in_balanced_components=2, wasm_edges_in_balanced_components=2,
+                vertices_in_simple_alternating_cycles=4),
         })
         split = self.run_compare('M83\nG1 X10 E1\n',
                                  'M83\nG1 X5 E0.5\nG1 X10 E0.5\n')
@@ -138,6 +142,34 @@ class ComparatorTests(unittest.TestCase):
         self.assertFalse(row['same_residual_incidence'])
         self.assertIsNone(self.run_compare(native + 'G1 X1 X2 E1\n', wasm)
                           ['feature_planar_g1_endpoint_incidence'])
+
+    def test_residual_components_mixed_z_multiplicity_and_cancellation(self):
+        from decimal import Decimal
+        a, b = PlanarStrokeCensus(), PlanarStrokeCensus()
+        def add(c, z, p, q, role='skirt'):
+            c.add(Decimal(z), dict(zip(('X', 'Y'), map(Decimal, p))),
+                  dict(zip(('X', 'Y'), map(Decimal, q))), role)
+        # Same four endpoints, different pairings: one simple alternating cycle.
+        for z, repetitions in (('0.2', 1), ('0.4', 2)):
+            for _ in range(repetitions):
+                add(a, z, (0, 0), (1, 0))
+                add(a, z, (0, 1), (1, 1))
+                add(b, z, (0, 0), (0, 1))
+                add(b, z, (1, 0), (1, 1))
+        # An imbalanced component on the same Z but not connected to the cycle.
+        add(a, '0.2', (5, 0), (6, 0))
+        # An identical edge between them cancels and must not join components.
+        for c in (a, b):
+            add(c, '0.2', (1, 0), (5, 0))
+        add(b, '0.2', (5, 0), (6, 0), 'inner wall')
+        rows = feature_endpoint_incidence(a, b)
+        self.assertEqual(rows['skirt']['residual_components'], dict(
+            components=3, balanced_components=2, simple_alternating_cycles=1,
+            imbalanced_components=1, native_edges_in_balanced_components=6,
+            wasm_edges_in_balanced_components=6, vertices_in_simple_alternating_cycles=4))
+        self.assertEqual(rows['inner wall']['residual_components']['imbalanced_components'], 1)
+        self.assertTrue(all(v == 0 for v in
+            feature_endpoint_incidence(a, a)['skirt']['residual_components'].values()))
 
     def test_endpoint_incidence_respects_duplicates_role_z_and_bounds(self):
         from decimal import Decimal

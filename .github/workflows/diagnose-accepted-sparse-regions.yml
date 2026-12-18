@@ -499,6 +499,8 @@ jobs:
           if 'unexpected' in max_report['max_config']:
               raise SystemExit('Serialized maximum-control settings contradict intervention')
           # Distinguish residual ordered mismatch from deposited feature totals.
+          # Endpoint incidence now includes connected-component balance and
+          # simple alternating cycles after cancelling identical strokes.
           # These are fixed-label numeric diagnostics, never raw commands.
           for name, comparison in (('baseline', result), ('short-zero', single),
                                    ('both-zero', control), ('max-zero', maximum)):
