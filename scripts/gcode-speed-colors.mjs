@@ -39,3 +39,23 @@ export function commandedFanLegend() {
   return COMMANDED_FAN_BANDS.map(b=>b.label).join(" · ")+
     " (explicit part fan PWM; commanded only, not measured)";
 }
+
+// Fixed diagnostic temperature bands, not a material recommendation or measured heat.
+export const COMMANDED_TEMPERATURE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Temperature unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"off",label:"0 °C",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–150 °C",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 150–200 °C",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 200–250 °C",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 250–300 °C",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 300 °C",color:"#dc7198"}),
+]);
+export function commandedTemperatureBand(celsius) {
+  if(typeof celsius!=="number" || !Number.isFinite(celsius) || celsius<0 || celsius>1000)
+    return COMMANDED_TEMPERATURE_BANDS[0];
+  return COMMANDED_TEMPERATURE_BANDS[celsius===0?1:celsius<=150?2:celsius<=200?3:celsius<=250?4:celsius<=300?5:6];
+}
+export function commandedTemperatureLegend() {
+  return COMMANDED_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit nozzle setpoint; commanded only, not measured)";
+}

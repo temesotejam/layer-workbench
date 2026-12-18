@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -26,3 +26,17 @@ assert.equal(new Set(COMMANDED_FAN_BANDS.map(b=>b.color)).size,COMMANDED_FAN_BAN
 assert.ok(COMMANDED_FAN_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(commandedFanLegend(),/not measured/);
 console.log("PASS: commanded part fan PWM palette, unknown distinct from off, exact bucket boundaries");
+
+const temperatureCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["200","unknown"],[-0.01,"unknown"],[1000.01,"unknown"],
+  [0,"off"],[0.01,"low"],[150,"low"],[150.01,"medium"],[200,"medium"],
+  [200.01,"high"],[250,"high"],[250.01,"very-high"],[300,"very-high"],
+  [300.01,"highest"],[1000,"highest"],
+];
+for(const [value,id] of temperatureCases)assert.equal(commandedTemperatureBand(value).id,id,String(value));
+assert.equal(new Set(COMMANDED_TEMPERATURE_BANDS.map(b=>b.id)).size,COMMANDED_TEMPERATURE_BANDS.length);
+assert.equal(new Set(COMMANDED_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMANDED_TEMPERATURE_BANDS.length);
+assert.ok(COMMANDED_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(commandedTemperatureLegend(),/explicit nozzle setpoint.*not measured/);
+console.log("PASS: commanded nozzle temperature palette, unknown distinct from zero, exact bucket boundaries");
