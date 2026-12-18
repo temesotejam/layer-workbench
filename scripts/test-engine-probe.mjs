@@ -7724,6 +7724,8 @@ try {
     await prepare.locator('#lab-orca-machine').fill('TestPrinter 0.4 nozzle');
     await prepare.locator('#lab-orca-filament').fill('Generic PLA @TestPrinter');
     await prepare.locator('#lab-orca-process').fill('0.16 Fine @TestPrinter');
+    assert.equal(await prepare.locator('#lab-assume-linear-e').isChecked(),false);
+    await prepare.locator('#lab-assume-linear-e').check();
     await prepare.locator('#lab-slice').click();
     await prepare.waitForFunction(() => {
       const text=document.querySelector('#lab-status')?.textContent || '';
@@ -7733,6 +7735,9 @@ try {
     assert.ok(nativeStatus.startsWith('PASS: 2 STL model(s)'),nativeStatus);
     assert.match(nativeStatus,/Orca raw preset selection/);
     assert.match(nativeStatus,/3 unsupported keys excluded/);
+    assert.match(nativeStatus,/Nominal flow enabled/);
+    assert.match(await prepare.locator('#lab-layer-info').innerText(),/nominal linear-E flow [0-9.]+–[0-9.]+ mm³\/s/);
+    await prepare.locator('#lab-assume-linear-e').uncheck();
     const nativeHash=await prepare.locator('#lab-download').evaluate(async link=>{
       const digest=await crypto.subtle.digest('SHA-256',await(await fetch(link.href)).arrayBuffer());
       return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -7756,6 +7761,7 @@ try {
     const shellStatus=await prepare.locator('#lab-status').innerText();
     assert.match(shellStatus,/^PASS: 2 STL model\(s\)/);
     assert.match(shellStatus,/3 unsupported keys excluded/);
+    assert.doesNotMatch(await prepare.locator('#lab-layer-info').innerText(),/nominal linear-E flow/);
     const shellGcode=await prepare.locator('#lab-download').evaluate(async link=>
       await(await fetch(link.href)).text());
     const motionOnly=text=>text.split(/\r?\n/).map(line=>line.split(';')[0].trim())

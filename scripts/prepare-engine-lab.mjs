@@ -138,6 +138,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     <small>OBJ is locally triangulated to binary STL for this isolated test. Units are assumed millimeters; materials, UVs, groups and colors are not preserved. No STEP import, CAD edits or print-safety verification.</small>
     <button id="lab-inspect-3mf" disabled>Inspect selected native 3MF (read only)</button>
     <small>Local 3MF diagnostic only (8 MiB maximum). The WASM engine independently reads the original archive and returns manifest counts; no edit, native viewport sync or 3MF save is claimed. Unknown or incompatible projects are refused.</small>
+    <label><input id="lab-assume-linear-e" type="checkbox"> Estimate nominal flow using the selected profile diameter (assume one filament, length E and feed in length/min; not measured)</label>
+    <small>Off by default. No diameter is inferred. Explicit incompatible E/feed modes disable this diagnostic.</small>
     <button id="lab-slice" disabled>Slice STL/OBJ plate (test only)</button>
     <a id="lab-download" hidden download="prepare-test.gcode">Download test G-code</a>
     <p id="lab-status" role="status" aria-live="polite">No engine loaded.</p>
@@ -616,6 +618,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     preview.clear();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = null;
+    const assumeSingleLinearE = isolated && $("#lab-assume-linear-e").checked;
     status.textContent = "Slicing " + selected.length + " model(s)…";
     try {
       const models = await Promise.all(selected.map(async e => {
@@ -649,7 +652,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
         : chosenPreset?.settings ?? await readTestProcessFile(processFile.files?.[0]);
       const result = await sliceMultiStlWithEngine(loaded.engine, models, progress => {
         status.textContent = "Slicing: " + (progress?.percent ?? "?") + "% · " + (progress?.stage ?? "");
-      }, processOverrides, nativeCollection);
+      }, processOverrides, nativeCollection, {assumeSingleLinearE});
       downloadUrl = URL.createObjectURL(new Blob([result.gcode], {type: "text/plain"}));
       download.href = downloadUrl;
       download.hidden = false;
@@ -657,6 +660,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       try {
         const pathData = preview.show(new TextDecoder().decode(result.gcode),result.previewOptions);
         previewInfo = " Preview: " + pathData.layers.length + " Z levels.";
+        if(assumeSingleLinearE) previewInfo += pathData.flowEstimateEnabled
+          ? " Nominal flow enabled (assumed single-filament length E)."
+          : " Nominal flow unavailable (missing explicit diameter or incompatible mode).";
       } catch (previewError) {
         previewInfo = " Preview unavailable: " + previewError.message;
       }
