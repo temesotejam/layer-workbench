@@ -87,6 +87,37 @@ class NameWitnessTests(unittest.TestCase):
             inspect_names(WASM_HEADER + section(0, string("name") +
                           section(1, b"\x01\x00" + leb(70000) + b"x")))
 
+    def test_function_layout_with_mixed_imports(self):
+        imports = [
+            string("env") + string("f") + b"\x00\x00",
+            string("env") + string("memory") + b"\x02\x03\x01\x02",
+            string("env") + string("table") + b"\x01\x70\x00\x01",
+            string("env") + string("global") + b"\x03\x7f\x01",
+            string("env") + string("tag") + b"\x04\x00\x00",
+        ]
+        prefix = (WASM_HEADER + section(2, leb(len(imports)) + b"".join(imports))
+                  + section(3, b"\x01\x00")
+                  + section(10, b"\x01\x02\x00\x0b"))
+        names = module([(0, "luksan_mxvmax"), (1, "luksan_pyfut1")])[len(WASM_HEADER):]
+        report = inspect_names(prefix + names, check_layout=True)
+        self.assertEqual(report["imported_functions"], 1)
+        self.assertEqual(report["defined_functions"], 1)
+        self.assertEqual(report["imported_luksan_matches"], 1)
+        self.assertEqual(report["defined_luksan_matches"], 1)
+        with self.assertRaises(ValueError):
+            inspect_names(prefix + module([(2, "luksan_pnet")])[len(WASM_HEADER):],
+                          check_layout=True)
+
+    def test_invalid_function_layout(self):
+        for payload in (
+            section(3, b"\x01\x00"),
+            section(10, b"\x01\x03\x00\x0b"),
+            section(2, b"\x01" + string("env") + string("bad") + b"\xff"),
+            section(3, b"\x00") * 2,
+        ):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                inspect_names(WASM_HEADER + payload, check_layout=True)
+
     def test_leb_bounds(self):
         self.assertEqual(u32(b"\xff\xff\xff\xff\x0f", 0, 5), (2**32 - 1, 5))
         for bad in (b"\x80", b"\xff\xff\xff\xff\x10", b"\x80" * 6):
