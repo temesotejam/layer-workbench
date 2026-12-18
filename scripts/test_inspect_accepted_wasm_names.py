@@ -36,6 +36,29 @@ class NameWitnessTests(unittest.TestCase):
         self.assertEqual(report["restricted_name_matches"],
                          {"pbun": 0, "pnew": 1, "pvar": 1, "psen": 0})
 
+    def test_source_groups_count_distinct_stems_and_unknowns(self):
+        report = inspect_names(module([
+            (0, "luksan_mxvmax__"), (1, "_luksan_mxvmax__.llvm.12"),
+            (2, "luksan_pyfut1__"), (3, "luksan_plip"),
+            (4, "luksan_mxvmax_extra"), (5, "other_luksan_pnet"),
+            (6, "luksan_psen__"), (7, "luksan_pnet"),
+        ]))
+        self.assertEqual(report["source_group_name_matches"], {
+            "mssubs.c": 2, "pssubs.c": 1, "plis.c": 0, "plip.c": 1, "pnet.c": 1})
+        self.assertEqual(report["source_group_distinct_stems"], {
+            "mssubs.c": 1, "pssubs.c": 1, "plis.c": 0, "plip.c": 1, "pnet.c": 1})
+        self.assertEqual(report["unmapped_luksan_prefix_matches"], 2)
+        self.assertEqual(report["luksan_prefix_matches"], 7)
+        self.assertEqual(report["restricted_name_matches"]["psen"], 1)
+        self.assertEqual(sum(report["source_group_name_matches"].values()) +
+                         report["unmapped_luksan_prefix_matches"],
+                         report["luksan_prefix_matches"])
+
+    def test_source_group_inventory_is_disjoint(self):
+        from inspect_accepted_wasm_names import SOURCE_GROUPS, SOURCE_BY_STEM
+        self.assertEqual(sum(map(len, SOURCE_GROUPS.values())), 37)
+        self.assertEqual(len(SOURCE_BY_STEM), 37)
+
     def test_absent_names_not_arbitrary_bytes(self):
         report = inspect_names(WASM_HEADER + section(0, string("other") + b"luksan_pvar"))
         self.assertFalse(report["name_section_present"])

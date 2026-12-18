@@ -13,6 +13,26 @@ MAX_NAMES = 1_000_000
 # cannot establish identity, inclusion of inlined code, or permission.
 RESTRICTED = ("pbun", "pnew", "pvar", "psen")
 ENTRY_POINTS = ("luksan_plis", "luksan_plip", "luksan_pnet")
+# Public declarations in NLopt v2.7.1 luksan.h, commit
+# 09b3c2a6da71cabcb98d2c8facc6b83d2321ed71, corroborated by the five C files.
+# Compare only normalized whole stems, not arbitrary substring matches.
+SOURCE_GROUPS = {
+    "mssubs.c": (
+        "mxdcmd", "mxdrcb", "mxdrcf", "mxdrmm", "mxdrsu", "mxucop",
+        "mxudir", "mxuneg", "mxuzer", "mxvcop", "mxvdif", "mxvneg",
+        "mxvscl", "mxvset", "mxudot", "mxvdot", "mxvdir", "mxdcmu",
+        "mxvlin", "mxdcmv", "mxvsav", "mxvine", "mxvmax",
+    ),
+    "pssubs.c": (
+        "pcbs04", "ps1l01", "pulsp3", "pulvp3", "pyadc0", "pyfut1",
+        "pyrmc0", "pytrcd", "pytrcg", "pytrcs", "pnint1",
+    ),
+    "plis.c": ("plis",),
+    "plip.c": ("plip",),
+    "pnet.c": ("pnet",),
+}
+SOURCE_BY_STEM = {"luksan_" + stem: group
+                  for group, stems in SOURCE_GROUPS.items() for stem in stems}
 
 
 def u32(data, pos, end):
@@ -59,7 +79,11 @@ def inspect_names(data):
         "max_function_name_field_bytes": 0,
         "entry_point_matches": dict.fromkeys(ENTRY_POINTS, 0),
         "restricted_name_matches": dict.fromkeys(RESTRICTED, 0),
+        "source_group_name_matches": dict.fromkeys(SOURCE_GROUPS, 0),
+        "source_group_distinct_stems": dict.fromkeys(SOURCE_GROUPS, 0),
+        "unmapped_luksan_prefix_matches": 0,
     }
+    seen_stems = set()
     for kind, start, end in sections(data, len(WASM_HEADER), len(data)):
         if kind != 0:
             continue
@@ -94,6 +118,15 @@ def inspect_names(data):
                 stem = symbol.split(".", 1)[0]
                 if stem.startswith("luksan_"):
                     report["luksan_prefix_matches"] += 1
+                    normalized = stem.rstrip("_")
+                    group = SOURCE_BY_STEM.get(normalized)
+                    if group is None:
+                        report["unmapped_luksan_prefix_matches"] += 1
+                    else:
+                        report["source_group_name_matches"][group] += 1
+                        if normalized not in seen_stems:
+                            seen_stems.add(normalized)
+                            report["source_group_distinct_stems"][group] += 1
                 for key in ENTRY_POINTS:
                     if stem.rstrip("_") == key:
                         report["entry_point_matches"][key] += 1
