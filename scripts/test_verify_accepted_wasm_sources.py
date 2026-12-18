@@ -1,6 +1,9 @@
 import base64
+import hashlib
+import io
+import tarfile
 import unittest
-from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK
+from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive
 
 
 class SourceWitnessTests(unittest.TestCase):
@@ -53,12 +56,49 @@ class SourceWitnessTests(unittest.TestCase):
 
     def test_dependency_notice_lock_has_immutable_unique_entries(self):
         seen = set()
-        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK:
+        for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK:
             self.assertRegex(ref, r"^[0-9a-f]{40}$")
             for path, digest in files.items():
                 self.assertRegex(digest, r"^[0-9a-f]{40}$")
                 self.assertNotIn((repo, ref, path), seen)
                 seen.add((repo, ref, path))
+
+    def test_port_recipe_lock_and_archive_identity_format(self):
+        self.assertEqual(sum(len(files) for _, _, files in PORT_RECIPE_LOCK), 6)
+        self.assertEqual(len(PORT_ARCHIVES), 3)
+        for _, url, digest, paths in PORT_ARCHIVES:
+            self.assertTrue(url.startswith("https://"))
+            self.assertRegex(digest, r"^[0-9a-f]{128}$")
+            self.assertTrue(paths)
+            self.assertEqual(len(paths), len(set(paths)))
+
+    def test_port_archive_requires_exact_digest_and_regular_unique_notices(self):
+        def make(entries):
+            output = io.BytesIO()
+            with tarfile.open(fileobj=output, mode="w:gz") as archive:
+                for name, payload, link in entries:
+                    info = tarfile.TarInfo(name)
+                    if link:
+                        info.type = tarfile.SYMTYPE
+                        info.linkname = "other"
+                        archive.addfile(info)
+                    else:
+                        info.size = len(payload)
+                        archive.addfile(info, io.BytesIO(payload))
+            return output.getvalue()
+
+        path = "lib/README"
+        data = make([(path, b"notice", False)])
+        digest = hashlib.sha512(data).hexdigest()
+        self.assertEqual(verify_port_archive(data, digest, (path,)),
+                         {path: hashlib.sha256(b"notice").hexdigest()})
+        with self.assertRaises(ValueError):
+            verify_port_archive(data, "0" * 128, (path,))
+        for entries in [[], [(path, b"", False)], [(path, b"", True)],
+                        [(path, b"one", False), (path, b"two", False)]]:
+            bad = make(entries)
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                verify_port_archive(bad, hashlib.sha512(bad).hexdigest(), (path,))
 
 
 if __name__ == "__main__":
