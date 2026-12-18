@@ -500,7 +500,7 @@ jobs:
               raise SystemExit('Serialized maximum-control settings contradict intervention')
           # Distinguish residual ordered mismatch from deposited feature totals.
           # Endpoint incidence now includes connected-component balance and
-          # simple alternating cycles after cancelling identical strokes.
+          # simple alternating cycles and open paths after cancelling identical strokes.
           # These are fixed-label numeric diagnostics, never raw commands.
           for name, comparison in (('baseline', result), ('short-zero', single),
                                    ('both-zero', control), ('max-zero', maximum)):
@@ -512,6 +512,17 @@ jobs:
                   'first_feature_z_differences', 'canonical_command_census',
                   'planar_g1_stroke_census', 'feature_planar_g1_coverage',
                   'feature_planar_g1_endpoint_proximity', 'feature_planar_g1_endpoint_incidence')}
+              incidence = metrics['feature_planar_g1_endpoint_incidence']
+              if incidence is None:
+                  raise SystemExit('Residual endpoint diagnostic unavailable')
+              for row in incidence.values():
+                  parts = row['residual_components']
+                  if (parts['simple_alternating_open_paths'] !=
+                      parts['opposite_engine_end_paths'] + parts['same_engine_end_paths']
+                      or parts['simple_alternating_open_paths'] > parts['imbalanced_components']
+                      or parts['native_edges_in_open_paths'] > row['native_unmatched_edges']
+                      or parts['wasm_edges_in_open_paths'] > row['wasm_unmatched_edges']):
+                      raise SystemExit('Inconsistent alternating open-path counts')
               print('ACCEPTED_ANCHOR_RESIDUAL ' + json.dumps(
                   dict(condition=name, **metrics), sort_keys=True), flush=True)
           PY
