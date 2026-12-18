@@ -69,10 +69,74 @@ def sections(data, pos, end):
         yield kind, start, pos
 
 
-def inspect_names(data):
+def function_layout(data):
+    """Read the historical wasm32 function index layout, not instructions."""
+    imported = defined = bodies = 0
+    seen = set()
+    for kind, pos, end in sections(data, len(WASM_HEADER), len(data)):
+        if kind not in (2, 3, 10):
+            continue
+        if kind in seen:
+            raise ValueError("Duplicate function-layout section")
+        seen.add(kind)
+        count, pos = u32(data, pos, end)
+        if count > MAX_NAMES or count > end - pos:
+            raise ValueError("Invalid function-layout vector length")
+        for _ in range(count):
+            if kind == 2:
+                _, pos = name(data, pos, end)
+                _, pos = name(data, pos, end)
+                if pos >= end:
+                    raise ValueError("Missing import kind")
+                tag = data[pos]
+                pos += 1
+                if tag == 0:
+                    _, pos = u32(data, pos, end)
+                    imported += 1
+                elif tag in (1, 2):
+                    if tag == 1:
+                        if pos >= end or data[pos] not in (0x70, 0x6f):
+                            raise ValueError("Unsupported table reference type")
+                        pos += 1
+                    flags, pos = u32(data, pos, end)
+                    if flags not in ((0, 1) if tag == 1 else (0, 1, 3)):
+                        raise ValueError("Unsupported wasm32 limits flags")
+                    _, pos = u32(data, pos, end)
+                    if flags & 1:
+                        _, pos = u32(data, pos, end)
+                elif tag == 3:
+                    if (end - pos < 2 or data[pos] not in
+                            (0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f)
+                            or data[pos + 1] not in (0, 1)):
+                        raise ValueError("Unsupported global import type")
+                    pos += 2
+                elif tag == 4:
+                    if pos >= end or data[pos] != 0:
+                        raise ValueError("Unsupported exception tag attribute")
+                    _, pos = u32(data, pos + 1, end)
+                else:
+                    raise ValueError("Unsupported import kind")
+            elif kind == 3:
+                _, pos = u32(data, pos, end)
+                defined += 1
+            else:
+                size, pos = u32(data, pos, end)
+                if size < 2 or size > end - pos:
+                    raise ValueError("Invalid code body size")
+                pos += size
+                bodies += 1
+        if pos != end:
+            raise ValueError("Trailing bytes in function-layout section")
+    if defined != bodies or imported + defined > MAX_NAMES:
+        raise ValueError("Inconsistent function/code counts")
+    return imported, defined
+
+
+def inspect_names(data, *, check_layout=False):
     """Parse name metadata only; never instantiate or scan arbitrary data strings."""
     if len(data) > LIMITS["slicer-mt.wasm"] or not data.startswith(WASM_HEADER):
         raise ValueError("Invalid WASM envelope")
+    layout = function_layout(data) if check_layout else None
     report = {
         "name_section_present": False, "function_name_map_present": False,
         "named_functions": 0, "luksan_prefix_matches": 0,
@@ -83,6 +147,9 @@ def inspect_names(data):
         "source_group_distinct_stems": dict.fromkeys(SOURCE_GROUPS, 0),
         "unmapped_luksan_prefix_matches": 0,
     }
+    if layout is not None:
+        report.update(imported_functions=layout[0], defined_functions=layout[1],
+                      imported_luksan_matches=0, defined_luksan_matches=0)
     seen_stems = set()
     for kind, start, end in sections(data, len(WASM_HEADER), len(data)):
         if kind != 0:
@@ -109,6 +176,8 @@ def inspect_names(data):
                 if index <= previous:
                     raise ValueError("Unordered or duplicate function index")
                 previous = index
+                if layout is not None and index >= sum(layout):
+                    raise ValueError("Function name index outside function space")
                 before = pos
                 symbol, pos = name(data, pos, stop)
                 report["max_function_name_field_bytes"] = max(
@@ -118,6 +187,9 @@ def inspect_names(data):
                 stem = symbol.split(".", 1)[0]
                 if stem.startswith("luksan_"):
                     report["luksan_prefix_matches"] += 1
+                    if layout is not None:
+                        key = "imported_luksan_matches" if index < layout[0] else "defined_luksan_matches"
+                        report[key] += 1
                     normalized = stem.rstrip("_")
                     group = SOURCE_BY_STEM.get(normalized)
                     if group is None:
@@ -146,7 +218,7 @@ def main():
         data = source.read(LIMITS["slicer-mt.wasm"] + 1)
     if hashlib.sha256(data).hexdigest() != ACCEPTED_WASM_SHA256:
         parser.exit(1, "Refused: accepted WASM digest mismatch\n")
-    report = inspect_names(data)
+    report = inspect_names(data, check_layout=True)
     print(json.dumps(report, sort_keys=True))
     print("Diagnostic only: names may be absent, stripped, renamed, imported or inlined; "
           "zero matches do not prove absence. No redistribution clearance.")
