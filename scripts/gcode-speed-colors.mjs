@@ -59,3 +59,23 @@ export function commandedTemperatureLegend() {
   return COMMANDED_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
     " (explicit nozzle setpoint; commanded only, not measured)";
 }
+
+// Last explicit PA command, any target. Fixed diagnostic bands, not effective PA.
+export const COMMANDED_PA_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"PA unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"zero",label:"0",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–0.02",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 0.02–0.05",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 0.05–0.1",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 0.1–0.2",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 0.2",color:"#dc7198"}),
+]);
+export function commandedPABand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<0 || value>1000)
+    return COMMANDED_PA_BANDS[0];
+  return COMMANDED_PA_BANDS[value===0?1:value<=0.02?2:value<=0.05?3:value<=0.1?4:value<=0.2?5:6];
+}
+export function commandedPALegend() {
+  return COMMANDED_PA_BANDS.map(b=>b.label).join(" · ")+
+    " (last PA command, any target; not effective per-tool PA or measured pressure)";
+}
