@@ -140,7 +140,7 @@ def verify_source_archive(data, expected, paths, *, compression):
     # Authenticate compressed bytes before decoding, with explicit format.
     if compression == "gzip":
         digest = hashlib.sha512
-        decoder = gzip.GzipFile
+        decoder = lambda buffer: gzip.GzipFile(fileobj=buffer)
     elif compression == "xz":
         digest = hashlib.sha256
         decoder = lzma.LZMAFile
