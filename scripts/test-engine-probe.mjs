@@ -7138,6 +7138,18 @@ try {
     await prepare.locator('#lab-3d-color-mode').selectOption('tool');
     assert.equal(Number(await prepare.locator('#lab-3d-canvas').getAttribute('data-segment-count')),all3DSegments);
     console.log('PASS: real Chrome nozzle setpoint palette preserves filtered and total segment counts');
+    await prepare.locator('#lab-3d-color-mode').selectOption('pa');
+    assert.equal(await prepare.locator('#lab-3d-canvas').getAttribute('data-color-mode'),'pa');
+    assert.equal(Number(await prepare.locator('#lab-3d-canvas').getAttribute('data-segment-count')),all3DSegments);
+    assert.ok(Number(await prepare.locator('#lab-3d-canvas').getAttribute('data-active-color-classes'))>0);
+    assert.match(await prepare.locator('#lab-3d-color-legend').innerText(),/PA unknown.*last PA command, any target; not effective per-tool PA or measured pressure/);
+    await prepare.locator('#lab-feature-filter').selectOption(featureKey);
+    assert.equal(Number(await prepare.locator('#lab-3d-canvas').getAttribute('data-segment-count')),selected3DSegments);
+    assert.equal(await prepare.locator('#lab-3d-canvas').getAttribute('data-color-mode'),'pa');
+    await prepare.locator('#lab-feature-filter').selectOption('all');
+    await prepare.locator('#lab-3d-color-mode').selectOption('tool');
+    assert.equal(Number(await prepare.locator('#lab-3d-canvas').getAttribute('data-segment-count')),all3DSegments);
+    console.log('PASS: real Chrome last PA command palette preserves filtered and total segment counts');
 
     console.log('PASS: 3D WASM G-code toolpaths, orbit canvas, and adjustable visible layer range');
     console.log('PASS: actual WASM G-code rendered as navigable layer toolpaths');

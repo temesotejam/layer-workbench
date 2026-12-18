@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -40,3 +40,17 @@ assert.equal(new Set(COMMANDED_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMANDED
 assert.ok(COMMANDED_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(commandedTemperatureLegend(),/explicit nozzle setpoint.*not measured/);
 console.log("PASS: commanded nozzle temperature palette, unknown distinct from zero, exact bucket boundaries");
+
+const paCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["0.05","unknown"],[false,"unknown"],[-0.001,"unknown"],[1000.01,"unknown"],
+  [0,"zero"],[0.001,"low"],[0.02,"low"],[0.020001,"medium"],[0.05,"medium"],
+  [0.050001,"high"],[0.1,"high"],[0.100001,"very-high"],[0.2,"very-high"],
+  [0.200001,"highest"],[1000,"highest"],
+];
+for(const [value,id] of paCases)assert.equal(commandedPABand(value).id,id,String(value));
+assert.equal(new Set(COMMANDED_PA_BANDS.map(b=>b.id)).size,COMMANDED_PA_BANDS.length);
+assert.equal(new Set(COMMANDED_PA_BANDS.map(b=>b.color)).size,COMMANDED_PA_BANDS.length);
+assert.ok(COMMANDED_PA_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(commandedPALegend(),/last PA command, any target; not effective per-tool PA or measured pressure/);
+console.log("PASS: last PA command palette, unknown distinct from zero, exact bucket boundaries");
