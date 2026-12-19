@@ -69,6 +69,14 @@ DEPENDENCY_NOTICE_LOCK = (
     }),
     ("stevengj/nlopt", "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71", {
         "COPYING": "f3d4c84c2b0748726458b8626423d665eb617d73",
+        # All COPYRIGHT/COPYING/license-named files in the pinned NLopt tree.
+        "COPYRIGHT": "9c0b46b1cc6913662efc0f191e50839d2731de22",
+        "doc/docs/NLopt_License_and_Copyright.md": "ce65bf52d496889e94528d27b73d9e5a28cd5881",
+        "src/algs/ags/COPYRIGHT": "67f97267ddb7281c191c5c072f06ed53cf34e919",
+        "src/algs/direct/COPYING": "4b4a9c344f566a4082eacb4d1b6c7855941bf5e2",
+        "src/algs/esch/COPYRIGHT": "e00ee0d1ae9ee182956021c86b663d29840920fd",
+        "src/algs/newuoa/COPYRIGHT": "af4e0b8f743b18ab03179c54930787a850754c6e",
+        "src/algs/stogo/COPYRIGHT": "dd637e5a2cee821269e192218c264468f636eb0d",
         "src/algs/luksan/COPYRIGHT": "8e2f44e288352fd2efec7d48fb282360aa1e6d6e",
         "src/algs/cobyla/COPYRIGHT": "f5e0d951eae1e09270581c54f0e33cca8691be05",
         "src/algs/slsqp/COPYRIGHT": "dbdb06203355a240e2e2444f47689e140d04f351",
