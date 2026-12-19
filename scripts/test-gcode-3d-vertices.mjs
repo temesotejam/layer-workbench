@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {gcodeSegment3DVertices,planarBeadEnvelope,PLANAR_BEAD_INSTANCE_TEMPLATE,planarBeadInstanceMatrix} from "./gcode-3d-vertices.mjs";
+import {gcodeSegment3DVertices,planarBeadEnvelope,PLANAR_BEAD_INSTANCE_TEMPLATE,planarBeadInstanceMatrix,canAppendSingletonBead} from "./gcode-3d-vertices.mjs";
 
 // Z-only travel must have distinct 3D endpoint heights. An XY+Z slope
 // must not appear as horizontal extrusion at the destination layer.
@@ -127,4 +127,12 @@ assert.equal(planarBeadInstanceMatrix(far),null);
 // Buffer-only cost at 20k eligible beads in a single bucket (32-bit indices).
 assert.equal(20_000*64+24*4+36*2,1_280_168);
 assert.equal(20_000*(24*4+36*4),4_800_000);
+// Compare the guarded decision against the full buffer cost including a
+// possible index-width transition (r180 reserves index 65535).
+const expandedBytes=n=>n*(96+36*(n*8-1>=65535?4:2));
+for(let n=0;n<20_000;n++){
+  assert.equal(canAppendSingletonBead(n),expandedBytes(n+1)-expandedBytes(n)<232,n);
+}
+for(const n of [-1,0.5,NaN,Infinity,"0",null])assert.equal(canAppendSingletonBead(n),false);
 console.log("PASS: shared-template bead instance transforms, precision fallback and buffer sizing");
+console.log("PASS: singleton merge cost including r180 index-width boundary");

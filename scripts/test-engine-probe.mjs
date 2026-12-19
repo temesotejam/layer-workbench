@@ -7105,6 +7105,19 @@ try {
         preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
           "; LAYER_HEIGHT: 0.2","G1 X10 E1","G1 Z0.4","G1 X20 E1"].join("\n"));
         const twoSingletons={counts:instanceCount(),bytes:bufferBytes()};
+        // The far bead survives expanded Float32 conversion but fails the
+        // stricter instance transform guard (same fixture as the unit test).
+        // A small mixed batch should use one exact expanded mesh instead.
+        preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
+          "; LAYER_HEIGHT: 0.2","G1 X10 E1","G0 X99990.003 Y99990.003",
+          "G1 X99999.013 Y99991.021 E1"].join("\n"));
+        const mixedSingleton={counts:instanceCount(),bytes:bufferBytes()};
+        const THREE=await import('three');
+        const indexWitness=new THREE.BufferGeometry();
+        indexWitness.setIndex([65534]);const beforeIndexWidth=indexWitness.index.array.BYTES_PER_ELEMENT;
+        indexWitness.setIndex([65535]);const afterIndexWidth=indexWitness.index.array.BYTES_PER_ELEMENT;
+        indexWitness.dispose();
+        const indexWidths=[beforeIndexWidth,afterIndexWidth];
         // Single-group, many-bead witness; count allocated arrays rather than
         // treating every index as 32-bit or ignoring per-group template cost.
         const manyBeads=['M83','G1 Z0.2',';TYPE:Outer wall','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2',
@@ -7124,7 +7137,7 @@ try {
           meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked,
           expandedDefault,instancedAll,instancedCounts,instancedWipeCounts,instancedWidthCounts,expandedRestored,
           shadedInstanceCounts,limitInstances,clearedInstances:instanceCount(),instanceUnchecked:!instanceToggle.checked,
-          expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
+          expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,mixedSingleton,indexWidths,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
       }finally{preview.clear();root.remove();}
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
@@ -7137,9 +7150,10 @@ try {
       instancedWidthCounts:[2,0],expandedRestored:[0,2],shadedInstanceCounts:[2,0],limitInstances:[0,0],clearedInstances:[0,0],instanceUnchecked:true,
       expandedBytes:[192,144,0,336],instancedBytes:[96,72,128,296],wipeBytes:[0,0,0,0],
       singleton:{counts:[0,1],bytes:[96,72,0,168],triangles:12},
-      twoSingletons:{counts:[0,2],bytes:[192,144,0,336]},manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
+      twoSingletons:{counts:[0,2],bytes:[192,144,0,336]},
+      mixedSingleton:{counts:[0,2],bytes:[192,144,0,336]},indexWidths:[2,4],manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
       manyInstanced:{counts:[128,0],bytes:[96,72,8192,8360]},limitBytes:[0,0,0,0],clearedBytes:[0,0,0,0]});
-    console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons}));
+    console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons,mixedSingleton:wipeWitness.mixedSingleton,indexWidths:wipeWitness.indexWidths}));
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // Prove the actual DOM preview consumes explicit caller dialect options;
