@@ -54,6 +54,16 @@ export const PLANAR_BEAD_INSTANCE_TEMPLATE=Object.freeze([
   0,0.5,0, 0,-0.5,0, 1,-0.5,0, 1,0.5,0,
   0,0.5,1, 0,-0.5,1, 1,-0.5,1, 1,0.5,1,
 ]);
+// Three.js r180 setIndex selects Uint32 when any index >= 65535
+// (fixed primitive-restart index). Each expanded envelope has 8 vertices
+// and 36 indices. Appending one to <=8190 envelopes costs 168 bytes,
+// less than a separate 168-byte template plus a 64-byte matrix.
+// At 8191 the entire index buffer widens; above it, another bead costs
+// 240 bytes. Leave the separate instance in either case.
+export function canAppendSingletonBead(expandedCount){
+  return Number.isSafeInteger(expandedCount)&&expandedCount>=0&&expandedCount<=8190;
+}
+
 export function planarBeadInstanceMatrix(segment){
   const envelope=planarBeadEnvelope(segment);
   if(!envelope)return null;
