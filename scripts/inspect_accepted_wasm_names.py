@@ -149,7 +149,11 @@ def inspect_names(data, *, check_layout=False):
     }
     if layout is not None:
         report.update(imported_functions=layout[0], defined_functions=layout[1],
-                      imported_luksan_matches=0, defined_luksan_matches=0)
+                      imported_luksan_matches=0, defined_luksan_matches=0,
+                      imported_restricted_name_matches=dict.fromkeys(RESTRICTED, 0),
+                      defined_restricted_name_matches=dict.fromkeys(RESTRICTED, 0),
+                      imported_source_group_name_matches=dict.fromkeys(SOURCE_GROUPS, 0),
+                      defined_source_group_name_matches=dict.fromkeys(SOURCE_GROUPS, 0))
     seen_stems = set()
     for kind, start, end in sections(data, len(WASM_HEADER), len(data)):
         if kind != 0:
@@ -185,17 +189,20 @@ def inspect_names(data, *, check_layout=False):
                 # C names may have a leading underscore or trailing clone suffix.
                 symbol = symbol.lstrip("_").lower()
                 stem = symbol.split(".", 1)[0]
+                origin = None if layout is None else (
+                    "imported" if index < layout[0] else "defined")
                 if stem.startswith("luksan_"):
                     report["luksan_prefix_matches"] += 1
                     if layout is not None:
-                        key = "imported_luksan_matches" if index < layout[0] else "defined_luksan_matches"
-                        report[key] += 1
+                        report[origin + "_luksan_matches"] += 1
                     normalized = stem.rstrip("_")
                     group = SOURCE_BY_STEM.get(normalized)
                     if group is None:
                         report["unmapped_luksan_prefix_matches"] += 1
                     else:
                         report["source_group_name_matches"][group] += 1
+                        if origin is not None:
+                            report[origin + "_source_group_name_matches"][group] += 1
                         if normalized not in seen_stems:
                             seen_stems.add(normalized)
                             report["source_group_distinct_stems"][group] += 1
@@ -205,6 +212,8 @@ def inspect_names(data, *, check_layout=False):
                 for key in RESTRICTED:
                     if re.fullmatch(r"(?:luksan_)?" + key + r"_*", stem):
                         report["restricted_name_matches"][key] += 1
+                        if origin is not None:
+                            report[origin + "_restricted_name_matches"][key] += 1
             if pos != stop:
                 raise ValueError("Trailing bytes in function name map")
     return report
