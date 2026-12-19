@@ -19,7 +19,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <label>Layer display <select id="lab-3d-layer-mode" aria-label="3D layer display mode"><option value="through">Through selected layer</option><option value="single">Selected layer only</option></select></label>
     <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option><option value="flow" disabled hidden>Nominal linear-E flow</option></select></label>
     <label><input id="lab-3d-bead-envelope" type="checkbox"> Annotated rectangular bead envelopes (experimental)</label>
-    <label><input id="lab-3d-bead-instancing" type="checkbox"> Shared-template instancing (experimental, envelopes only)</label>
+    <label><input id="lab-3d-bead-instancing" type="checkbox"> Shared-template instancing (experimental, multi-bead batches)</label>
     <output id="lab-3d-bead-info" aria-live="polite"></output>
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
@@ -186,6 +186,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
           const extrusion=kind==="extrusion";
           for(const [toolId,segments] of buckets[kind]){
             const points=[],beadPositions=[],beadIndices=[],instanceMatrices=[];
+            let firstInstanceEnvelope=null;
             for (const segment of segments) {
               visibleSegmentCount++;layerCount++;
               if(kind==="wipe")wipeSegmentCount++;
@@ -196,7 +197,11 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               const bead=extrusion&&beadMode==="envelope"?planarBeadEnvelope(segment):null;
               if(bead){
                 const matrix=instanceToggle.checked?planarBeadInstanceMatrix(segment):null;
-                if(matrix){instanceMatrices.push(matrix);instancedBeadCount++;}
+                if(matrix){
+                  instanceMatrices.push(matrix);instancedBeadCount++;
+                  if(instanceMatrices.length===1)firstInstanceEnvelope=bead;
+                  else firstInstanceEnvelope=null;
+                }
                 const offset=beadPositions.length/3;
                 for(let i=0;i<bead.positions.length;i+=3){
                   const x=bead.positions[i],y=bead.positions[i+1],z=bead.positions[i+2];
@@ -208,6 +213,15 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               }else points.push(x1,y1,z1,x2,y2,z2);
               extent.expandByPoint(new THREE.Vector3(x1,y1,z1));
               extent.expandByPoint(new THREE.Vector3(x2,y2,z2));
+            }
+            // A standalone one-bead template would allocate 168 bytes plus
+            // a 64-byte matrix. Keep the exact expanded envelope (168 bytes).
+            // Do not combine with existing precision fallbacks here: doing so
+            // can cross the index-width boundary in a large expanded batch.
+            if(instanceMatrices.length===1&&!beadPositions.length){
+              beadPositions.push(...firstInstanceEnvelope.positions);
+              beadIndices.push(...firstInstanceEnvelope.indices);
+              instanceMatrices.pop();instancedBeadCount--;
             }
             if(points.length||beadPositions.length||instanceMatrices.length) {
               const material=extrusion
