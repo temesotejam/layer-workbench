@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {gcodeSegment3DVertices} from "./gcode-3d-vertices.mjs";
+import {gcodeSegment3DVertices,planarBeadEnvelope} from "./gcode-3d-vertices.mjs";
 
 // Z-only travel must have distinct 3D endpoint heights. An XY+Z slope
 // must not appear as horizontal extrusion at the destination layer.
@@ -50,3 +50,46 @@ for(let i=1;i<helixSegments.length;i++){
 assert.deepEqual(gcodeSegment3DVertices({x1:1,y1:2,x2:3,y2:4},0.2),[1,2,0.2,3,4,0.2]);
 assert.throws(()=>gcodeSegment3DVertices({x1:1,y1:2,x2:3,y2:4,z1:Infinity,z2:0.2},0.2),/Invalid/);
 console.log("PASS: G-code 3D endpoints preserve Z-only, sloped, helical, relative and inch moves");
+
+ 
+// Rectangular envelopes deliberately model isolated annotated planar G1
+// strokes only. Validate dimensions, indexing and outward face winding.
+const bead={x1:1,y1:2,z1:0.2,x2:11,y2:2,z2:0.2,
+  extrusion:true,sourceMotion:"G1",annotatedWidthMm:0.4,annotatedHeightMm:0.2};
+const box=planarBeadEnvelope(bead);
+assert.deepEqual(box.positions,[1,2.2,0,1,1.8,0,11,1.8,0,11,2.2,0,
+  1,2.2,0.2,1,1.8,0.2,11,1.8,0.2,11,2.2,0.2]);
+assert.equal(box.indices.length,36);
+function checkEnvelope(s){
+  const {positions:p,indices}=planarBeadEnvelope(s);
+  const v=Array.from({length:8},(_,i)=>p.slice(i*3,i*3+3));
+  const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
+  const center=v[0].map((_,i)=>v.reduce((sum,a)=>sum+a[i],0)/8);
+  let volume=0;
+  for(let i=0;i<indices.length;i+=3){
+    const [a,b,c]=indices.slice(i,i+3).map(j=>v[j]);
+    const normal=cross(sub(b,a),sub(c,a));
+    assert.ok(dot(normal,sub(a,center))>0,"each triangle faces outward");
+    volume+=dot(sub(a,center),cross(sub(b,center),sub(c,center)))/6;
+  }
+  const expected=Math.hypot(s.x2-s.x1,s.y2-s.y1)*s.annotatedWidthMm*s.annotatedHeightMm;
+  assert.ok(Math.abs(volume-expected)<1e-8);
+}
+checkEnvelope(bead);
+checkEnvelope({...bead,x2:-2,y2:6,z1:2,z2:2});
+checkEnvelope({...bead,x2:1,y2:-8});
+for(const change of [{extrusion:false},{wipe:true},{sourceMotion:"G2"},{sourceMotion:"G3"},
+  {sourceMotion:"G0"},{sourceMotion:undefined},{z2:0.3},{z1:undefined},{x2:1},
+  {annotatedWidthMm:undefined},{annotatedWidthMm:0},{annotatedWidthMm:NaN},
+  {annotatedWidthMm:"0.4"},{annotatedHeightMm:-1},{annotatedHeightMm:101},
+  {x2:Infinity},{x2:100001},{x1:99999,x2:100000,annotatedWidthMm:1e-7},
+  {y1:99999,y2:99999,annotatedWidthMm:0.0001}]){
+  assert.equal(planarBeadEnvelope({...bead,...change}),null,JSON.stringify(change));
+}
+assert.equal(planarBeadEnvelope(null),null);
+const annotated=parseGcodeToolpaths("G21\nG90\nM82\nG0 Z0.2\n; LINE_WIDTH: 0.4\n; LAYER_HEIGHT: 0.2\nG1 X10 E1\nG1 X20 Z0.4 E2");
+const annotatedMoves=annotated.layers.flatMap(l=>l.segments);
+assert.equal(annotatedMoves.filter(s=>planarBeadEnvelope(s)!==null).length,1);
+console.log("PASS: bounded annotated planar bead envelopes, dimensions, winding, volume and refusal cases");
