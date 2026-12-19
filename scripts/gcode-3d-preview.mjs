@@ -104,25 +104,34 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     camera.aspect=width/height;
     camera.updateProjectionMatrix();
   };
-  const observer=new ResizeObserver(resize);
-  observer.observe(host);
-  const paint=()=>{
-    if(section.hidden)return;
-    controls.update();
+  // Render on demand. OrbitControls r180 emits change during damping updates
+  // until motion is below its own threshold; coalesce those requests.
+  let pendingFrame=null;
+  let renderCount=0;
+  const render=()=>{
     renderer.render(scene,camera);
-    requestAnimationFrame(paint);
+    host.dataset.renderCount=String(++renderCount);
   };
-  let painting=false;
-  const startPaint=()=>{
-    if(painting)return;
-    painting=true;
-    const loop=()=>{
-      if(section.hidden){painting=false;return;}
-      controls.update();renderer.render(scene,camera);
-      requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
+  const requestPaint=()=>{
+    if(section.hidden||pendingFrame!==null)return;
+    pendingFrame=requestAnimationFrame(()=>{
+      pendingFrame=null;
+      if(section.hidden)return;
+      controls.update();
+      render();
+    });
   };
+  const stopPaint=()=>{
+    if(pendingFrame!==null)cancelAnimationFrame(pendingFrame);
+    pendingFrame=null;
+  };
+  controls.addEventListener("change",requestPaint);
+  const observer=new ResizeObserver(()=>{
+    if(section.hidden)return;
+    resize();
+    requestPaint();
+  });
+  observer.observe(host);
   function through(index) {
     const single=layerModeSelect.value==="single";
     let visibleLayers=0,visibleSegments=0,visiblePoints=0,visibleBeads=0;
@@ -138,7 +147,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     host.dataset.visibleRetractionEvents=String(visiblePoints);
     host.dataset.layerMode=single?"single":"through";
     host.dataset.visibleBeadCount=String(visibleBeads);
-    renderer.render(scene,camera);
+    render();
     host.dataset.renderedBeadTriangles=String(renderer.info.render.triangles);
   }
   slider.addEventListener("input",()=>{
@@ -296,7 +305,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.max=String(layers.length-1);
       slider.value=String(retainLayer&&Number.isInteger(savedLayer)?Math.max(0,Math.min(layers.length-1,savedLayer)):layers.length-1);
       section.hidden=false;resize();through(Number(slider.value));
-      startPaint();
+      requestPaint();
       host.dataset.segmentCount=String(visibleSegmentCount);
       host.dataset.beadMode=beadMode;
       host.dataset.beadCount=String(beadCount);
@@ -329,7 +338,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.value=String(index);
       through(index);
     },
-    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {stopPaint();cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
