@@ -7056,20 +7056,27 @@ try {
         const lineDefault=meshCount();
         toggle.checked=true;toggle.dispatchEvent(new Event('change'));
         const meshAll=meshCount();
+        const instanceToggle=root.querySelector('#lab-3d-bead-instancing');
+        const instanceCount=()=>[Number(three.dataset.instancedBeadCount),Number(three.dataset.expandedBeadCount)];
+        const expandedDefault=instanceCount();
+        instanceToggle.checked=true;instanceToggle.dispatchEvent(new Event('change'));
+        const instancedAll=meshCount(),instancedCounts=instanceCount();
         select.value='wipe';select.dispatchEvent(new Event('change'));
-        const meshWipe=meshCount();
+        const meshWipe=meshCount(),instancedWipeCounts=instanceCount();
         select.value='feature:outer wall';select.dispatchEvent(new Event('change'));
         const meshOuter=meshCount();
         color.value='width';color.dispatchEvent(new Event('change'));
-        const meshWidth=meshCount();
+        const meshWidth=meshCount(),instancedWidthCounts=instanceCount();
         select.value='all';select.dispatchEvent(new Event('change'));
         const meshRestored=meshCount();
+        instanceToggle.checked=false;instanceToggle.dispatchEvent(new Event('change'));
+        const expandedRestored=instanceCount();
         toggle.checked=false;toggle.dispatchEvent(new Event('change'));
         const lineRestored=meshCount();
         // A deliberately thick synthetic bead resolves multiple interior faces
         // at the default camera distance. Read the actual framebuffer in the
         // same task as the synchronous render, before browser compositing.
-        color.value="tool";toggle.checked=true;
+        color.value="tool";toggle.checked=true;instanceToggle.checked=true;
         preview.show(["M83","G1 Z4",";TYPE:Outer wall","; LINE_WIDTH: 8",
           "; LAYER_HEIGHT: 4","G1 X40 E1"].join("\n"));
         select.value="feature:outer wall";select.dispatchEvent(new Event("change"));
@@ -7087,14 +7094,17 @@ try {
           const k=r+","+g+","+b;faces.set(k,(faces.get(k)??0)+1);
         }
         const shadedFaces=[...faces.values()].filter(n=>n>=20).length>=2;
+        const shadedInstanceCounts=instanceCount();
         // Explicit upper bound: do not silently omit any path above the cap.
         toggle.checked=true;
         preview.show(['M83','G1 Z0.2','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2',
           ...Array.from({length:20_001},(_,i)=>'G1 X'+(i%2?10:20)+' E0.01')].join('\n'));
-        const limit=meshCount();
+        const limit=meshCount(),limitInstances=instanceCount();
         preview.clear();
         return {all,wipe,outer,restored,cleared:count(),lineDefault,meshAll,meshWipe,meshOuter,
-          meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked};
+          meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked,
+          expandedDefault,instancedAll,instancedCounts,instancedWipeCounts,instancedWidthCounts,expandedRestored,
+          shadedInstanceCounts,limitInstances,clearedInstances:instanceCount(),instanceUnchecked:!instanceToggle.checked};
       }finally{preview.clear();root.remove();}
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
@@ -7102,7 +7112,9 @@ try {
       meshWipe:['envelope',2,0,2,0,0],meshOuter:['envelope',2,2,0,2,24],
       meshWidth:['envelope',2,2,0,2,24],meshRestored:['envelope',6,2,4,2,24],
       lineRestored:['line',6,0,6,0,0],shadedFaces:true,limit:['limit',20_002,0,20_002,0,0],
-      meshCleared:['line',0,0,0,0,0],unchecked:true});
+      meshCleared:['line',0,0,0,0,0],unchecked:true,
+      expandedDefault:[0,2],instancedAll:['envelope',6,2,4,2,24],instancedCounts:[2,0],instancedWipeCounts:[0,0],
+      instancedWidthCounts:[2,0],expandedRestored:[0,2],shadedInstanceCounts:[1,0],limitInstances:[0,0],clearedInstances:[0,0],instanceUnchecked:true});
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // Prove the actual DOM preview consumes explicit caller dialect options;
