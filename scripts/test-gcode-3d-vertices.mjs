@@ -113,7 +113,7 @@ for(const s of [bead,{...bead,x2:-2,y2:6,z1:2,z2:2},
     }
   }
 }
-assert.deepEqual(Array.from(planarBeadInstanceMatrix(bead)),
+assert.deepEqual(Array.from(planarBeadInstanceMatrix(bead),v=>v===0?0:v),
   Array.from(new Float32Array([10,0,0,0,0,0.4,0,0,0,0,0.2,0,1,2,0,1])));
 for(const s of [null,{...bead,wipe:true},{...bead,z2:0.3},{...bead,x2:1},
   {...bead,annotatedWidthMm:NaN},{...bead,sourceMotion:"G2"}]){
