@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -82,3 +82,17 @@ assert.equal(new Set(ANNOTATED_HEIGHT_BANDS.map(b=>b.color)).size,ANNOTATED_HEIG
 assert.ok(ANNOTATED_HEIGHT_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(annotatedHeightLegend(),/explicit layer height annotation.*not inferred or measured bead geometry/);
 console.log("PASS: explicit layer height palette, unknown and exact bucket boundaries");
+
+const flowCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["2","unknown"],[false,"unknown"],[0,"unknown"],[-1,"unknown"],
+  [0.001,"low"],[2,"low"],[2.000001,"medium"],[5,"medium"],
+  [5.000001,"high"],[10,"high"],[10.000001,"very-high"],[20,"very-high"],
+  [20.000001,"highest"],[1000,"highest"],
+];
+for(const [value,id] of flowCases)assert.equal(nominalFlowBand(value).id,id,String(value));
+assert.equal(new Set(NOMINAL_FLOW_BANDS.map(b=>b.id)).size,NOMINAL_FLOW_BANDS.length);
+assert.equal(new Set(NOMINAL_FLOW_BANDS.map(b=>b.color)).size,NOMINAL_FLOW_BANDS.length);
+assert.ok(NOMINAL_FLOW_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(nominalFlowLegend(),/nominal linear-E flow; assumed diameter, commanded F, not measured/);
+console.log("PASS: nominal flow palette; unknown and exact bucket boundaries");
