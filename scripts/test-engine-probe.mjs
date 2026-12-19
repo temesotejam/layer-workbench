@@ -7156,6 +7156,38 @@ try {
     console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons,mixedSingleton:wipeWitness.mixedSingleton,indexWidths:wipeWitness.indexWidths}));
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
+    // A stationary viewport must stop issuing WebGL draws while remaining
+    // responsive to layer changes, canvas size, camera input and clear/show.
+    const demandWitness=await prepare.evaluate(async()=>{
+      const {createLayerPreview}=await import('/scripts/gcode-layer-preview.mjs');
+      const root=document.createElement('div');document.body.append(root);
+      const preview=createLayerPreview(root);
+      const source=['M83','G1 Z0.2','G1 X10 E1','G1 Z0.4','G1 X20 E1'].join('\n');
+      const frames=async n=>{for(let i=0;i<n;i++)await new Promise(resolve=>requestAnimationFrame(resolve));};
+      try{
+        preview.show(source);
+        const host=root.querySelector('#lab-3d-canvas');
+        const count=()=>Number(host.dataset.renderCount);
+        await frames(12);const idleStart=count();await frames(8);
+        const idle=count()===idleStart&&idleStart>0;
+        const slider=root.querySelector('#lab-3d-layer-range');
+        slider.value='0';slider.dispatchEvent(new Event('input'));
+        const layer=count()>idleStart&&host.dataset.visibleLayers==='1';
+        await frames(4);const beforeResize=count();
+        host.style.width='280px';await frames(8);
+        const resized=count()>beforeResize;
+        const beforeWheel=count();
+        host.querySelector('canvas').dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true}));
+        await frames(4);const camera=count()>beforeWheel;
+        // Clear while a camera update can still be pending.
+        preview.clear();const beforeClear=count();await frames(8);
+        const cleared=count()===beforeClear;
+        preview.show(source);await frames(8);
+        return {idle,layer,resized,camera,cleared,reopened:count()>beforeClear};
+      }finally{preview.clear();root.remove();}
+    });
+    assert.deepEqual(demandWitness,{idle:true,layer:true,resized:true,camera:true,cleared:true,reopened:true});
+    console.log('PASS: isolated Chrome 3D demand rendering, idle, layer, resize, camera and clear/reopen');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{
