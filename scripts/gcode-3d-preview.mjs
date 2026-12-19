@@ -2,7 +2,7 @@ import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
-import {gcodeSegment3DVertices,planarBeadEnvelope,planarBeadInstanceMatrix,PLANAR_BEAD_INSTANCE_TEMPLATE,PLANAR_BEAD_TRIANGLES} from "./gcode-3d-vertices.mjs";
+import {gcodeSegment3DVertices,planarBeadEnvelope,planarBeadInstanceMatrix,canAppendSingletonBead,PLANAR_BEAD_INSTANCE_TEMPLATE,PLANAR_BEAD_TRIANGLES} from "./gcode-3d-vertices.mjs";
 import {ALL_GCODE_PATHS,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
 // Experimental G-code-derived 3D line preview in the *local isolated lab*.
@@ -214,13 +214,12 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               extent.expandByPoint(new THREE.Vector3(x1,y1,z1));
               extent.expandByPoint(new THREE.Vector3(x2,y2,z2));
             }
-            // A standalone one-bead template would allocate 168 bytes plus
-            // a 64-byte matrix. Keep the exact expanded envelope (168 bytes).
-            // Do not combine with existing precision fallbacks here: doing so
-            // can cross the index-width boundary in a large expanded batch.
-            if(instanceMatrices.length===1&&!beadPositions.length){
+            // Append a singleton to the exact expanded geometry only if
+            // the resulting index width makes this cheaper than a template.
+            if(instanceMatrices.length===1&&canAppendSingletonBead(beadPositions.length/24)){
+              const offset=beadPositions.length/3;
               beadPositions.push(...firstInstanceEnvelope.positions);
-              beadIndices.push(...firstInstanceEnvelope.indices);
+              for(const i of firstInstanceEnvelope.indices)beadIndices.push(offset+i);
               instanceMatrices.pop();instancedBeadCount--;
             }
             if(points.length||beadPositions.length||instanceMatrices.length) {
