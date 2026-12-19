@@ -117,3 +117,22 @@ export function annotatedHeightLegend() {
   return ANNOTATED_HEIGHT_BANDS.map(b=>b.label).join(" · ")+
     " (explicit layer height annotation; not inferred or measured bead geometry)";
 }
+
+// Fixed diagnostic bands for estimated commanded flow, never measured throughput.
+export const NOMINAL_FLOW_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Flow unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"low",label:"≤ 2 mm³/s",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 2–5 mm³/s",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 5–10 mm³/s",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 10–20 mm³/s",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 20 mm³/s",color:"#dc7198"}),
+]);
+export function nominalFlowBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<=0)
+    return NOMINAL_FLOW_BANDS[0];
+  return NOMINAL_FLOW_BANDS[value<=2?1:value<=5?2:value<=10?3:value<=20?4:5];
+}
+export function nominalFlowLegend() {
+  return NOMINAL_FLOW_BANDS.map(b=>b.label).join(" · ")+
+    " (nominal linear-E flow; assumed diameter, commanded F, not measured)";
+}

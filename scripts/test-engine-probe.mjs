@@ -7765,6 +7765,24 @@ try {
       `nominal linear-E flow ${nominalFlowWitness.min}–${nominalFlowWitness.max} mm³/s (assumed diameter; ${nominalFlowWitness.unknown} unknown)`),
       'Selected planar layer must display the calculated range from the actual G-code');
     console.log('PASS: actual WASM planar nominal-flow range',JSON.stringify(nominalFlowWitness));
+    const flowColorSelect=prepare.locator('#lab-3d-color-mode');
+    const flowCanvas=prepare.locator('#lab-3d-canvas');
+    const flowOption=flowColorSelect.locator('option[value="flow"]');
+    assert.equal(await flowOption.evaluate(o=>o.disabled||o.hidden),false);
+    const flowGeometry=await flowCanvas.evaluate(el=>({
+      segments:el.dataset.segmentCount,visible:el.dataset.visibleSegments,
+      layerMode:el.dataset.layerMode,filter:el.dataset.featureFilter
+    }));
+    assert.ok(Number(flowGeometry.segments)>0);
+    await flowColorSelect.selectOption('flow');
+    assert.equal(await flowCanvas.getAttribute('data-color-mode'),'flow');
+    assert.ok(Number(await flowCanvas.getAttribute('data-active-color-classes'))>0);
+    assert.deepEqual(await flowCanvas.evaluate(el=>({
+      segments:el.dataset.segmentCount,visible:el.dataset.visibleSegments,
+      layerMode:el.dataset.layerMode,filter:el.dataset.featureFilter
+    })),flowGeometry);
+    assert.match(await prepare.locator('#lab-3d-color-legend').innerText(),/nominal linear-E flow; assumed diameter, commanded F, not measured/);
+    console.log('PASS: real WASM nominal-flow color mode preserves geometry and layer/filter state');
     await prepare.locator('#lab-assume-linear-e').uncheck();
     const nativeHash=await prepare.locator('#lab-download').evaluate(async link=>{
       const digest=await crypto.subtle.digest('SHA-256',await(await fetch(link.href)).arrayBuffer());
@@ -7801,7 +7819,10 @@ try {
     await selectNominalFlowLayer(offDepositionLayer);
     assert.doesNotMatch(await prepare.locator('#lab-layer-info').innerText(),/nominal linear-E flow/);
     assert.doesNotMatch(shellStatus,/Nominal flow enabled/);
-    console.log('PASS: nominal flow opt-out hides estimate on actual planar deposition');
+    assert.equal(await flowOption.evaluate(o=>o.disabled&&o.hidden),true);
+    assert.equal(await flowColorSelect.inputValue(),'tool');
+    assert.equal(await flowCanvas.getAttribute('data-color-mode'),'tool');
+    console.log('PASS: nominal flow opt-out hides estimate on actual planar deposition and disables flow palette');
     const shellGcode=await prepare.locator('#lab-download').evaluate(async link=>
       await(await fetch(link.href)).text());
     const motionOnly=text=>text.split(/\r?\n/).map(line=>line.split(';')[0].trim())

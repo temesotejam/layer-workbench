@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices} from "./gcode-3d-vertices.mjs";
 import {ALL_GCODE_PATHS,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
@@ -16,17 +16,18 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <h3>3D G-code paths (experimental)</h3>
     <label>Selected layer <input id="lab-3d-layer-range" type="range" min="0" max="0" value="0" step="1"></label>
     <label>Layer display <select id="lab-3d-layer-mode" aria-label="3D layer display mode"><option value="through">Through selected layer</option><option value="single">Selected layer only</option></select></label>
-    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option></select></label>
+    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option><option value="flow" disabled hidden>Nominal linear-E flow</option></select></label>
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
     <div id="lab-3d-canvas" aria-label="3D G-code toolpath preview" role="img"></div>
-    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. PA mode groups the last explicit pressure advance command for any target, not effective per-tool compensation or measured pressure. Width and height modes group explicit slicer comment annotations in mm, not inferred or measured bead geometry. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
+    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. PA mode groups the last explicit pressure advance command for any target, not effective per-tool compensation or measured pressure. Width and height modes group explicit slicer comment annotations in mm, not inferred or measured bead geometry. Nominal flow mode is available only for an explicitly enabled single-filament linear-E estimate; missing values remain unknown. It does not show actual throughput. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
   `;
   container.appendChild(section);
   const host=section.querySelector("#lab-3d-canvas");
   const slider=section.querySelector("#lab-3d-layer-range");
   const layerModeSelect=section.querySelector("#lab-3d-layer-mode");
   const colorSelect=section.querySelector("#lab-3d-color-mode");
+  const flowOption=colorSelect.querySelector('option[value="flow"]');
   const colorLegend=section.querySelector("#lab-3d-color-legend");
   const info=section.querySelector("#lab-3d-layer-info");
   const scene=new THREE.Scene();
@@ -55,6 +56,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     pa:{bands:COMMANDED_PA_BANDS,band:s=>commandedPABand(s.lastPressureAdvanceCommand),legend:commandedPALegend},
     width:{bands:ANNOTATED_WIDTH_BANDS,band:s=>annotatedWidthBand(s.annotatedWidthMm),legend:annotatedWidthLegend},
     height:{bands:ANNOTATED_HEIGHT_BANDS,band:s=>annotatedHeightBand(s.annotatedHeightMm),legend:annotatedHeightLegend},
+    flow:{bands:NOMINAL_FLOW_BANDS,band:s=>nominalFlowBand(s.estimatedCommandedFlowMm3S),legend:nominalFlowLegend},
   };
   function metricMaterial(mode,id) {
     const key=mode+":"+id;
@@ -133,7 +135,10 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const retainLayer=preserveView&&lastData===data;
       const savedLayer=Number(slider.value);
       lastData=data;lastFeature=featureFilter;
-      const colorMode=["speed","fan","temperature","pa","width","height"].includes(colorSelect.value)?colorSelect.value:"tool";
+      const flowEnabled=data.flowEstimateEnabled===true;
+      flowOption.disabled=flowOption.hidden=!flowEnabled;
+      if(!flowEnabled&&colorSelect.value==="flow")colorSelect.value="tool";
+      const colorMode=["speed","fan","temperature","pa","width","height","flow"].includes(colorSelect.value)?colorSelect.value:"tool";
       const metric=metrics[colorMode];
       const previousTarget=controls.target.clone();
       const previousPosition=camera.position.clone();
@@ -229,7 +234,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.value=String(index);
       through(index);
     },
-    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
