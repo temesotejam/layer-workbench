@@ -3,7 +3,7 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices,planarBeadEnvelope} from "./gcode-3d-vertices.mjs";
-import {ALL_GCODE_PATHS,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
 // Experimental G-code-derived 3D line preview in the *local isolated lab*.
 // Coordinates are native G-code millimeters, not reconstructed STL geometry.
@@ -176,16 +176,13 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       for(const layer of layers) {
         const group=new THREE.Group();
         let layerCount=0,layerBeads=0;
+        const buckets=bucketGcodeLayerSegments(layer.segments,featureFilter,selectors,
+          segment=>metric?metric.band(segment).id:(multi?segment.toolId:null));
         for (const kind of ["extrusion","travel","wipe"]) {
           const extrusion=kind==="extrusion";
-          for(const toolId of extrusion?selectors:[null]){
+          for(const [toolId,segments] of buckets[kind]){
             const points=[],beadPositions=[],beadIndices=[];
-            for (const segment of layer.segments) {
-              if(!visibleGcodeSegment(segment,featureFilter) ||
-                 gcodePathKind(segment)!==kind)continue;
-              if(extrusion && (metric
-                  ? metric.band(segment).id!==toolId
-                  : (multi&&segment.toolId!==toolId)))continue;
+            for (const segment of segments) {
               visibleSegmentCount++;layerCount++;
               if(kind==="wipe")wipeSegmentCount++;
               if(extrusion)activeColorClasses.add(metric?toolId:(segment.toolId??"unselected"));
