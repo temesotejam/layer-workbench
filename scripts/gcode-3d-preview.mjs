@@ -2,12 +2,13 @@ import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
-import {gcodeSegment3DVertices} from "./gcode-3d-vertices.mjs";
+import {gcodeSegment3DVertices,planarBeadEnvelope} from "./gcode-3d-vertices.mjs";
 import {ALL_GCODE_PATHS,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
 
 // Experimental G-code-derived 3D line preview in the *local isolated lab*.
 // Coordinates are native G-code millimeters, not reconstructed STL geometry.
 // Maximum 200k parsed segments is enforced by the shared parser.
+const MAX_BEAD_PREVIEW_SEGMENTS=20_000;
 export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   const section=document.createElement("section");
   section.className="gcode-3d-preview";
@@ -17,6 +18,8 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <label>Selected layer <input id="lab-3d-layer-range" type="range" min="0" max="0" value="0" step="1"></label>
     <label>Layer display <select id="lab-3d-layer-mode" aria-label="3D layer display mode"><option value="through">Through selected layer</option><option value="single">Selected layer only</option></select></label>
     <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option><option value="flow" disabled hidden>Nominal linear-E flow</option></select></label>
+    <label><input id="lab-3d-bead-envelope" type="checkbox"> Annotated rectangular bead envelopes (experimental)</label>
+    <output id="lab-3d-bead-info" aria-live="polite"></output>
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
     <div id="lab-3d-canvas" aria-label="3D G-code toolpath preview" role="img"></div>
@@ -28,6 +31,8 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   const layerModeSelect=section.querySelector("#lab-3d-layer-mode");
   const colorSelect=section.querySelector("#lab-3d-color-mode");
   const flowOption=colorSelect.querySelector('option[value="flow"]');
+  const beadToggle=section.querySelector("#lab-3d-bead-envelope");
+  const beadInfo=section.querySelector("#lab-3d-bead-info");
   const colorLegend=section.querySelector("#lab-3d-color-legend");
   const info=section.querySelector("#lab-3d-layer-info");
   const scene=new THREE.Scene();
@@ -72,10 +77,13 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       materialByTool.set(id,new THREE.LineBasicMaterial({color:gcodeSelectorColor(id,true)}));
     return materialByTool.get(id);
   }
-  let layers=[],layerObjects=[],layerSegmentCounts=[],layerPointCounts=[],lastData=null,lastFeature=ALL_GCODE_PATHS;
+  let layers=[],layerObjects=[],layerSegmentCounts=[],layerPointCounts=[],layerBeadCounts=[],lastData=null,lastFeature=ALL_GCODE_PATHS;
   const cleanup=()=>{
     for(const group of layerObjects) {
-      for(const child of group.children)child.geometry.dispose();
+      for(const child of group.children){
+        child.geometry.dispose();
+        if(child.isMesh)child.material.dispose();
+      }
       geometryGroup.remove(group);
     }
     layerObjects=[];
@@ -108,11 +116,11 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   };
   function through(index) {
     const single=layerModeSelect.value==="single";
-    let visibleLayers=0,visibleSegments=0,visiblePoints=0;
+    let visibleLayers=0,visibleSegments=0,visiblePoints=0,visibleBeads=0;
     for(let i=0;i<layerObjects.length;i++) {
       const visible=single?i===index:i<=index;
       layerObjects[i].visible=visible;
-      if(visible){visibleLayers++;visibleSegments+=layerSegmentCounts[i];visiblePoints+=layerPointCounts[i];}
+      if(visible){visibleLayers++;visibleSegments+=layerSegmentCounts[i];visiblePoints+=layerPointCounts[i];visibleBeads+=layerBeadCounts[i];}
     }
     const layer=layers[index];
     info.textContent=`${index+1}/${layers.length} · Z=${layer?.z?.toFixed(3)??"?"} mm · ${single?"selected layer only":"through selected layer"}`;
@@ -120,7 +128,9 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     host.dataset.visibleSegments=String(visibleSegments);
     host.dataset.visibleRetractionEvents=String(visiblePoints);
     host.dataset.layerMode=single?"single":"through";
+    host.dataset.visibleBeadCount=String(visibleBeads);
     renderer.render(scene,camera);
+    host.dataset.renderedBeadTriangles=String(renderer.info.render.triangles);
   }
   slider.addEventListener("input",()=>{
     const index=Number(slider.value);
@@ -142,7 +152,13 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const metric=metrics[colorMode];
       const previousTarget=controls.target.clone();
       const previousPosition=camera.position.clone();
-      cleanup();layers=data.layers;layerSegmentCounts=[];layerPointCounts=[];
+      cleanup();layers=data.layers;layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];
+      // Conservative whole-dataset limit, independent of color and filter.
+      // Never partially replace a different subset when changing palette.
+      const beadMode=beadToggle.checked
+        ?(layers.reduce((n,l)=>n+l.segments.length,0)<=MAX_BEAD_PREVIEW_SEGMENTS?"envelope":"limit")
+        :"line";
+      let beadCount=0;
       const eventGroups=groupRetractionEvents(data);
       if(!layers.length)throw new Error("No layers for 3D preview");
       const extent=new THREE.Box3();
@@ -153,11 +169,11 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const activeColorClasses=new Set();
       for(const layer of layers) {
         const group=new THREE.Group();
-        let layerCount=0;
+        let layerCount=0,layerBeads=0;
         for (const kind of ["extrusion","travel","wipe"]) {
           const extrusion=kind==="extrusion";
           for(const toolId of extrusion?selectors:[null]){
-            const points=[];
+            const points=[],beadPositions=[],beadIndices=[];
             for (const segment of layer.segments) {
               if(!visibleGcodeSegment(segment,featureFilter) ||
                  gcodePathKind(segment)!==kind)continue;
@@ -170,17 +186,35 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               // Keep actual endpoint heights (including Z-only travel).
               // Three.js Z-up matches the Prepare viewport.
               const [x1,y1,z1,x2,y2,z2]=gcodeSegment3DVertices(segment,layer.z);
-              points.push(x1,y1,z1,x2,y2,z2);
+              const bead=extrusion&&beadMode==="envelope"?planarBeadEnvelope(segment):null;
+              if(bead){
+                const offset=beadPositions.length/3;
+                for(let i=0;i<bead.positions.length;i+=3){
+                  const x=bead.positions[i],y=bead.positions[i+1],z=bead.positions[i+2];
+                  beadPositions.push(x,y,z);
+                  extent.expandByPoint(new THREE.Vector3(x,y,z));
+                }
+                for(const i of bead.indices)beadIndices.push(offset+i);
+                layerBeads++;beadCount++;
+              }else points.push(x1,y1,z1,x2,y2,z2);
               extent.expandByPoint(new THREE.Vector3(x1,y1,z1));
               extent.expandByPoint(new THREE.Vector3(x2,y2,z2));
             }
-            if(points.length) {
-              const geo=new THREE.BufferGeometry();
-              geo.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+            if(points.length||beadPositions.length) {
               const material=extrusion
                 ?(metric?metricMaterial(colorMode,toolId):(multi?toolMaterial(toolId):materialExtrusion))
                 :kind==="wipe"?materialWipe:materialTravel;
-              group.add(new THREE.LineSegments(geo,material));
+              if(points.length){
+                const geo=new THREE.BufferGeometry();
+                geo.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+                group.add(new THREE.LineSegments(geo,material));
+              }
+              if(beadPositions.length){
+                const geo=new THREE.BufferGeometry();
+                geo.setAttribute("position",new THREE.Float32BufferAttribute(beadPositions,3));
+                geo.setIndex(beadIndices);
+                group.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:material.color})));
+              }
             }
           }
         }
@@ -198,7 +232,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
             group.add(new THREE.Points(geo,material));
           }
         }
-        pointCount+=layerPoints;layerPointCounts.push(layerPoints);
+        pointCount+=layerPoints;layerPointCounts.push(layerPoints);layerBeadCounts.push(layerBeads);
         geometryGroup.add(group);layerObjects.push(group);layerSegmentCounts.push(layerCount);
       }
       if(extent.isEmpty())throw new Error("No 3D line positions");
@@ -218,6 +252,14 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       section.hidden=false;resize();through(Number(slider.value));
       startPaint();
       host.dataset.segmentCount=String(visibleSegmentCount);
+      host.dataset.beadMode=beadMode;
+      host.dataset.beadCount=String(beadCount);
+      host.dataset.lineSegmentCount=String(visibleSegmentCount-beadCount);
+      beadInfo.textContent=beadMode==="limit"
+        ?"Envelope limit exceeded (20,000 source segments); all paths remain lines."
+        :beadMode==="envelope"
+          ?`${beadCount} rectangular envelopes; ${visibleSegmentCount-beadCount} line paths. Explicit dimensions only; not native bead geometry.`
+          :"";
       host.dataset.wipeSegmentCount=String(wipeSegmentCount);
       host.dataset.retractionEventCount=String(pointCount);
       host.dataset.featureFilter=featureFilter;
@@ -234,9 +276,12 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.value=String(index);
       through(index);
     },
-    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
+    if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
+  });
+  beadToggle.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
   });
   return preview;

@@ -7034,7 +7034,7 @@ try {
       document.body.append(root);
       const preview=createLayerPreview(root);
       try{
-        preview.show(['M83','G1 Z0.2',';TYPE:Outer wall','G1 X10 E1',
+        preview.show(['M83','G1 Z0.2',';TYPE:Outer wall','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2','G1 X10 E1',
           ';WIPE_START','G1 X12 E-0.2','G1 X14 E0.1',';WIPE_END','G0 X16','G1 X20 E1'].join('\n'));
         const select=root.querySelector('#lab-feature-filter');
         const two=root.querySelector('#lab-toolpath-canvas');
@@ -7048,11 +7048,41 @@ try {
         const outer=count();
         select.value='all';select.dispatchEvent(new Event('change'));
         const restored=count();
+        const toggle=root.querySelector('#lab-3d-bead-envelope');
+        const color=root.querySelector('#lab-3d-color-mode');
+        const meshCount=()=>[three.dataset.beadMode,Number(three.dataset.segmentCount),
+          Number(three.dataset.beadCount),Number(three.dataset.lineSegmentCount),
+          Number(three.dataset.visibleBeadCount),Number(three.dataset.renderedBeadTriangles)];
+        const lineDefault=meshCount();
+        toggle.checked=true;toggle.dispatchEvent(new Event('change'));
+        const meshAll=meshCount();
+        select.value='wipe';select.dispatchEvent(new Event('change'));
+        const meshWipe=meshCount();
+        select.value='feature:outer wall';select.dispatchEvent(new Event('change'));
+        const meshOuter=meshCount();
+        color.value='width';color.dispatchEvent(new Event('change'));
+        const meshWidth=meshCount();
+        select.value='all';select.dispatchEvent(new Event('change'));
+        const meshRestored=meshCount();
+        toggle.checked=false;toggle.dispatchEvent(new Event('change'));
+        const lineRestored=meshCount();
+        // Explicit upper bound: do not silently omit any path above the cap.
+        toggle.checked=true;
+        preview.show(['M83','G1 Z0.2','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2',
+          ...Array.from({length:20_001},(_,i)=>'G1 X'+(i%2?10:20)+' E0.01')].join('\n'));
+        const limit=meshCount();
         preview.clear();
-        return {all,wipe,outer,restored,cleared:count()};
+        return {all,wipe,outer,restored,cleared:count(),lineDefault,meshAll,meshWipe,meshOuter,
+          meshWidth,meshRestored,lineRestored,limit,meshCleared:meshCount(),unchecked:!toggle.checked};
       }finally{preview.clear();root.remove();}
     });
-    assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0]});
+    assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
+      lineDefault:['line',6,0,6,0,0],meshAll:['envelope',6,2,4,2,24],
+      meshWipe:['envelope',2,0,2,0,0],meshOuter:['envelope',2,2,0,2,24],
+      meshWidth:['envelope',2,2,0,2,24],meshRestored:['envelope',6,2,4,2,24],
+      lineRestored:['line',6,0,6,0,0],limit:['limit',20_002,0,20_002,0,0],
+      meshCleared:['line',0,0,0,0,0],unchecked:true});
+    console.log('PASS: isolated Chrome rectangular bead triangles, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
