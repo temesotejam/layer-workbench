@@ -45,3 +45,43 @@ export function planarBeadEnvelope(segment){
     return null;
   return {positions,indices:PLANAR_BEAD_TRIANGLES};
 }
+
+
+// Candidate for shared-template instancing of our own rectangular envelope.
+// Unit template vertex order matches PLANAR_BEAD_TRIANGLES; no native geometry
+// is copied. Matrices use Three.js/WebGL column-major storage (64 bytes).
+export const PLANAR_BEAD_INSTANCE_TEMPLATE=Object.freeze([
+  0,0.5,0, 0,-0.5,0, 1,-0.5,0, 1,0.5,0,
+  0,0.5,1, 0,-0.5,1, 1,-0.5,1, 1,0.5,1,
+]);
+export function planarBeadInstanceMatrix(segment){
+  const envelope=planarBeadEnvelope(segment);
+  if(!envelope)return null;
+  const {x1,y1,z1,x2,y2,annotatedWidthMm:w,annotatedHeightMm:h}=segment;
+  const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy);
+  const matrix=new Float32Array([
+    dx,dy,0,0, -dy/L*w,dx/L*w,0,0, 0,0,h,0, x1,y1,z1-h,1,
+  ]);
+  // Large offsets and very small dimensions can lose precision in an instance
+  // transform even if the old expanded mesh survived. Keep the existing mesh
+  // as fallback unless representative Float32 evaluation orders agree with it
+  // within a conservative absolute AND relative error budget. This CPU guard
+  // is not a proof of identical GPU arithmetic.
+  const limit=Math.min(1e-5,L*0.01,w*0.01,h*0.01);
+  const f=Math.fround;
+  for(let i=0;i<24;i+=3){
+    const [u,v,t]=PLANAR_BEAD_INSTANCE_TEMPLATE.slice(i,i+3);
+    for(let axis=0;axis<3;axis++){
+      const a=matrix[axis]*u,b=matrix[4+axis]*v,c=matrix[8+axis]*t,d=matrix[12+axis];
+      const target=f(envelope.positions[i+axis]);
+      for(const candidate of [
+        f(a+b+c+d),
+        f(f(f(f(a)+f(b))+f(c))+d),
+        f(f(f(d+f(a))+f(b))+f(c)),
+      ]){
+        if(!Number.isFinite(candidate)||Math.abs(candidate-target)>limit)return null;
+      }
+    }
+  }
+  return matrix;
+}

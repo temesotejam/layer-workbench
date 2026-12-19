@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {gcodeSegment3DVertices,planarBeadEnvelope} from "./gcode-3d-vertices.mjs";
+import {gcodeSegment3DVertices,planarBeadEnvelope,PLANAR_BEAD_INSTANCE_TEMPLATE,planarBeadInstanceMatrix} from "./gcode-3d-vertices.mjs";
 
 // Z-only travel must have distinct 3D endpoint heights. An XY+Z slope
 // must not appear as horizontal extrusion at the destination layer.
@@ -93,3 +93,38 @@ const annotated=parseGcodeToolpaths("G21\nG90\nM82\nG0 Z0.2\n; LINE_WIDTH: 0.4\n
 const annotatedMoves=annotated.layers.flatMap(l=>l.segments);
 assert.equal(annotatedMoves.filter(s=>planarBeadEnvelope(s)!==null).length,1);
 console.log("PASS: bounded annotated planar bead envelopes, dimensions, winding, volume and refusal cases");
+
+
+// Independent expansion of the matrix over the shared template. Preserve
+// every indexed corner, not just the AABB, for arbitrary XY orientations.
+for(const s of [bead,{...bead,x2:-2,y2:6,z1:2,z2:2},
+  {...bead,x2:1,y2:-8},{...bead,x1:-12.25,y1:4.5,x2:13.7,y2:-2.2}]){
+  const expanded=planarBeadEnvelope(s);
+  const m=planarBeadInstanceMatrix(s);
+  assert.ok(m instanceof Float32Array);
+  assert.equal(m.byteLength,64);
+  assert.ok(m[0]*m[5]-m[1]*m[4]>0);
+  assert.ok(m[10]>0);
+  for(let i=0;i<24;i+=3){
+    const x=PLANAR_BEAD_INSTANCE_TEMPLATE[i],y=PLANAR_BEAD_INSTANCE_TEMPLATE[i+1],z=PLANAR_BEAD_INSTANCE_TEMPLATE[i+2];
+    for(let axis=0;axis<3;axis++){
+      const actual=Math.fround(m[axis]*x+m[axis+4]*y+m[axis+8]*z+m[axis+12]);
+      assert.ok(Math.abs(actual-Math.fround(expanded.positions[i+axis]))<=1e-5);
+    }
+  }
+}
+assert.deepEqual(Array.from(planarBeadInstanceMatrix(bead)),
+  Array.from(new Float32Array([10,0,0,0,0,0.4,0,0,0,0,0.2,0,1,2,0,1])));
+for(const s of [null,{...bead,wipe:true},{...bead,z2:0.3},{...bead,x2:1},
+  {...bead,annotatedWidthMm:NaN},{...bead,sourceMotion:"G2"}]){
+  assert.equal(planarBeadInstanceMatrix(s),null);
+}
+// Find a representable expanded envelope at a large translation where the
+// Float32 instance arithmetic is not safe enough; retain the old geometry.
+const far={...bead,x1:99990.003,y1:99990.003,x2:99999.013,y2:99991.021};
+assert.ok(planarBeadEnvelope(far));
+assert.equal(planarBeadInstanceMatrix(far),null);
+// Buffer-only cost at 20k eligible beads in a single bucket (32-bit indices).
+assert.equal(20_000*64+24*4+36*2,1_280_168);
+assert.equal(20_000*(24*4+36*4),4_800_000);
+console.log("PASS: shared-template bead instance transforms, precision fallback and buffer sizing");
