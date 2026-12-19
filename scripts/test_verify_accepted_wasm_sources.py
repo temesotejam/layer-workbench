@@ -58,8 +58,20 @@ class SourceWitnessTests(unittest.TestCase):
 
     def test_expected_lock_count(self):
         self.assertEqual(sum(len(files) for _, _, files in LOCK), 20)
-        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 26)
+        self.assertEqual(sum(len(files) for _, _, files in DEPENDENCY_NOTICE_LOCK), 33)
         self.assertEqual(len(DEPENDENCY_NOTICE_LOCK), 11)
+
+    def test_nlopt_named_notice_inventory(self):
+        # Enumerated from the recursive tree of the pinned v2.7.1 release.
+        repo, ref, files = next(entry for entry in DEPENDENCY_NOTICE_LOCK
+                                if entry[0] == "stevengj/nlopt")
+        self.assertEqual(ref, "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71")
+        self.assertEqual(set(files), {
+            "COPYING", "COPYRIGHT", "doc/docs/NLopt_License_and_Copyright.md",
+            "src/algs/direct/COPYING",
+            *("src/algs/" + alg + "/COPYRIGHT" for alg in
+              ("ags", "bobyqa", "cobyla", "esch", "luksan", "newuoa", "slsqp", "stogo")),
+        })
 
     def test_bundled_and_math_license_witnesses_present(self):
         notices = {repo: files for repo, _, files in DEPENDENCY_NOTICE_LOCK}
