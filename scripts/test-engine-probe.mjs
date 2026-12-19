@@ -7724,6 +7724,8 @@ try {
     await prepare.locator('#lab-orca-machine').fill('TestPrinter 0.4 nozzle');
     await prepare.locator('#lab-orca-filament').fill('Generic PLA @TestPrinter');
     await prepare.locator('#lab-orca-process').fill('0.16 Fine @TestPrinter');
+    assert.equal(await prepare.locator('#lab-assume-linear-e').isChecked(),false);
+    await prepare.locator('#lab-assume-linear-e').check();
     await prepare.locator('#lab-slice').click();
     await prepare.waitForFunction(() => {
       const text=document.querySelector('#lab-status')?.textContent || '';
@@ -7733,6 +7735,37 @@ try {
     assert.ok(nativeStatus.startsWith('PASS: 2 STL model(s)'),nativeStatus);
     assert.match(nativeStatus,/Orca raw preset selection/);
     assert.match(nativeStatus,/3 unsupported keys excluded/);
+    assert.match(nativeStatus,/Nominal flow enabled/);
+    // The default highest Z can be a final Z-hop/travel layer, not deposition.
+    // Select a real planar extrusion layer from the generated download, and
+    // require the exact formatted range, not merely a status/label match.
+    const nominalFlowWitness=await prepare.locator('#lab-download').evaluate(async link=>{
+      const {parseGcodeToolpaths,isPlanarLayerSegment}=await import('./scripts/gcode-preview-parser.mjs');
+      const parsed=parseGcodeToolpaths(await(await fetch(link.href)).text(),{assumedLinearFilamentDiameterMm:1.75});
+      for(let index=parsed.layers.length-1;index>=0;index--){
+        const layer=parsed.layers[index];
+        let min=Infinity,max=-Infinity,unknown=0;
+        for(const segment of layer.segments){
+          if(!segment.extrusion||!isPlanarLayerSegment(segment,layer.z))continue;
+          const value=segment.estimatedCommandedFlowMm3S;
+          if(!Number.isFinite(value)||value<=0){unknown++;continue;}
+          min=Math.min(min,value);max=Math.max(max,value);
+        }
+        if(Number.isFinite(min))return {index,min:min.toFixed(3),max:max.toFixed(3),unknown};
+      }
+      return null;
+    });
+    assert.ok(nominalFlowWitness,'Real WASM download must contain a planar linear-E flow witness');
+    const selectNominalFlowLayer=async index=>prepare.locator('#lab-layer-range').evaluate((slider,value)=>{
+      slider.value=String(value);
+      slider.dispatchEvent(new Event('input',{bubbles:true}));
+    },index);
+    await selectNominalFlowLayer(nominalFlowWitness.index);
+    assert.ok((await prepare.locator('#lab-layer-info').innerText()).includes(
+      `nominal linear-E flow ${nominalFlowWitness.min}–${nominalFlowWitness.max} mm³/s (assumed diameter; ${nominalFlowWitness.unknown} unknown)`),
+      'Selected planar layer must display the calculated range from the actual G-code');
+    console.log('PASS: actual WASM planar nominal-flow range',JSON.stringify(nominalFlowWitness));
+    await prepare.locator('#lab-assume-linear-e').uncheck();
     const nativeHash=await prepare.locator('#lab-download').evaluate(async link=>{
       const digest=await crypto.subtle.digest('SHA-256',await(await fetch(link.href)).arrayBuffer());
       return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -7756,6 +7789,19 @@ try {
     const shellStatus=await prepare.locator('#lab-status').innerText();
     assert.match(shellStatus,/^PASS: 2 STL model\(s\)/);
     assert.match(shellStatus,/3 unsupported keys excluded/);
+    // With opt-in off, check a deposition layer rather than a possibly
+    // empty/travel-only default layer (which could hide a stale estimate).
+    const offDepositionLayer=await prepare.locator('#lab-download').evaluate(async link=>{
+      const {parseGcodeToolpaths,isPlanarLayerSegment}=await import('./scripts/gcode-preview-parser.mjs');
+      const parsed=parseGcodeToolpaths(await(await fetch(link.href)).text());
+      return parsed.layers.findIndex(layer=>layer.segments.some(segment=>
+        segment.extrusion&&isPlanarLayerSegment(segment,layer.z)));
+    });
+    assert.ok(offDepositionLayer>=0,'Opt-out fixture must contain planar deposition');
+    await selectNominalFlowLayer(offDepositionLayer);
+    assert.doesNotMatch(await prepare.locator('#lab-layer-info').innerText(),/nominal linear-E flow/);
+    assert.doesNotMatch(shellStatus,/Nominal flow enabled/);
+    console.log('PASS: nominal flow opt-out hides estimate on actual planar deposition');
     const shellGcode=await prepare.locator('#lab-download').evaluate(async link=>
       await(await fetch(link.href)).text());
     const motionOnly=text=>text.split(/\r?\n/).map(line=>line.split(';')[0].trim())

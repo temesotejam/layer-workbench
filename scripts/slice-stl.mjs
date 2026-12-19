@@ -422,7 +422,7 @@ export function makeRestrictedInitConfig(profileCollection=null) {
   return {...GENERIC_PLA_TEST_CONFIG,...machine,...filament};
 }
 
-export async function sliceMultiStlWithEngine(engine, items, onProgress, processOverrides = null, profileCollection = null) {
+export async function sliceMultiStlWithEngine(engine, items, onProgress, processOverrides = null, profileCollection = null, previewAssumptions = {}) {
   if (!engine || typeof engine.createSession !== "function")
     throw new Error("Verified OrcaSlicer engine must be loaded before slicing.");
   // Validate before creating the native WASM session (fail closed).
@@ -494,6 +494,16 @@ export async function sliceMultiStlWithEngine(engine, items, onProgress, process
     // This is the requested dialect, not an engine readback assertion.
     const previewOptions = Object.hasOwn(initConfig,"gcode_flavor")
       ? {gcodeFlavor:initConfig.gcode_flavor} : {};
+    // Explicit caller attestation of single-filament length E and length/min F.
+    // Use only a validated and forwarded profile diameter; no generic default
+    // or native readback claim. The parser still refuses explicit mode switches.
+    if (previewAssumptions?.assumeSingleLinearE===true &&
+        Object.hasOwn(profileCollection?.filament?.settings??{},"filament_diameter") &&
+        Array.isArray(initConfig.filament_diameter) && initConfig.filament_diameter.length===1) {
+      const diameter=Number(initConfig.filament_diameter[0]);
+      if(Number.isFinite(diameter)&&diameter>=1&&diameter<=3)
+        previewOptions.assumedLinearFilamentDiameterMm=diameter;
+    }
     return {gcode, statistics: result?.statistics ?? null, response, previewOptions};
   } finally {
     await session.dispose();

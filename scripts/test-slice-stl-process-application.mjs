@@ -2608,3 +2608,23 @@ console.log("PASS: collection-only overhang modification OFF transport and pre-a
   }
 }
 console.log("PASS: collection-only prime tower OFF transport; manual/invalid values rejected before allocation");
+
+// Preview attestation does not change the requested slice or infer a diameter.
+{
+  const withDiameter={...selected,filament:{settings:{...selected.filament.settings,filament_diameter:["2.85"]}}};
+  const normal=mockedEngine(), enabled=mockedEngine();
+  const off=await sliceMultiStlWithEngine(normal.engine,items,null,null,withDiameter);
+  const on=await sliceMultiStlWithEngine(enabled.engine,items,null,null,withDiameter,{assumeSingleLinearE:true});
+  assert.deepEqual(off.previewOptions,{});
+  assert.deepEqual(on.previewOptions,{assumedLinearFilamentDiameterMm:2.85});
+  assert.deepEqual(enabled.calls,normal.calls);
+  for(const collection of [null,selected]){
+    const {engine}=mockedEngine();
+    const result=await sliceMultiStlWithEngine(engine,items,null,null,collection,{assumeSingleLinearE:true});
+    assert.equal(result.previewOptions.assumedLinearFilamentDiameterMm,undefined);
+  }
+  const {engine}=mockedEngine();
+  const nonBoolean=await sliceMultiStlWithEngine(engine,items,null,null,withDiameter,{assumeSingleLinearE:"true"});
+  assert.equal(nonBoolean.previewOptions.assumedLinearFilamentDiameterMm,undefined);
+}
+console.log("PASS: explicit profile diameter preview attestation, default off, no inferred diameter or slice mutation");
