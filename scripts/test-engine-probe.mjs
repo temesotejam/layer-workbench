@@ -7212,7 +7212,12 @@ try {
         range.value='0';range.dispatchEvent(new Event('input'));
         const earlier=sample();
         range.value='1';range.dispatchEvent(new Event('input'));
-        select.value='feature:Outer wall';select.dispatchEvent(new Event('change'));
+        const outerKey='feature:outer wall'; // parser normalizes feature names
+        if(!Array.from(select.options).some(option=>option.value===outerKey))
+          throw new Error('Expected normalized outer wall filter option');
+        select.value=outerKey;select.dispatchEvent(new Event('change'));
+        if(select.value!==outerKey||canvas.dataset.segmentCount!=='1')
+          throw new Error('Expected exactly one selected planar outer-wall segment');
         const filtered=sample();
         preview.clear();
         preview.show(['M83','G1 Z0.2','G1 X10 E1'].join('\n'));
