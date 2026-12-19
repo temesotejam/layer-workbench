@@ -37,6 +37,12 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   const info=section.querySelector("#lab-3d-layer-info");
   const scene=new THREE.Scene();
   scene.background=new THREE.Color("#171d24");
+  // Only bead meshes respond to these lights; line/point palettes stay unlit.
+  // Independent diagnostic shading, not libvgcode lighting parity.
+  scene.add(new THREE.AmbientLight(0xffffff,0.7));
+  const beadLight=new THREE.DirectionalLight(0xffffff,1.2);
+  beadLight.position.set(2,-3,5);
+  scene.add(beadLight);
   const camera=new THREE.PerspectiveCamera(45,1,0.1,100000);
   camera.up.set(0,0,1);
   camera.position.set(250,-300,200);
@@ -213,7 +219,9 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
                 const geo=new THREE.BufferGeometry();
                 geo.setAttribute("position",new THREE.Float32BufferAttribute(beadPositions,3));
                 geo.setIndex(beadIndices);
-                group.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:material.color})));
+                group.add(new THREE.Mesh(geo,new THREE.MeshPhongMaterial({
+                  color:material.color,flatShading:true,specular:0x000000,shininess:0,
+                })));
               }
             }
           }
@@ -258,7 +266,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       beadInfo.textContent=beadMode==="limit"
         ?"Envelope limit exceeded (20,000 source segments); all paths remain lines."
         :beadMode==="envelope"
-          ?`${beadCount} rectangular envelopes; ${visibleSegmentCount-beadCount} line paths. Explicit dimensions only; not native bead geometry.`
+          ?`${beadCount} rectangular envelopes; ${visibleSegmentCount-beadCount} line paths. Shaded faces use the selected palette as base color. Explicit dimensions only; not native bead geometry.`
           :"";
       host.dataset.wipeSegmentCount=String(wipeSegmentCount);
       host.dataset.retractionEventCount=String(pointCount);
