@@ -18,7 +18,7 @@ export function createLayerPreview(container) {
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected type hides travels in both views. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers or path types. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -33,8 +33,25 @@ export function createLayerPreview(container) {
   const stats=section.querySelector("#lab-preview-stats");
   const featureSelect=section.querySelector("#lab-feature-filter");
   const ctx=canvas.getContext("2d");
-  let parsed=null,eventGroups=null;
+  let parsed=null,eventGroups=null,frameBounds=null;
   let selectedFeature=ALL_GCODE_PATHS;
+  // Frame the complete drawable 2D project once. Layer and feature
+  // selection must not change the mapping from millimeters to pixels.
+  function computeFrameBounds(data,groups) {
+    const bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+    const add=(x,y)=>{
+      bounds.minX=Math.min(bounds.minX,x);bounds.maxX=Math.max(bounds.maxX,x);
+      bounds.minY=Math.min(bounds.minY,y);bounds.maxY=Math.max(bounds.maxY,y);
+    };
+    for(const layer of data.layers){
+      for(const segment of layer.segments){
+        if(!isPlanarLayerSegment(segment,layer.z))continue;
+        add(segment.x1,segment.y1);add(segment.x2,segment.y2);
+      }
+      for(const point of groups.byZ.get(layer.z)??[])add(point.x,point.y);
+    }
+    return bounds;
+  }
   function render(index) {
     if(!parsed)return;
     const layer=parsed.layers[index];
@@ -54,17 +71,7 @@ export function createLayerPreview(container) {
       canvas.dataset.wipeSegmentCount="0";
       return;
     }
-    const bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
-    for(const segment of visible){
-      bounds.minX=Math.min(bounds.minX,segment.x1,segment.x2);
-      bounds.minY=Math.min(bounds.minY,segment.y1,segment.y2);
-      bounds.maxX=Math.max(bounds.maxX,segment.x1,segment.x2);
-      bounds.maxY=Math.max(bounds.maxY,segment.y1,segment.y2);
-    }
-    for(const point of points){
-      bounds.minX=Math.min(bounds.minX,point.x);bounds.maxX=Math.max(bounds.maxX,point.x);
-      bounds.minY=Math.min(bounds.minY,point.y);bounds.maxY=Math.max(bounds.maxY,point.y);
-    }
+    const bounds=frameBounds;
     const dx=Math.max(bounds.maxX-bounds.minX,1);
     const dy=Math.max(bounds.maxY-bounds.minY,1);
     const scale=Math.min((w-30)/dx,(h-30)/dy);
@@ -214,6 +221,7 @@ export function createLayerPreview(container) {
         throw new Error("No drawable linear extrusion toolpaths in G-code");
       }
       eventGroups=groupRetractionEvents(parsed);
+      frameBounds=computeFrameBounds(parsed,eventGroups);
       selectedFeature=ALL_GCODE_PATHS;
       featureSelect.replaceChildren();
       for(const choice of gcodeFeatureOptions(parsed)){
@@ -233,6 +241,6 @@ export function createLayerPreview(container) {
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;eventGroups=null;canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
+    clear() {parsed=null;eventGroups=null;frameBounds=null;canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }
