@@ -168,6 +168,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
         ?(layers.reduce((n,l)=>n+l.segments.length,0)<=MAX_BEAD_PREVIEW_SEGMENTS?"envelope":"limit")
         :"line";
       let beadCount=0,instancedBeadCount=0;
+      let beadPositionBytes=0,beadIndexBytes=0,beadMatrixBytes=0;
       const eventGroups=groupRetractionEvents(data);
       if(!layers.length)throw new Error("No layers for 3D preview");
       const extent=new THREE.Box3();
@@ -256,6 +257,15 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
           }
         }
         pointCount+=layerPoints;layerPointCounts.push(layerPoints);layerBeadCounts.push(layerBeads);
+        // Sum the actual typed-array lengths of the allocated bead meshes.
+        // Each current group owns its geometry; include hidden layers as well.
+        // Not total JS heap usage, GPU memory or transient construction buffers.
+        for(const child of group.children){
+          if(!child.isMesh)continue;
+          beadPositionBytes+=child.geometry.getAttribute("position").array.byteLength;
+          beadIndexBytes+=child.geometry.index.array.byteLength;
+          if(child.isInstancedMesh)beadMatrixBytes+=child.instanceMatrix.array.byteLength;
+        }
         geometryGroup.add(group);layerObjects.push(group);layerSegmentCounts.push(layerCount);
       }
       if(extent.isEmpty())throw new Error("No 3D line positions");
@@ -279,11 +289,16 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       host.dataset.beadCount=String(beadCount);
       host.dataset.instancedBeadCount=String(instancedBeadCount);
       host.dataset.expandedBeadCount=String(beadCount-instancedBeadCount);
+      host.dataset.beadPositionBytes=String(beadPositionBytes);
+      host.dataset.beadIndexBytes=String(beadIndexBytes);
+      host.dataset.beadMatrixBytes=String(beadMatrixBytes);
+      const beadBufferBytes=beadPositionBytes+beadIndexBytes+beadMatrixBytes;
+      host.dataset.beadBufferBytes=String(beadBufferBytes);
       host.dataset.lineSegmentCount=String(visibleSegmentCount-beadCount);
       beadInfo.textContent=beadMode==="limit"
         ?"Envelope limit exceeded (20,000 source segments); all paths remain lines."
         :beadMode==="envelope"
-          ?`${beadCount} rectangular envelopes (${instancedBeadCount} instanced, ${beadCount-instancedBeadCount} expanded); ${visibleSegmentCount-beadCount} line paths. Shaded faces use the selected palette as base color. Explicit dimensions only; not native bead geometry.`
+          ?`${beadCount} rectangular envelopes (${instancedBeadCount} instanced, ${beadCount-instancedBeadCount} expanded); ${visibleSegmentCount-beadCount} line paths. Bead position/index/matrix arrays: ${beadBufferBytes} bytes (all layers, CPU arrays only). Shaded faces use the selected palette as base color. Explicit dimensions only; not native bead geometry.`
           :"";
       host.dataset.wipeSegmentCount=String(wipeSegmentCount);
       host.dataset.retractionEventCount=String(pointCount);
@@ -301,7 +316,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       slider.value=String(index);
       through(index);
     },
-    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
