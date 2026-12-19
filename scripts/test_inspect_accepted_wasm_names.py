@@ -108,6 +108,30 @@ class NameWitnessTests(unittest.TestCase):
             inspect_names(prefix + module([(2, "luksan_pnet")])[len(WASM_HEADER):],
                           check_layout=True)
 
+    def test_restricted_and_group_names_split_by_function_index_space(self):
+        # One imported restricted name and four module-defined names.
+        imports = string("env") + string("f") + b"\x00\x00"
+        prefix = (WASM_HEADER + section(2, b"\x01" + imports)
+                  + section(3, b"\x04" + b"\x00" * 4)
+                  + section(10, b"\x04" + b"\x02\x00\x0b" * 4))
+        names = module([(0, "_pnew.1"), (1, "luksan_pnew__"),
+                        (2, "psen"), (3, "luksan_mxvmax"),
+                        (4, "luksan_pyfut1")])[len(WASM_HEADER):]
+        report = inspect_names(prefix + names, check_layout=True)
+        self.assertEqual(report["imported_restricted_name_matches"],
+                         {"pbun": 0, "pnew": 1, "pvar": 0, "psen": 0})
+        self.assertEqual(report["defined_restricted_name_matches"],
+                         {"pbun": 0, "pnew": 1, "pvar": 0, "psen": 1})
+        self.assertEqual(report["defined_source_group_name_matches"]["mssubs.c"], 1)
+        self.assertEqual(report["defined_source_group_name_matches"]["pssubs.c"], 1)
+        self.assertEqual(sum(report["imported_source_group_name_matches"].values()), 0)
+        for category in ("restricted_name_matches", "source_group_name_matches"):
+            for key, total in report[category].items():
+                self.assertEqual(total, report["imported_" + category][key] +
+                                 report["defined_" + category][key])
+        self.assertNotIn("defined_restricted_name_matches",
+                         inspect_names(module([(0, "pnew")])))
+
     def test_invalid_function_layout(self):
         for payload in (
             section(3, b"\x01\x00"),
