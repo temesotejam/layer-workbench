@@ -78,3 +78,22 @@ export function visibleRetractionEvent(event,selection=ALL_GCODE_PATHS){
   return Object.hasOwn(RETRACTION_COLORS,event.type)&&
     (selection===ALL_GCODE_PATHS||selection==="event:"+event.type);
 }
+
+// Classify once per source segment, retaining the existing kind/palette draw
+// order and original order inside each bucket. Palette callbacks are only
+// evaluated for visible deposition; an unrecognized selector stays excluded.
+export function bucketGcodeLayerSegments(segments,selection,selectors,extrusionSelector){
+  const buckets={
+    extrusion:new Map(selectors.map(id=>[id,[]])),
+    travel:new Map([[null,[]]]),
+    wipe:new Map([[null,[]]]),
+  };
+  for(const segment of segments){
+    if(!visibleGcodeSegment(segment,selection))continue;
+    const kind=gcodePathKind(segment);
+    const id=kind==="extrusion"?extrusionSelector(segment):null;
+    const bucket=buckets[kind].get(id);
+    if(bucket)bucket.push(segment);
+  }
+  return buckets;
+}

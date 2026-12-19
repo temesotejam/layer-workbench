@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
 // The header comment must not be interpreted as a feature label.
@@ -92,3 +92,38 @@ assert.equal(visibleRetractionEvent(grouped.byZ.get(.2)[0],"feature:outer wall")
 assert.equal(visibleGcodeSegment(pointFixture.layers[0].segments[0],"event:retract"),false);
 assert.equal(groupRetractionEvents(parsed).omitted,0);
 console.log("PASS: retraction points grouped without fabricated layers or segment counts");
+
+// Compare with the previous repeated per-kind/per-palette scans, including
+// filtered-out segments, wipe precedence, unknown selector and source order.
+const paletteFixture=[
+  ...wipePaths.map((s,i)=>({...s,toolId:i%2?1:null})),
+  {extrusion:true,feature:"wipe",toolId:99},
+  {extrusion:true,feature:"other",toolId:1},
+  {extrusion:true,wipe:true,feature:"wipe",toolId:1},
+];
+for(const selection of ["all","wipe","feature:wipe","feature:other","unclassified","invalid","event:retract"]){
+  for(const [selectors,selector] of [
+    [[null],()=>null],
+    [[null,1],s=>s.toolId],
+    [["slow","fast","unknown"],s=>s.feedrateMmMin==null?"unknown":s.feedrateMmMin<=600?"slow":"fast"],
+  ]){
+    let calls=0;
+    const actual=bucketGcodeLayerSegments(paletteFixture,selection,selectors,s=>{calls++;return selector(s);});
+    for(const kind of ["extrusion","travel","wipe"]){
+      const expected=new Map((kind==="extrusion"?selectors:[null]).map(id=>[
+        id,paletteFixture.filter(s=>visibleGcodeSegment(s,selection)&&gcodePathKind(s)===kind&&
+          (kind!=="extrusion"||selector(s)===id)),
+      ]));
+      assert.deepEqual(actual[kind],expected);
+    }
+    assert.equal(calls,paletteFixture.filter(s=>visibleGcodeSegment(s,selection)&&gcodePathKind(s)==="extrusion").length);
+  }
+}
+// A large palette must not multiply classification work by its bucket count.
+const large=Array.from({length:20_000},(_,i)=>({extrusion:true,toolId:i%32}));
+let calls=0;
+const groupedLarge=bucketGcodeLayerSegments(large,"all",Array.from({length:32},(_,i)=>i),s=>{calls++;return s.toolId;});
+assert.equal(calls,20_000);
+assert.equal([...groupedLarge.extrusion.values()].reduce((n,b)=>n+b.length,0),large.length);
+assert.ok([...groupedLarge.extrusion.values()].every(b=>b.length===625));
+console.log("PASS: single-pass 3D path bucketing preserves previous filters, palette membership and order; 20,000 paths classified once each across 32 selectors");
