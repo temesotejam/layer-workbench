@@ -7188,6 +7188,45 @@ try {
     });
     assert.deepEqual(demandWitness,{idle:true,layer:true,resized:true,camera:true,cleared:true,reopened:true});
     console.log('PASS: isolated Chrome 3D demand rendering, idle, layer, resize, camera and clear/reopen');
+    // Compare actual canvas pixels rather than trusting a declared frame.
+    const fixedFrameWitness=await prepare.evaluate(async()=>{
+      const {createLayerPreview}=await import('/scripts/gcode-layer-preview.mjs');
+      const root=document.createElement('div');document.body.append(root);
+      const preview=createLayerPreview(root);
+      const source=['M83','G1 Z0.2',';TYPE:Outer wall','G1 X10 E1',
+        'G1 Z0.4','G0 X0','G1 X10 E1',';TYPE:Inner wall','G1 X100 E1'].join('\n');
+      try{
+        preview.show(source);
+        const canvas=root.querySelector('#lab-toolpath-canvas');
+        const range=root.querySelector('#lab-layer-range');
+        const select=root.querySelector('#lab-feature-filter');
+        const ctx=canvas.getContext('2d');
+        const orangeColumn=x=>{
+          const p=ctx.getImageData(x,0,1,canvas.height).data;
+          for(let i=0;i<p.length;i+=4)
+            if(p[i]>150&&p[i]>p[i+1]+20&&p[i+1]>p[i+2]+20)return true;
+          return false;
+        };
+        const sample=()=>[orangeColumn(30),orangeColumn(200)];
+        const full=sample();
+        range.value='0';range.dispatchEvent(new Event('input'));
+        const earlier=sample();
+        range.value='1';range.dispatchEvent(new Event('input'));
+        const outerKey='feature:outer wall'; // parser normalizes feature names
+        if(!Array.from(select.options).some(option=>option.value===outerKey))
+          throw new Error('Expected normalized outer wall filter option');
+        select.value=outerKey;select.dispatchEvent(new Event('change'));
+        if(select.value!==outerKey||canvas.dataset.segmentCount!=='1')
+          throw new Error('Expected exactly one selected planar outer-wall segment');
+        const filtered=sample();
+        preview.clear();
+        preview.show(['M83','G1 Z0.2','G1 X10 E1'].join('\n'));
+        return {full,earlier,filtered,newProject:sample()};
+      }finally{preview.clear();root.remove();}
+    });
+    assert.deepEqual(fixedFrameWitness,{full:[true,true],earlier:[true,false],
+      filtered:[true,false],newProject:[true,true]});
+    console.log('PASS: isolated Chrome 2D fixed project frame across layers, features and new project');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{
