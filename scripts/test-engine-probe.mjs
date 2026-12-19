@@ -7075,12 +7075,12 @@ try {
         const expandedRestored=instanceCount();
         toggle.checked=false;toggle.dispatchEvent(new Event('change'));
         const lineRestored=meshCount();
-        // A deliberately thick synthetic bead resolves multiple interior faces
+        // Two deliberately thick synthetic beads resolve multiple interior faces
         // at the default camera distance. Read the actual framebuffer in the
         // same task as the synchronous render, before browser compositing.
         color.value="tool";toggle.checked=true;instanceToggle.checked=true;
         preview.show(["M83","G1 Z4",";TYPE:Outer wall","; LINE_WIDTH: 8",
-          "; LAYER_HEIGHT: 4","G1 X40 E1"].join("\n"));
+          "; LAYER_HEIGHT: 4","G1 X20 E0.5","G1 X40 E0.5"].join("\n"));
         select.value="feature:outer wall";select.dispatchEvent(new Event("change"));
         const gl=three.querySelector("canvas").getContext("webgl2");
         const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
@@ -7096,7 +7096,15 @@ try {
           const k=r+","+g+","+b;faces.set(k,(faces.get(k)??0)+1);
         }
         const shadedFaces=[...faces.values()].filter(n=>n>=20).length>=2;
-        const shadedInstanceCounts=instanceCount(),singleInstanceBytes=bufferBytes();
+        const shadedInstanceCounts=instanceCount();
+        // A lone eligible bead uses the unchanged expanded geometry even with
+        // instancing enabled. Separate layers are separate drawing batches.
+        preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
+          "; LAYER_HEIGHT: 0.2","G1 X10 E1"].join("\n"));
+        const singleton={counts:instanceCount(),bytes:bufferBytes(),triangles:meshCount()[5]};
+        preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
+          "; LAYER_HEIGHT: 0.2","G1 X10 E1","G1 Z0.4","G1 X20 E1"].join("\n"));
+        const twoSingletons={counts:instanceCount(),bytes:bufferBytes()};
         // Single-group, many-bead witness; count allocated arrays rather than
         // treating every index as 32-bit or ignoring per-group template cost.
         const manyBeads=['M83','G1 Z0.2',';TYPE:Outer wall','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2',
@@ -7116,7 +7124,7 @@ try {
           meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked,
           expandedDefault,instancedAll,instancedCounts,instancedWipeCounts,instancedWidthCounts,expandedRestored,
           shadedInstanceCounts,limitInstances,clearedInstances:instanceCount(),instanceUnchecked:!instanceToggle.checked,
-          expandedBytes,instancedBytes,wipeBytes,singleInstanceBytes,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
+          expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
       }finally{preview.clear();root.remove();}
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
@@ -7126,11 +7134,12 @@ try {
       lineRestored:['line',6,0,6,0,0],shadedFaces:true,limit:['limit',20_002,0,20_002,0,0],
       meshCleared:['line',0,0,0,0,0],unchecked:true,
       expandedDefault:[0,2],instancedAll:['envelope',6,2,4,2,24],instancedCounts:[2,0],instancedWipeCounts:[0,0],
-      instancedWidthCounts:[2,0],expandedRestored:[0,2],shadedInstanceCounts:[1,0],limitInstances:[0,0],clearedInstances:[0,0],instanceUnchecked:true,
+      instancedWidthCounts:[2,0],expandedRestored:[0,2],shadedInstanceCounts:[2,0],limitInstances:[0,0],clearedInstances:[0,0],instanceUnchecked:true,
       expandedBytes:[192,144,0,336],instancedBytes:[96,72,128,296],wipeBytes:[0,0,0,0],
-      singleInstanceBytes:[96,72,64,232],manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
+      singleton:{counts:[0,1],bytes:[96,72,0,168],triangles:12},
+      twoSingletons:{counts:[0,2],bytes:[192,144,0,336]},manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
       manyInstanced:{counts:[128,0],bytes:[96,72,8192,8360]},limitBytes:[0,0,0,0],clearedBytes:[0,0,0,0]});
-    console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced}));
+    console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons}));
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // Prove the actual DOM preview consumes explicit caller dialect options;
