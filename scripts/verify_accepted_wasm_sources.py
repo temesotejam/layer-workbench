@@ -263,9 +263,28 @@ def verify_port_archives(fetch=download_port_archive):
 
 
 
+def fetch_math_archive(url, fetch):
+    # Only the two pinned GNU inputs may fall back, and only on curl timeout.
+    # Each attempt retains the original HTTPS, size and time limits.
+    mirrors = {
+        "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz":
+            "https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz",
+        "https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.1.tar.xz":
+            "https://mirrors.kernel.org/gnu/mpfr/mpfr-4.2.1.tar.xz",
+    }
+    try:
+        return fetch(url)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 28 or url not in mirrors:
+            raise
+        print("GNU source download timed out; trying pinned mirror once", flush=True)
+        return fetch(mirrors[url])
+
+
 def verify_math_archives(fetch=download_port_archive):
     for name, url, digest, paths in MATH_ARCHIVES:
-        notices = verify_source_archive(fetch(url), digest, paths, compression="xz")
+        # Both endpoints must satisfy the same fixed archive digest and notices.
+        notices = verify_source_archive(fetch_math_archive(url, fetch), digest, paths, compression="xz")
         print(f"PASS source archive {name}: SHA-256 {digest}")
         for path, sha256 in sorted(notices.items()):
             print(f"PASS notice {path}: SHA-256 {sha256}")

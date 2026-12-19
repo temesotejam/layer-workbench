@@ -4,6 +4,7 @@ import io
 import lzma
 import tarfile
 import unittest
+import subprocess
 from verify_accepted_wasm_sources import blob_id, verify_blob, verify_sources, LOCK, DEPENDENCY_NOTICE_LOCK, PORT_RECIPE_LOCK, PORT_ARCHIVES, verify_port_archive, MATH_ARCHIVES, verify_source_archive, verify_math_archives, RELEASE_PACKAGE_LOCK, EIGEN_PACKAGE, verify_eigen_package
 
 
@@ -166,6 +167,50 @@ class SourceWitnessTests(unittest.TestCase):
                 verify_source_archive(data, bad_digest, paths, compression="xz")
         with self.assertRaises(ValueError):
             verify_source_archive(data, digest, (path,), compression="gzip")
+
+    def test_math_download_timeout_fallback_is_bounded(self):
+        from verify_accepted_wasm_sources import fetch_math_archive
+        for name, url, _, _ in MATH_ARCHIVES:
+            mirror = url.replace("ftp.gnu.org", "mirrors.kernel.org")
+            calls = []
+            def fetch(endpoint):
+                calls.append(endpoint)
+                if endpoint == url:
+                    raise subprocess.CalledProcessError(28, ["curl", endpoint])
+                return b"archive"
+            self.assertEqual(fetch_math_archive(url, fetch), b"archive")
+            self.assertEqual(calls, [url, mirror])
+            calls.clear()
+            def fail(endpoint):
+                calls.append(endpoint)
+                raise subprocess.CalledProcessError(28, ["curl", endpoint])
+            with self.assertRaises(subprocess.CalledProcessError):
+                fetch_math_archive(url, fail)
+            self.assertEqual(calls, [url, mirror])
+            calls.clear()
+            self.assertEqual(fetch_math_archive(url, lambda endpoint:
+                             calls.append(endpoint) or b"archive"), b"archive")
+            self.assertEqual(calls, [url])
+
+    def test_math_fallback_refuses_other_errors_and_bad_bytes(self):
+        from verify_accepted_wasm_sources import fetch_math_archive
+        url = MATH_ARCHIVES[0][1]
+        calls = []
+        def fail(endpoint):
+            calls.append(endpoint)
+            raise subprocess.CalledProcessError(22, ["curl", endpoint])
+        with self.assertRaises(subprocess.CalledProcessError):
+            fetch_math_archive(url, fail)
+        self.assertEqual(calls, [url])
+        calls.clear()
+        def corrupt(endpoint):
+            calls.append(endpoint)
+            if endpoint == url:
+                raise subprocess.CalledProcessError(28, ["curl", endpoint])
+            return b"wrong archive bytes"
+        with self.assertRaisesRegex(ValueError, "source archive identity mismatch"):
+            verify_math_archives(corrupt)
+        self.assertEqual(calls, [url, url.replace("ftp.gnu.org", "mirrors.kernel.org")])
 
     def test_eigen_stable_package_identity_and_explicit_gzip_sha256(self):
         self.assertEqual(sum(len(files) for _, _, files in RELEASE_PACKAGE_LOCK), 2)
