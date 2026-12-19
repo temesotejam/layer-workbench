@@ -42,12 +42,9 @@ def verify_metadata(metadata, now=None):
     return expiry
 
 
-def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
-    """Validate all bytes before creating the destination; refuse existing output."""
-    archive, destination = Path(archive), Path(destination)
-    if destination.exists() or destination.is_symlink():
-        raise ValueError("Destination already exists")
-    with archive.open("rb") as source:
+def verified_payloads(archive, expected_sha256=EXPECTED_SHA256):
+    """Validate the pinned ZIP and members in memory, without executing or writing."""
+    with Path(archive).open("rb") as source:
         data = source.read(MAX_ARCHIVE + 1)
     if not data or len(data) > MAX_ARCHIVE:
         raise ValueError("Invalid archive size")
@@ -75,6 +72,24 @@ def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
     js = payloads["slicer-mt.js"].decode("utf-8")
     if not js.strip() or "\x00" in js:
         raise ValueError("Invalid JavaScript payload")
+    return payloads
+
+
+def payload_hashes(payloads):
+    return {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}
+
+
+def verify_archive(archive, expected_sha256=EXPECTED_SHA256):
+    """Offline identity check for an existing local copy, without extraction."""
+    return payload_hashes(verified_payloads(archive, expected_sha256))
+
+
+def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
+    """Validate all bytes before creating the destination; refuse existing output."""
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Destination already exists")
+    payloads = verified_payloads(archive, expected_sha256)
     # Only fixed filenames, no extractall, and no partial destination on refusal.
     with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
         staged = Path(staging) / "verified"
@@ -84,14 +99,17 @@ def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
         if destination.exists() or destination.is_symlink():
             raise ValueError("Destination already exists")
         staged.rename(destination)
-    return {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}
+    return payload_hashes(payloads)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, nargs="?")
     parser.add_argument("destination", type=Path, nargs="?")
-    parser.add_argument("--metadata-only", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", type=Path)
+    mode.add_argument("--verify-only", action="store_true",
+                      help="check an existing local ZIP without writing members")
     args = parser.parse_args()
     try:
         if args.metadata_only is not None:
@@ -106,9 +124,14 @@ def main():
             if (expiry - datetime.now(timezone.utc)).total_seconds() < 7 * 86400:
                 print("WARNING: accepted artifact expires within seven days")
             return
-        if args.archive is None or args.destination is None:
-            parser.error("archive and destination required")
-        hashes = verify_and_extract(args.archive, args.destination)
+        if args.verify_only:
+            if args.archive is None or args.destination is not None:
+                parser.error("--verify-only requires archive and no destination")
+            hashes = verify_archive(args.archive)
+        else:
+            if args.archive is None or args.destination is None:
+                parser.error("archive and destination required")
+            hashes = verify_and_extract(args.archive, args.destination)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         parser.exit(1, "Accepted WASM archive verification refused: " + type(exc).__name__ + "\n")
     print("PASS: pinned archive 14871278509 SHA-256 " + EXPECTED_SHA256)

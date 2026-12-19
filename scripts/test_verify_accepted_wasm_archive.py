@@ -2,12 +2,14 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
 import zipfile
 
-from verify_accepted_wasm_archive import verify_and_extract, verify_metadata, EXPECTED_SHA256, WASM_HEADER
+from verify_accepted_wasm_archive import verify_and_extract, verify_archive, verify_metadata, EXPECTED_SHA256, WASM_HEADER
 
 
 class AcceptedArchiveTests(unittest.TestCase):
@@ -39,6 +41,39 @@ class AcceptedArchiveTests(unittest.TestCase):
         for name, content in self.members:
             self.assertEqual((self.dest / name).read_bytes(), content)
             self.assertEqual(hashes[name], hashlib.sha256(content).hexdigest())
+
+    def test_verify_only_matches_extraction_without_writing(self):
+        digest = self.make(self.members)
+        before = set(self.root.iterdir())
+        original = self.archive.read_bytes()
+        hashes = verify_archive(self.archive, digest)
+        self.assertEqual(set(self.root.iterdir()), before)
+        self.assertEqual(self.archive.read_bytes(), original)
+        self.assertEqual(hashes, verify_and_extract(self.archive, self.dest, digest))
+
+    def test_verify_only_rejects_wrong_digest_and_invalid_payload(self):
+        self.make(self.members)
+        with self.assertRaises(ValueError):
+            verify_archive(self.archive)
+        digest = self.make([self.members[0], ("slicer-mt.wasm", b"not wasm")])
+        with self.assertRaises(ValueError):
+            verify_archive(self.archive, digest)
+        self.assertEqual(set(self.root.iterdir()), {self.archive})
+
+    def test_verify_only_cli_refuses_conflicting_arguments_and_bad_digest(self):
+        self.make(self.members)
+        script = Path(__file__).with_name("verify_accepted_wasm_archive.py")
+        for args, code in (
+            (["--verify-only"], 2),
+            (["--verify-only", str(self.archive), str(self.dest)], 2),
+            (["--verify-only", "--metadata-only", str(self.archive)], 2),
+            (["--verify-only", str(self.archive)], 1),
+        ):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, str(script), *args],
+                                        capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(set(self.root.iterdir()), {self.archive})
 
     def test_wrong_digest(self):
         self.make(self.members)
