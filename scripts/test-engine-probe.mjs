@@ -7066,6 +7066,27 @@ try {
         const meshRestored=meshCount();
         toggle.checked=false;toggle.dispatchEvent(new Event('change'));
         const lineRestored=meshCount();
+        // A deliberately thick synthetic bead resolves multiple interior faces
+        // at the default camera distance. Read the actual framebuffer in the
+        // same task as the synchronous render, before browser compositing.
+        color.value="tool";toggle.checked=true;
+        preview.show(["M83","G1 Z4",";TYPE:Outer wall","; LINE_WIDTH: 8",
+          "; LAYER_HEIGHT: 4","G1 X40 E1"].join("\n"));
+        select.value="feature:outer wall";select.dispatchEvent(new Event("change"));
+        const gl=three.querySelector("canvas").getContext("webgl2");
+        const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+        const pixels=new Uint8Array(w*h*4);
+        gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        // Count warm, locally uniform interior pixels, excluding background
+        // and most antialiased edges. Do not pin platform-specific RGB values.
+        const faces=new Map();
+        for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+          const i=(y*w+x)*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+          if(!(r>g+12&&g>b+12))continue;
+          if(![-4,4,-4*w,4*w].every(d=>pixels[i+d]===r&&pixels[i+d+1]===g&&pixels[i+d+2]===b))continue;
+          const k=r+","+g+","+b;faces.set(k,(faces.get(k)??0)+1);
+        }
+        const shadedFaces=[...faces.values()].filter(n=>n>=20).length>=2;
         // Explicit upper bound: do not silently omit any path above the cap.
         toggle.checked=true;
         preview.show(['M83','G1 Z0.2','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2',
@@ -7073,16 +7094,16 @@ try {
         const limit=meshCount();
         preview.clear();
         return {all,wipe,outer,restored,cleared:count(),lineDefault,meshAll,meshWipe,meshOuter,
-          meshWidth,meshRestored,lineRestored,limit,meshCleared:meshCount(),unchecked:!toggle.checked};
+          meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked};
       }finally{preview.clear();root.remove();}
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
       lineDefault:['line',6,0,6,0,0],meshAll:['envelope',6,2,4,2,24],
       meshWipe:['envelope',2,0,2,0,0],meshOuter:['envelope',2,2,0,2,24],
       meshWidth:['envelope',2,2,0,2,24],meshRestored:['envelope',6,2,4,2,24],
-      lineRestored:['line',6,0,6,0,0],limit:['limit',20_002,0,20_002,0,0],
+      lineRestored:['line',6,0,6,0,0],shadedFaces:true,limit:['limit',20_002,0,20_002,0,0],
       meshCleared:['line',0,0,0,0,0],unchecked:true});
-    console.log('PASS: isolated Chrome rectangular bead triangles, filters, palette, line fallback, cap and reset');
+    console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
     console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
