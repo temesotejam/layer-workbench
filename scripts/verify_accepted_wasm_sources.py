@@ -7,6 +7,7 @@ import io
 import tarfile
 import json
 import subprocess
+import re
 
 WORKSPACE = "temesotejam/layer-workbench"
 ANCHOR = "provenance/accepted-v250-45284215349"
@@ -92,7 +93,38 @@ DEPENDENCY_NOTICE_LOCK = (
         "LICENSE_1_0.txt": "36b7cd93cdfbac762f5be4c6ce276df2ea6305c2",
     }),
 )
+# NLopt v2.7.1 CMake lists five C translation units and their header.
+# The README explains which ACM-origin routines were not converted.
+# These immutable source witnesses are not historical cache/link proof.
+LUKSAN_SOURCE_LOCK = (
+    ("stevengj/nlopt", "09b3c2a6da71cabcb98d2c8facc6b83d2321ed71", {
+        "CMakeLists.txt": "3aac638cc1485690293ea14bdf4346ded7918dba",
+        "src/algs/luksan/README": "3ef486495c42e3c69196b563c3d933baa29509c4",
+        "src/algs/luksan/luksan.h": "214fb92f6c76f172e7a7fe812bd8edbc97012ada",
+        "src/algs/luksan/mssubs.c": "aa464afb4894b6da4c8af1296aed9479222984e2",
+        "src/algs/luksan/pssubs.c": "9f96260955169e0fed4c3db2ef145d1d30e70603",
+        "src/algs/luksan/plis.c": "99dffb6bfcdeca22dbb923f013e3a36adb49f2e6",
+        "src/algs/luksan/plip.c": "d56210e0c64e8ba5a9a5b5cb1b25605b1dd8d6b2",
+        "src/algs/luksan/pnet.c": "fa2ce84683da747e174fe3177a6cb81a7b4daa11",
+    }),
+)
+LUKSAN_RESTRICTED_STEMS = ("pbun", "pnew", "pvar", "psen")
 MAX_BYTES = 1_000_000
+
+
+def restricted_luksan_token_counts(data):
+    """Count whole lexical stems in fixed source bytes, including comments.
+
+    Not a C parser, preprocessor, source-origin test or license determination.
+    """
+    if not isinstance(data, bytes) or not 0 < len(data) <= MAX_BYTES:
+        raise ValueError("invalid Luksan source envelope")
+    return {
+        stem: len(re.findall(
+            rb"(?<![A-Za-z0-9_])_*(?:luksan_)?" + stem.encode("ascii") +
+            rb"_*(?![A-Za-z0-9_])", data, re.IGNORECASE))
+        for stem in LUKSAN_RESTRICTED_STEMS
+    }
 
 # Stock release recipes and the historical adapter patch, not installed-cache proof.
 PORT_RECIPE_LOCK = (
@@ -261,6 +293,7 @@ def verify_blob(item, path, expected):
     data = base64.b64decode("".join(encoded.split()), validate=True)
     if len(data) != size or blob_id(data) != expected:
         raise ValueError("source byte identity mismatch")
+    return data
 
 
 def api(endpoint):
@@ -274,11 +307,15 @@ def verify_sources(fetch=api):
     if anchor.get("object", {}).get("sha") != SOURCE:
         raise ValueError("historical checkout anchor moved")
     count = 0
-    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK:
+    for repo, ref, files in LOCK + DEPENDENCY_NOTICE_LOCK + PORT_RECIPE_LOCK + RELEASE_PACKAGE_LOCK + LUKSAN_SOURCE_LOCK:
         for path, expected in files.items():
-            verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+            data = verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
             count += 1
             print(f"PASS {repo}@{ref[:8]}:{path}")
+            if (repo == "stevengj/nlopt" and path.startswith("src/algs/luksan/")
+                    and path.endswith((".c", ".h"))):
+                print("LUKSAN_SOURCE_LEXICAL", path, json.dumps(
+                    restricted_luksan_token_counts(data), sort_keys=True))
     return count
 
 
