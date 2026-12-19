@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,TRAVEL_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
 // The header comment must not be interpreted as a feature label.
@@ -21,6 +21,7 @@ assert.deepEqual(options,[
   {value:"feature:inner wall",label:"inner wall",count:1},
   {value:"feature:outer wall",label:"outer wall",count:1},
   {value:"feature:unclassified",label:"unclassified",count:1},
+  {value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:4},
 ]);
 const segments=parsed.layers.flatMap(layer=>layer.segments);
 assert.equal(segments.filter(s=>visibleGcodeSegment(s,ALL_GCODE_PATHS)).length,segments.length);
@@ -37,11 +38,12 @@ assert.deepEqual(gcodeFeatureOptions(untagged),[
   {value:"all",label:"All paths",count:2},
   {value:"feature:unclassified",label:"unclassified",count:1},
   {value:"unclassified",label:"Unclassified deposition",count:1},
+  {value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:1},
 ]);
 const untaggedSegments=untagged.layers.flatMap(layer=>layer.segments);
 assert.deepEqual(untaggedSegments.filter(s=>visibleGcodeSegment(s,"unclassified")).map(s=>s.x2),[20]);
 assert.deepEqual(untaggedSegments.filter(s=>visibleGcodeSegment(s,"feature:unclassified")).map(s=>s.x2),[30]);
-assert.deepEqual(gcodeFeatureOptions(parseGcodeToolpaths("G0 X10")),[{value:"all",label:"All paths",count:0}]);
+assert.deepEqual(gcodeFeatureOptions(parseGcodeToolpaths("G0 X10")),[{value:"all",label:"All paths",count:0},{value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:1}]);
 
 console.log("PASS: feature choices and read-only 2D/3D filtering separate explicit tags, unclassified extrusion and travel");
 
@@ -55,11 +57,18 @@ const wipePaths=wipeFixture.layers.flatMap(layer=>layer.segments);
 assert.deepEqual(gcodeFeatureOptions(wipeFixture),[
   {value:"all",label:"All paths",count:2},
   {value:"feature:wipe",label:"wipe",count:2},
+  {value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:2},
   {value:WIPE_GCODE_PATHS,label:"Wipe paths",count:2}
 ]);
 assert.deepEqual(wipePaths.filter(s=>visibleGcodeSegment(s,WIPE_GCODE_PATHS)).map(s=>s.x2),[12,14]);
 assert.deepEqual(wipePaths.filter(s=>visibleGcodeSegment(s,"feature:wipe")).map(s=>s.x2),[10,20]);
 assert.deepEqual(wipePaths.filter(s=>gcodePathKind(s)==="travel").map(s=>s.x2),[0,16]);
+assert.deepEqual(wipePaths.filter(s=>visibleGcodeSegment(s,TRAVEL_GCODE_PATHS)).map(s=>s.x2),[0,16]);
+assert.equal(visibleGcodeSegment({wipe:true,extrusion:false},TRAVEL_GCODE_PATHS),false);
+assert.equal(visibleGcodeSegment({extrusion:true,feature:"travel"},TRAVEL_GCODE_PATHS),false);
+assert.equal(visibleGcodeSegment({extrusion:true,feature:"travel"},"feature:travel"),true);
+assert.equal(visibleRetractionEvent({type:"retract"},TRAVEL_GCODE_PATHS),false);
+assert.equal(gcodeFeatureOptions(parseGcodeToolpaths("M83\nG1 X10 E1")).some(o=>o.value===TRAVEL_GCODE_PATHS),false);
 assert.equal(wipePaths.filter(s=>visibleGcodeSegment(s,"all")).length,wipePaths.length);
 assert.equal(gcodePathKind({wipe:true,extrusion:true}),"wipe");
 assert.equal(visibleGcodeSegment({wipe:true,extrusion:true,feature:"wipe"},"feature:wipe"),false);
@@ -101,7 +110,7 @@ const paletteFixture=[
   {extrusion:true,feature:"other",toolId:1},
   {extrusion:true,wipe:true,feature:"wipe",toolId:1},
 ];
-for(const selection of ["all","wipe","feature:wipe","feature:other","unclassified","invalid","event:retract"]){
+for(const selection of ["all","travel","wipe","feature:wipe","feature:other","unclassified","invalid","event:retract"]){
   for(const [selectors,selector] of [
     [[null],()=>null],
     [[null,1],s=>s.toolId],

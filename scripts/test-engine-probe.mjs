@@ -7046,6 +7046,8 @@ try {
         const wipe=count();
         select.value='feature:outer wall';select.dispatchEvent(new Event('change'));
         const outer=count();
+        select.value='travel';select.dispatchEvent(new Event('change'));
+        const travel=count();
         select.value='all';select.dispatchEvent(new Event('change'));
         const restored=count();
         const toggle=root.querySelector('#lab-3d-bead-envelope');
@@ -7133,14 +7135,14 @@ try {
           ...Array.from({length:20_001},(_,i)=>'G1 X'+(i%2?10:20)+' E0.01')].join('\n'));
         const limit=meshCount(),limitInstances=instanceCount(),limitBytes=bufferBytes();
         preview.clear();
-        return {all,wipe,outer,restored,cleared:count(),lineDefault,meshAll,meshWipe,meshOuter,
+        return {all,wipe,outer,travel,restored,cleared:count(),lineDefault,meshAll,meshWipe,meshOuter,
           meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked,
           expandedDefault,instancedAll,instancedCounts,instancedWipeCounts,instancedWidthCounts,expandedRestored,
           shadedInstanceCounts,limitInstances,clearedInstances:instanceCount(),instanceUnchecked:!instanceToggle.checked,
           expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,mixedSingleton,indexWidths,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
       }finally{preview.clear();root.remove();}
     });
-    assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
+    assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],travel:[1,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
       lineDefault:['line',6,0,6,0,0],meshAll:['envelope',6,2,4,2,24],
       meshWipe:['envelope',2,0,2,0,0],meshOuter:['envelope',2,2,0,2,24],
       meshWidth:['envelope',2,2,0,2,24],meshRestored:['envelope',6,2,4,2,24],
@@ -7155,7 +7157,7 @@ try {
       manyInstanced:{counts:[128,0],bytes:[96,72,8192,8360]},limitBytes:[0,0,0,0],clearedBytes:[0,0,0,0]});
     console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons,mixedSingleton:wipeWitness.mixedSingleton,indexWidths:wipeWitness.indexWidths}));
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
-    console.log('PASS: actual isolated Chrome wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
+    console.log('PASS: actual isolated Chrome travel-only and wipe-only 2D/3D filtering and clearing on tagged synthetic G-code');
     // A stationary viewport must stop issuing WebGL draws while remaining
     // responsive to layer changes, canvas size, camera input and clear/show.
     const demandWitness=await prepare.evaluate(async()=>{
