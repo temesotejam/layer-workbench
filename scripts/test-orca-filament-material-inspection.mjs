@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {inspectOrcaFilamentMaterialVectors,inspectOrcaFilamentBedVectors,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
+import {inspectOrcaFilamentMaterialVectors,inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
 
 const profile={
   type:"filament",name:"U1 test",sourceByKey:Object.fromEntries(
@@ -75,3 +75,29 @@ for(const [key,value] of [["supertack_plate_temp",121],["cool_plate_temp_initial
   assert.throws(()=>inspectOrcaFilamentBedVectors({...bedProfile,settings:{[key]:value}}),/material setting/);
 }
 console.log("PASS: six native bed types, independent phase vectors, zero unsupported and source bounds");
+
+const evidenceModel={type:"machine_model",machine_tech:"FFF",name:"Model test",
+  not_support_bed_type:"Smooth Cool Plate;Engineering Plate;Smooth Cool Plate"};
+const bedEvidence=inspectOrcaModelBedEvidence(evidenceModel,bedProfile);
+const byPlate=(r,k)=>r.plates.find(p=>p.plateType===k);
+assert.equal(bedEvidence.usableForPrinting,false);
+assert.equal(bedEvidence.requiresNativeVariantResolution,true);
+assert.deepEqual(bedEvidence.unmatchedLabels,[]);
+assert.equal(byPlate(bedEvidence,"cool").modelEvidence,"explicitly-excluded");
+assert.equal(byPlate(bedEvidence,"hot").modelEvidence,"not-listed");
+assert.equal(byPlate(bedEvidence,"hot").firstLayerEvidence,"all-positive");
+assert.equal(byPlate(bedEvidence,"hot").otherLayersEvidence,"mixed-zero-positive");
+assert.equal(byPlate(bedEvidence,"textured").firstLayerEvidence,"missing");
+const legacy=inspectOrcaModelBedEvidence({...evidenceModel,not_support_bed_type:"Cool Plate;Engineering Plate"},bedProfile);
+assert.deepEqual(legacy.unmatchedLabels,["Cool Plate"]);
+assert.equal(byPlate(legacy,"cool").modelEvidence,"unresolved-exclusion");
+assert.equal(byPlate(legacy,"engineering").modelEvidence,"explicitly-excluded");
+assert.equal(byPlate(inspectOrcaModelBedEvidence({...evidenceModel,not_support_bed_type:undefined},bedProfile),"hot").modelEvidence,"declaration-missing");
+assert.equal(byPlate(inspectOrcaModelBedEvidence({...evidenceModel,not_support_bed_type:""},bedProfile),"hot").modelEvidence,"not-listed");
+assert.equal(byPlate(inspectOrcaModelBedEvidence(evidenceModel,{...bedProfile,settings:{hot_plate_temp:["0"]}}),"hot").otherLayersEvidence,"all-zero");
+for(const bad of [null,[],5,'"Smooth Cool Plate"',"x".repeat(1025),"x\ny"]){
+  assert.throws(()=>inspectOrcaModelBedEvidence({...evidenceModel,not_support_bed_type:bad},bedProfile),/encoding/);
+}
+assert.throws(()=>inspectOrcaModelBedEvidence({...evidenceModel,machine_tech:"SLA"},bedProfile),/FFF/);
+assert.equal(evidenceModel.not_support_bed_type,"Smooth Cool Plate;Engineering Plate;Smooth Cool Plate");
+console.log("PASS: model bed label exclusions and independent filament phase evidence; no compatibility inference");

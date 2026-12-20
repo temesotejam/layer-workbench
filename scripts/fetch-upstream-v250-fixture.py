@@ -79,6 +79,12 @@ def main():
     machine_path.write_text(json.dumps(creality_subset, ensure_ascii=False), encoding="utf-8")
     print("Prepared pinned actual OrcaSlicer Creality machine/process fixture:", machine_path)
 
+    # A single pinned model record, independent of the filament test selection.
+    model = fetch("BBL/machine/Bambu Lab H2S.json")
+    pathlib.Path("upstream-v250-bed-model-fixture.json").write_text(
+        json.dumps({"upstream_commit": COMMIT, "model": model}, ensure_ascii=False),
+        encoding="utf-8")
+
 
 if __name__ == "__main__":
     main()

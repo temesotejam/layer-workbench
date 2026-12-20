@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
-import {inspectOrcaFilamentBedVectors} from "./orca-filament-material-inspection.mjs";
+import {inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence} from "./orca-filament-material-inspection.mjs";
 
 const fixture=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
 assert.equal(fixture.upstream_commit,"40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19");
@@ -145,3 +145,15 @@ for(const plate of bedVectors.plates)for(const field of [plate.otherLayers,plate
   assert.equal(field.source,fullBedProfile.sourceByKey[field.key]);
 }
 console.log("PASS: pinned Generic PLA six-plate source inspection (not variant resolution or application)");
+
+const modelFixture=JSON.parse(readFileSync("upstream-v250-bed-model-fixture.json","utf8"));
+assert.equal(modelFixture.upstream_commit,fixture.upstream_commit);
+assert.equal(modelFixture.model.name,"Bambu Lab H2S");
+assert.equal(modelFixture.model.not_support_bed_type,"Cool Plate");
+const modelEvidence=inspectOrcaModelBedEvidence(modelFixture.model,fullBedProfile);
+assert.deepEqual(modelEvidence.unmatchedLabels,["Cool Plate"],
+  "Pinned H2S uses a serialized name unlike the native sidebar label; do not silently alias");
+assert.equal(modelEvidence.plates.find(p=>p.plateType==="cool").modelEvidence,"unresolved-exclusion");
+assert.equal(modelEvidence.plates.find(p=>p.plateType==="hot").firstLayerEvidence,"all-positive");
+assert.equal(modelEvidence.usableForPrinting,false);
+console.log("PASS: pinned H2S exclusion label mismatch and independent Generic PLA evidence (not validated pairing)");
