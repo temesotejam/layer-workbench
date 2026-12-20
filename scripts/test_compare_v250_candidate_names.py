@@ -50,5 +50,55 @@ class ComparisonTests(unittest.TestCase):
                         subject.inspect_archive(p, current=current)
                 parse.assert_not_called()
 
+
+def leb(n):
+    out = bytearray()
+    while n >= 128:
+        out.append((n & 127) | 128)
+        n >>= 7
+    return bytes(out + bytes([n]))
+
+def section(kind, payload):
+    return bytes([kind]) + leb(len(payload)) + payload
+
+def module(body=b"\x00\x0b", *, custom=b"", function_type=0):
+    return (subject.replay.WASM_HEADER
+            + section(1, b"\x01\x60\x00\x00")
+            + section(3, b"\x01" + leb(function_type))
+            + section(10, b"\x01" + leb(len(body)) + body)
+            + custom)
+
+class BinaryComparisonTests(unittest.TestCase):
+    def test_identical(self):
+        a = module()
+        d = subject.compare_binary(a, a)
+        self.assertTrue(d["whole_wasm_equal"])
+        self.assertEqual(d["changed_sections"], {})
+        self.assertEqual(d["body_payload_mismatch_count"], 0)
+
+    def test_custom_only_and_repeated_custom(self):
+        a = module(custom=section(0, b"\x04nameA") + section(0, b"\x04nameB"))
+        b = module(custom=section(0, b"\x04nameA") + section(0, b"\x04nameC"))
+        d = subject.compare_binary(a, b)
+        self.assertEqual(list(d["changed_sections"]), ["custom:name:1"])
+        self.assertEqual(d["body_payload_mismatch_count"], 0)
+
+    def test_body_change_and_layout_guard(self):
+        a = module()
+        b = module(b"\x00\x01\x0b")
+        d = subject.compare_binary(a, b)
+        self.assertEqual(list(d["changed_sections"]), ["code"])
+        self.assertEqual(d["body_payload_mismatch_count"], 1)
+        self.assertEqual(d["first_mismatching_function_indices"], [0])
+        d = subject.compare_binary(a, module(function_type=1))
+        self.assertFalse(d["body_ordinals_comparable"])
+        self.assertIsNone(d["body_payload_mismatch_count"])
+
+    def test_malformed_and_duplicate_sections(self):
+        for a in (b"bad", module() + b"\x00\x80", module() + section(1, b"\x00"),
+                  module() + section(14, b"")):
+            with self.subTest(a=a), self.assertRaises(ValueError):
+                subject.binary_layout(a)
+
 if __name__ == "__main__":
     unittest.main()
