@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,TRAVEL_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,TRAVEL_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments,gcodeLayerCommandLines} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
 // The header comment must not be interpreted as a feature label.
@@ -136,3 +136,20 @@ assert.equal(calls,20_000);
 assert.equal([...groupedLarge.extrusion.values()].reduce((n,b)=>n+b.length,0),large.length);
 assert.ok([...groupedLarge.extrusion.values()].every(b=>b.length===625));
 console.log("PASS: single-pass 3D path bucketing preserves previous filters, palette membership and order; 20,000 paths classified once each across 32 selectors");
+
+// The sequence index counts source commands, not tessellated arc chords,
+// and interleaves stationary events without relying on draw bucket order.
+const commandFixture="M83\nG0 X10 Z0.2\nG3 X0 Y10 I-10 J0 E1\nG1 E-1\nG1 X0 Y20 E1\nG1 Z0.4\nG1 X10 E1";
+const commandParsed=parseGcodeToolpaths(commandFixture,{includeSourceLine:true});
+const commandEvents=groupRetractionEvents(commandParsed);
+const commandLayer=commandParsed.layers[0];
+assert.equal(commandLayer.z,.2);
+assert.ok(commandLayer.segments.filter(s=>s.sourceLine===3).length>1);
+assert.deepEqual(gcodeLayerCommandLines(commandLayer,commandEvents.byZ.get(.2)),[2,3,4,5]);
+assert.deepEqual(gcodeLayerCommandLines(commandParsed.layers[1],commandEvents.byZ.get(.4)),[6,7]);
+assert.equal(gcodeLayerCommandLines(parseGcodeToolpaths(commandFixture).layers[0]),null);
+assert.equal(gcodeLayerCommandLines(commandLayer,[{sourceLine:0}]),null);
+assert.equal(gcodeLayerCommandLines({segments:[{sourceLine:2},{sourceLine:1}]}),null);
+assert.equal(gcodeLayerCommandLines({segments:[{sourceLine:2.5}]}),null);
+assert.deepEqual(gcodeLayerCommandLines({segments:[]},[]),[]);
+console.log("PASS: destination-Z source command index groups arc chords, includes events and rejects absent/unordered metadata");
