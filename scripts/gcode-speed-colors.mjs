@@ -136,3 +136,24 @@ export function nominalFlowLegend() {
   return NOMINAL_FLOW_BANDS.map(b=>b.label).join(" · ")+
     " (nominal linear-E flow; assumed diameter, commanded F, not measured)";
 }
+
+// Fixed bed-specific bands for explicit M140/M190 S setpoints.
+// The bounds follow the local parser, not a material or printer recommendation.
+export const COMMANDED_BED_TEMPERATURE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Bed setpoint unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"off",label:"0 °C",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–40 °C",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 40–60 °C",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 60–80 °C",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 80–100 °C",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 100–300 °C",color:"#dc7198"}),
+]);
+export function commandedBedTemperatureBand(celsius) {
+  if(typeof celsius!=="number" || !Number.isFinite(celsius) || celsius<0 || celsius>300)
+    return COMMANDED_BED_TEMPERATURE_BANDS[0];
+  return COMMANDED_BED_TEMPERATURE_BANDS[celsius===0?1:celsius<=40?2:celsius<=60?3:celsius<=80?4:celsius<=100?5:6];
+}
+export function commandedBedTemperatureLegend() {
+  return COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit bed setpoint; commanded only, not measured)";
+}

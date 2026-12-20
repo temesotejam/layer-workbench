@@ -46,6 +46,7 @@ on:
       - "scripts/test-audit-native-3mf-anchor-spacing.mjs"
       - "scripts/test-inspect-native-3mf.mjs"
       - "scripts/test-engine-probe.mjs"
+      - "scripts/test-browser-bed-palette.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/audit-wasm-acceleration-commands.mjs"
       # Native 3MF export/reimport browser probes are required at PR time,
@@ -134,6 +135,7 @@ on:
       - "index.html"
       - "scripts/serve-isolated.py"
       - "scripts/test-engine-probe.mjs"
+      - "scripts/test-browser-bed-palette.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/audit-wasm-acceleration-commands.mjs"
       - "scripts/test_make_3mf_two_build_fixture.py"
@@ -333,6 +335,7 @@ jobs:
           python3 scripts/export_core_fixture_facets.py \
             --input parity-output/three-build-positive-winding.3mf \
             --output parity-output/three-build-positive-source-facets.json
+          node scripts/test-browser-bed-palette.mjs
           node scripts/test-engine-probe.mjs
           # Compare actual 3MF bytes exported and re-imported by the browser
           # engine. This is not a desktop 3MF parity result.
