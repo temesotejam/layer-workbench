@@ -118,3 +118,16 @@ export function gcodeLayerCommandLines(layer,events=[]){
   }
   return [...lines].sort((a,b)=>a-b);
 }
+
+// Upper bound over a sorted draw-batch source-line array. Repeated lines
+// (arc chords) stay atomic. Infinity restores all records, including legacy
+// records without metadata; finite cutoffs are supplied only for indexed layers.
+export function gcodePrefixRecordCount(lines,cutoff){
+  if(cutoff===Infinity)return lines.length;
+  let lo=0,hi=lines.length;
+  while(lo<hi){
+    const mid=lo+Math.floor((hi-lo)/2);
+    if(lines[mid]<=cutoff)lo=mid+1;else hi=mid;
+  }
+  return lo;
+}
