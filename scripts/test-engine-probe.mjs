@@ -9541,6 +9541,23 @@ try {
         'Steady M140 heater command missing for ' + plateType);
       assert.notDeepEqual(thermalCommands(plateText), texturedHeaters,
         'Different bed types must not reuse textured PEI heater commands');
+      // Check the actual preview state on tagged model walls, not just the
+      // presence of heater commands (which could occur outside deposition).
+      // The startup purge and end sequence are deliberately not witnesses.
+      const wallLayers = parseGcodeToolpaths(plateText).layers.map(layer => ({
+        z: layer.z,
+        walls: layer.segments.filter(s => s.extrusion === true && s.feature === 'outer wall'),
+      })).filter(layer => layer.walls.length > 0);
+      assert.ok(wallLayers.length >= 2, plateType + ': need at least two outer-wall layers');
+      const firstWall = wallLayers[0];
+      const laterWalls = wallLayers.slice(1);
+      const firstSetpoints = [...new Set(firstWall.walls.map(s => s.commandedBedTempC))];
+      const laterSetpoints = [...new Set(laterWalls.flatMap(layer =>
+        layer.walls.map(s => s.commandedBedTempC)))];
+      assert.deepEqual(firstSetpoints, [firstLayer], plateType + ': first wall bed setpoint');
+      assert.deepEqual(laterSetpoints, [steady], plateType + ': later wall bed setpoint');
+      console.log('PASS: ' + plateType + ' real WASM preview outer-wall bed setpoints',
+        JSON.stringify({firstZ:firstWall.z,firstSetpoints,laterSetpoints,wallLayers:wallLayers.length}));
       console.log('PASS: ' + plateType + ' real WASM bed commands M190 S' +
         firstLayer + ' and M140 S' + steady);
     }
