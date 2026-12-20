@@ -7356,13 +7356,50 @@ try {
         // Earlier layers stay complete while the selected layer is empty.
         set(layer,1);set(prefix,0);const earlierComplete=counts3();
         set(root.querySelector('#lab-3d-layer-mode'),'single','change');const singleEmpty=counts3();
+        // Playback uses the same slider/render path and stops on user edits.
+        set(layer,0);
+        const play=root.querySelector('#lab-command-playback');
+        const isPlaying=()=>play.textContent==='Pause command prefix';
+        const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const waitFor=async predicate=>{
+          for(let i=0;i<120;i++){if(predicate())return;await delay(50);}
+          throw new Error('Command playback did not advance or stop');
+        };
+        if(play.disabled||isPlaying())throw new Error('Playback should be available but opt-in');
+        play.click();
+        if(!isPlaying()||prefix.value!=='0'||counts()[0]!==0||counts3()[0]!==0)
+          throw new Error('Playing from full must restart both views at zero');
+        await waitFor(()=>Number(prefix.value)>0);
+        play.click();
+        const pausedPrefix=prefix.value;
+        if(isPlaying())throw new Error('Pause did not stop playback');
+        await delay(300);
+        if(prefix.value!==pausedPrefix)throw new Error('Paused playback advanced');
+        play.click();
+        await waitFor(()=>!isPlaying());
+        if(prefix.value!==prefix.max||counts()[0]!==full[0]||counts3()[0]!==threeFull[0])
+          throw new Error('Playback did not restore complete synchronized views');
+        requireEndpoint(5,0,20,0.2);
+        play.click();set(prefix,2);
+        await delay(300);
+        if(isPlaying()||prefix.value!=='2')throw new Error('Manual scrub did not cancel playback');
+        play.click();set(threeLayer,1);
+        await delay(300);
+        if(isPlaying()||prefix.value!==prefix.max)throw new Error('Layer change did not cancel playback');
+        play.click();
         preview.showParsed(parseGcodeToolpaths(source));
+        await delay(300);
+        if(!play.disabled||isPlaying())throw new Error('Legacy data retained playback');
         const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
         if(!endpoint().includes('unavailable')||marker.checked||markerCenter())throw new Error('Legacy metadata claims endpoint');
         marker.checked=true;marker.dispatchEvent(new Event('change'));
         if(markerCenter())throw new Error('Legacy metadata draws endpoint marker');
         requireNoMarker3();
+        preview.show(source);
+        play.click();
         preview.clear();
+        await delay(300);
+        if(isPlaying()||!play.disabled||prefix.value!=='0')throw new Error('Clear retained playback');
         if(endpoint()!==''||marker.checked||markerCenter()||host.dataset.endpointMarkerVisible!=='false')throw new Error('Cleared preview retains endpoint');
         return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
@@ -7373,6 +7410,7 @@ try {
       travel:[0,0],arc:[chords,0],retract:[chords,1],filtered:[0,1],preserved:true,
       threeFull:[chords+2,1],empty3:[0,0],travel3:[1,0],arc3:[chords+1,0],retract3:[chords+1,1],filtered3:[0,1],preserved3:[chords+1,1],restored3:[chords+2,1],earlierComplete:[chords+2,1],singleEmpty:[0,0],restored:[chords+1,1],reset:true,missing:true,cleared:true});
     console.log('PASS: isolated Chrome shared 2D/3D command prefix with atomic arcs, events, filter and layer reset');
+    console.log('PASS: isolated Chrome opt-in command playback, pause/resume, completion, scrub, layer, legacy and clear');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{
