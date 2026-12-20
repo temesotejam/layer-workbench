@@ -7107,12 +7107,20 @@ try {
         preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
           "; LAYER_HEIGHT: 0.2","G1 X10 E1","G1 Z0.4","G1 X20 E1"].join("\n"));
         const twoSingletons={counts:instanceCount(),bytes:bufferBytes()};
-        // The far bead survives expanded Float32 conversion but fails the
-        // stricter instance transform guard (same fixture as the unit test).
+        // Keep both beads within the preview camera's far plane. The original
+        // ~100,000 mm offset put the entire mesh beyond it after auto-fit,
+        // yielding zero rendered triangles regardless of the command prefix.
+        // This moderate offset still fails the stricter instance guard.
+        const {planarBeadEnvelope,planarBeadInstanceMatrix}=await import('/scripts/gcode-3d-vertices.mjs');
+        const fallback={extrusion:true,sourceMotion:"G1",x1:500.001,y1:500.001,z1:0.2,
+          x2:509.011,y2:501.019,z2:0.2,annotatedWidthMm:0.4,annotatedHeightMm:0.2};
+        const eligible={...fallback,x1:0,y1:0,x2:10,y2:0};
+        if(!planarBeadEnvelope(fallback)||planarBeadInstanceMatrix(fallback)!==null||
+          !planarBeadInstanceMatrix(eligible))throw new Error('Mixed singleton witness no longer exercises both geometry paths');
         // A small mixed batch should use one exact expanded mesh instead.
         preview.show(["M83","G1 Z0.2",";TYPE:Outer wall","; LINE_WIDTH: 0.4",
-          "; LAYER_HEIGHT: 0.2","G1 X10 E1","G0 X99990.003 Y99990.003",
-          "G1 X99999.013 Y99991.021 E1"].join("\n"));
+          "; LAYER_HEIGHT: 0.2","G1 X10 E1","G0 X500.001 Y500.001",
+          "G1 X509.011 Y501.019 E1"].join("\n"));
         const mixedSingleton={counts:instanceCount(),bytes:bufferBytes()};
         const prefix=root.querySelector('#lab-command-prefix');
         const setPrefix=n=>{prefix.value=String(n);prefix.dispatchEvent(new Event('input'));};
