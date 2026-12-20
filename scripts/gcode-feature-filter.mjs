@@ -101,3 +101,20 @@ export function bucketGcodeLayerSegments(segments,selection,selectors,extrusionS
   }
   return buckets;
 }
+
+// Ordered source-command prefix within one destination-Z layer. One G2/G3
+// line can produce many tessellated segments; keep them atomic. Point events
+// share the same command timeline, independently of the visible path filter.
+// Old parsed records without complete source metadata cannot prove order.
+export function gcodeLayerCommandLines(layer,events=[]){
+  const lines=new Set();
+  for(const records of [layer.segments,events]){
+    let previous=0;
+    for(const record of records){
+      const line=record.sourceLine;
+      if(!Number.isSafeInteger(line)||line<1||line<previous)return null;
+      lines.add(line);previous=line;
+    }
+  }
+  return [...lines].sort((a,b)=>a-b);
+}
