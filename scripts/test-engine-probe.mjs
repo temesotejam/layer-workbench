@@ -7229,6 +7229,50 @@ try {
     assert.deepEqual(fixedFrameWitness,{full:[true,true],earlier:[true,false],
       filtered:[true,false],newProject:[true,true]});
     console.log('PASS: isolated Chrome 2D fixed project frame across layers, features and new project');
+    // A source-command prefix includes all chords of an arc at once and
+    // stationary events in their original sequence, before feature filtering.
+    const prefixWitness=await prepare.evaluate(async()=>{
+      const {createLayerPreview}=await import('/scripts/gcode-layer-preview.mjs');
+      const {parseGcodeToolpaths}=await import('/scripts/gcode-preview-parser.mjs');
+      const root=document.createElement('div');document.body.append(root);
+      const preview=createLayerPreview(root);
+      const source=['M83','G0 X10 Z0.2','G3 X0 Y10 I-10 J0 E1','G1 E-1',
+        'G1 X0 Y20 E1','G1 Z0.4','G1 X10 E1'].join('\n');
+      try{
+        const data=preview.show(source);
+        const arcChords=data.layers[0].segments.filter(s=>s.sourceLine===3).length;
+        const prefix=root.querySelector('#lab-command-prefix');
+        const layer=root.querySelector('#lab-layer-range');
+        const threeLayer=root.querySelector('#lab-3d-layer-range');
+        const select=root.querySelector('#lab-feature-filter');
+        const canvas=root.querySelector('#lab-toolpath-canvas');
+        const host=root.querySelector('#lab-3d-canvas');
+        const counts=()=>[Number(canvas.dataset.segmentCount),Number(canvas.dataset.retractionEventCount)];
+        const set=(control,value,event='input')=>{control.value=String(value);control.dispatchEvent(new Event(event));};
+        set(layer,0);
+        const full=counts(),max=Number(prefix.max),three=host.dataset.visibleSegments;
+        set(prefix,0);const empty=counts();
+        set(prefix,1);const travel=counts();
+        set(prefix,2);const arc=counts();
+        set(prefix,3);const retract=counts();
+        set(select,'event:retract','change');const filtered=counts();
+        set(select,'all','change');const preserved=prefix.value==='3';
+        const threeUnchanged=host.dataset.visibleSegments===three;
+        set(prefix,4);const restored=counts();
+        set(threeLayer,1);set(threeLayer,0);
+        const reset=prefix.value===prefix.max&&counts()[0]===full[0];
+        preview.showParsed(parseGcodeToolpaths(source));
+        const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
+        preview.clear();
+        return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeUnchanged,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
+      }finally{preview.clear();root.remove();}
+    });
+    const chords=prefixWitness.arcChords;
+    assert.ok(chords>1);
+    assert.deepEqual(prefixWitness,{arcChords:chords,max:4,full:[chords+1,1],empty:[0,0],
+      travel:[0,0],arc:[chords,0],retract:[chords,1],filtered:[0,1],preserved:true,
+      threeUnchanged:true,restored:[chords+1,1],reset:true,missing:true,cleared:true});
+    console.log('PASS: isolated Chrome 2D source-command prefix with atomic arcs, events, filter and layer reset');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{
