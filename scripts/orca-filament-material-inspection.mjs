@@ -82,3 +82,42 @@ export function inspectOrcaFilamentBedVectors(profile) {
     plates:BED_PLATES.map(([plateType],i)=>({plateType,otherLayers:fields[2*i],firstLayer:fields[2*i+1]})),
     requiresNativeVariantResolution:true,usableForPrinting:false};
 }
+
+// Read-only evidence for the native model exclusion list. Plater.cpp:4260-4270
+// compares *labels*, not curr_bed_type serialized enum values. Keep the
+// difference visible rather than silently translating legacy declarations.
+const BED_MODEL_LABELS=Object.freeze({
+  cool:"Smooth Cool Plate", engineering:"Engineering Plate",
+  hot:"Smooth High Temp Plate", textured:"Textured PEI Plate",
+  "textured-cool":"Textured Cool Plate", supertack:"Cool Plate (SuperTack)"
+});
+function bedPhaseEvidence(field) {
+  if(field.shape==="missing")return "missing";
+  if(field.zeroUnsupportedIndices.length===field.length)return "all-zero";
+  if(field.zeroUnsupportedIndices.length)return "mixed-zero-positive";
+  return "all-positive";
+}
+export function inspectOrcaModelBedEvidence(model,filament) {
+  if(!model || model.type!=="machine_model" || model.machine_tech!=="FFF" ||
+     typeof model.name!=="string" || !model.name)
+    throw new Error("Expected FFF machine_model record");
+  const raw=model.not_support_bed_type;
+  // Bounded unquoted subset of the native C-style string list. Unsupported
+  // escaping is refused; absent and explicitly empty declarations differ.
+  if(raw!==undefined && (typeof raw!=="string" || raw.length>1024 ||
+      /["\\\x00-\x1f]/.test(raw)))
+    throw new Error("Unsupported model bed exclusion encoding");
+  const labels=[...new Set((raw??"").split(";").filter(Boolean))].sort();
+  const unmatchedLabels=labels.filter(label=>!Object.values(BED_MODEL_LABELS).includes(label));
+  const bedReport=inspectOrcaFilamentBedVectors(filament);
+  return {model:model.name,filament:filament.name,rawExclusions:raw??null,
+    unmatchedLabels,plates:bedReport.plates.map(p=>{
+      const label=BED_MODEL_LABELS[p.plateType];
+      return {plateType:p.plateType,label,
+        modelEvidence:labels.includes(label)?"explicitly-excluded":
+          unmatchedLabels.length?"unresolved-exclusion":
+          raw===undefined?"declaration-missing":"not-listed",
+        firstLayerEvidence:bedPhaseEvidence(p.firstLayer),
+        otherLayersEvidence:bedPhaseEvidence(p.otherLayers)};
+    }),requiresNativeVariantResolution:true,usableForPrinting:false};
+}
