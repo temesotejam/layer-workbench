@@ -1,0 +1,28 @@
+name: Verify current v2.5.0 browser candidate source witness
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-browser-candidate-sources.yml"
+      - "scripts/verify_browser_candidate_sources.py"
+      - "scripts/test_verify_browser_candidate_sources.py"
+      - "scripts/verify_accepted_wasm_sources.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-source-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test current source lock
+        run: python3 -m unittest discover -s scripts -p 'test_verify_browser_candidate_sources.py' -v
+      - name: Verify selected source and notice bytes without WASM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_browser_candidate_sources.py

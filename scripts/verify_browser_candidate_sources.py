@@ -1,0 +1,51 @@
+"""Read-only source identity witness for current browser candidate 45299832437."""
+from verify_accepted_wasm_sources import LOCK, WORKSPACE, api, verify_blob
+
+SOURCE = "5ab0f3e2cea0306f7fab1f0268c798935c355e28"
+# Original main build checkout, confirmed in job 138129272710.
+# Ten workspace build/notice files have the same blob identities as the
+# historical replay checkout; that does NOT imply identical compiled output.
+WORKSPACE_EXTRA = {
+    "scripts/test-v250-private-instance-edit.mjs": "6816cd08f8e9c9f0d9c5a79a9ae5231533887ee5",
+    "scripts/test_patch_orcawasm_3mf_object_export.py": "bfed08ae3698092b22ad9014c427302579d9d502",
+    "scripts/test-v250-native-multiobject-export.mjs": "757ec15d1fe0c5f0dc540bc53617f784fc21cc4b",
+    "scripts/test_patch_orcawasm_support_smoke.py": "8212098689353c6dc91838e6b197cac4e26bc7a9",
+    "scripts/test-v250-imported-replacement-guard.mjs": "f6246b9b79033d03d1097113529c8bce2902a022",
+    "scripts/make_3mf_two_build_fixture.py": "f01dc724d8844f2eef5de74a294bd85bb64170fb",
+}
+ADAPTER_EXTRA = {
+    "wasm/oneslicer/engine-binding.js": "129a432c36616223f5870e16e54eac158d33b27d",
+    "wasm/oneslicer/oneslicer-emscripten-glue.js": "4e389e10403b8574bec69af89b8e18931414cd21",
+    "wasm/oneslicer/oneslicer-conformance.mjs": "572913eef6a9d53dc5dd7ff01fc5155c264069bb",
+    "scripts/conformance.mjs": "8a4c58aac4880308fac7889184aacb9b725d93b8",
+    "scripts/binding-test.mjs": "44b9dde70f319eade8346cc11b19580de091ee7c",
+    "scripts/smoke-test.mjs": "6c40ef8efc01262706992015ba34aa2146ec78e1",
+}
+
+
+def candidate_lock():
+    workspace, adapter, upstream = LOCK
+    if workspace[0] != WORKSPACE or adapter[0] != "Hiosdra/OrcaWasm" or upstream[0] != "OrcaSlicer/OrcaSlicer":
+        raise ValueError("Unexpected historical lock layout")
+    if workspace[2].keys() & WORKSPACE_EXTRA.keys() or adapter[2].keys() & ADAPTER_EXTRA.keys():
+        raise ValueError("Overlapping source witness paths")
+    return (
+        (WORKSPACE, SOURCE, {**workspace[2], **WORKSPACE_EXTRA}),
+        (adapter[0], adapter[1], {**adapter[2], **ADAPTER_EXTRA}),
+        upstream,
+    )
+
+
+def verify_candidate_sources(fetch=api):
+    count = 0
+    for repo, ref, files in candidate_lock():
+        for path, expected in files.items():
+            verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+            count += 1
+            print(f"PASS {repo}@{ref[:8]}:{path}")
+    return count
+
+
+if __name__ == "__main__":
+    print(f"PASS: {verify_candidate_sources()} selected current candidate source blobs; "
+          "NOT full corresponding source, historical cache, reproducibility or redistribution clearance")
