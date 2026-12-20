@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -96,3 +96,17 @@ assert.equal(new Set(NOMINAL_FLOW_BANDS.map(b=>b.color)).size,NOMINAL_FLOW_BANDS
 assert.ok(NOMINAL_FLOW_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(nominalFlowLegend(),/nominal linear-E flow; assumed diameter, commanded F, not measured/);
 console.log("PASS: nominal flow palette; unknown and exact bucket boundaries");
+
+const bedCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["60","unknown"],[false,"unknown"],[-0.01,"unknown"],[300.01,"unknown"],
+  [0,"off"],[0.01,"low"],[40,"low"],[40.01,"medium"],[60,"medium"],
+  [60.01,"high"],[80,"high"],[80.01,"very-high"],[100,"very-high"],
+  [100.01,"highest"],[300,"highest"],
+];
+for(const [value,id] of bedCases)assert.equal(commandedBedTemperatureBand(value).id,id,String(value));
+assert.equal(new Set(COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.id)).size,COMMANDED_BED_TEMPERATURE_BANDS.length);
+assert.equal(new Set(COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMANDED_BED_TEMPERATURE_BANDS.length);
+assert.ok(COMMANDED_BED_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(commandedBedTemperatureLegend(),/explicit bed setpoint.*not measured/);
+console.log("PASS: commanded bed setpoint palette, unknown distinct from zero, exact bucket boundaries");
