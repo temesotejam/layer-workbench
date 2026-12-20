@@ -100,5 +100,37 @@ class BinaryComparisonTests(unittest.TestCase):
             with self.subTest(a=a), self.assertRaises(ValueError):
                 subject.binary_layout(a)
 
+class SelectedBodyTests(unittest.TestCase):
+    def named_module(self, body, symbol):
+        raw = symbol.encode()
+        name_map = b"\x01\x00" + leb(len(raw)) + raw
+        custom = section(0, b"\x04name" + section(1, name_map))
+        return module(body, custom=custom)
+
+    def test_equal_length_changes_and_matching_name(self):
+        a = self.named_module(b"\x00\x01\x01\x0b", "test_function")
+        b = self.named_module(b"\x00\x00\x00\x0b", "test_function")
+        evidence = subject.compare_binary(a, b)["selected_body_evidence"][0]
+        self.assertEqual(evidence["bounded_name"], "test_function")
+        self.assertEqual(evidence["same_length_byte_mismatch_count"], 2)
+        self.assertEqual(evidence["first_differing_byte_offset"], 1)
+        self.assertEqual(evidence["last_differing_byte_offset"], 2)
+
+    def test_unequal_length_and_different_name(self):
+        a = self.named_module(b"\x00\x0b", "a")
+        b = self.named_module(b"\x00\x01\x0b", "b")
+        e = subject.compare_binary(a, b)["selected_body_evidence"][0]
+        self.assertFalse(e["same_metadata_name"])
+        self.assertIsNone(e["bounded_name"])
+        self.assertIsNone(e["same_length_byte_mismatch_count"])
+
+    def test_long_name_is_hashed(self):
+        a = self.named_module(b"\x00\x01\x0b", "x" * 161)
+        b = self.named_module(b"\x00\x00\x0b", "x" * 161)
+        e = subject.compare_binary(a, b)["selected_body_evidence"][0]
+        self.assertTrue(e["same_metadata_name"])
+        self.assertIsNone(e["bounded_name"])
+        self.assertEqual(len(e["name_sha256"]), 64)
+
 if __name__ == "__main__":
     unittest.main()
