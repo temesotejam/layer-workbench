@@ -1,0 +1,45 @@
+name: Compare exact v2.5.0 candidate name witnesses
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/compare-v250-candidate-names.yml'
+      - 'scripts/compare_v250_candidate_names.py'
+      - 'scripts/test_compare_v250_candidate_names.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline regression controls
+        run: |
+          python3 -m unittest discover -s scripts -p test_inspect_accepted_wasm_names.py -v
+          python3 -m unittest discover -s scripts -p test_compare_v250_candidate_names.py -v
+      - name: Compare exact original archives without extraction or execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          base=https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts
+          get() {
+            curl --fail --location --silent --show-error --retry 2 --max-time 120 --max-filesize "$3" \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$1" -o "$2"
+          }
+          get "$base/14871278509" "$tmp/replay.json" 65536
+          get "$base/14880258925" "$tmp/browser.json" 65536
+          python3 scripts/verify_accepted_wasm_archive.py --metadata-only "$tmp/replay.json"
+          python3 scripts/verify_browser_candidate_archive.py --metadata "$tmp/browser.json"
+          get "$base/14871278509/zip" "$tmp/replay.zip" 12000000
+          get "$base/14880258925/zip" "$tmp/browser.zip" 12000000
+          python3 scripts/compare_v250_candidate_names.py "$tmp/replay.zip" "$tmp/browser.zip"
