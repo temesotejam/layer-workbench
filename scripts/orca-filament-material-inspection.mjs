@@ -121,3 +121,35 @@ export function inspectOrcaModelBedEvidence(model,filament) {
         otherLayersEvidence:bedPhaseEvidence(p.otherLayers)};
     }),requiresNativeVariantResolution:true,usableForPrinting:false};
 }
+
+// Audit only explicit machine default declarations. Native Preset.cpp:1140
+// also uses atoi and model-dependent fallbacks; do not emulate permissive
+// parsing or infer an effective UI selection from a profile declaration.
+const DEFAULT_BED_KEYS=Object.freeze([
+  ["Cool Plate","cool"],["Engineering Plate","engineering"],
+  ["High Temp Plate","hot"],["Textured PEI Plate","textured"],
+  ["Textured Cool Plate","textured-cool"],["Supertack Plate","supertack"]
+]);
+export function inspectOrcaMachineDefaultBedEvidence(machine,model,filament) {
+  if(!machine || machine.type!=="machine" || typeof machine.name!=="string" ||
+     !machine.settings || typeof machine.settings!=="object" || Array.isArray(machine.settings) ||
+     !machine.sourceByKey || typeof machine.sourceByKey!=="object")
+    throw new Error("Expected resolved full Orca machine profile");
+  const evidence=inspectOrcaModelBedEvidence(model,filament);
+  if(machine.settings.printer_model!==model.name)
+    throw new Error("Machine profile/model name mismatch");
+  const raw=machine.settings.default_bed_type;
+  if(raw!==undefined && (typeof raw!=="string" || raw.length>128 || /[\x00-\x1f]/.test(raw)))
+    throw new Error("Invalid machine default bed declaration");
+  const index=raw===undefined?-1:DEFAULT_BED_KEYS.findIndex(([key])=>key===raw);
+  const legacy=typeof raw==="string" && /^[1-6]$/.test(raw);
+  const plateType=index>=0?DEFAULT_BED_KEYS[index][1]:
+    legacy?DEFAULT_BED_KEYS[Number(raw)-1][1]:null;
+  return {machine:machine.name,model:model.name,filament:filament.name,
+    rawDefault:raw??null,source:machine.sourceByKey.default_bed_type??null,
+    declaration:raw===undefined?"missing":raw===""?"empty":
+      index>=0?"explicit-enum":legacy?"explicit-legacy-index":"unresolved",
+    plateType,plateEvidence:evidence.plates.find(p=>p.plateType===plateType)??null,
+    requiresNativeSelectionResolution:true,requiresNativeVariantResolution:true,
+    usableForPrinting:false};
+}

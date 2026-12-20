@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {inspectOrcaFilamentMaterialVectors,inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
+import {inspectOrcaFilamentMaterialVectors,inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence,inspectOrcaMachineDefaultBedEvidence,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
 
 const profile={
   type:"filament",name:"U1 test",sourceByKey:Object.fromEntries(
@@ -101,3 +101,37 @@ for(const bad of [null,[],5,'"Smooth Cool Plate"',"x".repeat(1025),"x\ny"]){
 assert.throws(()=>inspectOrcaModelBedEvidence({...evidenceModel,machine_tech:"SLA"},bedProfile),/FFF/);
 assert.equal(evidenceModel.not_support_bed_type,"Smooth Cool Plate;Engineering Plate;Smooth Cool Plate");
 console.log("PASS: model bed label exclusions and independent filament phase evidence; no compatibility inference");
+
+const machineDefault={type:"machine",name:"Machine test",
+  settings:{printer_model:evidenceModel.name,default_bed_type:"Cool Plate"},
+  sourceByKey:{default_bed_type:"Parent machine"}};
+const inspectDefault=raw=>inspectOrcaMachineDefaultBedEvidence({...machineDefault,
+  settings:{...machineDefault.settings,default_bed_type:raw}},evidenceModel,bedProfile);
+const defaultPlate=inspectDefault("Cool Plate");
+assert.equal(defaultPlate.declaration,"explicit-enum");
+assert.equal(defaultPlate.source,"Parent machine");
+assert.equal(defaultPlate.plateEvidence.modelEvidence,"explicitly-excluded");
+assert.equal(defaultPlate.usableForPrinting,false);
+assert.equal(defaultPlate.requiresNativeSelectionResolution,true);
+for(const [i,key,plate] of [[1,"Cool Plate","cool"],[2,"Engineering Plate","engineering"],
+  [3,"High Temp Plate","hot"],[4,"Textured PEI Plate","textured"],
+  [5,"Textured Cool Plate","textured-cool"],[6,"Supertack Plate","supertack"]]){
+  assert.equal(inspectDefault(key).plateType,plate);
+  const legacy=inspectDefault(String(i));
+  assert.equal(legacy.declaration,"explicit-legacy-index");
+  assert.equal(legacy.plateType,plate);
+}
+assert.equal(inspectDefault(undefined).declaration,"missing");
+assert.equal(inspectDefault("").declaration,"empty");
+for(const raw of ["0","7","03","3xyz","Default Plate","Smooth Cool Plate","SuperTack Plate"]){
+  const report=inspectDefault(raw);
+  assert.equal(report.declaration,"unresolved");
+  assert.equal(report.plateEvidence,null);
+}
+for(const raw of [null,3,[],{},false,"x".repeat(129),"3\n"]){
+  assert.throws(()=>inspectDefault(raw),/Invalid machine default bed/);
+}
+assert.throws(()=>inspectOrcaMachineDefaultBedEvidence({...machineDefault,
+  settings:{...machineDefault.settings,printer_model:"Other"}},evidenceModel,bedProfile),/model name mismatch/);
+assert.equal(machineDefault.settings.default_bed_type,"Cool Plate");
+console.log("PASS: explicit default plate keys/indices, exclusions, unresolved declarations and model identity");
