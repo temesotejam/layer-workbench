@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -18,13 +18,14 @@ export function createLayerPreview(container) {
       <label>2D / 3D command prefix <input type="range" min="0" max="0" step="1" value="0" id="lab-command-prefix" disabled></label>
       <button type="button" id="lab-command-playback" disabled>Play command prefix</button>
       <label>Playback rate <select id="lab-command-playback-rate" disabled><option value="1">1 command/s</option><option value="5" selected>5 commands/s</option><option value="10">10 commands/s</option></select></label>
+      <label><input type="checkbox" id="lab-command-playback-across" disabled> Continue to next Z (ordered groups only)</label>
       <output id="lab-command-prefix-info"></output>
       <output id="lab-command-endpoint" aria-label="Represented command endpoint"></output>
       <label><input type="checkbox" id="lab-command-endpoint-marker"> Show 2D / 3D endpoint markers</label>
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. Optional playback advances one represented command per timer tick at a nominal 1, 5 or 10 commands/s (default 5) at the selected Z only. Changing rate pauses at the current prefix; new data and clear reset the rate. Playback pauses at the end and restarts from zero if already complete. It does not estimate print time or automatically change layers. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. The optional cyan markers indicate only this endpoint, independently of path filtering: a 2D ring within the fixed planar frame and a screen-sized 3D point at XYZ (even through other paths). They do not flatten nonplanar paths or model physical nozzle geometry. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. Optional playback advances one represented command per timer tick at a nominal 1, 5 or 10 commands/s (default 5) at the selected Z only. Changing rate pauses at the current prefix; new data and clear reset the rate. Playback pauses at the end and restarts from zero if already complete. Optional continuation advances to the next Z only when all represented destination-Z groups have strictly increasing, non-overlapping source-line ranges; the boundary displays a zero prefix for one tick. It starts at the selected Z, not necessarily the first. Interleaved groups (such as Z hops) disable continuation. It does not estimate print time. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. The optional cyan markers indicate only this endpoint, independently of path filtering: a 2D ring within the fixed planar frame and a screen-sized 3D point at XYZ (even through other paths). They do not flatten nonplanar paths or model physical nozzle geometry. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -41,6 +42,7 @@ export function createLayerPreview(container) {
   const commandInfo=section.querySelector("#lab-command-prefix-info");
   const playbackButton=section.querySelector("#lab-command-playback");
   const playbackRate=section.querySelector("#lab-command-playback-rate");
+  const playbackAcross=section.querySelector("#lab-command-playback-across");
   const endpointInfo=section.querySelector("#lab-command-endpoint");
   const endpointMarker=section.querySelector("#lab-command-endpoint-marker");
   const stats=section.querySelector("#lab-preview-stats");
@@ -71,19 +73,32 @@ export function createLayerPreview(container) {
         stopPlayback();
         return;
       }
-      commandSlider.value=String(Math.min(Number(commandSlider.value)+1,commandLines.length));
-      applyCommandPrefix();
-      if(Number(commandSlider.value)>=commandLines.length)stopPlayback();
+      if(Number(commandSlider.value)>=commandLines.length){
+        if(!hasNextPlaybackLayer()){stopPlayback();return;}
+        const next=Number(slider.value)+1;
+        slider.value=String(next);
+        selectCommandLayer(next,{continuePlayback:true});
+        commandSlider.value="0";
+        threeD.selectLayer(next);
+        applyCommandPrefix();
+      }else{
+        commandSlider.value=String(Number(commandSlider.value)+1);
+        applyCommandPrefix();
+      }
+      if(Number(commandSlider.value)>=commandLines.length&&!hasNextPlaybackLayer())stopPlayback();
       else schedulePlayback();
     },playbackDelay());
   }
-  function selectCommandLayer(index){
+  function hasNextPlaybackLayer(){
+    return playbackAcross.checked&&!playbackAcross.disabled&&Number(slider.value)<parsed.layers.length-1;
+  }
+  function selectCommandLayer(index,{continuePlayback=false}={}){
     const layer=parsed?.layers[index];
     commandLines=layer?gcodeLayerCommandLines(layer,eventGroups.byZ.get(layer.z)??[]):null;
     commandSlider.max=String(commandLines?.length??0);
     commandSlider.value=commandSlider.max;
     commandSlider.disabled=!commandLines?.length;
-    stopPlayback();
+    if(!continuePlayback)stopPlayback();
   }
   let selectedFeature=ALL_GCODE_PATHS;
   // Frame the complete drawable 2D project once. Layer and feature
@@ -288,6 +303,7 @@ export function createLayerPreview(container) {
     stopPlayback();
     applyCommandPrefix();
   });
+  playbackAcross.addEventListener("change",()=>stopPlayback());
   playbackRate.addEventListener("change",()=>{
     stopPlayback();
     if(!["1","5","10"].includes(playbackRate.value))playbackRate.value="5";
@@ -320,6 +336,7 @@ export function createLayerPreview(container) {
     showParsed(data) {
       stopPlayback();
       playbackRate.value="5";
+      playbackAcross.checked=false;playbackAcross.disabled=true;
       parsed=data;
       if(!Array.isArray(parsed?.layers)||!parsed.layers.length||!parsed.extrusions||
          !Number.isSafeInteger(parsed.segments)||parsed.segments>200_000) {
@@ -327,6 +344,7 @@ export function createLayerPreview(container) {
         throw new Error("No drawable linear extrusion toolpaths in G-code");
       }
       eventGroups=groupRetractionEvents(parsed);
+      playbackAcross.disabled=!canPlayGcodeLayersInOrder(parsed,eventGroups);
       frameBounds=computeFrameBounds(parsed,eventGroups);
       selectedFeature=ALL_GCODE_PATHS;
       endpointMarker.checked=false;
@@ -349,6 +367,6 @@ export function createLayerPreview(container) {
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";playbackRate.value="5";stopPlayback();commandInfo.textContent="";endpointInfo.textContent="";endpointMarker.checked=false;ctx.clearRect(0,0,canvas.width,canvas.height);canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
+    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";playbackRate.value="5";playbackAcross.checked=false;playbackAcross.disabled=true;stopPlayback();commandInfo.textContent="";endpointInfo.textContent="";endpointMarker.checked=false;ctx.clearRect(0,0,canvas.width,canvas.height);canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }

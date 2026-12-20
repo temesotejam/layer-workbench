@@ -182,3 +182,18 @@ console.log("PASS: destination-Z source command index groups arc chords, include
   assert.equal(gcodeCommandEndpoint(layer,[{sourceLine:3,x:0,y:0,z:0}],3),null);
   assert.equal(gcodeCommandEndpoint({segments:[{sourceLine:2,x2:NaN,y2:0,z2:0}]},[],2),null);
 }
+
+{
+  const {canPlayGcodeLayersInOrder}=await import("./gcode-feature-filter.mjs");
+  const test=source=>{
+    const data=parseGcodeToolpaths(source,{includeSourceLine:true});
+    return canPlayGcodeLayersInOrder(data,groupRetractionEvents(data));
+  };
+  assert.equal(test(commandFixture),true);
+  assert.equal(test(commandFixture+"\nG1 Z0.2\nG1 X20 E1"),false);
+  assert.equal(test("M83\nG1 Z0.2\nG1 X10 E1"),false);
+  assert.equal(canPlayGcodeLayersInOrder(commandParsed,{...commandEvents,omitted:1}),false);
+  const legacy=parseGcodeToolpaths(commandFixture);
+  assert.equal(canPlayGcodeLayersInOrder(legacy,groupRetractionEvents(legacy)),false);
+  console.log("PASS: cross-Z playback requires strictly ordered complete represented command groups");
+}

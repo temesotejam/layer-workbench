@@ -151,3 +151,16 @@ export function gcodeCommandEndpoint(layer,events,line){
   const xyz=segment?[segment.x2,segment.y2,segment.z2]:[event.x,event.y,event.z];
   return xyz.every(Number.isFinite)?xyz:null;
 }
+
+// Destination-Z groups are not necessarily in source order (e.g. Z hops).
+// Cross-layer playback is valid only for disjoint increasing command ranges.
+export function canPlayGcodeLayersInOrder(data,groups){
+  if(data.layers.length<2||groups.omitted!==0)return false;
+  let last=0;
+  for(const layer of data.layers){
+    const lines=gcodeLayerCommandLines(layer,groups.byZ.get(layer.z)??[]);
+    if(!lines?.length||lines[0]<=last)return false;
+    last=lines[lines.length-1];
+  }
+  return true;
+}

@@ -7407,10 +7407,29 @@ try {
         play.click();set(threeLayer,1);
         await delay(300);
         if(isPlaying()||prefix.value!==prefix.max)throw new Error('Layer change did not cancel playback');
+        const across=root.querySelector('#lab-command-playback-across');
+        if(across.disabled||across.checked)throw new Error('Cross-layer playback should be opt-in');
+        set(root.querySelector('#lab-3d-layer-mode'),'through','change');
+        set(layer,0);
+        across.checked=true;across.dispatchEvent(new Event('change'));
+        set(rate,'10','change');
+        play.click();
+        await waitFor(()=>!isPlaying());
+        if(layer.value!=='1'||threeLayer.value!=='1'||prefix.value!==prefix.max||
+           counts()[0]!==1||counts3()[0]!==threeFull[0]+2)
+          throw new Error('Cross-layer playback lost synchronized completion');
+        requireEndpoint(7,10,20,0.4);
+        set(layer,0);set(prefix,1);play.click();
+        across.checked=false;across.dispatchEvent(new Event('change'));
+        await delay(300);
+        if(isPlaying()||prefix.value!=='1')throw new Error('Continuation change retained timer');
+        preview.show(source+'\nG1 Z0.2\nG1 X20 E1');
+        if(!across.disabled||across.checked)throw new Error('Interleaved Z groups permit false source-order playback');
+        preview.show(source);
         set(rate,'10','change');play.click();
         preview.showParsed(parseGcodeToolpaths(source));
         await delay(300);
-        if(!play.disabled||!rate.disabled||rate.value!=='5'||isPlaying())throw new Error('Legacy data retained playback or rate');
+        if(!play.disabled||!rate.disabled||rate.value!=='5'||isPlaying()||!across.disabled||across.checked)throw new Error('Legacy data retained playback or rate');
         const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
         if(!endpoint().includes('unavailable')||marker.checked||markerCenter())throw new Error('Legacy metadata claims endpoint');
         marker.checked=true;marker.dispatchEvent(new Event('change'));
@@ -7420,7 +7439,7 @@ try {
         set(rate,'1','change');play.click();
         preview.clear();
         await delay(300);
-        if(isPlaying()||!play.disabled||!rate.disabled||rate.value!=='5'||prefix.value!=='0')throw new Error('Clear retained playback or rate');
+        if(isPlaying()||!play.disabled||!rate.disabled||rate.value!=='5'||prefix.value!=='0'||!across.disabled||across.checked)throw new Error('Clear retained playback or rate');
         if(endpoint()!==''||marker.checked||markerCenter()||host.dataset.endpointMarkerVisible!=='false')throw new Error('Cleared preview retains endpoint');
         return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
