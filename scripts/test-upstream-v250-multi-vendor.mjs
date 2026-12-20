@@ -6,7 +6,7 @@ import {extractOrcaVendorCatalog,selectOrcaFilamentPreset} from "./orca-vendor-c
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
-import {inspectOrcaFilamentMaterialVectors} from "./orca-filament-material-inspection.mjs";
+import {inspectOrcaFilamentMaterialVectors,inspectOrcaMachineDefaultBedEvidence} from "./orca-filament-material-inspection.mjs";
 import {inspectOrcaVariantInputs} from "./orca-variant-input-inspection.mjs";
 
 const multi=JSON.parse(readFileSync("upstream-v250-multi-vendor-fixture.json","utf8"));
@@ -137,3 +137,14 @@ assert.equal(prusaFull.chain.length,4);
 assert.equal(inspectOrcaNozzleVector(prusaFull).toolCount,1);
 
 console.log("PASS: actual v2.5.0 multi-vendor complete ancestry, full-option preservation, four-tool inspection and filament precedence");
+
+const u1Default=inspectOrcaMachineDefaultBedEvidence(snapFull,snap.models[0],snapMaterial);
+assert.equal(u1Default.rawDefault,"Textured PEI Plate");
+assert.equal(u1Default.source,"fdm_U1");
+assert.equal(u1Default.plateType,"textured");
+assert.equal(u1Default.declaration,"explicit-enum");
+assert.equal(u1Default.usableForPrinting,false);
+const mk4sDefault=inspectOrcaMachineDefaultBedEvidence(prusaFull,prusa.models[0],prusaMaterial);
+assert.equal(mk4sDefault.declaration,"missing");
+assert.equal(mk4sDefault.plateEvidence,null,"Do not invent a model-dependent native fallback");
+console.log("PASS: pinned U1 inherited textured plate default and absent MK4S default; no effective selection or printing inferred");
