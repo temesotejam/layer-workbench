@@ -56,6 +56,16 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   controls.enableDamping=true;
   const geometryGroup=new THREE.Group();
   scene.add(geometryGroup);
+  // One independent screen-sized point; never add it to a toolpath batch.
+  const markerGeometry=new THREE.BufferGeometry();
+  markerGeometry.setAttribute("position",new THREE.Float32BufferAttribute([0,0,0],3));
+  const endpointMarker=new THREE.Points(markerGeometry,new THREE.PointsMaterial({
+    color:0x00e5ff,size:10,sizeAttenuation:false,depthTest:false,depthWrite:false,
+    transparent:true,toneMapped:false,
+  }));
+  endpointMarker.visible=false;
+  endpointMarker.renderOrder=100;
+  scene.add(endpointMarker);
   const materialExtrusion=new THREE.LineBasicMaterial({color:0xffad61});
   const materialTravel=new THREE.LineBasicMaterial({color:0x7e98b1,transparent:true,opacity:0.35});
   const materialWipe=new THREE.LineBasicMaterial({color:GCODE_WIPE_COLOR});
@@ -171,8 +181,8 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   slider.addEventListener("input",()=>{
     const index=Number(slider.value);
     commandCutoff=Infinity;
-    through(index);
     onLayerChange?.(index);
+    through(index);
   });
   layerModeSelect.addEventListener("change",()=>{
     if(layerObjects.length)through(Number(slider.value));
@@ -181,7 +191,10 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     show(data,{featureFilter=ALL_GCODE_PATHS,preserveView=false}={}) {
       const retainLayer=preserveView&&lastData===data;
       const savedLayer=Number(slider.value);
-      if(!retainLayer)commandCutoff=Infinity;
+      if(!retainLayer){
+        commandCutoff=Infinity;
+        preview.setEndpointMarker(null);
+      }
       lastData=data;lastFeature=featureFilter;
       const flowEnabled=data.flowEstimateEnabled===true;
       flowOption.disabled=flowOption.hidden=!flowEnabled;
@@ -380,7 +393,14 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       commandCutoff=cutoff;
       through(Number(slider.value));
     },
-    clear() {stopPaint();cleanup();commandCutoff=Infinity;layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    setEndpointMarker(point,{paint=false}={}) {
+      const valid=Array.isArray(point)&&point.length===3&&point.every(Number.isFinite);
+      endpointMarker.visible=valid;
+      if(valid)endpointMarker.position.set(...point);
+      host.dataset.endpointMarkerVisible=String(valid);
+      if(paint&&!section.hidden)render();
+    },
+    clear() {stopPaint();preview.setEndpointMarker(null);cleanup();commandCutoff=Infinity;layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
