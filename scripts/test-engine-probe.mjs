@@ -7275,17 +7275,39 @@ try {
           const expected='Represented line '+line+' endpoint · X '+x.toFixed(3)+' Y '+y.toFixed(3)+' Z '+z.toFixed(3)+' mm';
           if(endpoint()!==expected)throw new Error('Incorrect represented endpoint: '+endpoint());
         };
+        const marker=root.querySelector('#lab-command-endpoint-marker');
+        // Witness actual rendered cyan pixels, not just a DOM status flag.
+        const markerCenter=()=>{
+          const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+          let n=0,sx=0,sy=0;
+          for(let i=0;i<data.length;i+=4){
+            if(data[i]===0&&data[i+1]===229&&data[i+2]===255&&data[i+3]===255){
+              const p=i/4;sx+=p%canvas.width;sy+=Math.floor(p/canvas.width);n++;
+            }
+          }
+          return n?[sx/n,sy/n]:null;
+        };
+        const requireMarker=(x,y)=>{
+          const center=markerCenter();
+          // Fixed frame x=0..10, y=0..20, 16.5 pixels/mm.
+          if(!center||Math.abs(center[0]-(97.5+16.5*x))>2||
+             Math.abs(center[1]-(345-16.5*y))>2)
+            throw new Error('Incorrect 2D endpoint marker: '+JSON.stringify(center));
+        };
         requireEndpoint(5,0,20,0.2);
+        if(marker.checked||markerCenter())throw new Error('Endpoint marker must be opt-in');
+        marker.checked=true;marker.dispatchEvent(new Event('change'));
+        requireMarker(0,20);
         set(prefix,0);const empty=counts(),empty3=counts3();
-        if(!endpoint().includes('unavailable'))throw new Error('Empty prefix claims an endpoint');
+        if(!endpoint().includes('unavailable')||markerCenter())throw new Error('Empty prefix claims an endpoint');
         set(prefix,1);const travel=counts(),travel3=counts3();
-        requireEndpoint(2,10,0,0.2);
+        requireEndpoint(2,10,0,0.2);requireMarker(10,0);
         set(prefix,2);const arc=counts(),arc3=counts3();
-        requireEndpoint(3,0,10,0.2);
+        requireEndpoint(3,0,10,0.2);requireMarker(0,10);
         set(prefix,3);const retract=counts(),retract3=counts3();
         requireEndpoint(4,0,10,0.2);
         set(select,'event:retract','change');const filtered=counts(),filtered3=counts3();
-        requireEndpoint(4,0,10,0.2);
+        requireEndpoint(4,0,10,0.2);requireMarker(0,10);
         set(select,'all','change');const preserved=prefix.value==='3';
         const preserved3=counts3();
         set(prefix,4);const restored=counts(),restored3=counts3();
@@ -7296,9 +7318,11 @@ try {
         set(root.querySelector('#lab-3d-layer-mode'),'single','change');const singleEmpty=counts3();
         preview.showParsed(parseGcodeToolpaths(source));
         const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
-        if(!endpoint().includes('unavailable'))throw new Error('Legacy metadata claims endpoint');
+        if(!endpoint().includes('unavailable')||marker.checked||markerCenter())throw new Error('Legacy metadata claims endpoint');
+        marker.checked=true;marker.dispatchEvent(new Event('change'));
+        if(markerCenter())throw new Error('Legacy metadata draws endpoint marker');
         preview.clear();
-        if(endpoint()!=='')throw new Error('Cleared preview retains endpoint');
+        if(endpoint()!==''||marker.checked||markerCenter())throw new Error('Cleared preview retains endpoint');
         return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
     });
