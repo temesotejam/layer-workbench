@@ -7114,6 +7114,16 @@ try {
           "; LAYER_HEIGHT: 0.2","G1 X10 E1","G0 X99990.003 Y99990.003",
           "G1 X99999.013 Y99991.021 E1"].join("\n"));
         const mixedSingleton={counts:instanceCount(),bytes:bufferBytes()};
+        const prefix=root.querySelector('#lab-command-prefix');
+        const setPrefix=n=>{prefix.value=String(n);prefix.dispatchEvent(new Event('input'));};
+        const prefixBeads=()=>[Number(three.dataset.visibleBeadCount),Number(three.dataset.renderedBeadTriangles)];
+        setPrefix(2);const mixedPrefix=prefixBeads();
+        setPrefix(0);const mixedEmpty=prefixBeads();
+        setPrefix(prefix.max);const mixedFull=prefixBeads();
+        preview.show(['M83','G1 Z0.2','; LINE_WIDTH: 0.4','; LAYER_HEIGHT: 0.2','G1 X10 E1','G1 X20 E1'].join('\n'));
+        setPrefix(2);const instancedPrefix=prefixBeads();
+        instanceToggle.checked=false;instanceToggle.dispatchEvent(new Event('change'));
+        const expandedPrefix=prefixBeads();
         const THREE=await import('three');
         const indexWitness=new THREE.BufferGeometry();
         indexWitness.setIndex([65534]);const beforeIndexWidth=indexWitness.index.array.BYTES_PER_ELEMENT;
@@ -7139,7 +7149,7 @@ try {
           meshWidth,meshRestored,lineRestored,shadedFaces,limit,meshCleared:meshCount(),unchecked:!toggle.checked,
           expandedDefault,instancedAll,instancedCounts,instancedWipeCounts,instancedWidthCounts,expandedRestored,
           shadedInstanceCounts,limitInstances,clearedInstances:instanceCount(),instanceUnchecked:!instanceToggle.checked,
-          expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,mixedSingleton,indexWidths,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
+          expandedBytes,instancedBytes,wipeBytes,singleton,twoSingletons,mixedSingleton,mixedPrefix,mixedEmpty,mixedFull,instancedPrefix,expandedPrefix,indexWidths,manyExpanded,manyInstanced,limitBytes,clearedBytes:bufferBytes()};
       }finally{preview.clear();root.remove();}
     });
     assert.deepEqual(wipeWitness,{all:[5,2,6,2],wipe:[2,2,2,2],outer:[2,0,2,0],travel:[1,0,2,0],restored:[5,2,6,2],cleared:[0,0,0,0],
@@ -7153,7 +7163,7 @@ try {
       expandedBytes:[192,144,0,336],instancedBytes:[96,72,128,296],wipeBytes:[0,0,0,0],
       singleton:{counts:[0,1],bytes:[96,72,0,168],triangles:12},
       twoSingletons:{counts:[0,2],bytes:[192,144,0,336]},
-      mixedSingleton:{counts:[0,2],bytes:[192,144,0,336]},indexWidths:[2,4],manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
+      mixedSingleton:{counts:[0,2],bytes:[192,144,0,336]},mixedPrefix:[1,12],mixedEmpty:[0,0],mixedFull:[2,24],instancedPrefix:[1,12],expandedPrefix:[1,12],indexWidths:[2,4],manyExpanded:{counts:[0,128],bytes:[12288,9216,0,21504]},
       manyInstanced:{counts:[128,0],bytes:[96,72,8192,8360]},limitBytes:[0,0,0,0],clearedBytes:[0,0,0,0]});
     console.log('BEAD_BUFFER_CENSUS '+JSON.stringify({expanded:wipeWitness.manyExpanded,instanced:wipeWitness.manyInstanced,singleton:wipeWitness.singleton,twoSingletons:wipeWitness.twoSingletons,mixedSingleton:wipeWitness.mixedSingleton,indexWidths:wipeWitness.indexWidths}));
     console.log('PASS: isolated Chrome rectangular bead triangles, shaded face pixels, filters, palette, line fallback, cap and reset');
@@ -7250,29 +7260,33 @@ try {
         const counts=()=>[Number(canvas.dataset.segmentCount),Number(canvas.dataset.retractionEventCount)];
         const set=(control,value,event='input')=>{control.value=String(value);control.dispatchEvent(new Event(event));};
         set(layer,0);
-        const full=counts(),max=Number(prefix.max),three=host.dataset.visibleSegments;
-        set(prefix,0);const empty=counts();
-        set(prefix,1);const travel=counts();
-        set(prefix,2);const arc=counts();
-        set(prefix,3);const retract=counts();
-        set(select,'event:retract','change');const filtered=counts();
+        const counts3=()=>[Number(host.dataset.visibleSegments),Number(host.dataset.visibleRetractionEvents)];
+        const full=counts(),max=Number(prefix.max),threeFull=counts3();
+        set(prefix,0);const empty=counts(),empty3=counts3();
+        set(prefix,1);const travel=counts(),travel3=counts3();
+        set(prefix,2);const arc=counts(),arc3=counts3();
+        set(prefix,3);const retract=counts(),retract3=counts3();
+        set(select,'event:retract','change');const filtered=counts(),filtered3=counts3();
         set(select,'all','change');const preserved=prefix.value==='3';
-        const threeUnchanged=host.dataset.visibleSegments===three;
-        set(prefix,4);const restored=counts();
+        const preserved3=counts3();
+        set(prefix,4);const restored=counts(),restored3=counts3();
         set(threeLayer,1);set(threeLayer,0);
-        const reset=prefix.value===prefix.max&&counts()[0]===full[0];
+        const reset=prefix.value===prefix.max&&counts()[0]===full[0]&&counts3()[0]===threeFull[0];
+        // Earlier layers stay complete while the selected layer is empty.
+        set(layer,1);set(prefix,0);const earlierComplete=counts3();
+        set(root.querySelector('#lab-3d-layer-mode'),'single','change');const singleEmpty=counts3();
         preview.showParsed(parseGcodeToolpaths(source));
         const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
         preview.clear();
-        return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeUnchanged,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
+        return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
     });
     const chords=prefixWitness.arcChords;
     assert.ok(chords>1);
     assert.deepEqual(prefixWitness,{arcChords:chords,max:4,full:[chords+1,1],empty:[0,0],
       travel:[0,0],arc:[chords,0],retract:[chords,1],filtered:[0,1],preserved:true,
-      threeUnchanged:true,restored:[chords+1,1],reset:true,missing:true,cleared:true});
-    console.log('PASS: isolated Chrome 2D source-command prefix with atomic arcs, events, filter and layer reset');
+      threeFull:[chords+2,1],empty3:[0,0],travel3:[1,0],arc3:[chords+1,0],retract3:[chords+1,1],filtered3:[0,1],preserved3:[chords+1,1],restored3:[chords+2,1],earlierComplete:[chords+2,1],singleEmpty:[0,0],restored:[chords+1,1],reset:true,missing:true,cleared:true});
+    console.log('PASS: isolated Chrome shared 2D/3D command prefix with atomic arcs, events, filter and layer reset');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{

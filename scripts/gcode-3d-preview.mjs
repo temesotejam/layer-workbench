@@ -3,7 +3,7 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices,planarBeadEnvelope,planarBeadInstanceMatrix,canAppendSingletonBead,PLANAR_BEAD_INSTANCE_TEMPLATE,PLANAR_BEAD_TRIANGLES} from "./gcode-3d-vertices.mjs";
-import {ALL_GCODE_PATHS,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodePrefixRecordCount} from "./gcode-feature-filter.mjs";
 
 // Experimental G-code-derived 3D line preview in the *local isolated lab*.
 // Coordinates are native G-code millimeters, not reconstructed STL geometry.
@@ -24,7 +24,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <output id="lab-3d-color-legend" aria-live="polite"></output>
     <output id="lab-3d-layer-info"></output>
     <div id="lab-3d-canvas" aria-label="3D G-code toolpath preview" role="img"></div>
-    <p>The 2D and 3D layer sliders stay synchronized. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. PA mode groups the last explicit pressure advance command for any target, not effective per-tool compensation or measured pressure. Width and height modes group explicit slicer comment annotations in mm, not inferred or measured bead geometry. Nominal flow mode is available only for an explicitly enabled single-filament linear-E estimate; missing values remain unknown. It does not show actual throughput. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
+    <p>The 2D and 3D layer sliders stay synchronized. The source-command prefix limits the selected Z in both views; earlier visible layers remain complete. Choose accumulated layers or a single Z layer. Changing the 2D type selector also filters 3D deposition paths; this follows only explicit G-code feature comments. Tool-selector mode uses orange for one/unknown T selector and distinct colors for multiple T selectors. Commanded-speed mode groups modal G-code F values in mm/s; it does not show achieved motion speed or account for acceleration. Fan mode groups explicit part fan PWM percentages; unknown is distinct from off, and neither is measured airflow. Temperature mode groups explicit nozzle setpoints; unknown is distinct from zero and does not imply measured temperature. PA mode groups the last explicit pressure advance command for any target, not effective per-tool compensation or measured pressure. Width and height modes group explicit slicer comment annotations in mm, not inferred or measured bead geometry. Nominal flow mode is available only for an explicitly enabled single-filament linear-E estimate; missing values remain unknown. It does not show actual throughput. Blue-gray: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points; coincident markers may overlap. Bounded G17/G18/G19 planar and helical arcs are approximated in actual XYZ; invalid arcs are omitted. The layer slider groups complete paths by destination Z, so a vertical-plane arc can cross other Z heights even in single-layer mode. Diagnostic only; not native OrcaSlicer Preview or a print safety check.</p>
   `;
   container.appendChild(section);
   const host=section.querySelector("#lab-3d-canvas");
@@ -86,6 +86,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     return materialByTool.get(id);
   }
   let layers=[],layerObjects=[],layerSegmentCounts=[],layerPointCounts=[],layerBeadCounts=[],lastData=null,lastFeature=ALL_GCODE_PATHS;
+  let commandCutoff=Infinity,partialLayer=-1;
   const cleanup=()=>{
     for(const group of layerObjects) {
       for(const child of group.children){
@@ -95,7 +96,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       }
       geometryGroup.remove(group);
     }
-    layerObjects=[];
+    layerObjects=[];partialLayer=-1;
   };
   const resize=()=>{
     const width=Math.max(1,host.clientWidth||360);
@@ -132,13 +133,30 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     requestPaint();
   });
   observer.observe(host);
+  // Each draw batch retains its own sorted source-line index. Change only
+  // draw counts, never regenerate geometry or camera bounds for a prefix.
+  function applyPrefix(group,cutoff){
+    let segments=0,points=0,beads=0;
+    for(const child of group.children){
+      const lines=child.userData.sourceLines;
+      const count=gcodePrefixRecordCount(lines,cutoff);
+      if(child.isInstancedMesh)child.count=count;
+      else child.geometry.setDrawRange(0,count*(child.isMesh?PLANAR_BEAD_TRIANGLES.length:child.isPoints?1:2));
+      if(child.isPoints)points+=count;
+      else {segments+=count;if(child.isMesh)beads+=count;}
+    }
+    return {segments,points,beads};
+  }
   function through(index) {
+    if(partialLayer!==-1&&partialLayer!==index)applyPrefix(layerObjects[partialLayer],Infinity);
+    const selected=applyPrefix(layerObjects[index],commandCutoff);
+    partialLayer=commandCutoff===Infinity?-1:index;
     const single=layerModeSelect.value==="single";
     let visibleLayers=0,visibleSegments=0,visiblePoints=0,visibleBeads=0;
     for(let i=0;i<layerObjects.length;i++) {
       const visible=single?i===index:i<=index;
       layerObjects[i].visible=visible;
-      if(visible){visibleLayers++;visibleSegments+=layerSegmentCounts[i];visiblePoints+=layerPointCounts[i];visibleBeads+=layerBeadCounts[i];}
+      if(visible){visibleLayers++;visibleSegments+=i===index?selected.segments:layerSegmentCounts[i];visiblePoints+=i===index?selected.points:layerPointCounts[i];visibleBeads+=i===index?selected.beads:layerBeadCounts[i];}
     }
     const layer=layers[index];
     info.textContent=`${index+1}/${layers.length} · Z=${layer?.z?.toFixed(3)??"?"} mm · ${single?"selected layer only":"through selected layer"}`;
@@ -152,6 +170,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   }
   slider.addEventListener("input",()=>{
     const index=Number(slider.value);
+    commandCutoff=Infinity;
     through(index);
     onLayerChange?.(index);
   });
@@ -162,6 +181,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     show(data,{featureFilter=ALL_GCODE_PATHS,preserveView=false}={}) {
       const retainLayer=preserveView&&lastData===data;
       const savedLayer=Number(slider.value);
+      if(!retainLayer)commandCutoff=Infinity;
       lastData=data;lastFeature=featureFilter;
       const flowEnabled=data.flowEstimateEnabled===true;
       flowOption.disabled=flowOption.hidden=!flowEnabled;
@@ -195,6 +215,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
           const extrusion=kind==="extrusion";
           for(const [toolId,segments] of buckets[kind]){
             const points=[],beadPositions=[],beadIndices=[],instanceMatrices=[];
+            const lineSources=[],beadSources=[],instanceSources=[];
             let firstInstanceEnvelope=null;
             for (const segment of segments) {
               visibleSegmentCount++;layerCount++;
@@ -207,7 +228,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               if(bead){
                 const matrix=instanceToggle.checked?planarBeadInstanceMatrix(segment):null;
                 if(matrix){
-                  instanceMatrices.push(matrix);instancedBeadCount++;
+                  instanceMatrices.push(matrix);instanceSources.push(segment.sourceLine);instancedBeadCount++;
                   if(instanceMatrices.length===1)firstInstanceEnvelope=bead;
                   else firstInstanceEnvelope=null;
                 }
@@ -217,9 +238,12 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
                   if(!matrix)beadPositions.push(x,y,z);
                   extent.expandByPoint(new THREE.Vector3(x,y,z));
                 }
-                if(!matrix)for(const i of bead.indices)beadIndices.push(offset+i);
+                if(!matrix){
+                  for(const i of bead.indices)beadIndices.push(offset+i);
+                  beadSources.push(segment.sourceLine);
+                }
                 layerBeads++;beadCount++;
-              }else points.push(x1,y1,z1,x2,y2,z2);
+              }else {points.push(x1,y1,z1,x2,y2,z2);lineSources.push(segment.sourceLine);}
               extent.expandByPoint(new THREE.Vector3(x1,y1,z1));
               extent.expandByPoint(new THREE.Vector3(x2,y2,z2));
             }
@@ -228,7 +252,11 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
             if(instanceMatrices.length===1&&canAppendSingletonBead(beadPositions.length/24)){
               const offset=beadPositions.length/3;
               beadPositions.push(...firstInstanceEnvelope.positions);
-              for(const i of firstInstanceEnvelope.indices)beadIndices.push(offset+i);
+              // Vertices can be appended, but index blocks must retain source order.
+              const source=instanceSources.pop();
+              const at=Number.isSafeInteger(source)?gcodePrefixRecordCount(beadSources,source):beadSources.length;
+              beadIndices.splice(at*PLANAR_BEAD_TRIANGLES.length,0,...firstInstanceEnvelope.indices.map(i=>offset+i));
+              beadSources.splice(at,0,source);
               instanceMatrices.pop();instancedBeadCount--;
             }
             if(points.length||beadPositions.length||instanceMatrices.length) {
@@ -238,7 +266,9 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
               if(points.length){
                 const geo=new THREE.BufferGeometry();
                 geo.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
-                group.add(new THREE.LineSegments(geo,material));
+                const line=new THREE.LineSegments(geo,material);
+                line.userData.sourceLines=lineSources;
+                group.add(line);
               }
               if(instanceMatrices.length){
                 const geo=new THREE.BufferGeometry();
@@ -251,31 +281,36 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
                 instanceMatrices.forEach((matrix,i)=>mesh.setMatrixAt(i,transform.fromArray(matrix)));
                 mesh.instanceMatrix.needsUpdate=true;
                 mesh.computeBoundingSphere();
+                mesh.userData.sourceLines=instanceSources;
                 group.add(mesh);
               }
               if(beadPositions.length){
                 const geo=new THREE.BufferGeometry();
                 geo.setAttribute("position",new THREE.Float32BufferAttribute(beadPositions,3));
                 geo.setIndex(beadIndices);
-                group.add(new THREE.Mesh(geo,new THREE.MeshPhongMaterial({
+                const mesh=new THREE.Mesh(geo,new THREE.MeshPhongMaterial({
                   color:material.color,flatShading:true,specular:0x000000,shininess:0,
-                })));
+                }));
+                mesh.userData.sourceLines=beadSources;
+                group.add(mesh);
               }
             }
           }
         }
         let layerPoints=0;
         for(const [type,material] of Object.entries(pointMaterials)){
-          const positions=[];
+          const positions=[],sources=[];
           for(const event of eventGroups.byZ.get(layer.z)??[]){
             if(event.type!==type||!visibleRetractionEvent(event,featureFilter))continue;
-            positions.push(event.x,event.y,event.z);layerPoints++;
+            positions.push(event.x,event.y,event.z);sources.push(event.sourceLine);layerPoints++;
             extent.expandByPoint(new THREE.Vector3(event.x,event.y,event.z));
           }
           if(positions.length){
             const geo=new THREE.BufferGeometry();
             geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
-            group.add(new THREE.Points(geo,material));
+            const points=new THREE.Points(geo,material);
+            points.userData.sourceLines=sources;
+            group.add(points);
           }
         }
         pointCount+=layerPoints;layerPointCounts.push(layerPoints);layerBeadCounts.push(layerBeads);
@@ -336,9 +371,16 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       if(!Number.isSafeInteger(index)||index<0||index>=layers.length)
         throw new RangeError("Invalid G-code layer selection");
       slider.value=String(index);
+      commandCutoff=Infinity;
       through(index);
     },
-    clear() {stopPaint();cleanup();layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    selectCommandCutoff(cutoff) {
+      if(!layers.length)return;
+      if(cutoff!==Infinity&&(!Number.isSafeInteger(cutoff)||cutoff<0))throw new RangeError("Invalid source command cutoff");
+      commandCutoff=cutoff;
+      through(Number(slider.value));
+    },
+    clear() {stopPaint();cleanup();commandCutoff=Infinity;layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});

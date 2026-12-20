@@ -153,3 +153,12 @@ assert.equal(gcodeLayerCommandLines({segments:[{sourceLine:2},{sourceLine:1}]}),
 assert.equal(gcodeLayerCommandLines({segments:[{sourceLine:2.5}]}),null);
 assert.deepEqual(gcodeLayerCommandLines({segments:[]},[]),[]);
 console.log("PASS: destination-Z source command index groups arc chords, includes events and rejects absent/unordered metadata");
+
+// The renderer uses a per-batch upper bound, not a per-chord slider.
+{
+  const {gcodePrefixRecordCount}=await import("./gcode-feature-filter.mjs");
+  const lines=[2,5,5,5,9];
+  assert.deepEqual([0,2,4,5,8,9,Infinity].map(n=>gcodePrefixRecordCount(lines,n)),[0,1,1,4,4,5,5]);
+  assert.equal(gcodePrefixRecordCount([undefined],Infinity),1);
+  assert.equal(gcodePrefixRecordCount([],5),0);
+}
