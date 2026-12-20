@@ -162,3 +162,23 @@ console.log("PASS: destination-Z source command index groups arc chords, include
   assert.equal(gcodePrefixRecordCount([undefined],Infinity),1);
   assert.equal(gcodePrefixRecordCount([],5),0);
 }
+
+// The endpoint belongs to the exact selected source line, not the last
+// visible feature, first tessellated chord or rounded layer height.
+{
+  const {gcodeCommandEndpoint}=await import("./gcode-feature-filter.mjs");
+  const layer={z:0.2,segments:[
+    {sourceLine:2,x2:10,y2:0,z2:0.2004},
+    {sourceLine:3,x2:5,y2:5,z2:0.2004},
+    {sourceLine:3,x2:0,y2:10,z2:0.2004},
+    {sourceLine:6,x2:0,y2:20,z2:0.2004},
+  ]};
+  const events=[{sourceLine:4,x:0,y:10,z:0.2004}];
+  assert.deepEqual(gcodeCommandEndpoint(layer,events,2),[10,0,0.2004]);
+  assert.deepEqual(gcodeCommandEndpoint(layer,events,3),[0,10,0.2004]);
+  assert.deepEqual(gcodeCommandEndpoint(layer,events,4),[0,10,0.2004]);
+  assert.equal(gcodeCommandEndpoint(layer,events,0),null);
+  assert.equal(gcodeCommandEndpoint(layer,events,5),null);
+  assert.equal(gcodeCommandEndpoint(layer,[{sourceLine:3,x:0,y:0,z:0}],3),null);
+  assert.equal(gcodeCommandEndpoint({segments:[{sourceLine:2,x2:NaN,y2:0,z2:0}]},[],2),null);
+}
