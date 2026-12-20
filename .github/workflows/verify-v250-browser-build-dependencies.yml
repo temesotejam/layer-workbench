@@ -1,0 +1,35 @@
+name: Verify v2.5.0 browser build dependency witnesses
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-v250-browser-build-dependencies.yml"
+      - "scripts/verify_v250_browser_build_dependencies.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  dependency-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test bounded dependency log parser
+        run: python3 scripts/verify_v250_browser_build_dependencies.py --self-test
+      - name: Verify original candidate log without executing or publishing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --silent --show-error --fail --location --max-time 60 --max-filesize 33554432 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/jobs/138129272710/logs" \
+            --output "$tmp/browser.log"
+          python3 scripts/verify_v250_browser_build_dependencies.py "$tmp/browser.log"
