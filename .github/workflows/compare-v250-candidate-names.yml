@@ -5,6 +5,8 @@ on:
       - '.github/workflows/compare-v250-candidate-names.yml'
       - 'scripts/compare_v250_candidate_names.py'
       - 'scripts/test_compare_v250_candidate_names.py'
+      - 'scripts/compare_v250_candidate_instructions.py'
+      - 'scripts/test_compare_v250_candidate_instructions.py'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,7 @@ jobs:
   compare:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +26,11 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_inspect_accepted_wasm_names.py -v
           python3 -m unittest discover -s scripts -p test_compare_v250_candidate_names.py -v
+          python3 -m unittest discover -s scripts -p test_compare_v250_candidate_instructions.py -v
+      - name: Install independent disassembler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wabt
       - name: Compare exact original archives without extraction or execution
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,3 +50,4 @@ jobs:
           get "$base/14871278509/zip" "$tmp/replay.zip" 12000000
           get "$base/14880258925/zip" "$tmp/browser.zip" 12000000
           python3 scripts/compare_v250_candidate_names.py "$tmp/replay.zip" "$tmp/browser.zip"
+          python3 scripts/compare_v250_candidate_instructions.py "$tmp/replay.zip" "$tmp/browser.zip"
