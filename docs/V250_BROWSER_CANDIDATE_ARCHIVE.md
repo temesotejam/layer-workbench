@@ -51,3 +51,14 @@ Use Ubuntu 24.04 WABT `wasm-objdump -d` (Apache-2.0, upstream 1.0.34 format revi
 ## 2026-12-21: legacy exception scope boundary witness (candidate)
 
 PR #812 passed [real instruction CI](https://github.com/temesotejam/layer-workbench/actions/runs/50664480149/job/156334417109). The exact alignment inserts a try at browser ordinal 1939 and replaces replay ordinals 1985–1986 (delegate, try) with a browser delegate. The read-only follow-up reconstructs lexical control scopes from the byte-verified WABT rows, resolves each legacy delegate label after removing its current try from the control stack, and reports bounded scopes whose opening or closing boundary intersects the alignment change. Target kind, lexical ordinal, clause phase and call counts are structural witnesses, not effective handler routing, execution counts, or semantic equivalence. See the [legacy exception proposal](https://github.com/WebAssembly/exception-handling/blob/main/proposals/exception-handling/legacy/Exceptions.md) for relative delegate labels; targeting a catch or non-try block does not automatically mean that block catches the exception. Regression controls cover nested scopes, function targets, catch phase, changed boundaries and refusal. Pinned OrcaSlicer AGPL-3.0 reviewed. No engine changes, archive upload, retention renewal, public activation or print approval. CI pending.
+
+
+## 2026-12-21: owner-held offline backup pair
+
+PR #813 passed [real archive comparison 50670877579](https://github.com/temesotejam/layer-workbench/actions/runs/50670877579) and merged as 3403fa348ea8b9e5bc70039898398952b6f14aec. Both changed bodies have 90 try scopes and 74 delegate closures; changed scope boundaries differ. This is lexical evidence, not semantic equivalence.
+
+Keep the two original ZIPs separately on owner-controlled storage outside the published site or working tree. Download them from the two original Actions artifact links above before expiry. For an existing pair, even after GitHub expiry, run:
+
+    python3 scripts/verify_v250_owner_backup.py --replay /path/to/layer-workbench-14871278509.zip --browser /path/to/layer-workbench-14880258925.zip
+
+This calls both fixed identity guards and additionally verifies the replay member digests, emits only fixed artifact/run IDs and verified archive/member digests, refuses swapped originals and never extracts, executes or uploads files. The new CI tests the actual original pair and swapped refusal in temporary runner storage; it does not retain a copy. It is not an automatic recovery source for online CI after expiry, a license clearance, or permission to distribute either binary. No engine rebuild, retention extension, or public activation. CI pending.
