@@ -7276,6 +7276,41 @@ try {
           if(endpoint()!==expected)throw new Error('Incorrect represented endpoint: '+endpoint());
         };
         const marker=root.querySelector('#lab-command-endpoint-marker');
+        const THREE=await import('three');
+        const gl=host.querySelector('canvas').getContext('webgl2');
+        // Read actual 3D pixels in the same task as synchronous WebGL render.
+        const marker3Center=()=>{
+          const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+          const pixels=new Uint8Array(w*h*4);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+          let n=0,sx=0,sy=0;
+          for(let i=0;i<pixels.length;i+=4){
+            if(pixels[i]<25&&pixels[i+1]>200&&pixels[i+2]>235){
+              const p=i/4;sx+=p%w;sy+=Math.floor(p/w);n++;
+            }
+          }
+          return n?[sx/n,sy/n]:null;
+        };
+        const requireMarker3=(x,y,z)=>{
+          const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+          // Independent expected projection of this known 0..10 × 0..20 ×
+          // 0..0.4 fixture, using the initial preview camera and fixed framing.
+          const expectedCamera=new THREE.PerspectiveCamera(45,w/h,0.1,100000);
+          expectedCamera.up.set(0,0,1);
+          expectedCamera.position.set(61,-60,52.7);
+          expectedCamera.lookAt(5,10,0.2);
+          expectedCamera.updateMatrixWorld(true);
+          const p=new THREE.Vector3(x,y,z).project(expectedCamera);
+          const center=marker3Center();
+          if(host.dataset.endpointMarkerVisible!=='true'||!center||
+             Math.abs(center[0]-(p.x+1)*w/2)>3||
+             Math.abs(center[1]-(p.y+1)*h/2)>3)
+            throw new Error('Incorrect 3D endpoint marker: '+JSON.stringify({center,expected:[(p.x+1)*w/2,(p.y+1)*h/2]}));
+        };
+        const requireNoMarker3=()=>{
+          if(host.dataset.endpointMarkerVisible!=='false'||marker3Center())
+            throw new Error('Unexpected 3D endpoint marker');
+        };
         // Witness actual rendered cyan pixels, not just a DOM status flag.
         const markerCenter=()=>{
           const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
@@ -7296,22 +7331,27 @@ try {
         };
         requireEndpoint(5,0,20,0.2);
         if(marker.checked||markerCenter())throw new Error('Endpoint marker must be opt-in');
+        requireNoMarker3();
         marker.checked=true;marker.dispatchEvent(new Event('change'));
-        requireMarker(0,20);
+        requireMarker(0,20);requireMarker3(0,20,0.2);
         set(prefix,0);const empty=counts(),empty3=counts3();
         if(!endpoint().includes('unavailable')||markerCenter())throw new Error('Empty prefix claims an endpoint');
+        requireNoMarker3();
         set(prefix,1);const travel=counts(),travel3=counts3();
-        requireEndpoint(2,10,0,0.2);requireMarker(10,0);
+        requireEndpoint(2,10,0,0.2);requireMarker(10,0);requireMarker3(10,0,0.2);
         set(prefix,2);const arc=counts(),arc3=counts3();
-        requireEndpoint(3,0,10,0.2);requireMarker(0,10);
+        requireEndpoint(3,0,10,0.2);requireMarker(0,10);requireMarker3(0,10,0.2);
         set(prefix,3);const retract=counts(),retract3=counts3();
-        requireEndpoint(4,0,10,0.2);
+        requireEndpoint(4,0,10,0.2);requireMarker3(0,10,0.2);
         set(select,'event:retract','change');const filtered=counts(),filtered3=counts3();
-        requireEndpoint(4,0,10,0.2);requireMarker(0,10);
+        requireEndpoint(4,0,10,0.2);requireMarker(0,10);requireMarker3(0,10,0.2);
         set(select,'all','change');const preserved=prefix.value==='3';
         const preserved3=counts3();
         set(prefix,4);const restored=counts(),restored3=counts3();
-        set(threeLayer,1);requireEndpoint(7,10,20,0.4);set(threeLayer,0);requireEndpoint(5,0,20,0.2);
+        set(threeLayer,1);requireEndpoint(7,10,20,0.4);requireMarker3(10,20,0.4);
+        set(threeLayer,0);requireEndpoint(5,0,20,0.2);requireMarker3(0,20,0.2);
+        marker.checked=false;marker.dispatchEvent(new Event('change'));requireNoMarker3();
+        marker.checked=true;marker.dispatchEvent(new Event('change'));requireMarker3(0,20,0.2);
         const reset=prefix.value===prefix.max&&counts()[0]===full[0]&&counts3()[0]===threeFull[0];
         // Earlier layers stay complete while the selected layer is empty.
         set(layer,1);set(prefix,0);const earlierComplete=counts3();
@@ -7321,8 +7361,9 @@ try {
         if(!endpoint().includes('unavailable')||marker.checked||markerCenter())throw new Error('Legacy metadata claims endpoint');
         marker.checked=true;marker.dispatchEvent(new Event('change'));
         if(markerCenter())throw new Error('Legacy metadata draws endpoint marker');
+        requireNoMarker3();
         preview.clear();
-        if(endpoint()!==''||marker.checked||markerCenter())throw new Error('Cleared preview retains endpoint');
+        if(endpoint()!==''||marker.checked||markerCenter()||host.dataset.endpointMarkerVisible!=='false')throw new Error('Cleared preview retains endpoint');
         return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
     });

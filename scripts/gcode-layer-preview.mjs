@@ -18,11 +18,11 @@ export function createLayerPreview(container) {
       <label>2D / 3D command prefix <input type="range" min="0" max="0" step="1" value="0" id="lab-command-prefix" disabled></label>
       <output id="lab-command-prefix-info"></output>
       <output id="lab-command-endpoint" aria-label="Represented command endpoint"></output>
-      <label><input type="checkbox" id="lab-command-endpoint-marker"> Show 2D endpoint marker</label>
+      <label><input type="checkbox" id="lab-command-endpoint-marker"> Show 2D / 3D endpoint markers</label>
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. The optional cyan 2D marker indicates only this endpoint when inside the fixed planar frame, including when the path filter hides its command; it does not flatten nonplanar paths. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. The optional cyan markers indicate only this endpoint, independently of path filtering: a 2D ring within the fixed planar frame and a screen-sized 3D point at XYZ (even through other paths). They do not flatten nonplanar paths or model physical nozzle geometry. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -68,7 +68,7 @@ export function createLayerPreview(container) {
     }
     return bounds;
   }
-  function render(index) {
+  function render(index,paintMarker=false) {
     if(!parsed)return;
     const layer=parsed.layers[index];
     if(!layer)return;
@@ -82,6 +82,7 @@ export function createLayerPreview(container) {
       `${prefix}/${commandLines.length} represented commands at this Z (before path filtering; shared with 3D)`;
     const endpoint=commandLines&&prefix>0
       ?gcodeCommandEndpoint(layer,eventGroups.byZ.get(layer.z)??[],cutoff):null;
+    threeD.setEndpointMarker(endpointMarker.checked?endpoint:null,{paint:paintMarker});
     endpointInfo.textContent=endpoint
       ?`Represented line ${cutoff} endpoint · X ${endpoint[0].toFixed(3)} Y ${endpoint[1].toFixed(3)} Z ${endpoint[2].toFixed(3)} mm`
       :"Represented command endpoint unavailable";
@@ -254,7 +255,7 @@ export function createLayerPreview(container) {
     const cutoff=commandLines===null||prefix===commandLines.length?Infinity:prefix===0?0:commandLines[prefix-1];
     threeD.selectCommandCutoff(cutoff);
   });
-  endpointMarker.addEventListener("change",()=>render(Number(slider.value)));
+  endpointMarker.addEventListener("change",()=>render(Number(slider.value),true));
   featureSelect.addEventListener("change",()=>{
     if(!parsed)return;
     selectedFeature=featureSelect.value;
