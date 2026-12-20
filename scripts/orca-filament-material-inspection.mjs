@@ -20,17 +20,17 @@ function parseNativeNumber(value,def) {
     throw new Error("Invalid numeric material setting: "+def.key);
   const n=Number(value);
   if (!Number.isFinite(n) || (def.nativeType==="coInts" && !Number.isSafeInteger(n)) ||
-      (def.exclusive ? n<=def.min : n<def.min))
+      (def.exclusive ? n<=def.min : n<def.min) || (def.max!==undefined && n>def.max))
     throw new Error("Invalid numeric material setting: "+def.key);
   return n;
 }
-export function inspectOrcaFilamentMaterialVectors(profile) {
+function inspectFields(profile,definitions) {
   if (!profile || profile.type!=="filament" || typeof profile.name!=="string" ||
       !profile.settings || typeof profile.settings!=="object" ||
       Array.isArray(profile.settings) || !profile.sourceByKey ||
       typeof profile.sourceByKey!=="object")
     throw new Error("Expected resolved full Orca filament profile");
-  const fields=FIELDS.map(def=>{
+  return definitions.map(def=>{
     const raw=profile.settings[def.key];
     if (raw===undefined)
       return {key:def.key,nativeType:def.nativeType,unit:def.unit,
@@ -47,6 +47,9 @@ export function inspectOrcaFilamentMaterialVectors(profile) {
       shape,length:values.length,source:profile.sourceByKey[def.key]??null,
       rawValues:values.slice(),numericValues:values.map(v=>parseNativeNumber(v,def))};
   });
+}
+export function inspectOrcaFilamentMaterialVectors(profile) {
+  const fields=inspectFields(profile,FIELDS);
   const present=fields.filter(f=>f.shape!=="missing");
   const arrayLengths=[...new Set(present.filter(f=>f.shape==="array").map(f=>f.length))].sort((a,b)=>a-b);
   return {profile:profile.name,source:ORCA_FILAMENT_MATERIAL_SOURCE,fields,
@@ -54,5 +57,28 @@ export function inspectOrcaFilamentMaterialVectors(profile) {
     scalarNativeVectorKeys:present.filter(f=>f.shape==="scalar").map(f=>f.key),
     // Native scalar shapes do occur in selected vendor JSON even where ConfigDef
     // declares vector options. Preserve them; don't silently expand/flatten.
+    requiresNativeVariantResolution:true,usableForPrinting:false};
+}
+
+// Native bed-temperature options are coInts (PrintConfig.cpp:1342-1448).
+// Zero explicitly denotes unsupported material/plate, not an absent value.
+// Keep the two phases independent: do not infer variant pairing or defaults.
+const BED_PLATES=Object.freeze([
+  ["supertack","supertack_plate_temp",120,120],
+  ["cool","cool_plate_temp",300,120],
+  ["textured-cool","textured_cool_plate_temp",300,120],
+  ["engineering","eng_plate_temp",300,300],
+  ["hot","hot_plate_temp",300,300],
+  ["textured","textured_plate_temp",300,300]
+]);
+export function inspectOrcaFilamentBedVectors(profile) {
+  const definitions=BED_PLATES.flatMap(([,key,steadyMax,firstMax])=>[
+    {key,nativeType:"coInts",unit:"C",min:0,max:steadyMax},
+    {key:key+"_initial_layer",nativeType:"coInts",unit:"C",min:0,max:firstMax}
+  ]);
+  const fields=inspectFields(profile,definitions).map(field=>({...field,
+    zeroUnsupportedIndices:field.numericValues.flatMap((v,i)=>v===0?[i]:[])}));
+  return {profile:profile.name,source:ORCA_FILAMENT_MATERIAL_SOURCE,
+    plates:BED_PLATES.map(([plateType],i)=>({plateType,otherLayers:fields[2*i],firstLayer:fields[2*i+1]})),
     requiresNativeVariantResolution:true,usableForPrinting:false};
 }
