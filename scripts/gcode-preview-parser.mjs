@@ -85,6 +85,9 @@ export function parseGcodeToolpaths(source, options={}) {
   // Do not carry a setpoint through a tool/nozzle selection or guess a
   // temperature for a filament from a different selector context.
   let commandedNozzleTempC=null;
+  // Explicit, unaddressed bed setpoint from the pinned writer's M140/M190 S form.
+  // It is independent of the nozzle/filament selector and is not measured heat.
+  let commandedBedTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
@@ -130,7 +133,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -377,6 +380,15 @@ export function parseGcodeToolpaths(source, options={}) {
     // part cooling; other P values do not affect that channel. M107
     // clears it. Only bounded S/P numeric words are interpreted here.
     // PWM is dimensionless, so G20 must not scale either parameter.
+    // Pinned GCodeWriter.cpp:376-397 emits M140 S or M190 S.
+    // Do not assume other dialects' addressed bed/heater or R forms.
+    if(cmd==="M140"||cmd==="M190"){
+      const bed=parseMovementWords(movementArgs,1);
+      commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
+        Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
+        bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
     if(cmd==="M106"||cmd==="M107"){
       const fan=parseMovementWords(movementArgs,1);
       if(fan===null || Object.keys(fan).some(key=>!(cmd==="M106"?"SP":"P").includes(key)) ||
