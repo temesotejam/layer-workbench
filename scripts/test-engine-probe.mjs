@@ -7359,13 +7359,14 @@ try {
         // Playback uses the same slider/render path and stops on user edits.
         set(layer,0);
         const play=root.querySelector('#lab-command-playback');
+        const rate=root.querySelector('#lab-command-playback-rate');
         const isPlaying=()=>play.textContent==='Pause command prefix';
         const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         const waitFor=async predicate=>{
           for(let i=0;i<120;i++){if(predicate())return;await delay(50);}
           throw new Error('Command playback did not advance or stop');
         };
-        if(play.disabled||isPlaying())throw new Error('Playback should be available but opt-in');
+        if(play.disabled||rate.disabled||rate.value!=='5'||isPlaying())throw new Error('Playback should be available but opt-in at the default rate');
         play.click();
         if(!isPlaying()||prefix.value!=='0'||counts()[0]!==0||counts3()[0]!==0)
           throw new Error('Playing from full must restart both views at zero');
@@ -7380,26 +7381,46 @@ try {
         if(prefix.value!==prefix.max||counts()[0]!==full[0]||counts3()[0]!==threeFull[0])
           throw new Error('Playback did not restore complete synchronized views');
         requireEndpoint(5,0,20,0.2);
+        // Inspect the real timer request on a partial prefix (no synchronous redraw).
+        // Preserve the native timer and restore it immediately, even on failure.
+        const startAtRate=(value,expectedDelay)=>{
+          set(rate,value,'change');
+          const nativeTimeout=window.setTimeout,requested=[];
+          window.setTimeout=function(fn,ms,...args){requested.push(ms);return nativeTimeout.call(window,fn,ms,...args);};
+          try{play.click();}finally{window.setTimeout=nativeTimeout;}
+          if(!isPlaying()||!requested.includes(expectedDelay))throw new Error('Incorrect command playback delay '+value);
+        };
+        set(prefix,1);startAtRate('1',1000);
+        set(rate,'10','change');
+        if(isPlaying()||prefix.value!=='1')throw new Error('Rate change must pause without moving prefix');
+        await delay(1100);
+        if(prefix.value!=='1')throw new Error('Rate change retained a stale timer');
+        startAtRate('10',100);
+        await waitFor(()=>!isPlaying());
+        if(prefix.value!==prefix.max||counts()[0]!==full[0]||counts3()[0]!==threeFull[0])throw new Error('Fast rate lost synchronized completion');
+        set(rate,'invalid','change');
+        if(rate.value!=='5')throw new Error('Invalid rate did not restore default');
+        set(prefix,1);startAtRate('5',200);play.click();
         play.click();set(prefix,2);
         await delay(300);
         if(isPlaying()||prefix.value!=='2')throw new Error('Manual scrub did not cancel playback');
         play.click();set(threeLayer,1);
         await delay(300);
         if(isPlaying()||prefix.value!==prefix.max)throw new Error('Layer change did not cancel playback');
-        play.click();
+        set(rate,'10','change');play.click();
         preview.showParsed(parseGcodeToolpaths(source));
         await delay(300);
-        if(!play.disabled||isPlaying())throw new Error('Legacy data retained playback');
+        if(!play.disabled||!rate.disabled||rate.value!=='5'||isPlaying())throw new Error('Legacy data retained playback or rate');
         const missing=prefix.disabled&&root.querySelector('#lab-command-prefix-info').textContent.includes('unavailable');
         if(!endpoint().includes('unavailable')||marker.checked||markerCenter())throw new Error('Legacy metadata claims endpoint');
         marker.checked=true;marker.dispatchEvent(new Event('change'));
         if(markerCenter())throw new Error('Legacy metadata draws endpoint marker');
         requireNoMarker3();
         preview.show(source);
-        play.click();
+        set(rate,'1','change');play.click();
         preview.clear();
         await delay(300);
-        if(isPlaying()||!play.disabled||prefix.value!=='0')throw new Error('Clear retained playback');
+        if(isPlaying()||!play.disabled||!rate.disabled||rate.value!=='5'||prefix.value!=='0')throw new Error('Clear retained playback or rate');
         if(endpoint()!==''||marker.checked||markerCenter()||host.dataset.endpointMarkerVisible!=='false')throw new Error('Cleared preview retains endpoint');
         return {arcChords,max,full,empty,travel,arc,retract,filtered,preserved,threeFull,empty3,travel3,arc3,retract3,filtered3,preserved3,restored3,earlierComplete,singleEmpty,restored,reset,missing,cleared:prefix.disabled&&prefix.value==='0'};
       }finally{preview.clear();root.remove();}
@@ -7410,7 +7431,7 @@ try {
       travel:[0,0],arc:[chords,0],retract:[chords,1],filtered:[0,1],preserved:true,
       threeFull:[chords+2,1],empty3:[0,0],travel3:[1,0],arc3:[chords+1,0],retract3:[chords+1,1],filtered3:[0,1],preserved3:[chords+1,1],restored3:[chords+2,1],earlierComplete:[chords+2,1],singleEmpty:[0,0],restored:[chords+1,1],reset:true,missing:true,cleared:true});
     console.log('PASS: isolated Chrome shared 2D/3D command prefix with atomic arcs, events, filter and layer reset');
-    console.log('PASS: isolated Chrome opt-in command playback, pause/resume, completion, scrub, layer, legacy and clear');
+    console.log('PASS: isolated Chrome opt-in command playback, bounded rate delays, rate-change cancellation, pause/resume, completion, scrub, layer, legacy and clear');
     // Prove the actual DOM preview consumes explicit caller dialect options;
     // a synthetic command fixture avoids adding another native slice.
     const dialectWitness=await prepare.evaluate(async()=>{
