@@ -1,0 +1,44 @@
+name: Verify current v2.5.0 browser candidate archive identity
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-browser-candidate-archive.yml'
+      - 'scripts/verify_browser_candidate_archive.py'
+      - 'scripts/test_verify_browser_candidate_archive.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  identity:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test existing ZIP guard and current identity
+        run: |
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
+          python3 -m unittest discover -s scripts -p test_verify_browser_candidate_archive.py -v
+      - name: Check exact existing artifact without extraction or execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="$RUNNER_TEMP/browser-candidate.json"
+          archive="$RUNNER_TEMP/browser-candidate.zip"
+          trap 'rm -f "$metadata" "$archive"' EXIT
+          curl --fail --silent --show-error --retry 2 --max-time 30 --max-filesize 65536 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14880258925 -o "$metadata"
+          python3 scripts/verify_browser_candidate_archive.py --metadata "$metadata"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 --max-filesize 12000000 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14880258925/zip -o "$archive"
+          python3 scripts/verify_browser_candidate_archive.py --verify-only "$archive"
