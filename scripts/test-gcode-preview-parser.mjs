@@ -1255,3 +1255,27 @@ console.log("PASS: explicit width and height annotations, invalidation, arcs, in
   assert.ok(Math.abs(inch.layers[0].segments[0].estimatedCommandedFlowMm3S-area*2.54)<1e-10);
 }
 console.log("PASS: opt-in nominal linear E flow, XYZ length, units, no default diameter, incompatible modes and unknown arcs");
+
+ // Bed temperature is independent from tool/nozzle state and linear units.
+ // The pinned Orca writer emits M140/M190 S; unsupported addressed forms
+ // clear the witness, never guess a bed/heater or actual temperature.
+{
+  const bed=parseGcodeToolpaths([
+    "M83","T0","G1 X1 E1","M140 S65","M104 S220","G1 X2 E1",
+    "M190 S60","T1","G1 X3 E1","G20","M140 S55.5","G1 X1 E0.1",
+    "G21","M140 S0","G1 X30 E1"
+  ].join("\n"));
+  const strokes=bed.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  assert.deepEqual(strokes.map(s=>s.commandedBedTempC),[null,65,60,55.5,0]);
+  assert.deepEqual(strokes.map(s=>s.commandedNozzleTempC),[null,220,null,null,null]);
+  assert.equal(bed.extrusions,5);
+}
+for(const bad of ["M140","M190 R60","M140 S60 P1","M140 S60 S70",
+  "M190 S-1","M140 S301","M140 SNaN","M190 S60junk","M140 S60 H0"]){
+  const p=parseGcodeToolpaths(["M83","M140 S60","G1 X1 E1 F600",bad,"X2 E1",
+    "N12 M190S50 ; valid","X3 E1"].join("\n"));
+  const strokes=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  assert.deepEqual(strokes.map(s=>s.commandedBedTempC),[60,null,50],bad);
+  assert.deepEqual(strokes.map(s=>s.feedrateMmMin),[600,600,600],bad);
+}
+console.log("PASS: bounded explicit bed setpoints, independent tool/units, zero and unknown, modal motion preserved");
