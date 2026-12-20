@@ -18,10 +18,11 @@ export function createLayerPreview(container) {
       <label>2D / 3D command prefix <input type="range" min="0" max="0" step="1" value="0" id="lab-command-prefix" disabled></label>
       <output id="lab-command-prefix-info"></output>
       <output id="lab-command-endpoint" aria-label="Represented command endpoint"></output>
+      <label><input type="checkbox" id="lab-command-endpoint-marker"> Show 2D endpoint marker</label>
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. The optional cyan 2D marker indicates only this endpoint when inside the fixed planar frame, including when the path filter hides its command; it does not flatten nonplanar paths. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -37,6 +38,7 @@ export function createLayerPreview(container) {
   const commandSlider=section.querySelector("#lab-command-prefix");
   const commandInfo=section.querySelector("#lab-command-prefix-info");
   const endpointInfo=section.querySelector("#lab-command-endpoint");
+  const endpointMarker=section.querySelector("#lab-command-endpoint-marker");
   const stats=section.querySelector("#lab-preview-stats");
   const featureSelect=section.querySelector("#lab-feature-filter");
   const ctx=canvas.getContext("2d");
@@ -89,18 +91,36 @@ export function createLayerPreview(container) {
     canvas.dataset.retractionEventCount=String(points.length);
     const nonPlanarCount=eligible.length-visible.length;
     const omittedInfo=nonPlanarCount?` · ${nonPlanarCount} nonplanar paths in 3D only`:"";
-    if(visible.length===0&&points.length===0){
-      info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · no matching planar paths${omittedInfo}`;
-      canvas.dataset.segmentCount="0";
-      canvas.dataset.wipeSegmentCount="0";
-      return;
-    }
     const bounds=frameBounds;
     const dx=Math.max(bounds.maxX-bounds.minX,1);
     const dy=Math.max(bounds.maxY-bounds.minY,1);
     const scale=Math.min((w-30)/dx,(h-30)/dy);
     const mapX=x=>(w-dx*scale)/2+(x-bounds.minX)*scale;
     const mapY=y=>h-((h-dy*scale)/2+(y-bounds.minY)*scale);
+    // Keep the marker separate from path counts, feature filtering and framing.
+    // Never clamp a point outside the drawable frame to a misleading position.
+    const drawEndpoint=()=>{
+      if(!endpointMarker.checked||!endpoint)return;
+      const x=mapX(endpoint[0]),y=mapY(endpoint[1]);
+      if(!Number.isFinite(x)||!Number.isFinite(y)||x<7||x>w-7||y<7||y>h-7)return;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x,y,5,0,Math.PI*2);
+      ctx.lineWidth=4;
+      ctx.strokeStyle="#171d24";ctx.stroke();
+      ctx.lineWidth=2;
+      ctx.strokeStyle="#00e5ff";ctx.stroke();
+      ctx.restore();
+    };
+    if(visible.length===0&&points.length===0){
+      info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · no matching planar paths${omittedInfo}`;
+      canvas.dataset.segmentCount="0";
+      canvas.dataset.wipeSegmentCount="0";
+      drawEndpoint();
+      return;
+    }
+
     ctx.lineWidth=1.25;
     // Keep travel on one dashed pass. Multi-material labels color only
     // extrusion paths, without interpreting vendor tool-change macros.
@@ -140,6 +160,7 @@ export function createLayerPreview(container) {
       ctx.beginPath();ctx.fillStyle=RETRACTION_COLORS[point.type];
       ctx.arc(mapX(point.x),mapY(point.y),3,0,Math.PI*2);ctx.fill();
     }
+    drawEndpoint();
     // F is the commanded modal G-code feedrate. Acceleration, cooling,
     // firmware limits and real elapsed speed cannot be inferred here.
     // Avoid spreading an untrusted large layer into Math.min/Math.max:
@@ -233,6 +254,7 @@ export function createLayerPreview(container) {
     const cutoff=commandLines===null||prefix===commandLines.length?Infinity:prefix===0?0:commandLines[prefix-1];
     threeD.selectCommandCutoff(cutoff);
   });
+  endpointMarker.addEventListener("change",()=>render(Number(slider.value)));
   featureSelect.addEventListener("change",()=>{
     if(!parsed)return;
     selectedFeature=featureSelect.value;
@@ -254,6 +276,7 @@ export function createLayerPreview(container) {
       eventGroups=groupRetractionEvents(parsed);
       frameBounds=computeFrameBounds(parsed,eventGroups);
       selectedFeature=ALL_GCODE_PATHS;
+      endpointMarker.checked=false;
       featureSelect.replaceChildren();
       for(const choice of gcodeFeatureOptions(parsed)){
         const option=document.createElement("option");
@@ -273,6 +296,6 @@ export function createLayerPreview(container) {
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";commandInfo.textContent="";endpointInfo.textContent="";canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
+    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";commandInfo.textContent="";endpointInfo.textContent="";endpointMarker.checked=false;ctx.clearRect(0,0,canvas.width,canvas.height);canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }
