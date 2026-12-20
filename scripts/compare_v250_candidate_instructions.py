@@ -63,6 +63,71 @@ def read_body_rows(lines, index, body):
         raise ValueError("Incomplete selected disassembly")
     return body[:locals_end], rows
 
+
+def try_scopes(rows):
+    """Lexical legacy-EH evidence; not a control-flow or exception simulation."""
+    stack = [("function", -1, "body")]
+    scopes = []
+    for i, (op, raw) in enumerate(rows):
+        if not stack:
+            raise ValueError("Instruction after function end")
+        if op in ("block", "loop", "if", "try"):
+            stack.append((op, i, "body"))
+        elif op == "try_table":
+            raise ValueError("Unsupported non-legacy exception form")
+        elif op in ("else", "catch", "catch_all"):
+            kind, start, phase = stack[-1]
+            if op == "else":
+                valid = kind == "if" and phase == "body"
+            else:
+                valid = kind == "try" and phase in ("body", "catch")
+            if not valid:
+                raise ValueError("Unexpected control clause")
+            stack[-1] = (kind, start, op)
+        elif op in ("delegate", "end"):
+            kind, start, phase = stack.pop()
+            target = None
+            depth = None
+            if op == "delegate":
+                if kind != "try" or phase != "body" or raw[:1] != b"\x18":
+                    raise ValueError("Invalid delegate closure")
+                depth, stop = candidates.names.u32(raw, 1, len(raw))
+                if stop != len(raw) or depth >= len(stack):
+                    raise ValueError("Invalid delegate depth")
+                target = stack[-1-depth]
+            if kind == "try":
+                scopes.append({"start": start, "end": i, "closure": op,
+                               "depth": depth,
+                               "target_kind": target[0] if target else None,
+                               "target_start": target[1] if target else None,
+                               "target_phase": target[2] if target else None,
+                               "body_instruction_count": i-start-1,
+                               "lexical_call_count": sum(
+                                   x[0] in ("call", "call_indirect", "call_ref",
+                                            "return_call", "return_call_indirect",
+                                            "return_call_ref")
+                                   for x in rows[start+1:i])})
+    if stack:
+        raise ValueError("Unclosed control scope")
+    return sorted(scopes, key=lambda s: s["start"])
+
+
+def changed_try_witness(ar, br, spans):
+    result = {}
+    for name, rows, side in (("replay", ar, 1), ("browser", br, 3)):
+        scopes = try_scopes(rows)
+        ranges = [(s[side], s[side+1]) for s in spans]
+        changed = [s for s in scopes if any(
+            lo <= s["start"] < hi or lo <= s["end"] < hi
+            for lo, hi in ranges)]
+        result[name] = {
+            "try_count": len(scopes),
+            "delegate_count": sum(s["closure"] == "delegate" for s in scopes),
+            "changed_boundary_scope_count": len(changed),
+            "first_changed_boundary_scopes": changed[:12]}
+    return result
+
+
 def summarize(a, b):
     al, ar = a
     bl, br = b
@@ -116,7 +181,13 @@ def main():
     a, _ = candidates.selected_body_evidence(old, [index], imports)
     b, _ = candidates.selected_body_evidence(new, [index], imports)
     version = subprocess.check_output(["wasm-objdump", "--version"], text=True).strip()
-    result = summarize(disassemble(old, index, a[index]), disassemble(new, index, b[index]))
+    decoded_old = disassemble(old, index, a[index])
+    decoded_new = disassemble(new, index, b[index])
+    result = summarize(decoded_old, decoded_new)
+    ar, br = decoded_old[1], decoded_new[1]
+    spans = [s for s in SequenceMatcher(None, ar, br, autojunk=False).get_opcodes()
+             if s[0] != "equal"]
+    result["legacy_try_scopes"] = changed_try_witness(ar, br, spans)
     print("Instruction witness: " + json.dumps({"decoder": version, "function_index": index,
                                                 **result}, sort_keys=True))
     print("Diagnostic only: instruction evidence is not semantic or license clearance.")
