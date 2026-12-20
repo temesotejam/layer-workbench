@@ -1,0 +1,37 @@
+name: Verify historical v2.5.0 cache lineage
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-v250-cache-lineage.yml"
+      - "scripts/verify_v250_cache_lineage.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  cache-lineage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test cache evidence classification
+        run: python3 scripts/verify_v250_cache_lineage.py --self-test
+      - name: Read original job logs without publishing or executing them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for job in 138039567044 138076188507 138129272710; do
+            curl --silent --show-error --fail --location --max-time 60 --max-filesize 33554432 \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/temesotejam/layer-workbench/actions/jobs/$job/logs" \
+              --output "$tmp/$job.log"
+          done
+          python3 scripts/verify_v250_cache_lineage.py "$tmp/138039567044.log" "$tmp/138076188507.log" "$tmp/138129272710.log"
