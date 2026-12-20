@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -17,10 +17,11 @@ export function createLayerPreview(container) {
       <label>Path type <select id="lab-feature-filter" aria-label="G-code path type"></select></label>
       <label>2D / 3D command prefix <input type="range" min="0" max="0" step="1" value="0" id="lab-command-prefix" disabled></label>
       <output id="lab-command-prefix-info"></output>
+      <output id="lab-command-endpoint" aria-label="Represented command endpoint"></output>
     </div>
     <canvas id="lab-toolpath-canvas" width="360" height="360" role="img" aria-label="Generated G-code extrusion and travel toolpaths by layer"></canvas>
     <p id="lab-preview-stats"></p>
-    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
+    <p>Type filtering is based only on explicit ;TYPE: or ;FEATURE: G-code comments, not independently verified native feature classes. A selected deposition type hides travels in both views. Choose Travel paths to inspect non-deposition, non-wipe moves alone; vertical travel remains 3D only. Extrusion is orange for one/unknown T selector; multiple T selectors use distinct colors. Gray dashed: travel. Magenta: explicitly tagged wipe paths. Red/blue: stationary retract/unretract points, selectable separately; coincident markers may overlap. Colors identify G-code T numbers, not actual filament colors or physical nozzles. The 2D frame is fixed to the whole drawable project while switching layers, path types or command prefixes. The optional shared prefix counts represented source commands assigned to this destination Z; arc chords stay together. It resets to full on layer change, is not elapsed time or complete G-code execution, and leaves earlier visible 3D layers complete. The endpoint readout is the last represented command at this Z before path filtering, not a measured nozzle position or a full firmware simulation. Only paths lying entirely at the selected Z are drawn in 2D; sloped and vertical-plane paths are shown in 3D only, never flattened into false horizontal toolpaths. Bounded G17/G18/G19 arcs are approximated in 3D; invalid arcs and firmware macros are omitted. Part fan percentages are explicit G-code PWM commands, not measured speed or airflow. PA is the last parsed command value (any target), not the effective value for the current nozzle or filament. Width and height are explicit slicer comment annotations, not measured or inferred bead geometry. Diagnostic only.</p>
   `;
   container.appendChild(section);
   const threeD=createThreeDToolpathPreview(container,{
@@ -35,6 +36,7 @@ export function createLayerPreview(container) {
   const info=section.querySelector("#lab-layer-info");
   const commandSlider=section.querySelector("#lab-command-prefix");
   const commandInfo=section.querySelector("#lab-command-prefix-info");
+  const endpointInfo=section.querySelector("#lab-command-endpoint");
   const stats=section.querySelector("#lab-preview-stats");
   const featureSelect=section.querySelector("#lab-feature-filter");
   const ctx=canvas.getContext("2d");
@@ -76,6 +78,11 @@ export function createLayerPreview(container) {
     const withinPrefix=record=>commandLines===null||record.sourceLine<=cutoff;
     commandInfo.textContent=commandLines===null?"Source command order unavailable":
       `${prefix}/${commandLines.length} represented commands at this Z (before path filtering; shared with 3D)`;
+    const endpoint=commandLines&&prefix>0
+      ?gcodeCommandEndpoint(layer,eventGroups.byZ.get(layer.z)??[],cutoff):null;
+    endpointInfo.textContent=endpoint
+      ?`Represented line ${cutoff} endpoint · X ${endpoint[0].toFixed(3)} Y ${endpoint[1].toFixed(3)} Z ${endpoint[2].toFixed(3)} mm`
+      :"Represented command endpoint unavailable";
     const eligible=layer.segments.filter(segment=>withinPrefix(segment)&&visibleGcodeSegment(segment,selectedFeature));
     const visible=eligible.filter(segment=>isPlanarLayerSegment(segment,layer.z));
     const points=(eventGroups.byZ.get(layer.z)??[]).filter(e=>withinPrefix(e)&&visibleRetractionEvent(e,selectedFeature));
@@ -266,6 +273,6 @@ export function createLayerPreview(container) {
       threeD.show(parsed);
       return parsed;
     },
-    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";commandInfo.textContent="";canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
+    clear() {parsed=null;eventGroups=null;frameBounds=null;commandLines=null;commandSlider.disabled=true;commandSlider.max=commandSlider.value="0";commandInfo.textContent="";endpointInfo.textContent="";canvas.dataset.retractionEventCount="0";selectedFeature=ALL_GCODE_PATHS;section.hidden=true;canvas.dataset.segmentCount="0";canvas.dataset.wipeSegmentCount="0";threeD.clear();},
   };
 }

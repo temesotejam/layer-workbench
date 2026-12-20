@@ -131,3 +131,23 @@ export function gcodePrefixRecordCount(lines,cutoff){
   }
   return lo;
 }
+
+// Endpoint of the selected *represented* source command, independent of
+// the display filter. Use the last arc chord, not the first. No position
+// is claimed before the first command or for missing/ambiguous metadata.
+// The caller supplies records validated by gcodeLayerCommandLines().
+export function gcodeCommandEndpoint(layer,events,line){
+  if(!Number.isSafeInteger(line)||line<1)return null;
+  const lastAt=records=>{
+    let lo=0,hi=records.length;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(records[mid].sourceLine<=line)lo=mid+1;else hi=mid;
+    }
+    return lo>0&&records[lo-1].sourceLine===line?records[lo-1]:null;
+  };
+  const segment=lastAt(layer.segments),event=lastAt(events);
+  if(Boolean(segment)===Boolean(event))return null;
+  const xyz=segment?[segment.x2,segment.y2,segment.z2]:[event.x,event.y,event.z];
+  return xyz.every(Number.isFinite)?xyz:null;
+}
