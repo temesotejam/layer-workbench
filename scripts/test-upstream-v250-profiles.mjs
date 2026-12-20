@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
+import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {inspectOrcaFilamentBedVectors} from "./orca-filament-material-inspection.mjs";
 
 const fixture=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
 assert.equal(fixture.upstream_commit,"40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19");
@@ -124,3 +126,22 @@ for(const key of ["filament_retract_lift_above","filament_retract_lift_below"]){
     assert.equal(profile.settings[key],undefined,"Do not fabricate an absent nullable override");
 }
 console.log("PASS: pinned Generic PLA omits both filament lift gates");
+
+const fullBedProfile=resolveFullOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
+const bedVectors=inspectOrcaFilamentBedVectors(fullBedProfile);
+assert.equal(bedVectors.plates.length,6);
+assert.equal(bedVectors.usableForPrinting,false);
+const hotVectors=bedVectors.plates.find(p=>p.plateType==="hot");
+assert.deepEqual(hotVectors.otherLayers.numericValues,[55]);
+assert.deepEqual(hotVectors.firstLayer.numericValues,[55]);
+assert.equal(hotVectors.otherLayers.source,"fdm_filament_pla");
+assert.equal(hotVectors.firstLayer.source,"fdm_filament_pla");
+for(const plate of bedVectors.plates)for(const field of [plate.otherLayers,plate.firstLayer]){
+  const raw=fullBedProfile.settings[field.key];
+  if(raw===undefined){assert.equal(field.shape,"missing");continue;}
+  assert.deepEqual(field.rawValues,Array.isArray(raw)?raw:[raw]);
+  assert.deepEqual(field.numericValues,field.rawValues.map(Number));
+  assert.deepEqual(field.zeroUnsupportedIndices,field.numericValues.flatMap((v,i)=>v===0?[i]:[]));
+  assert.equal(field.source,fullBedProfile.sourceByKey[field.key]);
+}
+console.log("PASS: pinned Generic PLA six-plate source inspection (not variant resolution or application)");

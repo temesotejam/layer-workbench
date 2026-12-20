@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {inspectOrcaFilamentMaterialVectors,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
+import {inspectOrcaFilamentMaterialVectors,inspectOrcaFilamentBedVectors,ORCA_FILAMENT_MATERIAL_SOURCE} from "./orca-filament-material-inspection.mjs";
 
 const profile={
   type:"filament",name:"U1 test",sourceByKey:Object.fromEntries(
@@ -54,3 +54,24 @@ assert.throws(()=>inspectOrcaFilamentMaterialVectors({
   type:"filament",name:"bad",settings:{nozzle_temperature:[200.5]},sourceByKey:{}
 }),/material setting/);
 console.log("PASS: material vector cardinalities, scalar native shapes, nullable values and fail-closed parsing");
+
+const bedProfile={type:"filament",name:"Bed test",sourceByKey:{hot_plate_temp:"parent",hot_plate_temp_initial_layer:"child"},settings:{hot_plate_temp:["0","55"],hot_plate_temp_initial_layer:"60",cool_plate_temp:["150"],cool_plate_temp_initial_layer:["120"]}};
+const beds=inspectOrcaFilamentBedVectors(bedProfile);
+assert.equal(beds.plates.length,6);
+assert.equal(beds.usableForPrinting,false);
+assert.equal(beds.requiresNativeVariantResolution,true);
+const hot=beds.plates.find(p=>p.plateType==="hot");
+assert.deepEqual(hot.otherLayers.numericValues,[0,55]);
+assert.deepEqual(hot.otherLayers.zeroUnsupportedIndices,[0]);
+assert.equal(hot.otherLayers.source,"parent");
+assert.equal(hot.firstLayer.source,"child");
+assert.equal(hot.firstLayer.shape,"scalar");
+assert.deepEqual(hot.firstLayer.numericValues,[60]);
+assert.equal(beds.plates.find(p=>p.plateType==="textured").firstLayer.shape,"missing");
+assert.deepEqual(beds.plates.find(p=>p.plateType==="cool").otherLayers.numericValues,[150]);
+hot.otherLayers.rawValues[0]="90";
+assert.equal(bedProfile.settings.hot_plate_temp[0],"0");
+for(const [key,value] of [["supertack_plate_temp",121],["cool_plate_temp_initial_layer",121],["textured_cool_plate_temp_initial_layer",121],["hot_plate_temp",301],["eng_plate_temp",-1],["textured_plate_temp",2.5],["hot_plate_temp",[]],["hot_plate_temp",Array(1)],["hot_plate_temp","nil"]]){
+  assert.throws(()=>inspectOrcaFilamentBedVectors({...bedProfile,settings:{[key]:value}}),/material setting/);
+}
+console.log("PASS: six native bed types, independent phase vectors, zero unsupported and source bounds");
