@@ -494,3 +494,44 @@ console.log("PASS: small perimeter syntax audit is not semantic parity");
   assert.ok(!JSON.stringify(a).includes("PRIVATE_LIMIT_SENTINEL"));
   console.log("PASS: forwarded machine limits retain shape and exact raw wire witness without mode inference");
 }
+
+ // Independent pair audit: exact raw script and mode, not just two overlapping
+ // keys. Report no script text and do not promote even the exact pair to parity.
+{
+  const template=";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n";
+  const pair={use_relative_e_distances:"1",before_layer_change_gcode:template};
+  const context={gcode_flavor:"marlin",emit_machine_limits_to_gcode:"1"};
+  const audit=(source,target,unsupported=[])=>auditProfileCoverage(
+    {...full,machine:{...full.machine,...source}},
+    {...restricted,machine:{settings:{...restricted.machine.settings,...target},unsupported}}
+  );
+  const exact=audit(pair,{...pair,...context});
+  assert.deepEqual(exact.pinned_relative_e_reset_pair,{
+    source_exact_pair:true,restricted_exact_pair:true,
+    restricted_legacy_marlin_context:true,restricted_pair_conflict_free:true,
+    exact_pair_preserved:true
+  });
+  assert.equal(exact.full_profile_parity_established,false);
+  assert.equal(exact.native_vs_wasm_gcode_compared,false);
+  assert.equal(exact.print_ready,false);
+  for(const bad of [
+    {use_relative_e_distances:"0"},{use_relative_e_distances:1},
+    {before_layer_change_gcode:template+"; PRIVATE_SCRIPT_SENTINEL\n"},
+    {before_layer_change_gcode:template.replaceAll("\n","\r\n")},
+    {before_layer_change_gcode:null},{before_layer_change_gcode:undefined},
+    {use_relative_e_distances:undefined},{gcode_flavor:"marlin2"},
+    {emit_machine_limits_to_gcode:"0"}
+  ]){
+    const rejected=audit(pair,{...pair,...context,...bad});
+    assert.equal(rejected.pinned_relative_e_reset_pair.exact_pair_preserved,false);
+    assert.ok(!JSON.stringify(rejected).includes("PRIVATE_SCRIPT_SENTINEL"));
+  }
+  assert.equal(audit({...pair,before_layer_change_gcode:"; PRIVATE_SCRIPT_SENTINEL"},{
+    ...pair,...context}).pinned_relative_e_reset_pair.exact_pair_preserved,false);
+  for(const key of [...Object.keys(pair),...Object.keys(context)])
+    assert.equal(audit(pair,{...pair,...context},[key])
+      .pinned_relative_e_reset_pair.exact_pair_preserved,false);
+  assert.equal(audit(pair,{...pair,...context},"invalid")
+    .pinned_relative_e_reset_pair.exact_pair_preserved,false);
+}
+console.log("PASS: exact relative E reset pair audited without script leakage or parity promotion");
