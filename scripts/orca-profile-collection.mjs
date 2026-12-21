@@ -281,6 +281,14 @@ export function witnessedMachineLimitWire(key,value) {
 }
 // Retain the existing export for diagnostic callers.
 export const witnessedExtrudingAccelerationLimit=witnessedMachineAccelerationLimit;
+// Pinned v2.5.0 PrintConfig.cpp 5455–5472: two coFloats with zero defaults.
+// CR-10 child serializes both as "0,0"; unlike the maximum limits, these
+// keys are not in printer_options_with_variant_2. Admit only this exact
+// neutral two-value source wire; nonzero floors and other shapes stay unsupported.
+export const PINNED_ZERO_MIN_FEED_KEYS=Object.freeze(["machine_min_extruding_rate","machine_min_travel_rate"]);
+export function isPinnedZeroMinFeedWire(key,value) {
+  return PINNED_ZERO_MIN_FEED_KEYS.includes(key) && value==="0,0";
+}
 // Scalar native wire subset witnessed by isolated Chrome #47509429417.
 // Other upstream shaper types remain unsupported.
 export const WITNESSED_INPUT_SHAPING_KEYS=Object.freeze([
@@ -512,6 +520,14 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         const wire=source && witnessedMachineLimitWire(key,source[key]);
         if(wire){settings[key]=wire;unsupported.delete(key);}
+      }
+    }
+    if(type==="machine"){
+      for(const key of PINNED_ZERO_MIN_FEED_KEYS){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(source && isPinnedZeroMinFeedWire(key,source[key])){
+          settings[key]=source[key];unsupported.delete(key);
+        }
       }
     }
     if(type==="machine"){
