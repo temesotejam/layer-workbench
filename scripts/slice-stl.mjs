@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {PINNED_ZERO_MIN_FEED_KEYS,isPinnedZeroMinFeedWire,witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS,INHERITED_PRIME_TOWER_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
+import {PINNED_RELATIVE_E_KEYS,pinnedRelativeEControls,PINNED_ZERO_MIN_FEED_KEYS,isPinnedZeroMinFeedWire,witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS,INHERITED_PRIME_TOWER_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -335,6 +335,10 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(wire===null)throw new Error("Invalid witnessed input shaping scalar: "+key);
       machine[key]=wire;
     }
+    else if (PINNED_RELATIVE_E_KEYS.includes(key)) {
+      // Validate the exact atomic pair and complete Marlin envelope below.
+      machine[key]=value;
+    }
     else if (key==="gcode_flavor"||key==="emit_machine_limits_to_gcode") {
       // Validate the complete bundle after all machine keys have been read.
       machine[key]=value;
@@ -357,6 +361,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
   if ((Object.hasOwn(machine,"gcode_flavor")||Object.hasOwn(machine,"emit_machine_limits_to_gcode")) &&
       !witnessedMachineEnvelopeControls(machine,profileCollection.machine.unsupported??[]))
     throw new Error("Unsupported restricted machine init key: incomplete or invalid machine envelope controls");
+  if (PINNED_RELATIVE_E_KEYS.some(key=>Object.hasOwn(machine,key))) {
+    const pair=pinnedRelativeEControls(machine,profileCollection.machine.unsupported??[]);
+    if(!pair)throw new Error("Unsupported restricted machine init key: invalid relative E reset pair");
+    Object.assign(machine,pair); // Fixed literal; never execute caller-selected G-code.
+  }
   if (!Object.hasOwn(machine,"nozzle_diameter") ||
       !Object.hasOwn(machine,"printable_height"))
     throw new Error("Restricted machine requires nozzle diameter and printable height.");

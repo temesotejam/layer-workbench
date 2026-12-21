@@ -57,14 +57,14 @@ assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
 console.log("PASS: pinned CR-10 retract acceleration cap retained; restricted emission gate supported");
 const axisSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle");
 // Source-pinned dependency: relative addressing must be paired with a layer reset.
-// Do not forward executable profile scripts or claim this mode as supported.
+// Only the exact fixed pair in the witnessed legacy Marlin context is forwarded.
 assert.equal(axisSource.use_relative_e_distances,"1");
 assert.equal(axisSource.before_layer_change_gcode,";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n");
 for(const key of ["use_relative_e_distances","before_layer_change_gcode"]){
-  assert.equal(machine.settings[key],undefined);
-  assert.ok(machine.unsupported.includes(key));
+  assert.equal(machine.settings[key],axisSource[key]);
+  assert.ok(!machine.unsupported.includes(key));
 }
-console.log("PASS: pinned CR-10 relative E requires layer reset; both remain excluded from restricted forwarding");
+console.log("PASS: exact pinned CR-10 relative E and reset pair forwarded atomically");
 for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
   assert.equal(axisSource[key],"0,0");
   assert.equal(machine.settings[key],axisSource[key]);
