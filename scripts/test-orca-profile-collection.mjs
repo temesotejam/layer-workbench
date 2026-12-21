@@ -2439,3 +2439,24 @@ console.log("PASS: exact pinned zero minimum feedrates and no invalid-child fall
   }
 }
 console.log("PASS: exact relative E reset pair requires complete witnessed legacy Marlin context");
+
+ // Explicit firmware retraction OFF: no synthesized default or invalid-child fallback.
+{
+  const key="use_firmware_retraction";
+  const family=(parent,child)=>resolveOrcaProfileFamily([
+    {type:"machine",name:"firmware parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"firmware child",inherits:"firmware parent",...child}
+  ],"machine","firmware child");
+  for(const [parent,child] of [[{[key]:"0"},{}],[{[key]:"1"},{[key]:"0"}]]){
+    const accepted=family(parent,child);
+    assert.equal(accepted.settings[key],"0");
+    assert.ok(!accepted.unsupported.includes(key));
+  }
+  assert.equal(family({},{}).settings[key],undefined);
+  for(const bad of ["1","false","0 ","0\n",0,false,["0"],null]){
+    const rejected=family({[key]:"0"},{[key]:bad});
+    assert.equal(rejected.settings[key],undefined);
+    assert.ok(rejected.unsupported.includes(key));
+  }
+}
+console.log("PASS: explicit firmware retraction OFF only; invalid child does not revive parent");

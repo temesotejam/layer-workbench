@@ -56,6 +56,10 @@ assert.ok(!machine.unsupported.includes(retractCapKey));
 assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
 console.log("PASS: pinned CR-10 retract acceleration cap retained; restricted emission gate supported");
 const axisSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle");
+assert.equal(axisSource.use_firmware_retraction,"0");
+assert.equal(machine.settings.use_firmware_retraction,"0");
+assert.ok(!machine.unsupported.includes("use_firmware_retraction"));
+console.log("PASS: explicit pinned CR-10 firmware retraction OFF retained");
 // Source-pinned dependency: relative addressing must be paired with a layer reset.
 // Only the exact fixed pair in the witnessed legacy Marlin context is forwarded.
 assert.equal(axisSource.use_relative_e_distances,"1");

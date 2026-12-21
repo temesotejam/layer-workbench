@@ -6560,7 +6560,7 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
-  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={},relativeDiagnostic} )=>{
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={},relativeDiagnostic,retractionWitness=false,firmwareRetractionOff=false} )=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -6570,6 +6570,8 @@ try {
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:printableHeight,machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
           machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,...minFeed,
+          ...(retractionWitness?{retraction_length:'0.8',retraction_speed:'40',retract_when_changing_layer:'1'}:{}),
+          ...(firmwareRetractionOff?{use_firmware_retraction:'0'}:{}),
           ...(relativeDiagnostic==='restricted-pinned-layer-reset'?{
             use_relative_e_distances:'1',before_layer_change_gcode:';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n'
           }:{}),
@@ -6582,6 +6584,13 @@ try {
       for(const key of ['machine_min_extruding_rate','machine_min_travel_rate'])
         if(Object.hasOwn(config,key)!==Object.hasOwn(minFeed,key)||config[key]!==minFeed[key])
           throw new Error('Restricted zero minimum feedrate wire changed: '+key);
+      if(Object.hasOwn(config,'use_firmware_retraction')!==firmwareRetractionOff ||
+         (firmwareRetractionOff&&config.use_firmware_retraction!=='0'))
+        throw new Error('Unexpected restricted firmware retraction OFF wire');
+      if(retractionWitness && (JSON.stringify(config.retraction_length)!=='["0.8"]' ||
+          JSON.stringify(config.retraction_speed)!=='["40"]' ||
+          JSON.stringify(config.retract_when_changing_layer)!=='["1"]'))
+        throw new Error('Restricted retraction witness setup changed');
       if(Object.hasOwn(config,'machine_max_junction_deviation')!==(junctionWire!==undefined))
         throw new Error('Unexpected restricted junction default');
       if(restrictedControls){
@@ -7059,6 +7068,32 @@ try {
     assert.ok(forwardedMatches,'Restricted relative E pair changed executable commands');
     assert.ok(forwardedDeposition.matches,'Restricted relative E pair changed wall deposition');
     console.log('PASS: fixed relative E reset pair through restricted localhost adapter');
+    // Explicit OFF must leave real E-axis retractions intact. Force the same
+    // positive CR-10 retraction settings in both relative-mode controls.
+    assert.equal(raw.use_firmware_retraction,'0');
+    assert.equal(raw.retraction_length,'0.8');
+    assert.equal(raw.retraction_speed,'40');
+    assert.equal(raw.retract_when_changing_layer,'1');
+    const retractInputs={...diagnosticInputs,relativeDiagnostic:'restricted-pinned-layer-reset',retractionWitness:true};
+    const retractOmitted=await sliceMachineEnvelope(retractInputs);
+    const retractOff=await sliceMachineEnvelope({...retractInputs,firmwareRetractionOff:true});
+    const executable=code=>code.split(/\r?\n/).map(line=>line.split(';')[0].trim()).filter(Boolean);
+    const a=executable(retractOmitted),b=executable(retractOff);
+    const retractCount=commands=>commands.filter(line=>/^G1\s+/.test(line)&&/\sE-\d+(?:\.\d+)?(?:\s|$)/.test(line)).length;
+    const firmwareCount=commands=>commands.filter(line=>/^G(?:10|11|22|23)(?:\s|$)/.test(line)).length;
+    const offReport={command_count:a.length,explicit_command_count:b.length,
+      same_commands:a.length===b.length&&a.every((line,i)=>line===b[i]),
+      omitted_negative_e_moves:retractCount(a),explicit_negative_e_moves:retractCount(b),
+      omitted_firmware_retract_commands:firmwareCount(a),explicit_firmware_retract_commands:firmwareCount(b),
+      native_parity_verified:false,usable_for_printing:false};
+    await writeFile(parityDir+'/machine-firmware-retraction-off-witness.json',JSON.stringify(offReport,null,2)+'\n');
+    console.log('WASM_MACHINE_FIRMWARE_RETRACTION_OFF_WITNESS '+JSON.stringify(offReport));
+    assert.ok(offReport.same_commands,'Explicit firmware retraction OFF changed ordered commands');
+    assert.ok(offReport.omitted_negative_e_moves>0&&offReport.explicit_negative_e_moves===offReport.omitted_negative_e_moves,
+      'Expected actual negative-E retraction witness in both controls');
+    assert.equal(offReport.omitted_firmware_retract_commands,0);
+    assert.equal(offReport.explicit_firmware_retract_commands,0);
+    console.log('PASS: explicit pinned firmware retraction OFF retains actual E-axis retraction commands');
   }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
   await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
   console.log('WASM_MACHINE_JOINT_DEFAULT_OMISSION_WITNESS '+JSON.stringify(jointDefaultsReport));

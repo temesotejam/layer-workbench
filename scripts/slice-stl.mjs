@@ -326,6 +326,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;
     }
+    else if (key==="use_firmware_retraction") {
+      if(value!=="0" || (profileCollection.machine.unsupported??[]).includes(key))
+        throw new Error("Invalid restricted firmware retraction OFF token");
+      machine[key]="0";
+    }
     else if (PINNED_ZERO_MIN_FEED_KEYS.includes(key)) {
       if(!isPinnedZeroMinFeedWire(key,value))throw new Error("Invalid pinned zero minimum feedrate: "+key);
       machine[key]=value;

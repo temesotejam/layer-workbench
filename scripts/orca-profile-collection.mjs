@@ -535,6 +535,14 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
+    // Pinned PrintConfig.cpp defines firmware retraction as coBool, default false.
+    // Only the explicit source token OFF is supported; never fall back to a parent
+    // if a child requests firmware-specific retract/unretract behavior.
+    if(type==="machine"){
+      const key="use_firmware_retraction";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="0"){settings[key]="0";unsupported.delete(key);}
+    }
     if(type==="machine"){
       for(const key of PINNED_ZERO_MIN_FEED_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
