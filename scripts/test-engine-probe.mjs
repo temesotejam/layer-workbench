@@ -10149,6 +10149,80 @@ try {
         assert.equal(offReport.omitted_firmware_retract_commands,0);
         assert.equal(offReport.explicit_firmware_retract_commands,0);
         console.log('PASS: explicit pinned firmware retraction OFF retains actual Prepare E-axis travel retractions');
+        // Use the proven Prepare travel fixture with the source-pinned
+        // legacy Marlin envelope; vary only firmware retraction OFF.
+        if(process.env.PINNED_CR10_ENVELOPE_FIXTURE){
+          const fixture=JSON.parse(await readFile(process.env.PINNED_CR10_ENVELOPE_FIXTURE,'utf8'));
+          assert.equal(fixture.upstream_commit,'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19');
+          const {records}=extractVendorProfileRecords(fixture.vendor_index,fixture.files);
+          const chain=['fdm_machine_common','fdm_creality_common','Creality CR-10 0.4 nozzle']
+            .map(name=>records.find(p=>p.name===name));
+          assert.ok(chain.every(Boolean));
+          assert.equal(chain[1].inherits,chain[0].name);
+          assert.equal(chain[2].inherits,chain[1].name);
+          const source=Object.assign({},...chain);
+          const keys=['gcode_flavor','emit_machine_limits_to_gcode','use_relative_e_distances','before_layer_change_gcode',
+            'machine_max_acceleration_extruding','machine_max_acceleration_travel','machine_max_acceleration_retracting',
+            ...['acceleration','speed','jerk'].flatMap(kind=>['x','y','z','e'].map(axis=>'machine_max_'+kind+'_'+axis))];
+          assert.equal(source.use_relative_e_distances,'1');
+          assert.equal(source.before_layer_change_gcode,';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n');
+          assert.equal(source.use_firmware_retraction,'0');
+          const child=rawOrca[1],snapshot={...child};
+          const sliceRelative=async()=>{
+            await uploadRawOrca();
+            await prepare.locator('#lab-slice').click();
+            await prepare.waitForFunction(()=>{
+              const status=document.querySelector('#lab-status')?.textContent||'';
+              return status.startsWith('PASS:')||status.startsWith('FAILED');
+            },null,{timeout:120000});
+            assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+            return prepare.locator('#lab-download').evaluate(async link=>await(await fetch(link.href)).text());
+          };
+          let relativeOmitted,relativeOff;
+          try {
+            for(const key of keys){
+              assert.ok(Object.hasOwn(source,key),'Missing pinned relative E envelope key '+key);
+              child[key]=source[key];
+            }
+            relativeOmitted=await sliceRelative();
+            child.use_firmware_retraction=source.use_firmware_retraction;
+            relativeOff=await sliceRelative();
+          } finally {
+            for(const key of [...keys,'use_firmware_retraction'])delete child[key];
+            Object.assign(child,snapshot);
+          }
+          const inspect=code=>{
+            const cmds=executable(code),lines=code.split(/\r?\n/).map(l=>l.trim());
+            const modes=cmds.filter(l=>/^M8[23](?:\s|$)/i.test(l));
+            const markers=lines.flatMap((l,i)=>l===';BEFORE_LAYER_CHANGE'?[i]:[]);
+            const resets=markers.filter(i=>/^;\s*[-+]?\d+(?:\.\d+)?$/.test(lines[i+1]??'')&&lines[i+2]==='G92 E0').length;
+            const actualPairs=retractionPairs(code);
+            const matching=actualPairs.filter(p=>Math.abs(p.length-test.length)<0.001&&
+              Math.abs(p.recovery-test.length)<0.001&&Math.abs(p.retractFeed-test.retract*60)<0.01&&
+              Math.abs(p.recoveryFeed-test.recovery*60)<0.01);
+            return {cmds,actualPairs,report:{command_count:cmds.length,modes,markers:markers.length,
+              exact_layer_resets:resets,pairs:actualPairs.length,matched_pairs:matching.length,
+              firmware_retract_commands:firmwareCount(cmds)}};
+          };
+          const relA=inspect(relativeOmitted),relB=inspect(relativeOff);
+          const relativeOffReport={fixture:'Prepare two-STL with source-pinned legacy Marlin envelope and layer reset',
+            omission:relA.report,explicit_off:relB.report,
+            same_commands:relA.cmds.length===relB.cmds.length&&relA.cmds.every((l,i)=>l===relB.cmds[i]),
+            native_parity_verified:false,usable_for_printing:false};
+          await writeFile(parityDir+'/machine-relative-e-firmware-off-witness.json',JSON.stringify(relativeOffReport,null,2)+'\n');
+          console.log('WASM_MACHINE_RELATIVE_E_FIRMWARE_OFF_WITNESS '+JSON.stringify(relativeOffReport));
+          for(const {report} of [relA,relB]){
+            assert.ok(report.modes.length>0&&report.modes.every(m=>/^M83(?:\s|$)/i.test(m)),'Require actual relative E mode');
+            assert.ok(report.markers>1&&report.exact_layer_resets===report.markers,'Require expanded pinned layer resets');
+            assert.ok(report.pairs>=10,'Require nonzero real relative E travel retractions');
+            assert.equal(report.matched_pairs,report.pairs,'Require matching relative E retract and recovery distances and feeds');
+            assert.equal(report.firmware_retract_commands,0);
+          }
+          assert.ok(relativeOffReport.same_commands,'Explicit firmware OFF changed relative E ordered commands');
+          assert.deepEqual(relA.actualPairs,relB.actualPairs,'Explicit firmware OFF changed relative E travel retraction pairs');
+          console.log('PASS: relative E with fixed layer reset and explicit firmware retraction OFF retains actual Prepare travel retractions');
+        }else console.log('SKIP: relative E firmware OFF combination (pinned fixture not supplied)');
+
       }
     }
     await writeFile(parityDir+'/machine-retraction-motion.json',
