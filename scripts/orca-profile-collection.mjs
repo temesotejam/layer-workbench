@@ -31,6 +31,9 @@ export const hasInheritedSupportDefaultContext=settings=>settings.enable_support
 // admit enabled ironing or infer the disabled selector from ancillary values.
 export const INHERITED_IRONING_OFF_DEFAULTS=Object.freeze({
   ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20",
+  // PrintConfig.cpp legacy migration (pinned v2.5.0, 9924–9937):
+  // CR-10 ships -1 and zig-zag; native canonical forms are 0 and rectilinear.
+  ironing_angle:"0",ironing_pattern:"rectilinear",
 });
 
 // Pinned CR-10 spiral vase OFF; smoothing parameters are dormant.
@@ -446,7 +449,11 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       if(selector?.ironing_type==="no ironing"){
         for(const [key,value] of Object.entries(INHERITED_IRONING_OFF_DEFAULTS)){
           const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-          if(source && source[key]===value){settings[key]=value;unsupported.delete(key);}
+          const raw=source?.[key];
+          // Narrow legacy aliases only; preserve nearest-definition rejection.
+          const canonical=key==="ironing_angle" && raw==="-1" ? "0"
+            : key==="ironing_pattern" && raw==="zig-zag" ? "rectilinear" : raw;
+          if(source && canonical===value){settings[key]=value;unsupported.delete(key);}
         }
       }
     }

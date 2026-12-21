@@ -816,6 +816,14 @@ for(const [key,value] of Object.entries({ironing_type:"no ironing",ironing_flow:
 }
 assert.deepEqual(process.chain.map(n=>indexed.records.find(p=>p.name===n).ironing_speed),[undefined,"15","20"]);
 console.log("PASS: pinned CR-10 disabled ironing tokens, including child speed precedence");
+for(const [key,raw,canonical] of [["ironing_angle","-1","0"],["ironing_pattern","zig-zag","rectilinear"]]){
+  assert.equal(process.record[key],raw);
+  assert.equal(process.settings[key],canonical);
+  assert.equal(combined.process.settings[key],canonical);
+  assert.ok(!process.unsupported.includes(key));
+}
+assert.ok(process.unsupported.includes("ironing_support_layer"),"Unverified legacy support ironing key remains unsupported");
+console.log("PASS: pinned CR-10 legacy ironing angle and pattern canonicalized only in disabled ironing context");
 
  
 for(const [key,value] of Object.entries({spiral_mode:"0",spiral_mode_smooth:"0",spiral_mode_max_xy_smoothing:"200%"})){
