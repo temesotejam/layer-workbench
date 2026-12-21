@@ -6570,7 +6570,8 @@ try {
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:printableHeight,machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
           machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,...minFeed,
-          ...(retractionWitness?{retraction_length:'0.8',retraction_speed:'40',retract_when_changing_layer:'1'}:{}),
+          ...(retractionWitness?{retraction_length:'0.8',retraction_speed:'40',retract_when_changing_layer:'1',
+            deretraction_speed:'40',retraction_minimum_travel:'1',z_hop:'0',wipe:'0'}:{}),
           ...(firmwareRetractionOff?{use_firmware_retraction:'0'}:{}),
           ...(relativeDiagnostic==='restricted-pinned-layer-reset'?{
             use_relative_e_distances:'1',before_layer_change_gcode:';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n'
@@ -6589,7 +6590,10 @@ try {
         throw new Error('Unexpected restricted firmware retraction OFF wire');
       if(retractionWitness && (JSON.stringify(config.retraction_length)!=='["0.8"]' ||
           JSON.stringify(config.retraction_speed)!=='["40"]' ||
-          JSON.stringify(config.retract_when_changing_layer)!=='["1"]'))
+          JSON.stringify(config.retract_when_changing_layer)!=='["1"]' ||
+          JSON.stringify(config.deretraction_speed)!=='["40"]' ||
+          JSON.stringify(config.retraction_minimum_travel)!=='["1"]' ||
+          JSON.stringify(config.z_hop)!=='["0"]' || JSON.stringify(config.wipe)!=='["0"]'))
         throw new Error('Restricted retraction witness setup changed');
       if(Object.hasOwn(config,'machine_max_junction_deviation')!==(junctionWire!==undefined))
         throw new Error('Unexpected restricted junction default');
@@ -6622,7 +6626,15 @@ try {
             nativeConfig.before_layer_change_gcode=';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n';
         }
         await session.init(encode(nativeConfig));
-        await session.setObjects(stl,makeSingleStlManifest(stl));
+        if(retractionWitness){
+          // A continuous single-cube fixture produced no negative-E moves.
+          // Exercise separated islands with explicit no-wipe/no-lift controls
+          // in both cases, never count a metadata-only retraction as success.
+          const {makeMultiStlProject}=await import('./scripts/multi-stl.mjs');
+          const project=makeMultiStlProject([{bytes:stl},{bytes:stl,
+            viewerElements:[1,0,0,0, 0,1,0,0, 0,0,1,0, 60,0,0,1]}]);
+          await session.setObjects(project.blob,project.manifest);
+        }else await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
           plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
         const asset=result?.plateResults?.find(p=>p.plateId==='plate-0')?.assets?.find(a=>a.kind==='gcode');
@@ -7081,7 +7093,7 @@ try {
     const a=executable(retractOmitted),b=executable(retractOff);
     const retractCount=commands=>commands.filter(line=>/^G1\s+/.test(line)&&/\sE-\d+(?:\.\d+)?(?:\s|$)/.test(line)).length;
     const firmwareCount=commands=>commands.filter(line=>/^G(?:10|11|22|23)(?:\s|$)/.test(line)).length;
-    const offReport={command_count:a.length,explicit_command_count:b.length,
+    const offReport={fixture:'two separated synthetic cubes; explicit no wipe or lift',command_count:a.length,explicit_command_count:b.length,
       same_commands:a.length===b.length&&a.every((line,i)=>line===b[i]),
       omitted_negative_e_moves:retractCount(a),explicit_negative_e_moves:retractCount(b),
       omitted_firmware_retract_commands:firmwareCount(a),explicit_firmware_retract_commands:firmwareCount(b),
@@ -7089,7 +7101,7 @@ try {
     await writeFile(parityDir+'/machine-firmware-retraction-off-witness.json',JSON.stringify(offReport,null,2)+'\n');
     console.log('WASM_MACHINE_FIRMWARE_RETRACTION_OFF_WITNESS '+JSON.stringify(offReport));
     assert.ok(offReport.same_commands,'Explicit firmware retraction OFF changed ordered commands');
-    assert.ok(offReport.omitted_negative_e_moves>0&&offReport.explicit_negative_e_moves===offReport.omitted_negative_e_moves,
+    assert.ok(offReport.omitted_negative_e_moves>=10&&offReport.explicit_negative_e_moves===offReport.omitted_negative_e_moves,
       'Expected actual negative-E retraction witness in both controls');
     assert.equal(offReport.omitted_firmware_retract_commands,0);
     assert.equal(offReport.explicit_firmware_retract_commands,0);
