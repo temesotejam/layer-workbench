@@ -51,7 +51,17 @@ function partitionMissingKeys(kind,keys) {
 // PrintConfig values or evidence that the WASM engine applied either option.
 // Never infer that an arbitrary one-element array or a percent speed is safe
 // to collapse: these two conversions are explicitly made by the local bridge.
-function rawRepresentationHint(kind,key,native,restricted) {
+function rawRepresentationHint(kind,key,native,restricted,nativeProfile,restrictedProfile) {
+  // Pinned PrintConfig.cpp handle_legacy, 9924–9937. Only the two exact
+  // aliases admitted by the restricted bridge with explicit ironing OFF.
+  // Preserve raw differences and do not infer enabled ironing equivalence.
+  if(kind==="process" && nativeProfile.ironing_type==="no ironing" &&
+      restrictedProfile.ironing_type==="no ironing"){
+    if(key==="ironing_angle" && native==="-1" && restricted==="0")
+      return "legacy-disabled-ironing-angle";
+    if(key==="ironing_pattern" && native==="zig-zag" && restricted==="rectilinear")
+      return "legacy-disabled-ironing-pattern";
+  }
   const numeric = value => (typeof value === "string" &&
     /^\d+(?:\.\d+)?$/.test(value.trim())) ||
     (typeof value === "number" && Number.isFinite(value));
@@ -224,7 +234,7 @@ export function auditProfileCoverage(full, restricted) {
     // Such conversions require independent semantic verification.
     const transformed=overlapping.filter(k=>JSON.stringify(native[k])!==JSON.stringify(wasm[k]));
     const differences=transformed.map(key=>{
-      const hint=rawRepresentationHint(kind,key,native[key],wasm[key]);
+      const hint=rawRepresentationHint(kind,key,native[key],wasm[key],native,wasm);
       return {key,native_shape:valueShape(native[key]),restricted_shape:valueShape(wasm[key]),
         syntax_only_hint:hint??"unexplained"};
     });
