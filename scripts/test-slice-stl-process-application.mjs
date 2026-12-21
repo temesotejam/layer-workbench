@@ -2513,7 +2513,7 @@ console.log("PASS: collection-only default support style forwarded without impli
 console.log("PASS: inherited region/layout/material and raft defaults reach native-json only when explicitly supplied; manual parser unchanged");
 
 {
-  const expected={ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20"};
+  const expected={ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20",ironing_angle:"0",ironing_pattern:"rectilinear"};
   const preset=extra=>({...selected,process:{settings:{...selected.process.settings,...extra}}});
   const {engine,calls}=mockedEngine();
   await sliceMultiStlWithEngine(engine,items,null,null,preset(expected));
@@ -2528,7 +2528,7 @@ console.log("PASS: inherited region/layout/material and raft defaults reach nati
     await assert.rejects(()=>sliceMultiStlWithEngine(manual.engine,items,null,{[key]:value},preset(expected)),/Unsupported process setting/);
     assert.equal(manual.calls.length,0);
   }
-  for(const extra of [{ironing_flow:"15%"},{...expected,ironing_type:"top"},{...expected,ironing_flow:"15"},{...expected,ironing_speed:"15"}]){
+  for(const extra of [{ironing_flow:"15%"},{...expected,ironing_type:"top"},{...expected,ironing_flow:"15"},{...expected,ironing_speed:"15"},{...expected,ironing_angle:"-1"},{...expected,ironing_pattern:"zig-zag"},{ironing_pattern:"rectilinear"}]){
     const rejected=mockedEngine();
     await assert.rejects(()=>sliceMultiStlWithEngine(rejected.engine,items,null,null,preset(extra)),/Inherited ironing/);
     assert.equal(rejected.calls.length,0);

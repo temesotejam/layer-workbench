@@ -2253,7 +2253,7 @@ console.log("PASS: explicit inherited pinned support region/layout/material and 
 
 // Disabled ironing is independently gated: nearest selector/value wins.
 {
-  const expected={ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20"};
+  const expected={ironing_type:"no ironing",ironing_flow:"15%",ironing_spacing:"0.1",ironing_speed:"20",ironing_angle:"0",ironing_pattern:"rectilinear"};
   const parent=profiles.map(p=>p.name==="fdm_process_common"?{...p,...expected}:p);
   const leaf=extra=>parent.map(p=>p.name===selection.process?{...p,...extra}:p);
   for(const [key,value] of Object.entries(expected)){
@@ -2265,6 +2265,16 @@ console.log("PASS: explicit inherited pinned support region/layout/material and 
       const rejected=resolve(leaf({[key]:bad}),selection).process;
       assert.ok(!Object.hasOwn(rejected.settings,key));assert.ok(rejected.unsupported.includes(key));
     }
+  }
+  const legacy=resolve(leaf({ironing_angle:"-1",ironing_pattern:"zig-zag"}),selection).process;
+  assert.equal(legacy.settings.ironing_angle,"0");
+  assert.equal(legacy.settings.ironing_pattern,"rectilinear");
+  assert.equal(legacy.record.ironing_angle,"-1");
+  assert.equal(legacy.record.ironing_pattern,"zig-zag");
+  for(const key of ["ironing_angle","ironing_pattern"])assert.ok(!legacy.unsupported.includes(key));
+  for(const [key,bad] of [["ironing_angle","-2"],["ironing_angle","360"],["ironing_pattern","concentric"]]){
+    const rejected=resolve(leaf({[key]:bad}),selection).process;
+    assert.equal(rejected.settings[key],undefined);assert.ok(rejected.unsupported.includes(key));
   }
   const enabled=resolve(leaf({ironing_type:"top"}),selection).process;
   for(const key of Object.keys(expected)){
