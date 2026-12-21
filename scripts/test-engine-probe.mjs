@@ -9592,6 +9592,31 @@ try {
     assert.match(toolAfter.join('\n'),/^M104 S215\b/m);
     assert.notDeepEqual(toolAfter,toolBefore,'Initial layer nozzle temperature must change real M104/M109 commands (not just metadata)');
     console.log('PASS: initial-layer M104 S235 -> S245; later M104 S215 unchanged in real WASM G-code');
+    // Require modal nozzle setpoints on actual tagged outer-wall extrusion
+    // rather than heater commands appearing anywhere in the output. This
+    // single-extruder fixture uses unaddressed M104/M109 (pinned
+    // GCodeWriter.cpp); do not infer temperatures for other tool contexts.
+    const nozzleWallWitness = (code, initial, label) => {
+      const layers = parseGcodeToolpaths(code).layers.map(layer => ({
+        z: layer.z,
+        walls: layer.segments.filter(s => s.extrusion === true && s.feature === 'outer wall'),
+      })).filter(layer => layer.walls.length > 0);
+      assert.ok(layers.length >= 2, label + ': need at least two outer-wall layers');
+      assert.equal(layers[0].z, 0.2, label + ': first model wall must be on the initial layer');
+      const first = [...new Set(layers[0].walls.map(s => s.commandedNozzleTempC))];
+      const later = [...new Set(layers.slice(1).flatMap(layer =>
+        layer.walls.map(s => s.commandedNozzleTempC)))];
+      assert.deepEqual(first, [initial], label + ': first wall nozzle setpoint');
+      assert.deepEqual(later, [215], label + ': later wall nozzle setpoint');
+      return {first, later, wallLayers: layers.length};
+    };
+    const nozzleBeforeWitness = nozzleWallWitness(warmerText, 235, 'baseline nozzle');
+    const nozzleAfterWitness = nozzleWallWitness(warmerNozzleText, 245, 'warmer nozzle');
+    assert.equal(nozzleBeforeWitness.wallLayers, nozzleAfterWitness.wallLayers,
+      'Nozzle witness fixtures must have comparable wall-layer counts');
+    console.log('PASS: real WASM preview outer-wall nozzle setpoints',
+      JSON.stringify({before:nozzleBeforeWitness,after:nozzleAfterWitness}));
+
     // Verify actual numeric extrusion instead of merely a changed config
     // footer/header or SHA. This controlled two-STL print differs ONLY in the
     // single-extruder inherited native filament_flow_ratio (0.80 -> 1.20).
