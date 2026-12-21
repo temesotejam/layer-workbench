@@ -2390,3 +2390,24 @@ for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
   }
 }
 console.log("PASS: exact pinned zero minimum feedrates and no invalid-child fallback");
+
+// Pinned relative E only. Absolute, malformed and missing modes stay unsupported.
+{
+  const key="use_relative_e_distances";
+  const family=(parent,child)=>resolveOrcaProfileFamily([
+    {type:"machine",name:"relative parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"relative child",inherits:"relative parent",...child}
+  ],"machine","relative child");
+  for(const [parent,child] of [[{}, {[key]:"1"}],[{[key]:"1"},{}],[{[key]:"0"},{[key]:"1"}]]){
+    const accepted=family(parent,child);
+    assert.equal(accepted.settings[key],"1");
+    assert.ok(!accepted.unsupported.includes(key));
+  }
+  assert.equal(family({},{}).settings[key],undefined);
+  for(const bad of ["0","true","1 ","1\n",1,true,["1"],null]){
+    const rejected=family({[key]:"1"},{[key]:bad});
+    assert.equal(rejected.settings[key],undefined);
+    assert.ok(rejected.unsupported.includes(key));
+  }
+}
+console.log("PASS: exact pinned relative E token and no invalid-child fallback");
