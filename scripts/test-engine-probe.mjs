@@ -7059,6 +7059,9 @@ try {
     assert.ok(forwardedMatches,'Restricted relative E pair changed executable commands');
     assert.ok(forwardedDeposition.matches,'Restricted relative E pair changed wall deposition');
     console.log('PASS: fixed relative E reset pair through restricted localhost adapter');
+    assert.equal(raw.use_firmware_retraction,'0');
+    assert.equal(raw.retraction_length,'0.8');
+    assert.equal(raw.retraction_speed,'40');
   }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
   await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
   console.log('WASM_MACHINE_JOINT_DEFAULT_OMISSION_WITNESS '+JSON.stringify(jointDefaultsReport));
@@ -10107,6 +10110,46 @@ try {
       retractionReport.push({...test,pairs:pairs.length,matched:matched.length,
         sample:pairs.slice(0,5)});
       console.log('MACHINE_RETRACTION_MOTION '+JSON.stringify(retractionReport.at(-1)));
+      // Use the already proven Prepare two-STL retraction fixture, rather than
+      // the direct session.init relative-E envelope fixture (which produced no
+      // observed negative E twice). Compare the first positive-length control.
+      // retractionPairs tracks M82/M83 and G92; a negative literal E is not
+      // necessary for a real retraction in absolute mode.
+      if(test===retractionCases[0]){
+        assert.ok(!Object.hasOwn(rawOrca[1],'use_firmware_retraction'));
+        rawOrca[1].use_firmware_retraction='0';
+        let offCode;
+        try {
+          await uploadRawOrca();
+          await prepare.locator('#lab-slice').click();
+          await prepare.waitForFunction(()=>{
+            const status=document.querySelector('#lab-status')?.textContent||'';
+            return status.startsWith('PASS:')||status.startsWith('FAILED');
+          },null,{timeout:120000});
+          assert.match(await prepare.locator('#lab-status').innerText(),/^PASS: 2 STL model\(s\)/);
+          offCode=await prepare.locator('#lab-download').evaluate(async link=>
+            await(await fetch(link.href)).text());
+        } finally {delete rawOrca[1].use_firmware_retraction;}
+        const executable=gcode=>gcode.split(/\r?\n/).map(line=>line.split(';')[0].trim()).filter(Boolean);
+        const a=executable(code),b=executable(offCode),offPairs=retractionPairs(offCode);
+        const firmwareCount=commands=>commands.filter(line=>/^G(?:10|11|22|23)(?:\s|$)/i.test(line)).length;
+        const offReport={fixture:'verified Prepare two-STL travel retraction fixture',
+          command_count:a.length,explicit_command_count:b.length,
+          same_commands:a.length===b.length&&a.every((line,i)=>line===b[i]),
+          omitted_pairs:pairs.length,explicit_pairs:offPairs.length,
+          omitted_matched:matched.length,
+          omitted_firmware_retract_commands:firmwareCount(a),explicit_firmware_retract_commands:firmwareCount(b),
+          native_parity_verified:false,relative_e_combination_verified:false,usable_for_printing:false};
+        await writeFile(parityDir+'/machine-firmware-retraction-off-witness.json',JSON.stringify(offReport,null,2)+'\n');
+        console.log('WASM_MACHINE_FIRMWARE_RETRACTION_OFF_WITNESS '+JSON.stringify(offReport));
+        assert.ok(offReport.same_commands,'Explicit firmware retraction OFF changed ordered commands');
+        assert.ok(pairs.length>=10,'Expected at least ten actual paired travel retractions');
+        assert.equal(matched.length,pairs.length,'Baseline retract/recovery length and feed must match');
+        assert.deepEqual(offPairs,pairs,'Explicit OFF changed actual paired E-axis retractions');
+        assert.equal(offReport.omitted_firmware_retract_commands,0);
+        assert.equal(offReport.explicit_firmware_retract_commands,0);
+        console.log('PASS: explicit pinned firmware retraction OFF retains actual Prepare E-axis travel retractions');
+      }
     }
     await writeFile(parityDir+'/machine-retraction-motion.json',
       JSON.stringify({fixture:'same two synthetic STL models; localhost only',

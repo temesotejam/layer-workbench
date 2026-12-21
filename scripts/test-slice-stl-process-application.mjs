@@ -2681,3 +2681,22 @@ console.log("PASS: zero minimum feedrate init boundary and rejection before sess
   assert.deepEqual(conflict.calls,[]);
 }
 console.log("PASS: fixed atomic relative E reset pair reaches session.init; arbitrary scripts and partial pairs rejected");
+
+{
+  const key="use_firmware_retraction";
+  const preset=(value,unsupported=[])=>({...selected,machine:{
+    settings:{...selected.machine.settings,[key]:value},unsupported}});
+  assert.equal(makeRestrictedInitConfig(selected)[key],undefined);
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,null,preset("0"));
+  assert.equal(calls.find(c=>c.name==="init").value[key],"0");
+  for(const value of ["1","false","0 ","0\n",0,false,["0"],null]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,preset(value)),/Invalid restricted firmware retraction/);
+    assert.deepEqual(invalid.calls,[]);
+  }
+  const conflict=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(conflict.engine,items,null,null,preset("0",[key])),/Invalid restricted firmware retraction/);
+  assert.deepEqual(conflict.calls,[]);
+}
+console.log("PASS: exact firmware retraction OFF wire; direct ON or invalid/conflicting input refused before allocation");
