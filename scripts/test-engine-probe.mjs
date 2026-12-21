@@ -9617,6 +9617,56 @@ try {
     console.log('PASS: real WASM preview outer-wall nozzle setpoints',
       JSON.stringify({before:nozzleBeforeWitness,after:nozzleAfterWitness}));
 
+    // Exercise the unchanged, CI-fetched official Generic PLA chain through
+    // the same isolated Prepare UI. Machine/process remain synthetic; this
+    // is a restricted filament witness, not a real printer or desktop parity.
+    if(process.env.PINNED_CR10_ENVELOPE_FIXTURE){
+      const official=JSON.parse(await readFile('upstream-v250-filament-fixture.json','utf8'));
+      assert.equal(official.upstream_commit,'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19');
+      const {records}=extractVendorProfileRecords(official.vendor_index,official.files);
+      assert.equal(records.length,3);
+      const selected='Generic PLA @System';
+      assert.ok(records.some(p=>p.type==='filament'&&p.name===selected));
+      const profiles=[...rawOrca.filter(p=>p.type!=='filament'),...records];
+      await prepare.locator('#lab-orca-profiles').setInputFiles({
+        name:'pinned-pla-restricted.json',mimeType:'application/json',
+        buffer:Buffer.from(JSON.stringify({profiles})),
+      });
+      await prepare.locator('#lab-orca-filament').fill(selected);
+      await prepare.locator('#lab-orca-filament-variant').fill('');
+      await prepare.locator('#lab-orca-plate').selectOption('hot');
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const s=document.querySelector('#lab-status')?.textContent||'';
+        return s.startsWith('PASS:')||s.startsWith('FAILED');
+      },null,{timeout:120000});
+      const state=await prepare.locator('#lab-status').innerText();
+      assert.ok(state.startsWith('PASS: 2 STL model(s)'),state);
+      assert.match(state,/explicitly mapped hot bed 55/);
+      assert.match(state,/native first-layer hot bed 55/);
+      const gcode=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      const layers=parseGcodeToolpaths(gcode).layers.map(layer=>({
+        z:layer.z,walls:layer.segments.filter(s=>s.extrusion===true&&s.feature==='outer wall'),
+      })).filter(layer=>layer.walls.length>0);
+      assert.ok(layers.length>=2,'Pinned PLA requires substantive model wall layers');
+      assert.equal(layers[0].z,0.2,'Pinned PLA witness initial wall Z');
+      const summarize=ls=>({
+        nozzle:[...new Set(ls.flatMap(l=>l.walls.map(s=>s.commandedNozzleTempC)))],
+        bed:[...new Set(ls.flatMap(l=>l.walls.map(s=>s.commandedBedTempC)))],
+        walls:ls.reduce((n,l)=>n+l.walls.length,0),
+      });
+      const first=summarize(layers.slice(0,1)),later=summarize(layers.slice(1));
+      for(const phase of [first,later]){
+        assert.deepEqual(phase.nozzle,[220],'Pinned PLA nozzle setpoint');
+        assert.deepEqual(phase.bed,[55],'Pinned PLA selected hot bed setpoint');
+      }
+      console.log('PASS: source-pinned Generic PLA actual WASM outer-wall temperature witness',
+        JSON.stringify({upstream:official.upstream_commit,plate:'hot',first,later,wallLayers:layers.length}));
+      await uploadRawOrca();
+      await prepare.locator('#lab-orca-filament').fill('Generic PLA @TestPrinter');
+    }else console.log('SKIP: pinned PLA wall witness (local CI source fixtures not supplied)');
+
     // Verify actual numeric extrusion instead of merely a changed config
     // footer/header or SHA. This controlled two-STL print differs ONLY in the
     // single-extruder inherited native filament_flow_ratio (0.80 -> 1.20).
