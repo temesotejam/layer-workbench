@@ -248,6 +248,14 @@ export function auditProfileCoverage(full, restricted) {
       not_forwarded_keys_by_role:missingRoles,
       not_forwarded_custom_gcode_hooks:missingHooks,
       not_forwarded_machine_limit_variants:kind==="machine" ? notForwarded.filter(k=>MACHINE_LIMIT_VARIANTS.has(k)).map(key=>({key,shape:machineLimitShape(native[key])})) : [],
+      // Inspect the already-forwarded machine limits as well as missing ones.
+      // Exact raw JSON identity is not a statement about native mode selection.
+      forwarded_machine_limit_variants:kind==="machine" ? overlapping.filter(k=>MACHINE_LIMIT_VARIANTS.has(k)).map(key=>{
+        const source_shape=machineLimitShape(native[key]), restricted_shape=machineLimitShape(wasm[key]);
+        return {key,source_shape,restricted_shape,exact_recognized_wire_match:
+          source_shape!=="unrecognized-shape" && source_shape===restricted_shape &&
+          JSON.stringify(native[key])===JSON.stringify(wasm[key])};
+      }) : [],
       restricted_only_keys:derived,
       raw_value_differences_requiring_review:transformed,
       raw_value_difference_shapes:differences,
@@ -309,6 +317,15 @@ async function main() {
   if(limitShapes.length!==15||limitShapes.some(({key,shape})=>
       shape!==(expectedDistinct.has(key)?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots")))
     throw new Error("Pinned CR-10 machine-limit shape changed; review native variant handling");
+  // Independently gate the current pinned CR-10 source-to-restricted boundary.
+  // All 15 present limits must retain both normal/silent slots and both rows;
+  // missing junction deviation remains absent, never an invented default.
+  const forwardedLimits=report.families.machine.forwarded_machine_limit_variants;
+  if(forwardedLimits.length!==15 || forwardedLimits.some(v=>!v.exact_recognized_wire_match) ||
+      report.families.machine.not_forwarded_machine_limit_variants.length!==0 ||
+      Object.hasOwn(restricted.machine.settings,"machine_max_junction_deviation"))
+    throw new Error("Pinned CR-10 machine-limit wire preservation changed");
+  console.log("PASS: 15 pinned CR-10 machine-limit arrays retained verbatim; no junction deviation synthesized (not mode or G-code parity)");
   writeFileSync(reportPath,JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
   for(const kind of FAMILIES) {
     const row=report.families[kind];
@@ -322,6 +339,7 @@ async function main() {
       Object.entries(row.not_forwarded_keys_by_role).map(([role,keys])=>[role,keys.length]))));
     if(row.not_forwarded_custom_gcode_hooks.length)console.log(kind+" missing custom G-code hook presence: "+JSON.stringify(row.not_forwarded_custom_gcode_hooks));
     if(row.not_forwarded_machine_limit_variants.length)console.log(kind+" missing machine limit variant shapes: "+JSON.stringify(row.not_forwarded_machine_limit_variants));
+    if(row.forwarded_machine_limit_variants.length)console.log(kind+" forwarded machine limit wire shapes: "+JSON.stringify(row.forwarded_machine_limit_variants));
     // Name and shape only; never emit original profile values or executable G-code.
     const unexplained=row.raw_value_difference_shapes.filter(item=>item.syntax_only_hint==="unexplained")
       .map(item=>({key:item.key,native_shape:item.native_shape,
