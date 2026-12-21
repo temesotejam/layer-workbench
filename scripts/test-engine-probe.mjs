@@ -6596,11 +6596,14 @@ try {
         // CI-only, closed enum and a fixed reset literal; never execute an imported
         // profile script. The restricted profile adapter deliberately rejects both keys.
         if(relativeDiagnostic!==undefined){
-          if(flavor!=='marlin'||!restrictedControls||!['missing-reset','with-reset'].includes(relativeDiagnostic))
+          if(flavor!=='marlin'||!restrictedControls||!['missing-reset','with-reset','pinned-layer-reset'].includes(relativeDiagnostic))
             throw new Error('Invalid relative E diagnostic case');
           nativeConfig.use_relative_e_distances='1';
           if(relativeDiagnostic==='with-reset')
             nativeConfig.before_layer_change_gcode=';LW_RELATIVE_RESET\nG92 E0\n';
+          // Exact source-pinned literal, not caller-controlled executable G-code.
+          if(relativeDiagnostic==='pinned-layer-reset')
+            nativeConfig.before_layer_change_gcode=';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n';
         }
         await session.init(encode(nativeConfig));
         await session.setObjects(stl,makeSingleStlManifest(stl));
@@ -7014,6 +7017,30 @@ try {
     assert.equal(markers.length,relativeWalls.length,'Expected a reset at every cube layer');
     assert.ok(relativeReport.exact_reset_after_every_marker,'Missing exact G92 E0 after layer marker');
     assert.ok(sameOuterBounds,'Relative E changed the cube outer wall bounds or stroke counts');
+    // The source-pinned layer script includes a native placeholder and may
+    // behave differently from the minimal reset witness. Verify it separately
+    // before considering an atomic restricted adapter mapping.
+    const pinnedRelative=await sliceMachineEnvelope({...diagnosticInputs,relativeDiagnostic:'pinned-layer-reset'});
+    const pinnedLines=pinnedRelative.split(/\r?\n/);
+    const pinnedCommands=pinnedLines.map(line=>line.split(';')[0].trim()).filter(Boolean);
+    const pinnedModes=pinnedCommands.filter(line=>/^M8[23](?:\s|$)/.test(line));
+    const pinnedMarkers=pinnedLines.flatMap((line,i)=>line.trim()===';BEFORE_LAYER_CHANGE'?[i]:[]);
+    const pinnedResetCount=pinnedMarkers.filter(i=>/^;\s*[-+]?\d+(?:\.\d+)?$/.test(pinnedLines[i+1]?.trim()??'')&&pinnedLines[i+2]?.trim()==='G92 E0').length;
+    const pinnedDeposition=compareRelativeWallDeposition(wallStrokes(relativeCode),wallStrokes(pinnedRelative));
+    // Ignore only comments/blank lines: the two relative-mode slices should
+    // produce exactly the same complete executable command sequence.
+    const minimalCommands=commands.filter(Boolean);
+    const sameCommands=pinnedCommands.length===minimalCommands.length&&pinnedCommands.every((line,i)=>line===minimalCommands[i]);
+    const pinnedReport={modes:pinnedModes,markers:pinnedMarkers.length,expanded_layer_z_and_reset:pinnedResetCount,
+      executable_command_count:pinnedCommands.length,same_commands_as_minimal_reset:sameCommands,
+      deposition:pinnedDeposition,restricted_profile_forwarding:false,native_parity_verified:false,usable_for_printing:false};
+    await writeFile(parityDir+'/machine-relative-e-pinned-layer-witness.json',JSON.stringify(pinnedReport,null,2)+'\n');
+    console.log('WASM_MACHINE_RELATIVE_E_PINNED_LAYER_WITNESS '+JSON.stringify(pinnedReport));
+    assert.deepEqual(pinnedModes,modes);
+    assert.equal(pinnedMarkers.length,relativeWalls.length);
+    assert.equal(pinnedResetCount,pinnedMarkers.length,'Expected expanded layer Z comment followed by exact reset');
+    assert.ok(sameCommands,'Pinned layer script changed executable relative-mode commands');
+    assert.ok(pinnedDeposition.matches,'Pinned layer script changed ordered wall deposition');
     console.log('PASS: CI-only relative E reset dependency; restricted forwarding remains disabled');
   }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
   await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
