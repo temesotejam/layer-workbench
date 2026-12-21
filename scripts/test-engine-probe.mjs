@@ -9759,8 +9759,10 @@ try {
       assert.ok(state.startsWith('PASS: 2 STL model(s)'),state);
       return prepare.locator('#lab-download').evaluate(async link=>await(await fetch(link.href)).text());
     };
-    const smallDiameterE=extrusionValues(await sliceWithDiameter('1.75')).slice(0,120);
-    const largeDiameterE=extrusionValues(await sliceWithDiameter('2.85')).slice(0,120);
+    const smallDiameterText=await sliceWithDiameter('1.75');
+    const largeDiameterText=await sliceWithDiameter('2.85');
+    const smallDiameterE=extrusionValues(smallDiameterText).slice(0,120);
+    const largeDiameterE=extrusionValues(largeDiameterText).slice(0,120);
     assert.ok(smallDiameterE.length>=30,'Filament diameter probe needs real XY E extrusion');
     assert.equal(smallDiameterE.length,largeDiameterE.length,
       'Diameter-only change should preserve comparable XY deposition commands');
@@ -9769,6 +9771,28 @@ try {
       'Native filament_diameter must affect actual XY G1 E, not only G-code metadata');
     console.log('PASS: filament_diameter 1.75 -> 2.85 alters '+diameterChanged+
       ' real XY E values in accepted Chrome WASM');
+    // Pinned Extruder.hpp:76 defines the bare filament area as pi*d^2/4.
+    // With geometry and flow multipliers fixed, commanded E per XY mm
+    // scales inversely with that area, not inversely with diameter alone.
+    const diameterSmall=wallFlowWitness(smallDiameterText);
+    const diameterLarge=wallFlowWitness(largeDiameterText);
+    const expectedDiameterRatio=(1.75/2.85)**2;
+    const diameterReport={small_diameter_mm:1.75,large_diameter_mm:2.85,
+      small:diameterSmall,large:diameterLarge,expected_large_to_small_ratio:expectedDiameterRatio,
+      observed_ratios:Object.fromEntries(Object.keys(diameterSmall).map(k=>
+        [k,diameterLarge[k].e_per_xy_mm/diameterSmall[k].e_per_xy_mm])),
+      desktop_native_parity:false,printer_ready:false};
+    await writeFile(parityDir+'/filament-diameter-wall-ratio.json',JSON.stringify(diameterReport,null,2)+'\n');
+    console.log('WASM_FILAMENT_DIAMETER_WALL_FLOW '+JSON.stringify(diameterReport));
+    for(const k of Object.keys(diameterSmall)){
+      assert.equal(diameterLarge[k].strokes,diameterSmall[k].strokes,
+        k+' wall stroke count must remain unchanged for diameter-only fixture');
+      assert.ok(Math.abs(diameterLarge[k].xy_mm/diameterSmall[k].xy_mm-1)<0.005,
+        k+' wall XY length must remain within 0.5%');
+      assert.ok(Math.abs(diameterReport.observed_ratios[k]/expectedDiameterRatio-1)<0.01,
+        k+' wall modal positive E/XY must scale inversely with filament area (1% relative tolerance)');
+    }
+    console.log('PASS: filament diameter 1.75 -> 2.85 scales actual first/later wall E per XY mm by inverse area');
     rawOrca[2].filament_diameter=['1.75'];
 
     // The official v2.5.0 Generic PLA multi-value max flow setting uses
