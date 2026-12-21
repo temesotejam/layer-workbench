@@ -2371,3 +2371,22 @@ console.log("PASS: overhang modification OFF exact tokens and fail-closed inheri
   assert.ok(!Object.hasOwn(objectScope.settings,"flush_into_objects"));
 }
 console.log("PASS: prime tower OFF child overrides ON ancestor; missing and invalid tokens fail closed");
+
+// Explicit zero floors only; nearest unsupported value must not revive a parent.
+for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
+  const family=(parent,child)=>resolveOrcaProfileFamily([
+    {type:"machine",name:"zero parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"zero child",inherits:"zero parent",...child}
+  ],"machine","zero child");
+  const accepted=family({[key]:["0","0"]},{[key]:"0,0"});
+  assert.equal(accepted.settings[key],"0,0");
+  assert.ok(!accepted.unsupported.includes(key));
+  assert.equal(family({[key]:"0,0"},{}).settings[key],"0,0");
+  assert.equal(family({},{}).settings[key],undefined);
+  for(const bad of ["0","0,1","1,0","-1,0","0,0,0","0,0\n",["0","0"],null,0]) {
+    const rejected=family({[key]:"0,0"},{[key]:bad});
+    assert.equal(rejected.settings[key],undefined);
+    assert.ok(rejected.unsupported.includes(key));
+  }
+}
+console.log("PASS: exact pinned zero minimum feedrates and no invalid-child fallback");

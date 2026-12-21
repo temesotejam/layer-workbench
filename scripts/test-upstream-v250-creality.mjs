@@ -56,6 +56,12 @@ assert.ok(!machine.unsupported.includes(retractCapKey));
 assert.ok(!machine.unsupported.includes("emit_machine_limits_to_gcode"));
 console.log("PASS: pinned CR-10 retract acceleration cap retained; restricted emission gate supported");
 const axisSource=indexed.records.find(p=>p.name==="Creality CR-10 0.4 nozzle");
+for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
+  assert.equal(axisSource[key],"0,0");
+  assert.equal(machine.settings[key],axisSource[key]);
+  assert.ok(!machine.unsupported.includes(key));
+}
+console.log("PASS: pinned CR-10 explicit zero minimum feedrates retained verbatim");
 for(const [key,expected] of Object.entries({
   machine_max_acceleration_x:"500,500",machine_max_acceleration_y:"500,500",
   machine_max_acceleration_z:"500,500",machine_max_acceleration_e:"5000,5000",

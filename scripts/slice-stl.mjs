@@ -1,5 +1,5 @@
 import {parseTestProcessOverrides,boundedOrganicFractionalTuple} from "./test-process-profile.mjs";
-import {witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS,INHERITED_PRIME_TOWER_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
+import {PINNED_ZERO_MIN_FEED_KEYS,isPinnedZeroMinFeedWire,witnessedMachineLimitWire,WITNESSED_MACHINE_LIMIT_KEYS,witnessedInputShapingWire,WITNESSED_INPUT_SHAPING_KEYS,witnessedMachineEnvelopeControls,INHERITED_SUPPORT_DEFAULTS,INHERITED_OFF_ONLY_TREE_DEFAULTS,hasInheritedSupportDefaultContext,INHERITED_IRONING_OFF_DEFAULTS,INHERITED_SPIRAL_OFF_DEFAULTS,INHERITED_OVERHANG_OFF_DEFAULTS,INHERITED_PRIME_TOWER_OFF_DEFAULTS} from "./orca-profile-collection.mjs";
 import {makeMultiStlProject} from "./multi-stl.mjs";
 import {viewerMatrixToNative} from "./transform-matrix.mjs";
 // Experimental end-to-end bridge for an isolated browser host.
@@ -325,6 +325,10 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       const wire=witnessedMachineLimitWire(key,value);
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;
+    }
+    else if (PINNED_ZERO_MIN_FEED_KEYS.includes(key)) {
+      if(!isPinnedZeroMinFeedWire(key,value))throw new Error("Invalid pinned zero minimum feedrate: "+key);
+      machine[key]=value;
     }
     else if (WITNESSED_INPUT_SHAPING_KEYS.includes(key)) {
       const wire=witnessedInputShapingWire(key,value);

@@ -2628,3 +2628,17 @@ console.log("PASS: collection-only prime tower OFF transport; manual/invalid val
   assert.equal(nonBoolean.previewOptions.assumedLinearFilamentDiameterMm,undefined);
 }
 console.log("PASS: explicit profile diameter preview attestation, default off, no inferred diameter or slice mutation");
+
+for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
+  const preset=value=>({...selected,machine:{settings:{...selected.machine.settings,[key]:value}}});
+  assert.equal(makeRestrictedInitConfig(selected)[key],undefined);
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,null,preset("0,0"));
+  assert.equal(calls.find(call=>call.name==="init").value[key],"0,0");
+  for(const bad of ["0","0,1","1,0","-1,0","0,0,0","0,0\n",["0","0"],null,0]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,preset(bad)),/Invalid pinned zero minimum feedrate/);
+    assert.deepEqual(invalid.calls,[]);
+  }
+}
+console.log("PASS: zero minimum feedrate init boundary and rejection before session allocation");
