@@ -209,6 +209,26 @@ function valueShape(value) {
   return typeof value;
 }
 
+// Independently audit the exact source-pinned pair (Print.cpp relative-E
+// validation); matching keys alone do not establish a valid combination.
+// Only booleans leave this audit, never the executable hook text.
+function auditPinnedRelativeEResetPair(native, restricted) {
+  const template=";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n";
+  const exact=profile=>profile.use_relative_e_distances==="1" &&
+    profile.before_layer_change_gcode===template;
+  const source_exact_pair=exact(native);
+  const restricted_exact_pair=exact(restricted.settings);
+  const restricted_legacy_marlin_context=restricted.settings.gcode_flavor==="marlin" &&
+    restricted.settings.emit_machine_limits_to_gcode==="1";
+  const unsupported=restricted.unsupported??[];
+  const restricted_pair_conflict_free=Array.isArray(unsupported) &&
+    !["use_relative_e_distances","before_layer_change_gcode","gcode_flavor",
+      "emit_machine_limits_to_gcode"].some(key=>unsupported.includes(key));
+  return {source_exact_pair,restricted_exact_pair,restricted_legacy_marlin_context,
+    restricted_pair_conflict_free,exact_pair_preserved:source_exact_pair &&
+      restricted_exact_pair && restricted_legacy_marlin_context && restricted_pair_conflict_free};
+}
+
 export function auditProfileCoverage(full, restricted) {
   const families=Object.create(null);
   let fullCount=0, forwardedCount=0, missingCount=0, changedValueCount=0;
@@ -278,6 +298,7 @@ export function auditProfileCoverage(full, restricted) {
     recognized_syntax_only_count:recognizedSyntaxCount,
     unexplained_raw_value_difference_count:unexplainedCount,
     families,
+    pinned_relative_e_reset_pair:auditPinnedRelativeEResetPair(full.machine,restricted.machine),
     note:"Key overlap and recognized syntax-only conversions do not prove semantic option equivalence or WASM application. Missing options and value discrepancies block a full-profile parity claim. Missing-key roles are informational; unclassified keys require review and metadata/compatibility are not presumed behaviorally irrelevant."
   };
 }
@@ -326,6 +347,9 @@ async function main() {
       Object.hasOwn(restricted.machine.settings,"machine_max_junction_deviation"))
     throw new Error("Pinned CR-10 machine-limit wire preservation changed");
   console.log("PASS: 15 pinned CR-10 machine-limit arrays retained verbatim; no junction deviation synthesized (not mode or G-code parity)");
+  if(!report.pinned_relative_e_reset_pair.exact_pair_preserved)
+    throw new Error("Pinned CR-10 relative E reset pair or restricted legacy Marlin context changed");
+  console.log("PASS: exact pinned CR-10 relative E/reset pair retained (wire-only, not G-code parity)");
   writeFileSync(reportPath,JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
   for(const kind of FAMILIES) {
     const row=report.families[kind];
