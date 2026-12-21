@@ -414,3 +414,44 @@ for(const [key,native,wire] of [
   ["small_perimeter_threshold","0\n",["0"]],["small_perimeter_speed","nil",["6"]]
 ])assert.equal(accelerationAudit(key,native,wire).families.process.unexplained_raw_value_difference_count,1);
 console.log("PASS: small perimeter syntax audit is not semantic parity");
+
+ // Exact source-pinned ironing aliases: both resolved profiles must explicitly
+ // disable ironing. Recognize syntax only; retain raw differences and gates.
+{
+  function ironingAudit(key,raw,canonical,sourceType="no ironing",targetType="no ironing"){
+    const src={...full.process,[key]:raw},dst={...restricted.process.settings,[key]:canonical};
+    if(sourceType!==null)src.ironing_type=sourceType;
+    if(targetType!==null)dst.ironing_type=targetType;
+    return auditProfileCoverage({...full,process:src},{...restricted,process:{settings:dst}});
+  }
+  for(const [key,raw,canonical,hint] of [
+    ["ironing_angle","-1","0","legacy-disabled-ironing-angle"],
+    ["ironing_pattern","zig-zag","rectilinear","legacy-disabled-ironing-pattern"]
+  ]){
+    const a=ironingAudit(key,raw,canonical);
+    const row=a.families.process;
+    assert.equal(row.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,hint);
+    assert.ok(row.raw_value_differences_requiring_review.includes(key));
+    assert.equal(row.unexplained_raw_value_difference_count,0);
+    assert.equal(a.full_profile_parity_established,false);
+    assert.equal(a.native_vs_wasm_gcode_compared,false);
+    assert.equal(a.print_ready,false);
+    for(const [src,dst] of [["top","top"],["top","no ironing"],["no ironing","top"],
+      [null,"no ironing"],["no ironing",null],[null,null],[" no ironing","no ironing"]]){
+      const rejected=ironingAudit(key,raw,canonical,src,dst);
+      assert.equal(rejected.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,"unexplained");
+    }
+    for(const [badRaw,badCanonical] of [[raw+" ",canonical],[raw,canonical+" "],
+      [[raw],canonical],[raw,[canonical]],[null,canonical]]){
+      const rejected=ironingAudit(key,badRaw,badCanonical);
+      assert.equal(rejected.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,"unexplained");
+    }
+  }
+  for(const [key,raw,canonical] of [["ironing_angle","-2","0"],["ironing_angle",-1,"0"],
+    ["ironing_angle","-1",0],["ironing_pattern","ZIG-ZAG","rectilinear"],
+    ["ironing_pattern","zig-zag","concentric"],["support_ironing_pattern","zig-zag","rectilinear"]]){
+    const a=ironingAudit(key,raw,canonical);
+    assert.equal(a.families.process.raw_value_difference_shapes.find(v=>v.key===key).syntax_only_hint,"unexplained");
+  }
+  console.log("PASS: disabled ironing alias evidence retained without parity promotion");
+}
