@@ -6958,6 +6958,52 @@ try {
     const sameOuterBounds=relativeWalls.length>1&&relativeWalls.length===omittedWalls.length&&
       relativeWalls.every((wall,i)=>wall.z_um===omittedWalls[i].z_um&&wall.strokes===omittedWalls[i].strokes&&
         ['xmin','xmax','ymin','ymax'].every(k=>Math.abs(wall[k]-omittedWalls[i][k])<=0.002));
+    // Compare physical commanded E increments, not absolute E words. Keep the
+    // previous bounds/count gate; matching bounds alone can hide wrong deposition.
+    function compareRelativeWallDeposition(base,candidate){
+      const axes=['x1','y1','z1','x2','y2','z2'];
+      const valid=s=>s&&s.sourceMotion==='G1'&&[...axes,'commandedPositiveEMm'].every(k=>Number.isFinite(s[k]))&&s.commandedPositiveEMm>0&&Math.abs(s.z2-s.z1)<=0.0005&&Math.hypot(s.x2-s.x1,s.y2-s.y1)>=0.001;
+      const report={matches:false,baseline_strokes:base.length,relative_strokes:candidate.length,layers:0,max_xyz_error_mm:0,max_stroke_e_error_mm:0,max_layer_e_relative_error:0,baseline_e_mm:0,relative_e_mm:0};
+      if(!base.length||base.length!==candidate.length||!base.every(valid)||!candidate.every(valid))return report;
+      const layers=new Map();
+      for(let i=0;i<base.length;i++){
+        const a=base[i],b=candidate[i],z=Math.round(a.z2*1000);
+        if(z!==Math.round(b.z2*1000))return report;
+        for(const k of axes)report.max_xyz_error_mm=Math.max(report.max_xyz_error_mm,Math.abs(a[k]-b[k]));
+        report.max_stroke_e_error_mm=Math.max(report.max_stroke_e_error_mm,Math.abs(a.commandedPositiveEMm-b.commandedPositiveEMm));
+        const sum=layers.get(z)||[0,0];
+        sum[0]+=a.commandedPositiveEMm;sum[1]+=b.commandedPositiveEMm;layers.set(z,sum);
+        report.baseline_e_mm+=a.commandedPositiveEMm;report.relative_e_mm+=b.commandedPositiveEMm;
+      }
+      report.layers=layers.size;
+      for(const [a,b] of layers.values())report.max_layer_e_relative_error=Math.max(report.max_layer_e_relative_error,Math.abs(b/a-1));
+      report.matches=report.layers>=2&&report.max_xyz_error_mm<=0.002&&report.max_stroke_e_error_mm<=0.00005&&report.max_layer_e_relative_error<=0.001;
+      return report;
+    }
+    const fixture=[0.2,0.4].map(z=>({sourceMotion:'G1',x1:0,y1:0,z1:z,x2:10,y2:0,z2:z,commandedPositiveEMm:0.3}));
+    assert.ok(compareRelativeWallDeposition(fixture,fixture).matches);
+    assert.ok(compareRelativeWallDeposition(fixture,fixture.map(s=>({...s,commandedPositiveEMm:0.30001}))).matches);
+    for(const invalid of [fixture.slice(1),[...fixture].reverse(),
+      fixture.map((s,i)=>i?{...s,commandedPositiveEMm:0.31}:s),
+      fixture.map((s,i)=>i?{...s,x2:9}:s),
+      fixture.map(s=>({...s,commandedPositiveEMm:0})),
+      fixture.map(s=>({...s,commandedPositiveEMm:NaN}))])
+      assert.equal(compareRelativeWallDeposition(fixture,invalid).matches,false);
+    const wallStrokes=code=>{
+      const parsed=parseGcodeToolpaths(code);
+      assert.equal(parsed.skippedMalformedMotion,0);
+      assert.equal(parsed.skippedArcs,0);
+      return parsed.layers.flatMap(layer=>layer.segments.filter(s=>s.feature==='outer wall'&&s.extrusion===true));
+    };
+    const baselineModes=omitted.split(/\r?\n/).map(line=>line.split(';')[0].trim()).filter(line=>/^M8[23](?:\s|$)/.test(line));
+    const deposition=compareRelativeWallDeposition(wallStrokes(omitted),wallStrokes(relativeCode));
+    const depositionReport={baseline_modes:baselineModes,relative_modes:modes,...deposition,
+      restricted_profile_forwarding:false,native_parity_verified:false,usable_for_printing:false};
+    await writeFile(parityDir+'/machine-relative-e-deposition-witness.json',JSON.stringify(depositionReport,null,2)+'\n');
+    console.log('WASM_MACHINE_RELATIVE_E_DEPOSITION_WITNESS '+JSON.stringify(depositionReport));
+    assert.ok(baselineModes.length>0&&baselineModes.every(mode=>/^M82(?:\s|$)/.test(mode)),'Expected absolute E baseline');
+    assert.equal(deposition.layers,relativeWalls.length,'Deposition comparison must cover all wall layers');
+    assert.ok(deposition.matches,'Relative E changed ordered outer-wall geometry or physical commanded extrusion');
     const relativeReport={missing_reset_rejected:true,modes,layer_reset_markers:markers.length,
       exact_reset_after_every_marker:markers.every(i=>commands[i+1]==='G92 E0'),
       outer_wall_layers:relativeWalls.length,same_outer_bounds:sameOuterBounds,
