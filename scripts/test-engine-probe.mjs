@@ -9703,6 +9703,46 @@ try {
     assert.ok(changed>=10,'Actual numeric E extrusion values must respond to native flow ratio; G-code metadata alone is insufficient');
     console.log('PASS: native filament_flow_ratio 0.80 -> 1.20 changes '+changed+' real XY G1 E extrusion numbers');
 
+    // Pinned GCode.cpp computes E/mm from geometric volume times the
+    // filament flow ratio divided by the bare filament cross-section.
+    // Reuse both slices and measure modal positive-E per deposited XY mm
+    // by wall phase, rather than comparing arbitrary absolute E words.
+    const wallFlowWitness = code => {
+      const parsed = parseGcodeToolpaths(code);
+      assert.equal(parsed.skippedMalformedMotion,0);
+      assert.equal(parsed.skippedArcs,0);
+      const phases = {first:{strokes:0,xy_mm:0,e_mm:0},later:{strokes:0,xy_mm:0,e_mm:0}};
+      for(const layer of parsed.layers)for(const s of layer.segments){
+        if(s.feature!=='outer wall'||!s.extrusion)continue;
+        assert.equal(s.sourceMotion,'G1');
+        assert.ok([s.x1,s.x2,s.y1,s.y2,s.z1,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+        assert.ok(s.commandedPositiveEMm>0);
+        const xy=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        if(Math.abs(s.z2-s.z1)>0.0005||xy<0.001)continue;
+        const phase=phases[Math.abs(layer.z-0.2)<0.0005?'first':'later'];
+        phase.strokes++;phase.xy_mm+=xy;phase.e_mm+=s.commandedPositiveEMm;
+      }
+      for(const v of Object.values(phases)){
+        assert.ok(v.strokes>=8&&v.xy_mm>0&&v.e_mm>0,'Need substantive tagged wall deposition in both phases');
+        v.e_per_xy_mm=v.e_mm/v.xy_mm;
+      }
+      return phases;
+    };
+    const wallFlowLow=wallFlowWitness(lowFlowText),wallFlowHigh=wallFlowWitness(highFlowText);
+    const wallFlowReport={low:wallFlowLow,high:wallFlowHigh,expected_ratio:1.5,
+      observed_ratios:Object.fromEntries(Object.keys(wallFlowLow).map(k=>
+        [k,wallFlowHigh[k].e_per_xy_mm/wallFlowLow[k].e_per_xy_mm])),
+      desktop_native_parity:false,printer_ready:false};
+    await writeFile(parityDir+'/filament-flow-wall-ratio.json',JSON.stringify(wallFlowReport,null,2)+'\n');
+    console.log('WASM_FILAMENT_WALL_FLOW '+JSON.stringify(wallFlowReport));
+    for(const k of Object.keys(wallFlowLow)){
+      assert.ok(Math.abs(wallFlowHigh[k].xy_mm/wallFlowLow[k].xy_mm-1)<0.005,
+        k+' wall XY length must remain within 0.5%');
+      assert.ok(Math.abs(wallFlowReport.observed_ratios[k]-1.5)<0.02,
+        k+' wall modal positive E/XY must scale with filament flow ratio');
+    }
+    console.log('PASS: filament flow ratio 0.80 -> 1.20 scales actual first/later wall E per XY mm');
+
     // Native filament_diameter is a physical filament cross-section option.
     // Verify an actual difference in XY G1 E commands, not only config text
     // or a G-code hash, while the remaining test conditions stay fixed.
