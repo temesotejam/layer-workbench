@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
+import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence} from "./orca-filament-material-inspection.mjs";
 
@@ -145,6 +146,47 @@ for(const plate of bedVectors.plates)for(const field of [plate.otherLayers,plate
   assert.equal(field.source,fullBedProfile.sourceByKey[field.key]);
 }
 console.log("PASS: pinned Generic PLA six-plate source inspection (not variant resolution or application)");
+
+// Cross the actual restricted session.init JSON boundary using the unchanged
+// source-pinned filament chain. The generic machine is deliberately a test
+// fixture; this is neither a compatibility decision nor an engine execution.
+const testMachine={settings:{nozzle_diameter:"0.4",printable_height:"250"}};
+const toInit=filament=>makeRestrictedInitConfig({machine:testMachine,filament});
+const implicit=toInit(resolved);
+assert.equal(implicit.curr_bed_type,undefined,"Never infer a plate selection");
+const plateKeys=bedVectors.plates.flatMap(p=>[p.otherLayers.key,p.firstLayer.key]);
+for(const key of plateKeys)assert.ok(!Object.hasOwn(implicit,key),"Unselected native vector: "+key);
+const report=[];
+for(const plate of bedVectors.plates){
+  const steady=plate.otherLayers,first=plate.firstLayer;
+  // Pinned fixture currently contains single-value native vectors. A
+  // variant/missing phase needs a new explicit test, not guessed pairing.
+  for(const field of [steady,first])assert.equal(field.length,1,"Expected pinned single-value phase: "+field.key);
+  const [steadyC]=steady.numericValues,[firstC]=first.numericValues;
+  if(steadyC===0||firstC===0){
+    assert.throws(()=>resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System",
+      {plateType:plate.plateType}),/unsupported by filament/);
+    report.push({plate:plate.plateType,steadyC,firstC,status:"zero-rejected"});
+    continue;
+  }
+  const selected=resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System",
+    {plateType:plate.plateType});
+  const wire=JSON.parse(JSON.stringify(toInit(selected)));
+  assert.deepEqual(wire[steady.key],[String(steadyC)]);
+  assert.deepEqual(wire[first.key],[String(firstC)]);
+  assert.equal(wire.bed_temperature,String(steadyC));
+  assert.equal(wire.nozzle_temperature,"220");
+  assert.deepEqual(wire.nozzle_temperature_initial_layer,["220"]);
+  assert.deepEqual(wire.filament_flow_ratio,["0.98"]);
+  assert.equal(wire.filament_max_volumetric_speed,undefined,"No implicit variant");
+  for(const key of plateKeys.filter(k=>k!==steady.key&&k!==first.key))
+    assert.ok(!Object.hasOwn(wire,key),"Unselected native vector leaked: "+key);
+  report.push({plate:plate.plateType,steadyC,firstC,status:"init-json-verified"});
+}
+assert.equal(report.length,6);
+assert.equal(report.find(p=>p.plate==="hot").status,"init-json-verified");
+console.log("PINNED_PLA_TEMPERATURE_INIT_WITNESS "+JSON.stringify(report));
+console.log("PASS: source-pinned PLA bed/nozzle phases cross restricted init JSON boundary, not engine or printer parity");
 
 const modelFixture=JSON.parse(readFileSync("upstream-v250-bed-model-fixture.json","utf8"));
 assert.equal(modelFixture.upstream_commit,fixture.upstream_commit);
