@@ -2390,3 +2390,17 @@ for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
   }
 }
 console.log("PASS: exact pinned zero minimum feedrates and no invalid-child fallback");
+
+ // Relative E and layer scripts must remain unsupported in the normal adapter
+ // until the paired native validation and output witnesses are established.
+ {
+   const family=resolveOrcaProfileFamily([
+     {type:"machine",name:"relative base",nozzle_diameter:"0.4",printable_height:"250",use_relative_e_distances:"1"},
+     {type:"machine",name:"relative child",inherits:"relative base",before_layer_change_gcode:"G92 E0\n"}
+   ],"machine","relative child");
+   for(const key of ["use_relative_e_distances","before_layer_change_gcode"]){
+     assert.equal(family.settings[key],undefined);
+     assert.ok(family.unsupported.includes(key));
+   }
+ }
+ console.log("PASS: relative E and executable layer script remain outside restricted collection");

@@ -2642,3 +2642,13 @@ for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
   }
 }
 console.log("PASS: zero minimum feedrate init boundary and rejection before session allocation");
+
+ {
+   for(const [key,value] of [["use_relative_e_distances","1"],["before_layer_change_gcode","G92 E0\n"]]){
+     const preset={...selected,machine:{settings:{...selected.machine.settings,[key]:value}}};
+     const invalid=mockedEngine();
+     await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,preset),/Unsupported restricted machine init key/);
+     assert.deepEqual(invalid.calls,[]);
+   }
+ }
+ console.log("PASS: direct relative E and layer script input rejected before session allocation");

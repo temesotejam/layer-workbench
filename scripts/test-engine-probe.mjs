@@ -6560,7 +6560,7 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
-  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={}})=>{
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={},relativeDiagnostic} )=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -6591,8 +6591,18 @@ try {
       const stl=new Uint8Array(bytes), encode=x=>new TextEncoder().encode(JSON.stringify(x));
       const session=await engine.createSession();
       try {
-        await session.init(encode(restrictedControls?config:{...config,gcode_flavor:flavor,
-          emit_machine_limits_to_gcode:enabled?'1':'0'}));
+        const nativeConfig=restrictedControls?config:{...config,gcode_flavor:flavor,
+          emit_machine_limits_to_gcode:enabled?'1':'0'};
+        // CI-only, closed enum and a fixed reset literal; never execute an imported
+        // profile script. The restricted profile adapter deliberately rejects both keys.
+        if(relativeDiagnostic!==undefined){
+          if(flavor!=='marlin'||!restrictedControls||!['missing-reset','with-reset'].includes(relativeDiagnostic))
+            throw new Error('Invalid relative E diagnostic case');
+          nativeConfig.use_relative_e_distances='1';
+          if(relativeDiagnostic==='with-reset')
+            nativeConfig.before_layer_change_gcode=';LW_RELATIVE_RESET\nG92 E0\n';
+        }
+        await session.init(encode(nativeConfig));
         await session.setObjects(stl,makeSingleStlManifest(stl));
         const result=await session.slice({schemaVersion:'0.7.0',plateSelection:'selected',
           plateIds:['plate-0'],includeGcode:true,includeStatistics:true});
@@ -6931,6 +6941,34 @@ try {
     }
     const withMinFeed=await sliceMachineEnvelope({...inputs,shaping:{},junctionWire:undefined,restrictedControls:true,minFeed});
     jointDefaultsReport['pinned-cr10-zero-min-feed']=auditJointDefaults(omitted,withMinFeed,expected,false);
+    // Pinned Print.cpp 2746–2766 validates a layer reset for relative E on
+    // legacy Marlin. Reproduce the failed PR, then isolate the missing dependency.
+    assert.equal(raw.use_relative_e_distances,'1');
+    assert.equal(raw.before_layer_change_gcode,';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n');
+    const diagnosticInputs={...inputs,shaping:{},junctionWire:undefined,restrictedControls:true};
+    await assert.rejects(()=>sliceMachineEnvelope({...diagnosticInputs,relativeDiagnostic:'missing-reset'}),
+      /Relative extruder addressing requires resetting the extruder position/);
+    const relativeCode=await sliceMachineEnvelope({...diagnosticInputs,relativeDiagnostic:'with-reset'});
+    const lines=relativeCode.split(/\r?\n/);
+    const commands=lines.map(line=>line.split(';')[0].trim());
+    const modes=commands.filter(line=>/^M8[23](?:\s|$)/.test(line));
+    const markers=lines.flatMap((line,i)=>line.trim()===';LW_RELATIVE_RESET'?[i]:[]);
+    const relativeWalls=outerWallLayerSpans(parseGcodeToolpaths(relativeCode));
+    const omittedWalls=outerWallLayerSpans(parseGcodeToolpaths(omitted));
+    const sameOuterBounds=relativeWalls.length>1&&relativeWalls.length===omittedWalls.length&&
+      relativeWalls.every((wall,i)=>wall.z_um===omittedWalls[i].z_um&&wall.strokes===omittedWalls[i].strokes&&
+        ['xmin','xmax','ymin','ymax'].every(k=>Math.abs(wall[k]-omittedWalls[i][k])<=0.002));
+    const relativeReport={missing_reset_rejected:true,modes,layer_reset_markers:markers.length,
+      exact_reset_after_every_marker:markers.every(i=>commands[i+1]==='G92 E0'),
+      outer_wall_layers:relativeWalls.length,same_outer_bounds:sameOuterBounds,
+      restricted_profile_forwarding:false,native_parity_verified:false,usable_for_printing:false};
+    await writeFile(parityDir+'/machine-relative-e-reset-witness.json',JSON.stringify(relativeReport,null,2)+'\n');
+    console.log('WASM_MACHINE_RELATIVE_E_RESET_WITNESS '+JSON.stringify(relativeReport));
+    assert.ok(modes.length>0&&modes.every(mode=>/^M83(?:\s|$)/.test(mode)), 'Expected actual relative E mode');
+    assert.equal(markers.length,relativeWalls.length,'Expected a reset at every cube layer');
+    assert.ok(relativeReport.exact_reset_after_every_marker,'Missing exact G92 E0 after layer marker');
+    assert.ok(sameOuterBounds,'Relative E changed the cube outer wall bounds or stroke counts');
+    console.log('PASS: CI-only relative E reset dependency; restricted forwarding remains disabled');
   }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
   await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
   console.log('WASM_MACHINE_JOINT_DEFAULT_OMISSION_WITNESS '+JSON.stringify(jointDefaultsReport));
