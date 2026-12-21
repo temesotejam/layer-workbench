@@ -2460,3 +2460,24 @@ console.log("PASS: exact relative E reset pair requires complete witnessed legac
   }
 }
 console.log("PASS: explicit firmware retraction OFF only; invalid child does not revive parent");
+
+ // Only the exact source-pinned neutral Z offset is supported.
+{
+  const key="z_offset";
+  const family=(parent,child)=>resolveOrcaProfileFamily([
+    {type:"machine",name:"offset parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"offset child",inherits:"offset parent",...child}
+  ],"machine","offset child");
+  for(const [parent,child] of [[{[key]:"0"},{}],[{[key]:"0.1"},{[key]:"0"}]]){
+    const accepted=family(parent,child);
+    assert.equal(accepted.settings[key],"0");
+    assert.ok(!accepted.unsupported.includes(key));
+  }
+  assert.equal(family({},{}).settings[key],undefined);
+  for(const bad of ["0.1","-0.1","0.0","-0","0 ","0\n",0,false,["0"],null]){
+    const rejected=family({[key]:"0"},{[key]:bad});
+    assert.equal(rejected.settings[key],undefined);
+    assert.ok(rejected.unsupported.includes(key));
+  }
+}
+console.log("PASS: exact neutral Z offset only; invalid child does not revive parent");

@@ -6560,7 +6560,7 @@ try {
   }
   for(const [code,enabled,expected,want] of [["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",false,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.037",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 J0.038 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 X5 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM0205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nN12M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n(start) M205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.0370 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J-0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205.0 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037*12 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.037 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;unrelated",true,0.037,false],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\n;M205 J0.037\n(M205 J0.037)",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 X5 Y5 ; J test",false,0.037,true],["M205 X7.25 Y8.50 Z0.75 E2.25\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER\nM205 J0.000",true,0,false],["M205 X7.25 Y8.50 Z0.75 E2.25\nM205 J0.083 ; Junction Deviation\n;LAYER_CHANGE\nM205 X5 Y5\n;CHANGE_LAYER",true,0.083,true]])
     assert.equal(auditJunctionEnvelope(code,enabled,expected).matches,want);
-  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={},relativeDiagnostic,zOffsetDiagnostic} )=>{
+  const sliceMachineEnvelope=async inputs=>page.evaluate(async ({bytes,wire,enabled,axisConfig,jerkConfig,junctionWire,flavor='marlin2',shaping={input_shaping_emit:'0'},restrictedControls=false,print=['389,389','389,389'],travel=['457,457','457,457'],printableHeight='250',minFeed={},relativeDiagnostic,zOffsetDiagnostic,restrictedZeroOffset=false} )=>{
       if(!globalThis.crossOriginIsolated || location.hostname!=='127.0.0.1' && location.hostname!=='localhost')
         throw new Error('Machine envelope probe requires isolated localhost');
       const engine=globalThis.__layerDiagnosticEngine?.engine;
@@ -6570,6 +6570,7 @@ try {
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:printableHeight,machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
           machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,...minFeed,
+          ...(restrictedZeroOffset?{z_offset:'0'}:{}),
           ...(relativeDiagnostic==='restricted-pinned-layer-reset'?{
             use_relative_e_distances:'1',before_layer_change_gcode:';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n'
           }:{}),
@@ -6612,8 +6613,12 @@ try {
           if(relativeDiagnostic==='pinned-layer-reset')
             nativeConfig.before_layer_change_gcode=';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n';
         }
-        // Closed CI-only witness; no user-controlled Z compensation is admitted.
-        if(Object.hasOwn(nativeConfig,'z_offset'))throw new Error('Unexpected restricted Z offset');
+        // The restricted path must preserve exact zero without a diagnostic override.
+        if(restrictedZeroOffset){
+          if(!restrictedControls||flavor!=='marlin'||zOffsetDiagnostic!==undefined||nativeConfig.z_offset!=='0')
+            throw new Error('Restricted neutral Z offset was not forwarded');
+        }else if(Object.hasOwn(nativeConfig,'z_offset'))throw new Error('Unexpected restricted Z offset');
+        // Closed CI-only positive control; no user-controlled Z compensation is admitted.
         if(zOffsetDiagnostic!==undefined){
           if(flavor!=='marlin'||!restrictedControls||!['0','0.1'].includes(zOffsetDiagnostic))
             throw new Error('Invalid Z offset diagnostic case');
@@ -6966,6 +6971,8 @@ try {
     const zeroOffset=await sliceMachineEnvelope({...offsetInputs,zOffsetDiagnostic:'0'});
     const positiveOffset=await sliceMachineEnvelope({...offsetInputs,zOffsetDiagnostic:'0.1'});
     const zeroComparison=auditJointDefaults(omitted,zeroOffset,expected,false);
+    const restrictedZero=await sliceMachineEnvelope({...offsetInputs,restrictedZeroOffset:true});
+    const restrictedComparison=auditJointDefaults(zeroOffset,restrictedZero,expected,false);
     function offsetLayerWitness(a,b,deltaUm){
       return a.length>=10&&a.length===b.length&&a.every((v,i)=>{
         const w=b[i];
@@ -6985,15 +6992,17 @@ try {
     const positiveOffsetLayers=outerWallLayerSpans(parseGcodeToolpaths(positiveOffset));
     const zeroMatches=offsetLayerWitness(baseOffsetLayers,zeroOffsetLayers,0);
     const positiveMatches=offsetLayerWitness(baseOffsetLayers,positiveOffsetLayers,100);
-    const offsetReport={zeroComparison,layer_count:baseOffsetLayers.length,
+    const restrictedMatches=offsetLayerWitness(zeroOffsetLayers,outerWallLayerSpans(parseGcodeToolpaths(restrictedZero)),0);
+    const offsetReport={zeroComparison,restrictedComparison,restricted_zero_layer_match:restrictedMatches,
+      layer_count:baseOffsetLayers.length,
       zero_layer_match:zeroMatches,positive_control_layer_match:positiveMatches,
       positive_control_max_z_delta_error_um:baseOffsetLayers.length===positiveOffsetLayers.length&&baseOffsetLayers.length?
         Math.max(...baseOffsetLayers.map((v,i)=>Math.abs(positiveOffsetLayers[i].z_um-v.z_um-100))):null,
       full_profile_parity_established:false,usable_for_printing:false};
     await writeFile(parityDir+'/machine-z-offset-witness.json',JSON.stringify(offsetReport,null,2)+'\n');
     console.log('WASM_MACHINE_Z_OFFSET_WITNESS '+JSON.stringify(offsetReport));
-    assert.ok(zeroComparison.matches&&zeroMatches&&positiveMatches,
-      'Pinned zero Z offset or +0.1 mm positive control failed');
+    assert.ok(zeroComparison.matches&&zeroMatches&&positiveMatches&&restrictedComparison.matches&&restrictedMatches,
+      'Pinned zero Z offset, restricted forwarding or +0.1 mm positive control failed');
     // Pinned Print.cpp 2746–2766 validates a layer reset for relative E on
     // legacy Marlin. Reproduce the failed PR, then isolate the missing dependency.
     assert.equal(raw.use_relative_e_distances,'1');

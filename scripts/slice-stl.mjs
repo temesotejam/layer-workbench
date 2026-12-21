@@ -326,6 +326,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;
     }
+    else if (key==="z_offset") {
+      if(value!=="0" || (profileCollection.machine.unsupported??[]).includes(key))
+        throw new Error("Invalid restricted neutral Z offset");
+      machine[key]="0";
+    }
     else if (key==="use_firmware_retraction") {
       if(value!=="0" || (profileCollection.machine.unsupported??[]).includes(key))
         throw new Error("Invalid restricted firmware retraction OFF token");
