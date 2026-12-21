@@ -455,3 +455,42 @@ console.log("PASS: small perimeter syntax audit is not semantic parity");
   }
   console.log("PASS: disabled ironing alias evidence retained without parity promotion");
 }
+
+ // Audit both sides of a forwarded limit without claiming mode selection.
+{
+  const limits={
+    machine_max_speed_x:["123.456,123.456","123.456,123.456"],
+    machine_max_speed_e:["50,60","50,60"],
+    machine_max_jerk_x:["10,8","10,8"],
+    machine_max_jerk_y:["PRIVATE_LIMIT_SENTINEL"],
+    machine_max_acceleration_x:["500","500"],
+    machine_max_acceleration_y:["500,500","500,500"]
+  };
+  const native={...full,machine:{...full.machine,...limits}};
+  const wasm={...restricted,machine:{settings:{...restricted.machine.settings,
+    machine_max_speed_x:[...limits.machine_max_speed_x],
+    machine_max_speed_e:["50,50","50,50"],
+    machine_max_jerk_x:["8,10","8,10"],
+    machine_max_jerk_y:[...limits.machine_max_jerk_y],
+    machine_max_acceleration_x:["500","500"],
+    machine_max_acceleration_y:["500","500"]}}};
+  const a=auditProfileCoverage(native,wasm);
+  const rows=Object.fromEntries(a.families.machine.forwarded_machine_limit_variants.map(v=>[v.key,v]));
+  assert.deepEqual(rows.machine_max_speed_x,{key:"machine_max_speed_x",source_shape:"repeated-pairs-equal-slots",
+    restricted_shape:"repeated-pairs-equal-slots",exact_recognized_wire_match:true});
+  assert.equal(rows.machine_max_speed_e.exact_recognized_wire_match,false);
+  assert.equal(rows.machine_max_jerk_x.exact_recognized_wire_match,false);
+  assert.equal(rows.machine_max_jerk_y.exact_recognized_wire_match,false);
+  assert.equal(rows.machine_max_acceleration_x.exact_recognized_wire_match,true);
+  assert.equal(rows.machine_max_acceleration_y.exact_recognized_wire_match,false);
+  assert.equal(rows.machine_max_acceleration_y.restricted_shape,"flat-numeric-vector");
+  assert.deepEqual(a.families.machine.not_forwarded_machine_limit_variants,[]);
+  assert.deepEqual(a.families.process.forwarded_machine_limit_variants,[]);
+  assert.deepEqual(a.families.filament.forwarded_machine_limit_variants,[]);
+  assert.equal(a.full_profile_parity_established,false);
+  assert.equal(a.native_vs_wasm_gcode_compared,false);
+  assert.equal(a.print_ready,false);
+  assert.ok(!JSON.stringify(a).includes("123.456"));
+  assert.ok(!JSON.stringify(a).includes("PRIVATE_LIMIT_SENTINEL"));
+  console.log("PASS: forwarded machine limits retain shape and exact raw wire witness without mode inference");
+}
