@@ -535,3 +535,34 @@ console.log("PASS: small perimeter syntax audit is not semantic parity");
     .pinned_relative_e_reset_pair.exact_pair_preserved,false);
 }
 console.log("PASS: exact relative E reset pair audited without script leakage or parity promotion");
+
+ // The explicit OFF token must survive the same restricted envelope verified
+ // by the Prepare WASM witness; do not equate omission/default with forwarding.
+ {
+   const key="use_firmware_retraction";
+   const context={use_relative_e_distances:"1",before_layer_change_gcode:";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n",
+     gcode_flavor:"marlin",emit_machine_limits_to_gcode:"1"};
+   const audit=(source,target,unsupported=[])=>auditProfileCoverage(
+     {...full,machine:{...full.machine,...context,[key]:source}},
+     {...restricted,machine:{settings:{...restricted.machine.settings,...context,...target},unsupported}}
+   );
+   const exact=audit("0",{[key]:"0"});
+   assert.deepEqual(exact.pinned_firmware_retraction_off,{
+     source_explicit_off:true,restricted_explicit_off:true,restricted_conflict_free:true,
+     relative_e_pair_preserved:true,exact_combination_preserved:true
+   });
+   assert.equal(exact.full_profile_parity_established,false);
+   assert.equal(exact.native_vs_wasm_gcode_compared,false);
+   assert.equal(exact.print_ready,false);
+   for(const bad of ["1",0,false,null,undefined,"PRIVATE_RETRACTION_SENTINEL"]){
+     const rejected=audit("0",{[key]:bad});
+     assert.equal(rejected.pinned_firmware_retraction_off.exact_combination_preserved,false);
+     assert.ok(!JSON.stringify(rejected).includes("PRIVATE_RETRACTION_SENTINEL"));
+     assert.equal(audit(bad,{[key]:"0"}).pinned_firmware_retraction_off.exact_combination_preserved,false);
+   }
+   assert.equal(audit("0",{}).pinned_firmware_retraction_off.exact_combination_preserved,false);
+   assert.equal(audit("0",{[key]:"0"},[key]).pinned_firmware_retraction_off.exact_combination_preserved,false);
+   assert.equal(audit("0",{[key]:"0"},"invalid").pinned_firmware_retraction_off.exact_combination_preserved,false);
+   assert.equal(audit("0",{[key]:"0",use_relative_e_distances:"0"}).pinned_firmware_retraction_off.exact_combination_preserved,false);
+ }
+ console.log("PASS: explicit pinned firmware retraction OFF audited with exact relative E context");
