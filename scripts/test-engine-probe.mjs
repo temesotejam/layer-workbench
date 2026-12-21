@@ -6570,6 +6570,9 @@ try {
         {type:'machine',name:'base',nozzle_diameter:'0.4',printable_height:printableHeight,machine_max_acceleration_retracting:['500']},
         {type:'machine',name:'witness',inherits:'base',machine_max_acceleration_extruding:print,
           machine_max_acceleration_travel:travel,machine_max_acceleration_retracting:wire,...axisConfig,...jerkConfig,...(junctionWire===undefined?{}:{machine_max_junction_deviation:junctionWire}),...shaping,...minFeed,
+          ...(relativeDiagnostic==='restricted-pinned-layer-reset'?{
+            use_relative_e_distances:'1',before_layer_change_gcode:';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n'
+          }:{}),
           ...(restrictedControls?{gcode_flavor:flavor,emit_machine_limits_to_gcode:enabled?'1':'0'}:{})}
       ],'machine','witness');
       const config=makeRestrictedInitConfig({machine,filament:{settings:{nozzle_temperature:'220',filament_type:'PLA'}}});
@@ -6593,9 +6596,13 @@ try {
       try {
         const nativeConfig=restrictedControls?config:{...config,gcode_flavor:flavor,
           emit_machine_limits_to_gcode:enabled?'1':'0'};
-        // CI-only, closed enum and a fixed reset literal; never execute an imported
-        // profile script. The restricted profile adapter deliberately rejects both keys.
-        if(relativeDiagnostic!==undefined){
+        // The restricted case must have received both keys via the real resolver
+        // and makeRestrictedInitConfig. Other closed diagnostic controls bypass it.
+        if(relativeDiagnostic==='restricted-pinned-layer-reset'){
+          if(nativeConfig.use_relative_e_distances!=='1'||
+             nativeConfig.before_layer_change_gcode!==';BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n')
+            throw new Error('Restricted relative E pair was not forwarded');
+        }else if(relativeDiagnostic!==undefined){
           if(flavor!=='marlin'||!restrictedControls||!['missing-reset','with-reset','pinned-layer-reset'].includes(relativeDiagnostic))
             throw new Error('Invalid relative E diagnostic case');
           nativeConfig.use_relative_e_distances='1';
@@ -7041,7 +7048,17 @@ try {
     assert.equal(pinnedResetCount,pinnedMarkers.length,'Expected expanded layer Z comment followed by exact reset');
     assert.ok(sameCommands,'Pinned layer script changed executable relative-mode commands');
     assert.ok(pinnedDeposition.matches,'Pinned layer script changed ordered wall deposition');
-    console.log('PASS: CI-only relative E reset dependency; restricted forwarding remains disabled');
+    const forwardedRelative=await sliceMachineEnvelope({...diagnosticInputs,relativeDiagnostic:'restricted-pinned-layer-reset'});
+    const forwardedCommands=forwardedRelative.split(/\r?\n/).map(line=>line.split(';')[0].trim()).filter(Boolean);
+    const forwardedMatches=forwardedCommands.length===pinnedCommands.length&&forwardedCommands.every((line,i)=>line===pinnedCommands[i]);
+    const forwardedDeposition=compareRelativeWallDeposition(wallStrokes(pinnedRelative),wallStrokes(forwardedRelative));
+    const forwardedReport={command_count:forwardedCommands.length,same_commands_as_pinned_diagnostic:forwardedMatches,
+      deposition:forwardedDeposition,restricted_profile_forwarding:true,native_parity_verified:false,usable_for_printing:false};
+    await writeFile(parityDir+'/machine-relative-e-restricted-pair-witness.json',JSON.stringify(forwardedReport,null,2)+'\n');
+    console.log('WASM_MACHINE_RELATIVE_E_RESTRICTED_PAIR_WITNESS '+JSON.stringify(forwardedReport));
+    assert.ok(forwardedMatches,'Restricted relative E pair changed executable commands');
+    assert.ok(forwardedDeposition.matches,'Restricted relative E pair changed wall deposition');
+    console.log('PASS: fixed relative E reset pair through restricted localhost adapter');
   }else console.log('SKIP: pinned CR-10 envelope subset (local fixture not supplied)');
   await writeFile(parityDir+'/machine-joint-default-omission-witness.json',JSON.stringify(jointDefaultsReport,null,2)+'\n');
   console.log('WASM_MACHINE_JOINT_DEFAULT_OMISSION_WITNESS '+JSON.stringify(jointDefaultsReport));

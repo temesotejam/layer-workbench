@@ -2404,3 +2404,38 @@ console.log("PASS: exact pinned zero minimum feedrates and no invalid-child fall
    }
  }
  console.log("PASS: relative E and executable layer script remain outside restricted collection");
+
+// Exact pinned reset pair only, with complete witnessed legacy Marlin envelope.
+{
+  const template=";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n";
+  const pair={use_relative_e_distances:"1",before_layer_change_gcode:template};
+  const envelope={gcode_flavor:"marlin",emit_machine_limits_to_gcode:"1"};
+  for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting",
+    ...["acceleration","speed","jerk"].flatMap(kind=>["x","y","z","e"].map(axis=>"machine_max_"+kind+"_"+axis))])
+    envelope[key]=["1,2","1,2"];
+  const resolve=(parent,child={})=>resolveOrcaProfileFamily([
+    {type:"machine",name:"pair parent",nozzle_diameter:"0.4",printable_height:"250",...parent},
+    {type:"machine",name:"pair child",inherits:"pair parent",...child}
+  ],"machine","pair child");
+  const accepted=resolve({...envelope,use_relative_e_distances:"1"},{before_layer_change_gcode:template});
+  for(const [key,value] of Object.entries(pair)){
+    assert.equal(accepted.settings[key],value);
+    assert.ok(!accepted.unsupported.includes(key));
+  }
+  for(const child of [{use_relative_e_distances:"0"},{use_relative_e_distances:1},
+    {before_layer_change_gcode:template+"M104 S290\n"},{before_layer_change_gcode:null},
+    {before_layer_change_gcode:template.replaceAll("\n","\r\n")},{gcode_flavor:"marlin2"},
+    {emit_machine_limits_to_gcode:"0"},{machine_max_speed_x:["1"]}]){
+    const rejected=resolve({...envelope,...pair},child);
+    for(const key of Object.keys(pair)){
+      assert.equal(rejected.settings[key],undefined);
+      assert.ok(rejected.unsupported.includes(key));
+    }
+  }
+  for(const key of Object.keys(pair)){
+    const missing={...envelope,...pair};delete missing[key];
+    const rejected=resolve(missing);
+    for(const k of Object.keys(pair))assert.equal(rejected.settings[k],undefined);
+  }
+}
+console.log("PASS: exact relative E reset pair requires complete witnessed legacy Marlin context");

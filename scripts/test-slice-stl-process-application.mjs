@@ -2652,3 +2652,32 @@ console.log("PASS: zero minimum feedrate init boundary and rejection before sess
    }
  }
  console.log("PASS: direct relative E and layer script input rejected before session allocation");
+
+// Direct callers must pass the same atomic pair and context, before session allocation.
+{
+  const template=";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n";
+  const pair={use_relative_e_distances:"1",before_layer_change_gcode:template};
+  const envelope={gcode_flavor:"marlin",emit_machine_limits_to_gcode:"1"};
+  for(const key of ["machine_max_acceleration_extruding","machine_max_acceleration_travel","machine_max_acceleration_retracting",
+    ...["acceleration","speed","jerk"].flatMap(kind=>["x","y","z","e"].map(axis=>"machine_max_"+kind+"_"+axis))])
+    envelope[key]=["1,2","1,2"];
+  const preset=(settings,unsupported=[])=>({...selected,machine:{settings:{...selected.machine.settings,...settings},unsupported}});
+  const good={...envelope,...pair};
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,null,preset(good));
+  const init=calls.find(c=>c.name==="init").value;
+  for(const [key,value] of Object.entries(pair))assert.equal(init[key],value);
+  const invalid=[{...good,before_layer_change_gcode:template+"M104 S290\n"},
+    {...good,use_relative_e_distances:0},{...good,gcode_flavor:"marlin2"},
+    {...good,emit_machine_limits_to_gcode:"0"},{...good,layer_change_gcode:"G92 E0\n"}];
+  for(const key of Object.keys(pair)){const missing={...good};delete missing[key];invalid.push(missing);}
+  for(const settings of invalid){
+    const bad=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(bad.engine,items,null,null,preset(settings)),/Unsupported restricted machine init key/);
+    assert.deepEqual(bad.calls,[]);
+  }
+  const conflict=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(conflict.engine,items,null,null,preset(good,["before_layer_change_gcode"])),/Unsupported restricted machine init key/);
+  assert.deepEqual(conflict.calls,[]);
+}
+console.log("PASS: fixed atomic relative E reset pair reaches session.init; arbitrary scripts and partial pairs rejected");

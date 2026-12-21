@@ -326,6 +326,19 @@ export function witnessedMachineEnvelopeControls(settings,unsupported=[]) {
   if(!omitted&&!explicit)return null;
   return {gcode_flavor:flavor,emit_machine_limits_to_gcode:gate};
 }
+// Only the fixed, source-pinned CR-10 reset template witnessed on isolated
+// Chrome (#50813221015). No arbitrary custom script forwarding.
+export const PINNED_RELATIVE_E_KEYS=Object.freeze(["use_relative_e_distances","before_layer_change_gcode"]);
+export const PINNED_RELATIVE_E_RESET=";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\n";
+export function pinnedRelativeEControls(settings,unsupported=[]) {
+  if(!PINNED_RELATIVE_E_KEYS.every(key=>Object.hasOwn(settings,key))||
+     settings.use_relative_e_distances!=="1"||
+     settings.before_layer_change_gcode!==PINNED_RELATIVE_E_RESET||
+     settings.gcode_flavor!=="marlin"||settings.emit_machine_limits_to_gcode!=="1"||
+     !Array.isArray(unsupported)||PINNED_RELATIVE_E_KEYS.some(key=>unsupported.includes(key))||
+     !witnessedMachineEnvelopeControls(settings,unsupported))return null;
+  return {use_relative_e_distances:"1",before_layer_change_gcode:PINNED_RELATIVE_E_RESET};
+}
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
   if(!Object.hasOwn(SPECS,type))throw new Error("Unknown Orca profile type");
   if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error("Invalid profile collection size");
@@ -545,6 +558,18 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       }
       const bundle=witnessedMachineEnvelopeControls({...settings,...controls},[...unsupported]);
       if(bundle)for(const [key,value] of Object.entries(bundle)){
+        settings[key]=value;unsupported.delete(key);
+      }
+    }
+    if(type==="machine"){
+      const pair={};
+      for(const key of PINNED_RELATIVE_E_KEYS){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(source)pair[key]=source[key];
+      }
+      const candidate=pinnedRelativeEControls({...settings,...pair},
+        [...unsupported].filter(key=>!PINNED_RELATIVE_E_KEYS.includes(key)));
+      if(candidate)for(const [key,value] of Object.entries(candidate)){
         settings[key]=value;unsupported.delete(key);
       }
     }
