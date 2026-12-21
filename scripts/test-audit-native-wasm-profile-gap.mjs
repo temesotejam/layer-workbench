@@ -566,3 +566,39 @@ console.log("PASS: exact relative E reset pair audited without script leakage or
    assert.equal(audit("0",{[key]:"0",use_relative_e_distances:"0"}).pinned_firmware_retraction_off.exact_combination_preserved,false);
  }
  console.log("PASS: explicit pinned firmware retraction OFF audited with exact relative E context");
+
+ 
+// Independently require the exact pinned source tokens; an absent key is not
+// a witness of forwarding even when the engine default happens to be zero.
+{
+  const keys=["machine_min_extruding_rate","machine_min_travel_rate"];
+  const pair=Object.fromEntries(keys.map(key=>[key,"0,0"]));
+  const audit=(source,target,unsupported=[])=>auditProfileCoverage(
+    {...full,machine:{...full.machine,...source}},
+    {...restricted,machine:{settings:{...restricted.machine.settings,...target},unsupported}}
+  );
+  const exact=audit(pair,pair);
+  assert.deepEqual(exact.pinned_zero_minimum_feedrates,{
+    source_exact_pair:true,restricted_exact_pair:true,
+    restricted_conflict_free:true,exact_pair_preserved:true
+  });
+  assert.equal(exact.full_profile_parity_established,false);
+  assert.equal(exact.native_vs_wasm_gcode_compared,false);
+  assert.equal(exact.print_ready,false);
+  for(const key of keys){
+    const missing={...pair};delete missing[key];
+    assert.equal(audit(missing,pair).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+    assert.equal(audit(pair,missing).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+    for(const bad of ["0","0.0,0","0, 0","0,1",["0","0"],0,null,undefined,"PRIVATE_FEED_SENTINEL"]){
+      const altered={...pair,[key]:bad};
+      const rejected=audit(pair,altered);
+      assert.equal(rejected.pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+      assert.equal(audit(altered,pair).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+      assert.ok(!JSON.stringify(rejected).includes("PRIVATE_FEED_SENTINEL"));
+    }
+    assert.equal(audit(pair,pair,[key]).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+  }
+  assert.equal(audit(pair,pair,"invalid").pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+  assert.equal(audit(pair,pair,null).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
+}
+console.log("PASS: exact pinned zero minimum feedrate pair independently audited");
