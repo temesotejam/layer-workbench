@@ -9847,6 +9847,45 @@ try {
       'Selected native volumetric cap must change actual XY extrusion F rate, not merely metadata');
     console.log('PASS: explicit extruder-variant 0.7 vs 40 mm3/s changes median native G1 extrusion feedrate');
 
+    // Pinned GCode.cpp:9647–9649 caps speed by effective mm3_per_mm.
+    // For this single-filament, linear-E fixture, reconstruct nominal
+    // commanded volume per second from modal positive E, XY length and F.
+    const wallCapWitness=code=>{
+      const parsed=parseGcodeToolpaths(code,{assumedLinearFilamentDiameterMm:1.75});
+      assert.equal(parsed.flowEstimateEnabled,true,'Require linear-E flow estimation');
+      assert.equal(parsed.skippedMalformedMotion,0);
+      assert.equal(parsed.skippedArcs,0);
+      const phases={first:{strokes:0,xy_mm:0,min:Infinity,max:0},later:{strokes:0,xy_mm:0,min:Infinity,max:0}};
+      for(const layer of parsed.layers)for(const s of layer.segments){
+        if(s.feature!=='outer wall'||!s.extrusion)continue;
+        assert.equal(s.sourceMotion,'G1');
+        const xy=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        assert.ok(Number.isFinite(xy)&&xy>=0.001&&Math.abs(s.z2-s.z1)<=0.0005,
+          'Expected planar nonzero wall strokes in the cap fixture');
+        const q=s.estimatedCommandedFlowMm3S;
+        assert.ok(Number.isFinite(q)&&q>0,'Every wall stroke needs a known positive nominal flow');
+        const p=phases[Math.abs(layer.z-0.2)<0.0005?'first':'later'];
+        p.strokes++;p.xy_mm+=xy;p.min=Math.min(p.min,q);p.max=Math.max(p.max,q);
+      }
+      for(const p of Object.values(phases))
+        assert.ok(p.strokes>=8&&p.xy_mm>0,'Need substantive walls in both phases');
+      return phases;
+    };
+    const capReport={diameter_mm:1.75,limited_cap_mm3_s:0.7,fast_cap_mm3_s:40,
+      limited:wallCapWitness(limitedText),fast:wallCapWitness(fastText),
+      tolerance_mm3_s:0.01,desktop_native_parity:false,printer_ready:false};
+    await writeFile(parityDir+'/filament-volumetric-cap-wall.json',JSON.stringify(capReport,null,2)+'\n');
+    console.log('WASM_FILAMENT_VOLUMETRIC_CAP_WALL '+JSON.stringify(capReport));
+    for(const k of Object.keys(capReport.limited)){
+      const low=capReport.limited[k],high=capReport.fast[k];
+      assert.equal(low.strokes,high.strokes,k+' cap-only wall stroke count');
+      assert.ok(Math.abs(low.xy_mm/high.xy_mm-1)<0.005,k+' cap-only XY length');
+      assert.ok(low.max<=0.71,k+' limited wall nominal flow must respect 0.7 mm3/s with 0.01 rounding allowance');
+      assert.ok(high.max<=40.01,k+' high-cap wall nominal flow must respect 40 mm3/s');
+      assert.ok(high.max>0.8,k+' high-cap control must demonstrably exceed the lower cap');
+    }
+    console.log('PASS: selected volumetric cap bounds actual first/later wall nominal commanded flow');
+
 
     // Native GCodeWriter emits pure-E G1 retract/unretract with speeds
     // multiplied by 60. Compare paired travel events, never profile comments.
