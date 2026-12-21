@@ -159,8 +159,18 @@ for(const key of plateKeys)assert.ok(!Object.hasOwn(implicit,key),"Unselected na
 const report=[];
 for(const plate of bedVectors.plates){
   const steady=plate.otherLayers,first=plate.firstLayer;
-  // Pinned fixture currently contains single-value native vectors. A
-  // variant/missing phase needs a new explicit test, not guessed pairing.
+  // The pinned PLA chain omits both Textured Cool phases. Missing
+  // declarations differ from explicit zero (Engineering Plate).
+  if(steady.shape==="missing"||first.shape==="missing"){
+    assert.equal(plate.plateType,"textured-cool");
+    assert.equal(steady.shape,"missing");
+    assert.equal(first.shape,"missing");
+    assert.throws(()=>resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System",
+      {plateType:plate.plateType}),/plate temperature missing/);
+    report.push({plate:plate.plateType,steadyC:null,firstC:null,status:"missing-rejected"});
+    continue;
+  }
+  // Multi-value variants must never be treated as single-tool values.
   for(const field of [steady,first])assert.equal(field.length,1,"Expected pinned single-value phase: "+field.key);
   const [steadyC]=steady.numericValues,[firstC]=first.numericValues;
   if(steadyC===0||firstC===0){
@@ -184,7 +194,11 @@ for(const plate of bedVectors.plates){
   report.push({plate:plate.plateType,steadyC,firstC,status:"init-json-verified"});
 }
 assert.equal(report.length,6);
-assert.equal(report.find(p=>p.plate==="hot").status,"init-json-verified");
+assert.deepEqual(report.map(p=>[p.plate,p.status]),[
+  ["supertack","init-json-verified"],["cool","init-json-verified"],
+  ["textured-cool","missing-rejected"],["engineering","zero-rejected"],
+  ["hot","init-json-verified"],["textured","init-json-verified"]
+]);
 console.log("PINNED_PLA_TEMPERATURE_INIT_WITNESS "+JSON.stringify(report));
 console.log("PASS: source-pinned PLA bed/nozzle phases cross restricted init JSON boundary, not engine or printer parity");
 
