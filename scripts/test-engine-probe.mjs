@@ -6980,15 +6980,15 @@ try {
       report.matches=report.layers>=2&&report.max_xyz_error_mm<=0.002&&report.max_stroke_e_error_mm<=0.00005&&report.max_layer_e_relative_error<=0.001;
       return report;
     }
-    const fixture=[0.2,0.4].map(z=>({sourceMotion:'G1',x1:0,y1:0,z1:z,x2:10,y2:0,z2:z,commandedPositiveEMm:0.3}));
-    assert.ok(compareRelativeWallDeposition(fixture,fixture).matches);
-    assert.ok(compareRelativeWallDeposition(fixture,fixture.map(s=>({...s,commandedPositiveEMm:0.30001}))).matches);
-    for(const invalid of [fixture.slice(1),[...fixture].reverse(),
-      fixture.map((s,i)=>i?{...s,commandedPositiveEMm:0.31}:s),
-      fixture.map((s,i)=>i?{...s,x2:9}:s),
-      fixture.map(s=>({...s,commandedPositiveEMm:0})),
-      fixture.map(s=>({...s,commandedPositiveEMm:NaN}))])
-      assert.equal(compareRelativeWallDeposition(fixture,invalid).matches,false);
+    const syntheticDeposition=[0.2,0.4].map(z=>({sourceMotion:'G1',x1:0,y1:0,z1:z,x2:10,y2:0,z2:z,commandedPositiveEMm:0.3}));
+    assert.ok(compareRelativeWallDeposition(syntheticDeposition,syntheticDeposition).matches);
+    assert.ok(compareRelativeWallDeposition(syntheticDeposition,syntheticDeposition.map(s=>({...s,commandedPositiveEMm:0.30001}))).matches);
+    for(const invalid of [syntheticDeposition.slice(1),[...syntheticDeposition].reverse(),
+      syntheticDeposition.map((s,i)=>i?{...s,commandedPositiveEMm:0.31}:s),
+      syntheticDeposition.map((s,i)=>i?{...s,x2:9}:s),
+      syntheticDeposition.map(s=>({...s,commandedPositiveEMm:0})),
+      syntheticDeposition.map(s=>({...s,commandedPositiveEMm:NaN}))])
+      assert.equal(compareRelativeWallDeposition(syntheticDeposition,invalid).matches,false);
     const wallStrokes=code=>{
       const parsed=parseGcodeToolpaths(code);
       assert.equal(parsed.skippedMalformedMotion,0);
