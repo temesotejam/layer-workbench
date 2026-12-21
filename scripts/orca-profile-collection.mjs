@@ -522,13 +522,6 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
-    // Pinned PrintConfig.cpp 8622–8628: native coBool defaults to relative E.
-    // Accept only the exact CR-10 ON token; do not revive an invalid child.
-    if(type==="machine"){
-      const key="use_relative_e_distances";
-      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
-      if(source && source[key]==="1"){settings[key]="1";unsupported.delete(key);}
-    }
     if(type==="machine"){
       for(const key of PINNED_ZERO_MIN_FEED_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));

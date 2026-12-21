@@ -2643,17 +2643,12 @@ for(const key of ["machine_min_extruding_rate","machine_min_travel_rate"]) {
 }
 console.log("PASS: zero minimum feedrate init boundary and rejection before session allocation");
 
-{
-  const key="use_relative_e_distances";
-  const preset=value=>({...selected,machine:{settings:{...selected.machine.settings,[key]:value}}});
-  assert.equal(makeRestrictedInitConfig(selected)[key],undefined);
-  const {engine,calls}=mockedEngine();
-  await sliceMultiStlWithEngine(engine,items,null,null,preset("1"));
-  assert.equal(calls.find(call=>call.name==="init").value[key],"1");
-  for(const bad of ["0","true","1 ","1\n",1,true,["1"],null]){
-    const invalid=mockedEngine();
-    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,preset(bad)),/Invalid pinned relative E mode/);
-    assert.deepEqual(invalid.calls,[]);
-  }
-}
-console.log("PASS: relative E init boundary and rejection before session allocation");
+ {
+   for(const [key,value] of [["use_relative_e_distances","1"],["before_layer_change_gcode","G92 E0\n"]]){
+     const preset={...selected,machine:{settings:{...selected.machine.settings,[key]:value}}};
+     const invalid=mockedEngine();
+     await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,null,preset),/Unsupported restricted machine init key/);
+     assert.deepEqual(invalid.calls,[]);
+   }
+ }
+ console.log("PASS: direct relative E and layer script input rejected before session allocation");

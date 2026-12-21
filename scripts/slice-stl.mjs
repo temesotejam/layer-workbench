@@ -326,10 +326,6 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(!wire)throw new Error("Invalid witnessed machine acceleration limit vector");
       machine[key]=wire;
     }
-    else if (key==="use_relative_e_distances") {
-      if(value!=="1")throw new Error("Invalid pinned relative E mode");
-      machine[key]=value;
-    }
     else if (PINNED_ZERO_MIN_FEED_KEYS.includes(key)) {
       if(!isPinnedZeroMinFeedWire(key,value))throw new Error("Invalid pinned zero minimum feedrate: "+key);
       machine[key]=value;
