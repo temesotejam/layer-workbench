@@ -744,9 +744,9 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
   }
   return resolve();
 }
-export function resolveOrcaProfileCollection(records, selection, options={}) {
-  if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error('Invalid profile collection size');
-  if(!dict(selection))throw new Error('Expected machine/filament/process names');
+// Validate metadata for every indexed record before narrowing the selected
+// inheritance closure. Keep the ordinary collection's 96-record limit.
+function collectionRegistry(records) {
   const registry=new Map();
   for(const rec of records){
     if(!dict(rec)||!isProfileType(rec.type))throw new Error('Unknown Orca profile type');
@@ -756,6 +756,35 @@ export function resolveOrcaProfileCollection(records, selection, options={}) {
     if(Object.hasOwn(rec,'compatible_printers'))validateCompatiblePrinters(rec.compatible_printers);
     registry.set(key,rec);
   }
+  return registry;
+}
+export function selectIndexedOrcaProfileChains(records, selection) {
+  if(!Array.isArray(records)||records.length===0||records.length>3000)
+    throw new Error('Invalid indexed profile collection size');
+  if(!dict(selection))throw new Error('Expected machine/filament/process names');
+  const registry=collectionRegistry(records), selected=[];
+  for(const type of ['machine','filament','process']){
+    const visited=new Set();
+    let current=name(selection[type]),depth=0;
+    while(true){
+      if(depth>MAX_DEPTH)throw new Error('Profile inheritance too deep');
+      const key=type+':'+current;
+      if(visited.has(key))throw new Error('Profile inheritance cycle: '+key);
+      const rec=registry.get(key);
+      if(!rec)throw new Error('Missing inherited profile: '+key);
+      visited.add(key);
+      selected.push(rec);
+      if(!rec.inherits)break;
+      current=rec.inherits;
+      depth++;
+    }
+  }
+  return selected;
+}
+export function resolveOrcaProfileCollection(records, selection, options={}) {
+  if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error('Invalid profile collection size');
+  if(!dict(selection))throw new Error('Expected machine/filament/process names');
+  collectionRegistry(records);
   const machine=resolveOrcaProfileFamily(records,'machine',selection.machine);
   const filament=resolveOrcaProfileFamily(records,'filament',selection.filament,options);
   const process=resolveOrcaProfileFamily(records,'process',selection.process);
