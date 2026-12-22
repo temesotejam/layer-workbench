@@ -1354,3 +1354,21 @@ console.log("PASS: non-leading and padded mode words veto witnesses, ordinary co
   assert.equal(strokes(nested).length,0);
 }
 console.log("PASS: shared comment boundaries preserve valid motion words and reject ambiguous comment fragments");
+
+// Pinned Orca G92 processes recognized axes even with auxiliary A/B words.
+// Auxiliary-only resets must not shift XYZ/E, and A/B motion is still unsupported.
+{
+  const paths=p=>p.layers.flatMap(l=>l.segments);
+  const baseline="M82\nG1 X10 Y4 E4\n";
+  for(const [mixed,plain] of [["G92 E0 A0 B0","G92 E0"],["G92 X0 B2","G92 X0"],["G92 A0 B0",""],["N8 G92A0E0B0","G92 E0"]]){
+    const tail="\nG1 X20 Y5 E5";
+    assert.deepEqual(parseGcodeToolpaths(baseline+mixed+tail),parseGcodeToolpaths(baseline+plain+tail),mixed);
+  }
+  const invalid=parseGcodeToolpaths(baseline+"G92 E0 Afoo\nG1 X20 E5");
+  assert.equal(invalid.skippedMalformedMotion,1);
+  assert.equal(paths(invalid).at(-1).commandedPositiveEMm,1);
+  const unsupported=parseGcodeToolpaths(baseline+"G1 X15 A1 E5\nG1 X20 E6");
+  assert.equal(unsupported.skippedMalformedMotion,1);
+  assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
+}
+console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
