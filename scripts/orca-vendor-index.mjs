@@ -138,3 +138,65 @@ export function resolveSparseIndexedOrcaProfiles(sources,selection,options={}) {
   for(const type of types)requireExactSparseChain(resolved[type],families[type].records);
   return {...resolved,sources:Object.fromEntries(types.map(type=>[type,families[type].source]))};
 }
+
+
+// Read-only offline acquisition plan for one filament chain. Native
+// PresetBundle loads the selected vendor against OrcaFilamentLibrary;
+// its install config maps take precedence over the base bundle. Here
+// that is a candidate path rule only, not native config installation.
+// A listed but not supplied local parent must never trigger fallback.
+export function planSparseIndexedFilamentChain(primary,library,selected) {
+  function validName(value){
+    if(typeof value!=="string"||!value||value.length>160||
+       ["__proto__","constructor","prototype"].includes(value))
+      throw new Error("Invalid profile name");
+    return value;
+  }
+  function source(input){
+    if(!isRecord(input)||!isRecord(input.files))throw new Error("Invalid filament plan source");
+    const listed=listVendorProfileEntries(input.index);
+    const entries=listed.entries.filter(e=>e.type==="filament");
+    const byName=new Map(entries.map(e=>[e.name,e]));
+    const byPath=new Map(entries.map(e=>[e.path,e]));
+    const paths=Object.keys(input.files);
+    if(paths.length>96)throw new Error("Too many supplied filament records");
+    const loaded=new Map();
+    for(const path of paths){
+      const entry=byPath.get(path);
+      if(!entry)throw new Error("Unindexed or wrong-family filament plan file");
+      loaded.set(path,readIndexedRecord(input.files,entry));
+    }
+    return {vendor:listed.vendor,version:listed.version,byName,loaded};
+  }
+  const first=source(primary);
+  const base=library==null?null:source(library);
+  if(base&&(base.vendor!=="OrcaFilamentLibrary"||first.vendor===base.vendor))
+    throw new Error("Expected distinct OrcaFilamentLibrary fallback");
+  if(first.loaded.size+(base?.loaded.size??0)>96)
+    throw new Error("Too many supplied filament records");
+  let current=first,entry=current.byName.get(validName(selected));
+  if(!entry)throw new Error("Selected filament not indexed in primary source");
+  const visited=new Set(),chain=[];
+  for(let depth=0;;depth++){
+    if(depth>20)throw new Error("Profile inheritance too deep");
+    const key=JSON.stringify([current.vendor,entry.path]);
+    if(visited.has(key))throw new Error("Profile inheritance cycle");
+    visited.add(key);
+    const item={vendor:current.vendor,version:current.version,name:entry.name,path:entry.path};
+    const record=current.loaded.get(entry.path);
+    if(!record)return {status:"missing-file",chain,required:item};
+    chain.push(item);
+    if(record.inherits==null||record.inherits===""){
+      if(chain.length!==first.loaded.size+(base?.loaded.size??0))
+        throw new Error("Unused sparse filament plan file");
+      return {status:"complete",chain:chain.reverse(),required:null};
+    }
+    const parent=validName(record.inherits);
+    entry=current.byName.get(parent);
+    if(!entry&&current===first&&base){
+      current=base;
+      entry=current.byName.get(parent);
+    }
+    if(!entry)throw new Error("Missing indexed filament parent: "+parent);
+  }
+}
