@@ -47,3 +47,19 @@ jobs:
             exit 1
           fi
           echo "PASS: swapped original ZIPs refused"
+          python3 scripts/verify_v250_owner_backup.py --replay "$tmp/replay.zip" --browser "$tmp/browser.zip" \
+            --restore-browser-to "$tmp/restored" --json-only > "$tmp/restore.json"
+          python3 - "$tmp/restore.json" "$tmp/restored" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          report = json.loads(Path(sys.argv[1]).read_text())
+          restored = Path(sys.argv[2])
+          assert report["browser_members_restored_locally"] is True
+          assert report["print_ready"] is False
+          assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in restored.iterdir()} == report["current_browser"]["members"]
+          PY
+          if python3 scripts/verify_v250_owner_backup.py --replay "$tmp/replay.zip" --browser "$tmp/browser.zip" --restore-browser-to "$tmp/restored"; then
+            echo "ERROR: existing restore destination accepted"
+            exit 1
+          fi
+          echo "PASS: exact browser members restored locally; existing destination refused"

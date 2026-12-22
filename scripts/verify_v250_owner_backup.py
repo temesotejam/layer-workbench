@@ -1,4 +1,4 @@
-"""Verify both original owner-held ZIPs offline, without extraction or execution."""
+"""Verify original owner-held ZIPs; optionally restore the browser pair locally."""
 import argparse
 import json
 from pathlib import Path
@@ -50,15 +50,32 @@ def verify_pair(replay, browser):
     }
 
 
+def restore_browser(replay, browser, destination):
+    """Check both exact originals before staging the current browser files.
+
+    The existing extraction guard rechecks the fixed ZIP digest before writing.
+    A historical replay or same-named replacement is never a fallback.
+    """
+    report = verify_pair(replay, browser)
+    replay_guard.verify_and_extract(browser, destination, browser_guard.ARCHIVE_SHA)
+    report["browser_members_restored_locally"] = True
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", required=True, type=Path)
     parser.add_argument("--browser", required=True, type=Path)
     parser.add_argument("--json-only", action="store_true",
                         help="emit one machine-readable receipt on successful offline verification")
+    parser.add_argument("--restore-browser-to", type=Path,
+                        help="explicit local restore to a new directory outside public hosting")
     args = parser.parse_args()
     try:
-        report = verify_pair(args.replay, args.browser)
+        if args.restore_browser_to is None:
+            report = verify_pair(args.replay, args.browser)
+        else:
+            report = restore_browser(args.replay, args.browser, args.restore_browser_to)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         parser.exit(1, "Backup pair refused: " + type(exc).__name__ + "\n")
     print(json.dumps(report, sort_keys=True, indent=2))
