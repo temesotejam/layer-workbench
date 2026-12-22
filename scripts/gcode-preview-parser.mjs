@@ -65,11 +65,16 @@ export function parseGcodeToolpaths(source, options={}) {
     throw new Error("Invalid preview segment budget");
   const sourceLines=source.split(/\r?\n/);
   const diameter=options.assumedLinearFilamentDiameterMm;
-  // Refuse a whole file with an explicit volumetric-E or incompatible
-  // feed mode switch. No macro execution or per-tool diameter inference.
+  // The existing parser only witnesses length-per-minute feedrates.
+  // Inverse-time (G93) or per-revolution (G95) makes that interpretation
+  // unsafe. Suppress speed witnesses for the entire file, even if G94
+  // appears later: this diagnostic does not implement feed-mode switching.
+  const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(
+    raw.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase()));
+  const feedrateWitnessEnabled=!hasCommand(/^(?:N\d+\s*)?G\s*(?:93|95)(?=$|[^0-9.])/);
+  // Volumetric E also invalidates the optional linear-E flow estimate.
   const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
-    && !sourceLines.some(raw=>/^(?:N\d+\s*)?(?:M\s*200|G\s*(?:93|95))(?=$|[^0-9.])/.test(
-      raw.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase()));
+    && feedrateWitnessEnabled && !hasCommand(/^(?:N\d+\s*)?M\s*200(?=$|[^0-9.])/);
   const byZ=new Map();
   // Stationary commanded E changes are point events, not geometric strokes.
   const retractionEvents=[];
@@ -133,7 +138,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:state.feedrateMmMin,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.

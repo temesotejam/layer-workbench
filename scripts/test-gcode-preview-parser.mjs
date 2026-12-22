@@ -1279,3 +1279,28 @@ for(const bad of ["M140","M190 R60","M140 S60 P1","M140 S60 S70",
   assert.deepEqual(strokes.map(s=>s.feedrateMmMin),[600,600,600],bad);
 }
 console.log("PASS: bounded explicit bed setpoints, independent tool/units, zero and unknown, modal motion preserved");
+
+// Unsupported feed modes must never give the speed color legend a plausible
+// mm/min number. The existing geometry and optional flow refusal remain
+// independent; no G94 recovery is claimed for this bounded diagnostic.
+{
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const moves=["G1 X10 E1 F600","G1 X20 E2 F1200","G1 X30 E3 F900"];
+  const segments=d=>d.layers.flatMap(l=>l.segments);
+  for(const mode of ["G93","g95","N42G93","G 95","(mode) G93","N7 G95*12"]){
+    const d=parseGcodeToolpaths([moves[0],mode,moves[1],"G94",moves[2]].join("\n"),opts);
+    assert.deepEqual(segments(d).map(s=>[s.x1,s.x2]),[[0,10],[10,20],[20,30]],mode);
+    assert.ok(segments(d).every(s=>s.feedrateMmMin===null),mode);
+    assert.equal(d.flowEstimateEnabled,false,mode);
+  }
+  const normal=parseGcodeToolpaths(["G94",moves[0],"; G93","(G95)",moves[1],moves[2]].join("\n"),opts);
+  assert.deepEqual(segments(normal).map(s=>s.feedrateMmMin),[600,1200,900]);
+  assert.equal(normal.flowEstimateEnabled,true);
+  const volumetric=parseGcodeToolpaths([moves[0],"M200 D1.75",moves[1]].join("\n"),opts);
+  assert.deepEqual(segments(volumetric).map(s=>s.feedrateMmMin),[600,1200]);
+  assert.equal(volumetric.flowEstimateEnabled,false);
+  const arc=parseGcodeToolpaths("G93\nG0 X10 F600\nG3 X0 Y10 I-10 J0 E1 F30",opts);
+  assert.ok(segments(arc).length>1);
+  assert.ok(segments(arc).every(s=>s.feedrateMmMin===null));
+}
+console.log("PASS: unsupported feed modes suppress mm/min witnesses without changing bounded geometry");
