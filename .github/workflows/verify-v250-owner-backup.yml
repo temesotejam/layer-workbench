@@ -5,14 +5,18 @@ on:
       - '.github/workflows/verify-v250-owner-backup.yml'
       - 'scripts/verify_v250_owner_backup.py'
       - 'scripts/test_verify_v250_owner_backup.py'
+      - 'scripts/verify_accepted_wasm_archive.py'
+      - 'scripts/test_verify_accepted_wasm_archive.py'
+      - 'scripts/verify_browser_candidate_archive.py'
+      - 'scripts/test_verify_browser_candidate_archive.py'
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
+
 
 jobs:
-  backup-pair:
+  offline-regression:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -22,7 +26,21 @@ jobs:
           persist-credentials: false
       - name: Offline regression controls
         run: |
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
+          python3 -m unittest discover -s scripts -p test_verify_browser_candidate_archive.py -v
           python3 -m unittest discover -s scripts -p test_verify_v250_owner_backup.py -v
+  backup-pair:
+    needs: offline-regression
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify original pair and refuse exchanged files
         env:
           GH_TOKEN: ${{ github.token }}
