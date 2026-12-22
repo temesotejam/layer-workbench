@@ -54,8 +54,23 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
   // an invertible mesh frame. Reflections remain eligible.
   const determinant=l=>l[0]*(l[4]*l[8]-l[5]*l[7])-
     l[1]*(l[3]*l[8]-l[5]*l[6])+l[2]*(l[3]*l[7]-l[4]*l[6]);
-  if([...a,...b].some(x=>!x || !Number.isFinite(determinant(x.linear)) ||
-    Math.abs(determinant(x.linear))<1e-8))return unavailable;
+  // An absolute determinant alone misses severe anisotropy or cancellation
+  // (e.g. diag(1e7, 1e-5, 1)). Bound the reciprocal infinity-norm
+  // condition number using the adjugate; no inverse or raw values are exposed.
+  // This is a diagnostic policy, not the native importer's LU threshold.
+  const normInf=l=>Math.max(...[0,3,6].map(i=>
+    Math.abs(l[i])+Math.abs(l[i+1])+Math.abs(l[i+2])));
+  const wellConditioned=l=>{
+    const d=Math.abs(determinant(l));
+    if(!Number.isFinite(d)||d<1e-8)return false;
+    const [a,b,c,e,f,g,h,i,j]=l;
+    const adj=[f*j-g*i,c*i-b*j,b*g-c*f,
+      g*h-e*j,a*j-c*h,c*e-a*g,
+      e*i-f*h,b*h-a*i,a*f-b*e];
+    const rcond=d/(normInf(l)*normInf(adj));
+    return Number.isFinite(rcond)&&rcond>=1e-8;
+  };
+  if([...a,...b].some(x=>!x || !wellConditioned(x.linear)))return unavailable;
   // Do not choose duplicate rotations using the order in either manifest.
   const pairs=a.map(x=>b.flatMap((y,j)=>near(x.linear,y.linear,linearTolerance)?[j]:[]));
   if(pairs.some(x=>!x.length))return Object.freeze({reframe:'linear-mismatch',comparedInstances:0});

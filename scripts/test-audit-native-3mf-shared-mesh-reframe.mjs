@@ -110,3 +110,29 @@ const sparse=structuredClone(reflectedViewer);
 delete sparse[1][12];
 assert.equal(audit(reflected,sparse).reframe,'unavailable');
 console.log('PASS: singular and near-singular native/viewer frames refused before pairing; reflections remain eligible; missing matrix values refused');
+
+// Determinants above the absolute floor can still hide ill-conditioned
+// frames. The native and viewer matrices must each pass independently.
+const anisotropic=diagonal(1e7,1e-5,1);
+const cancellation=[1e4,1e4,0,1e4,1e4+1e-5,0,0,0,1];
+for(const ill of [anisotropic,cancellation]){
+  // Zero translation avoids exceeding the input coordinate bound before
+  // the new condition guard is reached.
+  const [m,v]=rotationFixture([lin[0],ill,diagonal(2,3,4)]);
+  m.instances[1].transform.matrix=nativeMatrix(ill,[0,0,0]);
+  v[1]=viewerMatrix(ill,[0,0,0]);
+  assert.deepEqual(audit(m,v),{reframe:'unavailable',comparedInstances:0});
+  const validNative=structuredClone(m);
+  validNative.instances[1].transform.matrix=nativeMatrix(rx,[0,0,0]);
+  assert.equal(audit(validNative,v).reframe,'unavailable');
+  const validViewer=structuredClone(v);
+  validViewer[1]=viewerMatrix(rx,[0,0,0]);
+  assert.equal(audit(m,validViewer).reframe,'unavailable');
+}
+// Controls: large uniform scaling and moderate nonuniform mirrored scaling
+// remain well-conditioned, and the independent reframe fit still works.
+for(const good of [diagonal(100,100,100),diagonal(-0.01,10,2)]){
+  const [m,v]=rotationFixture([lin[0],good,diagonal(2,3,4)]);
+  assert.deepEqual(audit(m,v),{reframe:'hypothesis-consistent',comparedInstances:3});
+}
+console.log('PASS: reject high-condition-number frames despite nonzero determinants; preserve well-conditioned scaled and mirrored controls');
