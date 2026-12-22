@@ -4,7 +4,7 @@
 // matrices, inferred offsets, and raw coordinates remain private.
 const unavailable = Object.freeze({reframe:'unavailable',comparedInstances:0});
 const finite = x => typeof x==='number' && Number.isFinite(x) && Math.abs(x)<=1e7;
-const validAffine = (m,column) => Array.isArray(m) && m.length===16 && m.every(finite) &&
+const validAffine = (m,column) => Array.isArray(m) && m.length===16 && Array.from(m).every(finite) &&
   (column ? [3,7,11] : [12,13,14]).every(i=>Math.abs(m[i])<1e-8) &&
   Math.abs(m[15]-1)<1e-8;
 const fromNative = i => {
@@ -49,7 +49,13 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
       !Number.isFinite(linearTolerance) || linearTolerance<=0 || linearTolerance>1e-3)
     return unavailable;
   const a=manifest.instances.map(fromNative),b=viewerMatrices.map(fromViewer);
-  if([...a,...b].some(x=>!x))return unavailable;
+  // Match the existing linear/frame audit's determinant floor. A full-rank
+  // stack of relative matrices does not make a collapsed individual build
+  // an invertible mesh frame. Reflections remain eligible.
+  const determinant=l=>l[0]*(l[4]*l[8]-l[5]*l[7])-
+    l[1]*(l[3]*l[8]-l[5]*l[6])+l[2]*(l[3]*l[7]-l[4]*l[6]);
+  if([...a,...b].some(x=>!x || !Number.isFinite(determinant(x.linear)) ||
+    Math.abs(determinant(x.linear))<1e-8))return unavailable;
   // Do not choose duplicate rotations using the order in either manifest.
   const pairs=a.map(x=>b.flatMap((y,j)=>near(x.linear,y.linear,linearTolerance)?[j]:[]));
   if(pairs.some(x=>!x.length))return Object.freeze({reframe:'linear-mismatch',comparedInstances:0});
