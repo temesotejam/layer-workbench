@@ -34,3 +34,25 @@ assert.throws(()=>extractVendorProfileRecords(index,{...files,"machine/fdm_machi
 assert.throws(()=>extractVendorProfileRecords(index,{...files,"machine/fdm_machine_common.json":{type:"filament",name:"fdm_machine_common"}}),/mismatch/);
 assert.throws(()=>extractVendorProfileRecords({...index,version:"invalid"},files),/metadata/);
 console.log("PASS: Orca vendor index registration, model separation, single-value vectors and path safety");
+
+ // The source index version is a literal 11-character string, not a coerced value.
+for(const version of [["01.00.00.00"],"01.00.00.00\n","01.00.00.00\r","01.00.00.00 ",null,1,{}]){
+  assert.throws(()=>extractVendorProfileRecords({...index,version},files),/metadata/);
+}
+assert.equal(extractVendorProfileRecords({...index,version:"02.03.02.88"},files).version,"02.03.02.88");
+
+// Serialized bytes, not UTF-16 length: accept the exact byte ceiling and
+// reject a one-byte excess, including records with non-ASCII descriptions.
+{
+  const key="machine/Test Printer.json";
+  const max=1024*1024;
+  const record={...files[key],description:""};
+  const overhead=new TextEncoder().encode(JSON.stringify(record)).byteLength;
+  const payload="あ".repeat(Math.floor((max-overhead)/3))+"x".repeat((max-overhead)%3);
+  const exact={...record,description:payload};
+  assert.equal(new TextEncoder().encode(JSON.stringify(exact)).byteLength,max);
+  assert.ok(JSON.stringify(exact).length<max);
+  assert.equal(extractVendorProfileRecords(index,{...files,[key]:exact}).models.length,1);
+  assert.throws(()=>extractVendorProfileRecords(index,{...files,[key]:{...exact,description:payload+"x"}}),/too large/);
+}
+console.log("PASS: exact vendor index version string and serialized UTF-8 record byte ceiling");
