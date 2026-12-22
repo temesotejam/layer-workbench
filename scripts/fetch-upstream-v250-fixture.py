@@ -55,6 +55,11 @@ def main():
     # Separately fetch Creality's genuine machine and process profiles.
     # Keep the official source shape; do not replace inheritance or values.
     creality_index = fetch("Creality.json")
+    # Metadata-only enumeration test: reuse the two downloaded source indexes.
+    # No extra remote downloads, raw profile publication or settings forwarding.
+    pathlib.Path("upstream-v250-full-indexes.json").write_text(
+        json.dumps({"upstream_commit": COMMIT, "indexes": [index, creality_index]},
+                   ensure_ascii=False), encoding="utf-8")
     selected_sections = {}
     creality_files = {}
     for section, expected in (("machine_list", MACHINES), ("process_list", PROCESSES)):

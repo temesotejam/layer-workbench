@@ -27,20 +27,19 @@ export function validateProfilePath(path) {
     throw new Error("Unsupported Orca profile folder: "+folder);
   return path;
 }
-export function extractVendorProfileRecords(index,files,options={}) {
+// Validate and enumerate index metadata without loading profile payloads.
+// Returned entries contain only source identity; they are not resolved presets.
+export function listVendorProfileEntries(index) {
   if(!isRecord(index)||typeof index.name!=="string"||!index.name||
      typeof index.version!=="string" || index.version.length!==11 ||
      !/^\d{2}\.\d{2}\.\d{2}\.\d{2}$/.test(index.version))
     throw new Error("Invalid Orca vendor index metadata");
-  if(!isRecord(files)||Object.keys(files).length>MAX_FILE_RECORDS)
-    throw new Error("Invalid supplied profile files");
-  const records=[],modelRecords=[],seenPaths=new Set(),seenEntries=new Set();
-  let entries=0;
+  const entries=[],seenPaths=new Set(),seenEntries=new Set();
   for(const [section,type] of Object.entries(SECTIONS)) {
     const list=index[section]??[];
     if(!Array.isArray(list))throw new Error("Invalid vendor index list: "+section);
     for(const item of list) {
-      if(++entries>MAX_INDEX_ENTRIES)throw new Error("Index contains too many profiles");
+      if(entries.length>=MAX_INDEX_ENTRIES)throw new Error("Index contains too many profiles");
       if(!isRecord(item)||typeof item.name!=="string"||!item.name)
         throw new Error("Malformed vendor index entry: "+section);
       const path=validateProfilePath(item.sub_path);
@@ -50,22 +49,33 @@ export function extractVendorProfileRecords(index,files,options={}) {
       if(seenEntries.has(key)||seenPaths.has(path))
         throw new Error("Duplicate indexed profile: "+key);
       seenEntries.add(key);seenPaths.add(path);
-      const rec=files[path];
-      if(!isRecord(rec))throw new Error("Missing indexed profile file: "+path);
-      const serialized=JSON.stringify(rec);
-      // The cap is serialized UTF-8 bytes, not JavaScript UTF-16 code units.
-      if(serialized.length>MAX_PROFILE_BYTES || new TextEncoder().encode(serialized).byteLength>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
-      if(rec.name!==item.name||rec.type!==type)
-        throw new Error("Profile name/type mismatch: "+path);
-      if(type==="machine_model")modelRecords.push(rec);
-      else records.push(rec);
+      entries.push({type,name:item.name,path});
     }
+  }
+  return {vendor:index.name,version:index.version,entries};
+}
+export function extractVendorProfileRecords(index,files,options={}) {
+  if(!isRecord(files)||Object.keys(files).length>MAX_FILE_RECORDS)
+    throw new Error("Invalid supplied profile files");
+  const listed=listVendorProfileEntries(index);
+  const records=[],modelRecords=[],seenPaths=new Set();
+  for(const {type,name,path} of listed.entries) {
+    seenPaths.add(path);
+    const rec=Object.hasOwn(files,path)?files[path]:undefined;
+    if(!isRecord(rec))throw new Error("Missing indexed profile file: "+path);
+    const serialized=JSON.stringify(rec);
+    // The cap is serialized UTF-8 bytes, not JavaScript UTF-16 code units.
+    if(serialized.length>MAX_PROFILE_BYTES || new TextEncoder().encode(serialized).byteLength>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
+    if(rec.name!==name||rec.type!==type)
+      throw new Error("Profile name/type mismatch: "+path);
+    if(type==="machine_model")modelRecords.push(rec);
+    else records.push(rec);
   }
   if(options.strictUnlisted!==false) {
     const extras=Object.keys(files).filter(path=>!seenPaths.has(path));
     if(extras.length)throw new Error("Unindexed profile files: "+extras.join(", "));
   }
-  return {vendor:index.name,version:index.version,records,models:modelRecords,entryCount:entries};
+  return {vendor:listed.vendor,version:listed.version,records,models:modelRecords,entryCount:listed.entries.length};
 }
 export function resolveIndexedOrcaProfiles(index,files,selection,options={}) {
   const extracted=extractVendorProfileRecords(index,files,options);
