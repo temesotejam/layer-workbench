@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -135,3 +135,32 @@ console.log("PASS: large vendor index selected inheritance closure and metadata 
   assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,"machine/Test Printer.json":files["machine/Test Printer.json"]},"machine",selection.machine),/wrong-family/);
 }
 console.log("PASS: sparse indexed family uses only selected closure without relaxing full bundle validation");
+
+// Separate explicit vendor sources must retain the existing compatibility gate.
+{
+  const global={name:"Global Filaments",version:index.version,
+    filament_list:index.filament_list};
+  const machine=Object.fromEntries(Object.entries(files).filter(([,r])=>r.type==="machine"));
+  const filament=Object.fromEntries(Object.entries(files).filter(([,r])=>r.type==="filament"));
+  const process=Object.fromEntries(Object.entries(files).filter(([,r])=>r.type==="process"));
+  const sources={machine:{index,files:machine},filament:{index:global,files:filament},process:{index,files:process}};
+  const result=resolveSparseIndexedOrcaProfiles(sources,selection);
+  for(const type of ["machine","filament","process"])assert.deepEqual(result[type],resolved[type]);
+  assert.equal(result.sources.filament.vendor,"Global Filaments");
+  assert.equal(result.sources.machine.vendor,index.name);
+  assert.equal(result.sources.machine.loadedRecords,2);
+  const fk=Object.keys(filament)[0],pk=Object.keys(process)[0];
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,filament:{index:global,
+    files:{[fk]:{...filament[fk],compatible_printers:["Other Printer"]}}}},selection),/not compatible/);
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,process:{index,
+    files:{[pk]:{...process[pk],compatible_printers:["Other Printer"]}}}},selection),/not compatible/);
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,filament:{index:global,
+    files:{[fk]:{...filament[fk],inherits:"fdm_machine_common"}}}},selection),/Missing inherited profile/);
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,process:{index,files:filament}},selection),/wrong-family/);
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,extra:{}},selection),/three explicit/);
+  const other={name:"Unused",sub_path:"filament/Unused.json"};
+  assert.throws(()=>resolveSparseIndexedOrcaProfiles({...sources,filament:{
+    index:{...global,filament_list:[...global.filament_list,other]},
+    files:{...filament,[other.sub_path]:{name:other.name,type:"filament"}}}},selection),/Unused sparse/);
+}
+console.log("PASS: sparse multi-vendor selection preserves compatibility, provenance and exact family closures");
