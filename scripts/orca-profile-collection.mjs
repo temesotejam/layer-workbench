@@ -158,6 +158,9 @@ const SPECS={
     support_line_width:[0.1,2],support_speed:[1,800],
     support_interface_speed:[1,800]},
 };
+// Profile types are exact native JSON strings, not property-coerced values
+// or inherited Object.prototype names (e.g. constructor).
+const isProfileType=type=>typeof type==="string" && Object.hasOwn(SPECS,type);
 const INTEGERS=new Set(['wall_loops','skirt_loops','skirt_height','top_shell_layers','bottom_shell_layers']);
 // Pinned native process enums; the limited adapter retains exact wire values.
 // No inferred default or desktop/print parity is implied by this allow-list.
@@ -340,11 +343,11 @@ export function pinnedRelativeEControls(settings,unsupported=[]) {
   return {use_relative_e_distances:"1",before_layer_change_gcode:PINNED_RELATIVE_E_RESET};
 }
 export function resolveOrcaProfileFamily(records,type,selected,options={}) {
-  if(!Object.hasOwn(SPECS,type))throw new Error("Unknown Orca profile type");
+  if(!isProfileType(type))throw new Error("Unknown Orca profile type");
   if(!Array.isArray(records)||records.length===0||records.length>MAX_RECORDS)throw new Error("Invalid profile collection size");
   const registry=new Map();
   for(const rec of records) {
-    if(!dict(rec)||!SPECS[rec.type])throw new Error("Unknown Orca profile type");
+    if(!dict(rec)||!isProfileType(rec.type))throw new Error("Unknown Orca profile type");
     const key=rec.type+':'+name(rec.name);
     if(registry.has(key))throw new Error("Duplicate profile "+key);
     if(rec.inherits!=null&&rec.inherits!=='')name(rec.inherits);
@@ -746,7 +749,7 @@ export function resolveOrcaProfileCollection(records, selection, options={}) {
   if(!dict(selection))throw new Error('Expected machine/filament/process names');
   const registry=new Map();
   for(const rec of records){
-    if(!dict(rec)||!SPECS[rec.type])throw new Error('Unknown Orca profile type');
+    if(!dict(rec)||!isProfileType(rec.type))throw new Error('Unknown Orca profile type');
     const key=rec.type+':'+name(rec.name);
     if(registry.has(key))throw new Error('Duplicate profile '+key);
     if(rec.inherits!=null&&rec.inherits!=='')name(rec.inherits);
