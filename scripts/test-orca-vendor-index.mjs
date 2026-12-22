@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -114,3 +114,24 @@ console.log("PASS: large vendor index selected inheritance closure and metadata 
      {name:"Overflow",sub_path:"process/overflow.json"}]}),/too many profiles/);
  }
  console.log("PASS: metadata-only vendor index preflight, duplicates, path safety and entry ceiling");
+
+// Full index, but only the requested same-family inheritance closure.
+{
+  const many=Array.from({length:200},(_,i)=>({name:"Other "+i,sub_path:"machine/Other "+i+".json"}));
+  const full={...index,machine_list:[...index.machine_list,...many]};
+  const parent="machine/fdm_machine_common.json",child="machine/Test Printer 0.4 nozzle.json";
+  const sparse={[child]:files[child],[parent]:files[parent]};
+  const family=resolveSparseIndexedOrcaFamily(full,sparse,"machine",selection.machine);
+  assert.deepEqual(family.settings,resolved.machine.settings);
+  assert.deepEqual(family.chain,["fdm_machine_common",selection.machine]);
+  assert.equal(family.source.entries,205);
+  assert.equal(family.source.loadedRecords,2);
+  assert.throws(()=>extractVendorProfileRecords(full,sparse),/Missing indexed profile file/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{[child]:files[child]},"machine",selection.machine),/Missing inherited profile/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,[parent]:{...files[parent],inherits:selection.machine}},"machine",selection.machine),/inheritance cycle/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,[parent]:{...files[parent],name:"Wrong"}},"machine",selection.machine),/name\/type mismatch/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,"machine/unlisted.json":{}},"machine",selection.machine),/Unindexed/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,[many[0].sub_path]:{name:many[0].name,type:"machine"}},"machine",selection.machine),/Unused sparse/);
+  assert.throws(()=>resolveSparseIndexedOrcaFamily(full,{...sparse,"machine/Test Printer.json":files["machine/Test Printer.json"]},"machine",selection.machine),/wrong-family/);
+}
+console.log("PASS: sparse indexed family uses only selected closure without relaxing full bundle validation");

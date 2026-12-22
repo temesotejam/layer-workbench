@@ -2,7 +2,7 @@
 // Input is a versioned vendor index JSON plus a map of sub_path -> JSON record;
 // never fetch sub_paths over the network. Filament-library index is optional.
 // This stages Orca resources/profiles structure for validation, not production.
-import {resolveOrcaProfileCollection,selectIndexedOrcaProfileChains} from "./orca-profile-collection.mjs";
+import {resolveOrcaProfileCollection,selectIndexedOrcaProfileChains,resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 
 const SECTIONS={
   machine_list:"machine",
@@ -61,13 +61,7 @@ export function extractVendorProfileRecords(index,files,options={}) {
   const records=[],modelRecords=[],seenPaths=new Set();
   for(const {type,name,path} of listed.entries) {
     seenPaths.add(path);
-    const rec=Object.hasOwn(files,path)?files[path]:undefined;
-    if(!isRecord(rec))throw new Error("Missing indexed profile file: "+path);
-    const serialized=JSON.stringify(rec);
-    // The cap is serialized UTF-8 bytes, not JavaScript UTF-16 code units.
-    if(serialized.length>MAX_PROFILE_BYTES || new TextEncoder().encode(serialized).byteLength>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
-    if(rec.name!==name||rec.type!==type)
-      throw new Error("Profile name/type mismatch: "+path);
+    const rec=readIndexedRecord(files,{type,name,path});
     if(type==="machine_model")modelRecords.push(rec);
     else records.push(rec);
   }
@@ -84,4 +78,38 @@ export function resolveIndexedOrcaProfiles(index,files,selection,options={}) {
   const selected=selectIndexedOrcaProfileChains(extracted.records,selection);
   const result=resolveOrcaProfileCollection(selected,selection,options);
   return {...result,source:{vendor:extracted.vendor,version:extracted.version,entries:extracted.entryCount}};
+}
+
+// A separate, explicitly sparse offline family reader. The caller supplies
+// only the selected preset and its parents; never fetch paths or weaken the
+// full-bundle extractor. Cross-vendor inheritance and machine compatibility
+// are intentionally outside this family-only diagnostic.
+function readIndexedRecord(files,{type,name,path}) {
+  const rec=Object.hasOwn(files,path)?files[path]:undefined;
+  if(!isRecord(rec))throw new Error("Missing indexed profile file: "+path);
+  const serialized=JSON.stringify(rec);
+  // The cap is serialized UTF-8 bytes, not JavaScript UTF-16 code units.
+  if(serialized.length>MAX_PROFILE_BYTES || new TextEncoder().encode(serialized).byteLength>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
+  if(rec.name!==name||rec.type!==type)
+    throw new Error("Profile name/type mismatch: "+path);
+  return rec;
+}
+export function resolveSparseIndexedOrcaFamily(index,files,type,selected,options={}) {
+  if(!["machine","filament","process"].includes(type))
+    throw new Error("Unknown Orca profile type");
+  if(!isRecord(files)||Object.keys(files).length===0||Object.keys(files).length>96)
+    throw new Error("Invalid sparse profile files");
+  const listed=listVendorProfileEntries(index);
+  const byPath=new Map(listed.entries.filter(entry=>entry.type===type).map(entry=>[entry.path,entry]));
+  const records=[];
+  for(const path of Object.keys(files)){
+    const entry=byPath.get(path);
+    if(!entry)throw new Error("Unindexed or wrong-family sparse profile: "+path);
+    records.push(readIndexedRecord(files,entry));
+  }
+  const resolved=resolveOrcaProfileFamily(records,type,selected,options);
+  if(resolved.chain.length!==records.length)
+    throw new Error("Unused sparse profile file");
+  return {...resolved,source:{vendor:listed.vendor,version:listed.version,
+    entries:listed.entries.length,loadedRecords:records.length}};
 }

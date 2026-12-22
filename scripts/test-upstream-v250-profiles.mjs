@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords,listVendorProfileEntries} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -236,3 +236,27 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
    }
    console.log("PASS: full pinned vendor index metadata (1441 global + 1367 Creality entries); selected fixture paths preserved");
  }
+
+// Actual full index plus only the three already-downloaded PLA chain records.
+{
+  const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+  const sparse=resolveSparseIndexedOrcaFamily(full.indexes[0],fixture.files,"filament","Generic PLA @System");
+  assert.deepEqual(sparse.chain,resolved.chain);
+  assert.deepEqual(sparse.settings,resolved.settings);
+  assert.deepEqual(sparse.unsupported,resolved.unsupported);
+  assert.equal(sparse.source.entries,1441);
+  assert.equal(sparse.source.loadedRecords,3);
+  const cr=JSON.parse(readFileSync("upstream-v250-creality-fixture.json","utf8"));
+  const extracted=extractVendorProfileRecords(cr.vendor_index,cr.files);
+  for(const [type,selected] of [["machine","Creality CR-10 0.4 nozzle"],["process","0.20mm Standard @Creality CR-10 0.4 nozzle"]]){
+    const supplied=Object.fromEntries(Object.entries(cr.files).filter(([,record])=>record.type===type));
+    const family=resolveSparseIndexedOrcaFamily(full.indexes[1],supplied,type,selected);
+    const expected=resolveOrcaProfileFamily(extracted.records,type,selected);
+    assert.deepEqual(family.chain,expected.chain);
+    assert.deepEqual(family.settings,expected.settings);
+    assert.deepEqual(family.unsupported,expected.unsupported);
+    assert.equal(family.source.entries,1367);
+    assert.equal(family.source.loadedRecords,3);
+  }
+  console.log("PASS: full pinned indexes resolve sparse PLA, CR-10 machine and process chains from only three records each");
+}
