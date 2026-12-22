@@ -1304,3 +1304,29 @@ console.log("PASS: bounded explicit bed setpoints, independent tool/units, zero 
   assert.ok(segments(arc).every(s=>s.feedrateMmMin===null));
 }
 console.log("PASS: unsupported feed modes suppress mm/min witnesses without changing bounded geometry");
+
+
+ // A non-leading or padded mode word must veto the witness even when the
+ // geometry parser does not implement that multi-command block.
+{
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const strokes=p=>p.layers.flatMap(l=>l.segments);
+  const fixture=block=>parseGcodeToolpaths(["G1 X10 E1 F600",block,"G1 X20 E2 F1200"].join("\n"),opts);
+  for(const block of ["G90 G93","N17 G90G95","G093","G 0095","(note; inside) G93","N9 G90 (note; inside) G095"]){
+    const p=fixture(block);
+    assert.equal(strokes(p).length,2,block);
+    assert.ok(strokes(p).every(s=>s.feedrateMmMin===null),block);
+    assert.equal(p.flowEstimateEnabled,false,block);
+  }
+  for(const block of ["G90 ; G93","(G95; inside) G90","G930","G93.1","M117 NOCHANGE"]){
+    const p=fixture(block);
+    assert.deepEqual(strokes(p).map(s=>s.feedrateMmMin),[600,1200],block);
+    assert.equal(p.flowEstimateEnabled,true,block);
+  }
+  for(const block of ["M0200 D1.75","G90 M200 D1.75","(note; inside) M200 D1.75"]){
+    const p=fixture(block);
+    assert.deepEqual(strokes(p).map(s=>s.feedrateMmMin),[600,1200],block);
+    assert.equal(p.flowEstimateEnabled,false,block);
+  }
+}
+console.log("PASS: non-leading and padded mode words veto witnesses, ordinary comments and distinct commands do not");
