@@ -159,3 +159,27 @@ const twoBijections=structuredClone(forcedViewer);
 twoBijections[1]=viewerMatrix(diagonal(1+0.8e-5,1,1),viewerT[1]);
 assert.equal(audit(forced,twoBijections).reframe,'ambiguous');
 console.log('PASS: global linear bijection resolves forced tolerance overlap; rejects Hall deficiency, alternative bijections and inconsistent residuals');
+
+// Distinct mesh origins may fit independently, but their inferred global
+// root must agree. Change the second mesh's local pivot without moving its
+// root, then translate its entire native group to create incompatible roots.
+const differentPivot=structuredClone(bothSolved);
+const pivotDelta=[3,-2,4];
+for(const instance of differentPivot.instances.slice(3)){
+  const m=instance.transform.matrix;
+  for(let row=0;row<3;row++)m[row*4+3]+=
+    pivotDelta.reduce((sum,value,col)=>sum+m[row*4+col]*value,0);
+}
+assert.deepEqual(audit(differentPivot,bothSolvedViewer),
+  {reframe:'hypothesis-consistent',comparedInstances:6});
+const incompatibleRoots=structuredClone(differentPivot);
+for(const instance of incompatibleRoots.instances.slice(3))instance.transform.matrix[3]+=2;
+assert.deepEqual(audit(incompatibleRoots,bothSolvedViewer),
+  {reframe:'hypothesis-mismatch',comparedInstances:6});
+assert.deepEqual(audit({...incompatibleRoots,instances:[...incompatibleRoots.instances].reverse()},
+  [...bothSolvedViewer].reverse()),{reframe:'hypothesis-mismatch',comparedInstances:6});
+const nearbyRoots=structuredClone(differentPivot);
+for(const instance of nearbyRoots.instances.slice(3))instance.transform.matrix[3]+=0.025;
+assert.deepEqual(audit(nearbyRoots,bothSolvedViewer),
+  {reframe:'hypothesis-consistent',comparedInstances:6});
+console.log('PASS: distinct shared mesh pivots allow one common fitted root; reject incompatible roots independent of group order');
