@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -259,4 +259,28 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
     assert.equal(family.source.loadedRecords,3);
   }
   console.log("PASS: full pinned indexes resolve sparse PLA, CR-10 machine and process chains from only three records each");
+}
+
+// Explicit machine/process vendor plus global filament library; compare to
+// the existing restricted collection resolver, not full native compatibility.
+{
+  const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+  const cr=JSON.parse(readFileSync("upstream-v250-creality-fixture.json","utf8"));
+  const selection={machine:"Creality CR-10 0.4 nozzle",filament:"Generic PLA @System",
+    process:"0.20mm Standard @Creality CR-10 0.4 nozzle"};
+  const sources={filament:{index:full.indexes[0],files:fixture.files}};
+  for(const type of ["machine","process"])sources[type]={index:full.indexes[1],
+    files:Object.fromEntries(Object.entries(cr.files).filter(([,record])=>record.type===type))};
+  const actual=resolveSparseIndexedOrcaProfiles(sources,selection);
+  for(const type of ["machine","filament","process"]){
+    const expected=resolveOrcaProfileFamily(Object.values(sources[type].files),type,selection[type]);
+    assert.deepEqual(actual[type],expected);
+    assert.equal(actual.sources[type].loadedRecords,3);
+  }
+  assert.equal(actual.sources.filament.vendor,"OrcaFilamentLibrary");
+  assert.equal(actual.sources.machine.vendor,"Creality");
+  assert.equal(actual.sources.process.vendor,"Creality");
+  assert.deepEqual(actual.filament.compatible,[]);
+  assert.ok(actual.process.compatible.includes(selection.machine));
+  console.log("PASS: source-pinned CR-10 plus global PLA sparse selection (nine records; restricted compatibility only)");
 }
