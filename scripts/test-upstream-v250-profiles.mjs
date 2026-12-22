@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -307,4 +307,22 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.ok(actual.chain.every(e=>e.vendor==="OrcaFilamentLibrary"));
   assert.equal(planSparseIndexedFilamentChain({...global,files:{}},null,"Generic PLA @System").status,"missing-file");
   console.log("PASS: pinned full-index duplicate base identity and actual PLA acquisition plan");
+}
+
+// Same pinned real PLA records, through the new inspection-only entry point.
+{
+  const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+  const actual=resolveFullSparseIndexedFilament({index:full.indexes[0],files:fixture.files},null,"Generic PLA @System");
+  const expected=resolveFullOrcaProfileFamily(Object.values(fixture.files),"filament","Generic PLA @System");
+  assert.deepEqual(actual.settings,expected.settings);
+  assert.deepEqual(actual.chain,expected.chain);
+  assert.deepEqual(actual.sourceByKey,expected.sourceByKey);
+  for(const [key,name] of Object.entries(expected.sourceByKey)){
+    const source=actual.sourceIdentityByKey[key];
+    assert.equal(source.name,name);
+    assert.equal(source.vendor,"OrcaFilamentLibrary");
+    assert.equal(fixture.files[source.path].name,name);
+  }
+  assert.equal(actual.usableForPrinting,false);
+  console.log("PASS: pinned Generic PLA full-token settings and source-qualified provenance match existing resolver");
 }
