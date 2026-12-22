@@ -125,6 +125,24 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
   const fittedRoots=[];
   for(const group of eligible){
     const delta=i=>difference(a[i].translation,b[mapping[i]].translation);
+    // Even a rank-deficient group can disprove the shared-origin hypothesis.
+    // If two native linear rows are identical, their local-reframe terms
+    // cancel exactly on that axis. No common root can fit both deltas if
+    // their difference exceeds twice the per-observation tolerance.
+    // Use exact coefficient equality, not the pairing tolerance: without
+    // a bound on the unknown pivot, a small nonzero row difference is not
+    // an invariant. The small margin avoids floating-point boundary noise.
+    const deltas=group.map(delta);
+    for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){
+      const left=a[group[i]].linear,right=a[group[j]].linear;
+      for(let axis=0;axis<3;axis++){
+        const k=axis*3;
+        if(left[k]===right[k] && left[k+1]===right[k+1] &&
+            left[k+2]===right[k+2] &&
+            Math.abs(deltas[i][axis]-deltas[j][axis])>2*toleranceMm+1e-8)
+          return Object.freeze({reframe:'hypothesis-mismatch',comparedInstances:group.length});
+      }
+    }
     const base=group[0];
     const rows=group.slice(1).flatMap(index=>{
       const linear=difference(a[index].linear,a[base].linear);
