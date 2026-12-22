@@ -36,7 +36,7 @@ function executableBlock(raw) {
 // Read numeric words in order; allow common compact forms like G1X10Y20.
 // For compact X1E2, E2 is a separate extrusion word. Exponents require a sign
 // (X1E+2), avoiding that ambiguity in diagnostic input.
-function parseMovementWords(body, units) {
+function parseMovementWords(body, units, allowResetAuxAxes=false) {
   const words={};
   const seen=new Set();
   const pattern=/\s*([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)/y;
@@ -50,7 +50,8 @@ function parseMovementWords(body, units) {
     // F is a modal commanded feedrate (mm/min after unit conversion),
     // not actual toolhead velocity; S/P remain uninterpreted auxiliary words.
     // Unrecognised axes and repeated words are not safe to infer.
-    if(seen.has(key)||!"XYZEIJKRFSP".includes(key))return null;
+    if(seen.has(key)||!("XYZEIJKRFSP".includes(key)||
+      (allowResetAuxAxes && "AB".includes(key))))return null;
     const value=Number(match[2]);
     if(!Number.isFinite(value))return null;
     seen.add(key);
@@ -601,7 +602,7 @@ export function parseGcodeToolpaths(source, options={}) {
     }
     if(isArc)modalLinear=null;
     else if(cmd==="G0"||cmd==="G1")modalLinear=cmd;
-    const words=parseMovementWords(movementArgs,state.units);
+    const words=parseMovementWords(movementArgs,state.units,cmd==="G92");
     if(words===null){modalLinear=null;skippedMalformedMotion++;continue;}
     // Reject nonpositive or implausibly large F instead of displaying a
     // misleading commanded speed. Never mutate modal state on rejection.
@@ -612,7 +613,10 @@ export function parseGcodeToolpaths(source, options={}) {
     // does not interpret. In particular G2/G3 P can request extra arc turns;
     // silently ignoring P would display a plausible but wrong trajectory.
     // Arc endpoints still advance below, even when their path is omitted.
-    const allowedWords=cmd==="G92"?"XYZE":isArc?"XYZEIJKRF":"XYZEF";
+    // Native G92 recognizes unknown axes without treating an auxiliary-only
+    // reset as a bare reset. Accept the bounded A/B subset only here;
+    // apply any explicit XYZE words but do not map A/B onto E or XYZ.
+    const allowedWords=cmd==="G92"?"XYZEAB":isArc?"XYZEIJKRF":"XYZEF";
     const unhandledWords=Object.keys(words).some(key=>!allowedWords.includes(key));
     if(unhandledWords && !isArc){modalLinear=null;skippedMalformedMotion++;continue;}
     if(cmd==="G92"){
