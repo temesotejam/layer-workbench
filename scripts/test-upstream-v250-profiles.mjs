@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -283,4 +283,28 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.deepEqual(actual.filament.compatible,[]);
   assert.ok(actual.process.compatible.includes(selection.machine));
   console.log("PASS: source-pinned CR-10 plus global PLA sparse selection (nine records; restricted compatibility only)");
+}
+
+
+// The actual indexes share base names. Keep file identities vendor-qualified,
+// even if a library record with the same name has already been supplied.
+{
+  const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+  const global={index:full.indexes[0],files:fixture.files};
+  const local={index:full.indexes[1],files:{}};
+  const sameName="fdm_filament_pla";
+  const localEntry=listVendorProfileEntries(local.index).entries.find(e=>e.type==="filament"&&e.name===sameName);
+  const globalEntry=listVendorProfileEntries(global.index).entries.find(e=>e.type==="filament"&&e.name===sameName);
+  assert.equal(localEntry.path,"filament/fdm_filament_pla.json");
+  assert.equal(globalEntry.path,"filament/base/fdm_filament_pla.json");
+  const plan=planSparseIndexedFilamentChain(local,global,sameName);
+  assert.equal(plan.status,"missing-file");
+  assert.equal(plan.required.vendor,"Creality");
+  assert.equal(plan.required.path,localEntry.path);
+  const actual=planSparseIndexedFilamentChain(global,null,"Generic PLA @System");
+  assert.equal(actual.status,"complete");
+  assert.deepEqual(actual.chain.map(e=>e.name),resolved.chain);
+  assert.ok(actual.chain.every(e=>e.vendor==="OrcaFilamentLibrary"));
+  assert.equal(planSparseIndexedFilamentChain({...global,files:{}},null,"Generic PLA @System").status,"missing-file");
+  console.log("PASS: pinned full-index duplicate base identity and actual PLA acquisition plan");
 }
