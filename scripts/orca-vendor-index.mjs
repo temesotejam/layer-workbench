@@ -94,7 +94,7 @@ function readIndexedRecord(files,{type,name,path}) {
     throw new Error("Profile name/type mismatch: "+path);
   return rec;
 }
-export function resolveSparseIndexedOrcaFamily(index,files,type,selected,options={}) {
+function readSparseIndexedFamily(index,files,type) {
   if(!["machine","filament","process"].includes(type))
     throw new Error("Unknown Orca profile type");
   if(!isRecord(files)||Object.keys(files).length===0||Object.keys(files).length>96)
@@ -107,9 +107,34 @@ export function resolveSparseIndexedOrcaFamily(index,files,type,selected,options
     if(!entry)throw new Error("Unindexed or wrong-family sparse profile: "+path);
     records.push(readIndexedRecord(files,entry));
   }
-  const resolved=resolveOrcaProfileFamily(records,type,selected,options);
+  return {records,source:{vendor:listed.vendor,version:listed.version,
+    entries:listed.entries.length,loadedRecords:records.length}};
+}
+function requireExactSparseChain(resolved,records) {
   if(resolved.chain.length!==records.length)
     throw new Error("Unused sparse profile file");
-  return {...resolved,source:{vendor:listed.vendor,version:listed.version,
-    entries:listed.entries.length,loadedRecords:records.length}};
+}
+export function resolveSparseIndexedOrcaFamily(index,files,type,selected,options={}) {
+  const {records,source}=readSparseIndexedFamily(index,files,type);
+  const resolved=resolveOrcaProfileFamily(records,type,selected,options);
+  requireExactSparseChain(resolved,records);
+  return {...resolved,source};
+}
+
+// Each selected family has an explicit offline index and payload map.
+// Names are never searched across vendors; inheritance stays within its
+// supplied family. Reuse the collection resolver for compatibility checks.
+export function resolveSparseIndexedOrcaProfiles(sources,selection,options={}) {
+  const types=["machine","filament","process"];
+  if(!isRecord(sources)||Object.keys(sources).length!==types.length||
+     !types.every(type=>Object.hasOwn(sources,type)&&isRecord(sources[type])))
+    throw new Error("Expected three explicit sparse profile sources");
+  const families=Object.fromEntries(types.map(type=>{
+    const {index,files}=sources[type];
+    return [type,readSparseIndexedFamily(index,files,type)];
+  }));
+  const records=types.flatMap(type=>families[type].records);
+  const resolved=resolveOrcaProfileCollection(records,selection,options);
+  for(const type of types)requireExactSparseChain(resolved[type],families[type].records);
+  return {...resolved,sources:Object.fromEntries(types.map(type=>[type,families[type].source]))};
 }
