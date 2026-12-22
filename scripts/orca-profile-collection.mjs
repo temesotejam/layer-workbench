@@ -535,6 +535,13 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         if(wire){settings[key]=wire;unsupported.delete(key);}
       }
     }
+    // Source-pinned CR-10 neutral Z offset only (real WASM witness #50894019837).
+    // A nonzero or malformed nearest definition stays unsupported.
+    if(type==="machine"){
+      const key="z_offset";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="0"){settings[key]="0";unsupported.delete(key);}
+    }
     // Pinned PrintConfig.cpp defines firmware retraction as coBool, default false.
     // Only the explicit source token OFF is supported; never fall back to a parent
     // if a child requests firmware-specific retract/unretract behavior.
