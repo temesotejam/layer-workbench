@@ -183,3 +183,32 @@ for(const instance of nearbyRoots.instances.slice(3))instance.transform.matrix[3
 assert.deepEqual(audit(nearbyRoots,bothSolvedViewer),
   {reframe:'hypothesis-consistent',comparedInstances:6});
 console.log('PASS: distinct shared mesh pivots allow one common fitted root; reject incompatible roots independent of group order');
+
+// A rank-deficient yaw-only group still constrains Z: all linear Z rows
+// are identical. A sufficiently large Z discrepancy cannot be explained
+// by any shared local pivot or common root, regardless of free variables.
+const yawDrift=structuredClone(yawOnly);
+yawDrift.instances[1].transform.matrix[11]+=0.2;
+for(const order of [[0,1,2],[1,2,0],[2,0,1]]){
+  assert.deepEqual(audit({...yawDrift,instances:order.map(i=>yawDrift.instances[i])},
+    [...yawViewer].reverse()),{reframe:'hypothesis-mismatch',comparedInstances:3});
+}
+const yawNear=structuredClone(yawOnly);
+yawNear.instances[1].transform.matrix[11]+=0.04;
+assert.deepEqual(audit(yawNear,yawViewer),{reframe:'underdetermined',comparedInstances:0});
+const yawPlanar=structuredClone(yawOnly);
+yawPlanar.instances[1].transform.matrix[3]+=0.2;
+// The invariant-axis guard is not a complete rank-deficient solver.
+assert.deepEqual(audit(yawPlanar,yawViewer),{reframe:'underdetermined',comparedInstances:0});
+const badPartial=structuredClone(partial);
+badPartial.instances[4].transform.matrix[11]+=0.2;
+assert.deepEqual(audit(badPartial,partialViewer),{reframe:'hypothesis-mismatch',comparedInstances:3});
+// Near-identical but nonidentical rows must not be treated as invariant.
+// Perturb the Z row on one instance; the remaining two still agree.
+const almostYaw=structuredClone(yawOnly);
+const almostYawViewer=structuredClone(yawViewer);
+almostYaw.instances[1].transform.matrix[10]+=1e-7;
+almostYawViewer[1][10]+=1e-7;
+almostYaw.instances[1].transform.matrix[11]+=0.2;
+assert.deepEqual(audit(almostYaw,almostYawViewer),{reframe:'underdetermined',comparedInstances:0});
+console.log('PASS: rank-deficient shared reframe can reject exact invariant-axis contradictions without claiming a unique solution');
