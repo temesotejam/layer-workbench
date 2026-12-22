@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -86,3 +86,31 @@ console.log("PASS: exact vendor index version string and serialized UTF-8 record
   assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,deep,{...selection,process:many[0].name}),/inheritance too deep/);
 }
 console.log("PASS: large vendor index selected inheritance closure and metadata guards");
+
+ // A full index can be inspected without profile payloads. This must never
+ // authorize missing records in the existing strict extraction path.
+ {
+   const listed=listVendorProfileEntries(index);
+   assert.equal(listed.vendor,"Sample Vendor");
+   assert.equal(listed.version,index.version);
+   assert.equal(listed.entries.length,5);
+   assert.deepEqual(listed.entries.find(e=>e.type==="machine_model"),
+     {type:"machine_model",name:"Test Printer",path:"machine/Test Printer.json"});
+   assert.throws(()=>extractVendorProfileRecords(index,{}),/Missing indexed profile file/);
+   const duplicateName={...index,process_list:[...index.process_list,
+     {name:index.process_list[0].name,sub_path:"process/different.json"}]};
+   assert.throws(()=>listVendorProfileEntries(duplicateName),/Duplicate indexed profile/);
+   const duplicatePath={...index,machine_model_list:[
+     {name:"Other model",sub_path:index.machine_list[0].sub_path}]};
+   assert.throws(()=>listVendorProfileEntries(duplicatePath),/Duplicate indexed profile/);
+   const wrongFolder={...index,process_list:[{name:"Wrong",sub_path:"machine/wrong.json"}]};
+   assert.throws(()=>listVendorProfileEntries(wrongFolder),/folder\/type mismatch/);
+   assert.throws(()=>listVendorProfileEntries({...index,process_list:[
+     {name:"Escape",sub_path:"process/../escape.json"}]}),/Unsafe/);
+   const full={name:"Large",version:index.version,process_list:Array.from({length:3000},
+     (_,i)=>({name:"Preset "+i,sub_path:"process/p"+i+".json"}))};
+   assert.equal(listVendorProfileEntries(full).entries.length,3000);
+   assert.throws(()=>listVendorProfileEntries({...full,process_list:[...full.process_list,
+     {name:"Overflow",sub_path:"process/overflow.json"}]}),/too many profiles/);
+ }
+ console.log("PASS: metadata-only vendor index preflight, duplicates, path safety and entry ceiling");
