@@ -88,6 +88,40 @@ class OwnerBackupTests(unittest.TestCase):
                 subject.restore_browser(self.replay, self.browser, refused)
             self.assertFalse(refused.exists())
 
+    def test_restore_refuses_checkout_and_symlinked_parent(self):
+        root = Path(self.tmp.name) / "checkout"
+        root.mkdir()
+        nested = root / "public"
+        nested.mkdir()
+        alias = Path(self.tmp.name) / "alias"
+        alias.symlink_to(nested, target_is_directory=True)
+        with patch.object(subject, "WORKSPACE_ROOT", root), \
+             patch.object(subject, "verify_pair") as verify, \
+             patch.object(subject.replay_guard, "verify_and_extract") as extract:
+            for destination in (root / "new", nested / "new", alias / "new",
+                                nested / ".." / "new"):
+                with self.subTest(destination=destination):
+                    with self.assertRaises(ValueError):
+                        subject.restore_browser(self.replay, self.browser, destination)
+                    self.assertFalse(destination.exists())
+            verify.assert_not_called()
+            extract.assert_not_called()
+
+    def test_restore_destination_private_and_missing_parent(self):
+        root = Path(self.tmp.name) / "checkout"
+        root.mkdir()
+        private = Path(self.tmp.name) / "private"
+        private.mkdir()
+        with patch.object(subject, "WORKSPACE_ROOT", root):
+            self.assertEqual(subject.private_restore_destination(private / "new"),
+                             private.resolve() / "new")
+            with self.assertRaises(OSError):
+                subject.private_restore_destination(private / "missing" / "new")
+            dangling = private / "dangling"
+            dangling.symlink_to(private / "missing")
+            with self.assertRaises(ValueError):
+                subject.private_restore_destination(dangling)
+
     def test_restore_refused_when_pair_verification_fails(self):
         dest = Path(self.tmp.name) / "refused"
         with patch.object(subject, "verify_pair", side_effect=ValueError("wrong pair")), \
