@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -213,3 +213,26 @@ assert.equal(modelEvidence.plates.find(p=>p.plateType==="cool").modelEvidence,"u
 assert.equal(modelEvidence.plates.find(p=>p.plateType==="hot").firstLayerEvidence,"all-positive");
 assert.equal(modelEvidence.usableForPrinting,false);
 console.log("PASS: pinned H2S exclusion label mismatch and independent Generic PLA evidence (not validated pairing)");
+
+ // Full source indexes are metadata only, not full downloaded profile bundles.
+ // Check the actual pinned 1,441 + 1,367 entries with the same guards used by
+ // extraction; do not accept absent profile payloads for slicing.
+ {
+   const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+   assert.equal(full.upstream_commit,fixture.upstream_commit);
+   const inventories=full.indexes.map(listVendorProfileEntries);
+   assert.deepEqual(inventories.map(x=>x.vendor),["OrcaFilamentLibrary","Creality"]);
+   assert.deepEqual(inventories.map(x=>x.entries.length),[1441,1367]);
+   const [global,creality]=inventories;
+   assert.equal(global.entries.filter(e=>e.type==="filament").length,1441);
+   assert.deepEqual(Object.fromEntries(["machine","process","filament","machine_model"]
+     .map(type=>[type,creality.entries.filter(e=>e.type===type).length])),
+     {machine:122,process:416,filament:772,machine_model:57});
+   for(const subset of [fixture,JSON.parse(readFileSync("upstream-v250-creality-fixture.json","utf8"))]){
+     const inventory=inventories.find(x=>x.vendor===subset.vendor_index.name);
+     const expected=new Map(inventory.entries.map(e=>[e.type+":"+e.name,e.path]));
+     for(const entry of listVendorProfileEntries(subset.vendor_index).entries)
+       assert.equal(expected.get(entry.type+":"+entry.name),entry.path);
+   }
+   console.log("PASS: full pinned vendor index metadata (1441 global + 1367 Creality entries); selected fixture paths preserved");
+ }
