@@ -25,15 +25,26 @@ def verify_pair(replay, browser):
         raise ValueError("Replay member identity mismatch")
     browser_hashes = browser_guard.verify_local(browser)
     return {
+        "scope": "offline original ZIP identity only",
+        "online_availability_verified": False,
+        "binary_redistribution_cleared": False,
+        "native_gcode_parity_established": False,
+        "print_ready": False,
         "historical_replay": {
             "artifact_id": REPLAY_ID, "run_id": REPLAY_RUN,
             "archive_sha256": replay_guard.EXPECTED_SHA256,
+            "archive_size_bytes": REPLAY_SIZE,
+            "workflow_head_sha": "f2b3c08bdc97ca551df924e82a2d5929f35654fe",
+            "build_checkout_sha": "7c68250a7d239a0bb89dad6fc3c2744d56ffd6e0",
             "members": replay_hashes,
         },
         "current_browser": {
             "artifact_id": browser_guard.ARTIFACT_ID,
             "run_id": browser_guard.RUN_ID,
             "archive_sha256": browser_guard.ARCHIVE_SHA,
+            "archive_size_bytes": browser_guard.ARCHIVE_SIZE,
+            "workflow_head_sha": browser_guard.HEAD_SHA,
+            "build_checkout_sha": browser_guard.HEAD_SHA,
             "members": browser_hashes,
         },
     }
@@ -43,13 +54,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", required=True, type=Path)
     parser.add_argument("--browser", required=True, type=Path)
+    parser.add_argument("--json-only", action="store_true",
+                        help="emit one machine-readable receipt on successful offline verification")
     args = parser.parse_args()
     try:
         report = verify_pair(args.replay, args.browser)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         parser.exit(1, "Backup pair refused: " + type(exc).__name__ + "\n")
     print(json.dumps(report, sort_keys=True, indent=2))
-    print("PASS: both original offline ZIP identities; not redistribution or print clearance")
+    if not args.json_only:
+        print("PASS: both original offline ZIP identities; not redistribution or print clearance")
 
 
 if __name__ == "__main__":
