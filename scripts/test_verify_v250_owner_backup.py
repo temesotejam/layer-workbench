@@ -1,5 +1,7 @@
 import contextlib
 import io
+import hashlib
+import zipfile
 import json
 import tempfile
 import unittest
@@ -59,6 +61,41 @@ class OwnerBackupTests(unittest.TestCase):
                 subject.main()
             self.assertEqual(exc.exception.code, 1)
             self.assertEqual(out.getvalue(), "")
+
+    def test_explicit_restore_uses_exact_browser_and_refuses_overwrite(self):
+        members = {"slicer-mt.js": b"export {};", "slicer-mt.wasm": subject.replay_guard.WASM_HEADER}
+        with zipfile.ZipFile(self.browser, "w") as zf:
+            for name, data in members.items():
+                zf.writestr(name, data)
+        raw = self.browser.read_bytes()
+        identities = {name: (len(data), hashlib.sha256(data).hexdigest())
+                      for name, data in members.items()}
+        dest = Path(self.tmp.name) / "local-browser"
+        with patch.object(subject, "REPLAY_SIZE", 6), \
+             patch.object(subject.replay_guard, "verify_archive", return_value=subject.REPLAY_MEMBERS), \
+             patch.multiple(subject.browser_guard, ARCHIVE_SIZE=len(raw),
+                            ARCHIVE_SHA=hashlib.sha256(raw).hexdigest(), MEMBERS=identities):
+            report = subject.restore_browser(self.replay, self.browser, dest)
+            self.assertIs(report["browser_members_restored_locally"], True)
+            self.assertIs(report["print_ready"], False)
+            self.assertEqual({p.name: p.read_bytes() for p in dest.iterdir()}, members)
+            with self.assertRaises(ValueError):
+                subject.restore_browser(self.replay, self.browser, dest)
+            self.assertEqual({p.name: p.read_bytes() for p in dest.iterdir()}, members)
+            refused = dest.with_name("refused")
+            self.browser.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            with self.assertRaises(ValueError):
+                subject.restore_browser(self.replay, self.browser, refused)
+            self.assertFalse(refused.exists())
+
+    def test_restore_refused_when_pair_verification_fails(self):
+        dest = Path(self.tmp.name) / "refused"
+        with patch.object(subject, "verify_pair", side_effect=ValueError("wrong pair")), \
+             patch.object(subject.replay_guard, "verify_and_extract") as extract:
+            with self.assertRaises(ValueError):
+                subject.restore_browser(self.replay, self.browser, dest)
+        extract.assert_not_called()
+        self.assertFalse(dest.exists())
 
     def test_size_refusal_before_guard(self):
         with patch.object(subject.replay_guard, "verify_archive") as guard:

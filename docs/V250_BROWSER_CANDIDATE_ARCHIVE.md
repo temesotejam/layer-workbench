@@ -62,3 +62,11 @@ Keep the two original ZIPs separately on owner-controlled storage outside the pu
     python3 scripts/verify_v250_owner_backup.py --replay /path/to/layer-workbench-14871278509.zip --browser /path/to/layer-workbench-14880258925.zip
 
 This calls both fixed identity guards and additionally verifies the replay member digests, emits only fixed artifact/run IDs and verified archive/member digests, refuses swapped originals and never extracts, executes or uploads files. The new CI tests the actual original pair and swapped refusal in temporary runner storage; it does not retain a copy. It is not an automatic recovery source for online CI after expiry, a license clearance, or permission to distribute either binary. No engine rebuild, retention extension, or public activation. CI pending.
+
+## 2026-12-22: explicit offline browser restore (candidate)
+
+After expiry, an authorized owner can restore the current browser candidate from the two saved original ZIPs, without relying on a remote artifact or replacing the historical replay baseline:
+
+    python3 scripts/verify_v250_owner_backup.py --replay /path/to/replay.zip --browser /path/to/browser.zip --restore-browser-to /private/local/new-directory --json-only
+
+The destination must be a new directory, with an existing parent, outside the working tree and public hosting. Both pinned original identities are checked before the extraction guard revalidates the current browser ZIP digest and writes only the two fixed files. The default mode still performs no extraction. Use the restored files only in the explicit localhost isolated browser lab described in BROWSER_WASM_INTEGRATION.md. This operation does not run the binary, restore online CI availability, extend retention, authorize redistribution, or establish G-code parity or print readiness. CI exercises actual original restoration in temporary storage and rejects an existing destination. CI pending.
