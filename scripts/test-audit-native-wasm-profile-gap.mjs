@@ -602,3 +602,32 @@ console.log("PASS: exact relative E reset pair audited without script leakage or
   assert.equal(audit(pair,pair,null).pinned_zero_minimum_feedrates.exact_pair_preserved,false);
 }
 console.log("PASS: exact pinned zero minimum feedrate pair independently audited");
+
+ // Explicit neutral Z offset is not interchangeable with omission or arbitrary
+ // numeric coercion at this restricted source-pinned boundary.
+{
+  const key="z_offset";
+  const audit=(source,target,unsupported=[])=>auditProfileCoverage(
+    {...full,machine:{...full.machine,...source}},
+    {...restricted,machine:{settings:{...restricted.machine.settings,...target},unsupported}}
+  );
+  const zero={[key]:"0"};
+  const exact=audit(zero,zero);
+  assert.deepEqual(exact.pinned_zero_z_offset,{
+    source_explicit_zero:true,restricted_explicit_zero:true,
+    restricted_conflict_free:true,exact_zero_preserved:true
+  });
+  assert.equal(exact.native_vs_wasm_gcode_compared,false);
+  assert.equal(exact.full_profile_parity_established,false);
+  assert.equal(exact.print_ready,false);
+  for(const bad of [undefined,null,0,0.1,"0.0","-0"," 0","0 ","0.1","-0.1","",["0"],true,{}]){
+    assert.equal(audit({[key]:bad},zero).pinned_zero_z_offset.exact_zero_preserved,false);
+    assert.equal(audit(zero,{[key]:bad}).pinned_zero_z_offset.exact_zero_preserved,false);
+  }
+  assert.equal(audit({},zero).pinned_zero_z_offset.exact_zero_preserved,false);
+  assert.equal(audit(zero,{}).pinned_zero_z_offset.exact_zero_preserved,false);
+  assert.equal(audit(zero,zero,[key]).pinned_zero_z_offset.exact_zero_preserved,false);
+  assert.equal(audit(zero,zero,"invalid").pinned_zero_z_offset.exact_zero_preserved,false);
+  assert.equal(audit(zero,zero,null).pinned_zero_z_offset.exact_zero_preserved,false);
+}
+console.log("PASS: exact pinned zero Z offset independently audited");

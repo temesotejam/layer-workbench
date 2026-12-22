@@ -258,6 +258,18 @@ function auditPinnedZeroMinimumFeedrates(native, restricted) {
     exact_pair_preserved:source_exact_pair&&restricted_exact_pair&&restricted_conflict_free};
 }
 
+// Pinned PrintConfig.cpp:7306–7315: coFloat with zero default.
+ // Independently require the exact source wire, not just an equivalent default.
+function auditPinnedZeroZOffset(native, restricted) {
+  const key="z_offset";
+  const source_explicit_zero=Object.hasOwn(native,key)&&native[key]==="0";
+  const restricted_explicit_zero=Object.hasOwn(restricted.settings,key)&&restricted.settings[key]==="0";
+  const restricted_conflict_free=Array.isArray(restricted.unsupported)&&
+    !restricted.unsupported.includes(key);
+  return {source_explicit_zero,restricted_explicit_zero,restricted_conflict_free,
+    exact_zero_preserved:source_explicit_zero&&restricted_explicit_zero&&restricted_conflict_free};
+}
+
 export function auditProfileCoverage(full, restricted) {
   const families=Object.create(null);
   let fullCount=0, forwardedCount=0, missingCount=0, changedValueCount=0;
@@ -330,6 +342,7 @@ export function auditProfileCoverage(full, restricted) {
     pinned_relative_e_reset_pair:auditPinnedRelativeEResetPair(full.machine,restricted.machine),
     pinned_firmware_retraction_off:auditPinnedFirmwareRetractionOff(full.machine,restricted.machine),
     pinned_zero_minimum_feedrates:auditPinnedZeroMinimumFeedrates(full.machine,restricted.machine),
+    pinned_zero_z_offset:auditPinnedZeroZOffset(full.machine,restricted.machine),
     note:"Key overlap and recognized syntax-only conversions do not prove semantic option equivalence or WASM application. Missing options and value discrepancies block a full-profile parity claim. Missing-key roles are informational; unclassified keys require review and metadata/compatibility are not presumed behaviorally irrelevant."
   };
 }
@@ -387,6 +400,9 @@ async function main() {
   if(!report.pinned_zero_minimum_feedrates.exact_pair_preserved)
     throw new Error("Pinned CR-10 explicit zero minimum feedrate pair changed");
   console.log("PASS: pinned CR-10 explicit zero minimum feedrates retained (wire-only, not timing or G-code parity)");
+  if(!report.pinned_zero_z_offset.exact_zero_preserved)
+    throw new Error("Pinned CR-10 explicit zero Z offset changed");
+  console.log("PASS: pinned CR-10 explicit zero Z offset retained (wire-only, not G-code parity)");
   writeFileSync(reportPath,JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
   for(const kind of FAMILIES) {
     const row=report.families[kind];
