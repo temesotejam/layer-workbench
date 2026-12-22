@@ -122,6 +122,7 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
   const eligible=[...groups.values()].filter(g=>g.length>=3);
   if(!eligible.length)return Object.freeze({reframe:'insufficient-shared-instances',comparedInstances:0});
   let compared=0;
+  const fittedRoots=[];
   for(const group of eligible){
     const delta=i=>difference(a[i].translation,b[mapping[i]].translation);
     const base=group[0];
@@ -135,8 +136,17 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
     const offset=difference(delta(base),multiply(a[base].linear,solution));
     if(!group.every(i=>near(difference(delta(i),multiply(a[i].linear,solution)),offset,toleranceMm)))
       return Object.freeze({reframe:'hypothesis-mismatch',comparedInstances:group.length});
+    fittedRoots.push(offset);
     compared+=group.length;
   }
+  // Different meshes may have different local origins, but this hypothesis
+  // proposes ONE common root translation. Independent fits with incompatible
+  // roots are not evidence of that hypothesis. Test every pair so manifest
+  // group order cannot select a privileged root. This tests the fitted
+  // hypotheses, not the existence of an arbitrary noisy joint fit.
+  if(fittedRoots.some((root,i)=>fittedRoots.slice(i+1).some(other=>
+    !near(root,other,toleranceMm))))
+    return Object.freeze({reframe:'hypothesis-mismatch',comparedInstances:compared});
   // Do not advertise a consistent hypothesis for all eligible meshes if
   // only some groups supplied a bounded, full-rank solution.
   const eligibleInstances=eligible.reduce((sum,group)=>sum+group.length,0);
