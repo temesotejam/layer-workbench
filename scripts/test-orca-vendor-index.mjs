@@ -56,3 +56,33 @@ assert.equal(extractVendorProfileRecords({...index,version:"02.03.02.88"},files)
   assert.throws(()=>extractVendorProfileRecords(index,{...files,[key]:{...exact,description:payload+"x"}}),/too large/);
 }
 console.log("PASS: exact vendor index version string and serialized UTF-8 record byte ceiling");
+
+// Real vendor indices contain hundreds of presets, even when the selected
+// three inheritance chains are small. Unselected records are still checked
+// for index identity and collection metadata, but their settings are not applied.
+{
+  const many=Array.from({length:110},(_,i)=>({name:"Other "+i,sub_path:"process/Other "+i+".json"}));
+  const largeIndex={...index,process_list:[...index.process_list,...many]};
+  const largeFiles={...files,...Object.fromEntries(many.map(item=>[item.sub_path,
+    {name:item.name,type:"process",layer_height:"unsupported-unselected"}]))};
+  assert.equal(extractVendorProfileRecords(largeIndex,largeFiles).records.length,114);
+  const large=resolveIndexedOrcaProfiles(largeIndex,largeFiles,selection);
+  assert.deepEqual(large.machine.settings,resolved.machine.settings);
+  assert.deepEqual(large.filament.settings,resolved.filament.settings);
+  assert.deepEqual(large.process.settings,resolved.process.settings);
+  assert.equal(large.source.entries,115);
+  const machineKey="machine/Test Printer 0.4 nozzle.json";
+  const parentKey="machine/fdm_machine_common.json";
+  assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,{...largeFiles,
+    [machineKey]:{...largeFiles[machineKey],inherits:"Other 0"}},selection),/Missing inherited profile/);
+  assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,{...largeFiles,
+    [parentKey]:{...largeFiles[parentKey],inherits:selection.machine}},selection),/inheritance cycle/);
+  assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,{...largeFiles,
+    [many[0].sub_path]:{...largeFiles[many[0].sub_path],compatible_printers:"bad"}},selection),/Invalid compatible_printers/);
+  assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,{...largeFiles,
+    [many[0].sub_path]:{...largeFiles[many[0].sub_path],name:"wrong"}},selection),/mismatch/);
+  const deep={...largeFiles};
+  for(let i=0;i<22;i++)deep[many[i].sub_path]={...deep[many[i].sub_path],inherits:many[i+1].name};
+  assert.throws(()=>resolveIndexedOrcaProfiles(largeIndex,deep,{...selection,process:many[0].name}),/inheritance too deep/);
+}
+console.log("PASS: large vendor index selected inheritance closure and metadata guards");
