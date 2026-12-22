@@ -71,10 +71,35 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
     return Number.isFinite(rcond)&&rcond>=1e-8;
   };
   if([...a,...b].some(x=>!x || !wellConditioned(x.linear)))return unavailable;
-  // Do not choose duplicate rotations using the order in either manifest.
+  // Require a unique GLOBAL bijection, not a singleton candidate per row.
+  // A row can have two nearby matrices while another row forces one of
+  // those choices. Conversely, nonempty rows need not admit any bijection.
   const pairs=a.map(x=>b.flatMap((y,j)=>near(x.linear,y.linear,linearTolerance)?[j]:[]));
-  if(pairs.some(x=>!x.length))return Object.freeze({reframe:'linear-mismatch',comparedInstances:0});
-  if(pairs.some(x=>x.length!==1)||new Set(pairs.map(x=>x[0])).size!==pairs.length)
+  const n=a.length;
+  function findMatching(forbiddenI=-1,forbiddenJ=-1){
+    const owner=Array(n).fill(-1);
+    function augment(i,seen){
+      for(const j of pairs[i]){
+        if(seen[j]||(i===forbiddenI&&j===forbiddenJ))continue;
+        seen[j]=true;
+        if(owner[j]===-1||augment(owner[j],seen)){
+          owner[j]=i;
+          return true;
+        }
+      }
+      return false;
+    }
+    for(let i=0;i<n;i++)if(!augment(i,Array(n).fill(false)))return null;
+    const mapping=Array(n);
+    for(let j=0;j<n;j++)mapping[owner[j]]=j;
+    return mapping;
+  }
+  const mapping=findMatching();
+  if(!mapping)return Object.freeze({reframe:'linear-mismatch',comparedInstances:0});
+  // Any alternative perfect matching omits at least one matched edge.
+  // At most n+1 bounded augmenting-path searches (n <= 64); no factorial
+  // enumeration and no translation-based tie breaking for this hypothesis.
+  if(mapping.some((j,i)=>findMatching(i,j)!==null))
     return Object.freeze({reframe:'ambiguous',comparedInstances:0});
   const meshIds=new Set(), objectMesh=new Map();
   for(const item of manifest.meshes){
@@ -98,7 +123,7 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
   if(!eligible.length)return Object.freeze({reframe:'insufficient-shared-instances',comparedInstances:0});
   let compared=0;
   for(const group of eligible){
-    const delta=i=>difference(a[i].translation,b[pairs[i][0]].translation);
+    const delta=i=>difference(a[i].translation,b[mapping[i]].translation);
     const base=group[0];
     const rows=group.slice(1).flatMap(index=>{
       const linear=difference(a[index].linear,a[base].linear);

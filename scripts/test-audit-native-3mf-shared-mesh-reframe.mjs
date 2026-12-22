@@ -22,7 +22,10 @@ assert.deepEqual(audit(manifest,[viewer[2],viewer[0],viewer[1]]),
 const altered=structuredClone(manifest);altered.instances[2].transform.matrix[3]+=2;
 assert.equal(audit(altered,viewer).reframe,'hypothesis-mismatch');
 const duplicate=structuredClone(manifest);duplicate.instances[2].transform.matrix=nativeMatrix(lin[0],nativeT[2]);
-assert.equal(audit(duplicate,viewer).reframe,'ambiguous');
+assert.equal(audit(duplicate,viewer).reframe,'linear-mismatch');
+const duplicateViewer=structuredClone(viewer);
+duplicateViewer[2]=viewerMatrix(lin[0],viewerT[2]);
+assert.equal(audit(duplicate,duplicateViewer).reframe,'ambiguous');
 const changedMesh=structuredClone(manifest);changedMesh.meshes.push({id:'other'});
 changedMesh.objects.push({id:'otherObj',meshId:'other'});
 changedMesh.instances[2].objectId='otherObj';
@@ -136,3 +139,23 @@ for(const good of [diagonal(100,100,100),diagonal(-0.01,10,2)]){
   assert.deepEqual(audit(m,v),{reframe:'hypothesis-consistent',comparedInstances:3});
 }
 console.log('PASS: reject high-condition-number frames despite nonzero determinants; preserve well-conditioned scaled and mirrored controls');
+
+// Tolerance-overlapping rows can still have exactly one global bijection.
+// A0 can only match B0, A1 can match B0 or B1; A2 determines the
+// remaining independent axes. Retain the existing residual acceptance.
+const almostIdentity=diagonal(1+1.5e-5,1,1);
+const [forced,forcedViewer]=rotationFixture([lin[0],almostIdentity,diagonal(2,3,4)]);
+forcedViewer[0]=viewerMatrix(diagonal(1+0.75e-5,1,1),viewerT[0]);
+assert.deepEqual(audit(forced,forcedViewer),{reframe:'hypothesis-consistent',comparedInstances:3});
+assert.deepEqual(audit({...forced,instances:[...forced.instances].reverse()},
+  [forcedViewer[1],forcedViewer[2],forcedViewer[0]]),{reframe:'hypothesis-consistent',comparedInstances:3});
+const forcedDrift=structuredClone(forced);
+forcedDrift.instances[1].transform.matrix[7]+=2;
+assert.equal(audit(forcedDrift,forcedViewer).reframe,'hypothesis-mismatch');
+const noBijection=structuredClone(forcedViewer);
+noBijection[1]=viewerMatrix(diagonal(5,6,7),viewerT[1]);
+assert.equal(audit(forced,noBijection).reframe,'linear-mismatch');
+const twoBijections=structuredClone(forcedViewer);
+twoBijections[1]=viewerMatrix(diagonal(1+0.8e-5,1,1),viewerT[1]);
+assert.equal(audit(forced,twoBijections).reframe,'ambiguous');
+console.log('PASS: global linear bijection resolves forced tolerance overlap; rejects Hall deficiency, alternative bijections and inconsistent residuals');
