@@ -103,3 +103,27 @@ for(const invalidBounds of [null,{min:[0,0,0],max:[-1,2,3]},
 assert.deepEqual(auditBounds(centered,[buildA,{...buildB,matrix:row(1,0,0)}]),
   {frame:'unavailable',comparedInstances:0});
 console.log('PASS: source-local bounds center hypothesis, immutable inputs and fail-closed invalid bounds');
+
+// A middle anchor can be within tolerance of both endpoints even when
+// the endpoints differ by 0.08 mm. Require the whole offset span <= 0.05.
+for (const repeated of [false,true]) {
+  const anchors=[0,60,120];
+  const angles=repeated?[0,0,0]:[0,Math.PI/6,Math.PI/2];
+  const native=n(anchors.map((x,i)=>row(x,90,0,angles[i])));
+  const makeViewer=drift=>anchors.map((x,i)=>
+    col(row(x-128-drift[i],-38,0,angles[i])));
+  for(const order of [[0,1,2],[1,0,2],[2,1,0]]) {
+    const orderedNative=order.map(i=>native[i]);
+    const bad=makeViewer([0,0.04,-0.04]);
+    assert.deepEqual(audit(orderedNative,bad.slice().reverse()),
+      {frame:repeated?'ambiguous':'instance-dependent',comparedInstances:repeated?0:3});
+    const good=makeViewer([0,0.02,-0.02]);
+    assert.deepEqual(audit(orderedNative,good.slice().reverse()),
+      {frame:'common-offset',comparedInstances:3});
+  }
+}
+const missingNative=a.slice();delete missingNative[3];
+const missingViewer=vA.slice();delete missingViewer[12];
+assert.deepEqual(audit(n([missingNative,b]),[vA,vB]),{frame:'unavailable',comparedInstances:0});
+assert.deepEqual(audit(n([a,b]),[missingViewer,vB]),{frame:'unavailable',comparedInstances:0});
+console.log('PASS: frame offset span is order-independent for distinct/repeated transforms; reject sparse matrices');
