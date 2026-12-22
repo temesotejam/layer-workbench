@@ -85,3 +85,28 @@ const mixedMismatch=structuredClone(bothSolved);
 mixedMismatch.instances[4].transform.matrix[3]+=2;
 assert.equal(audit(mixedMismatch,bothSolvedViewer).reframe,'hypothesis-mismatch');
 console.log('PASS: shared-origin diagnostic distinguishes partial, full, undetermined and mismatching eligible groups');
+
+// 3MF Core §3.3 advises against singular or nearly singular transforms.
+// A full-rank stacked difference can still fit a collapsed individual
+// frame exactly, so validate every native AND viewer matrix before pairing.
+const diagonal=(x,y,z)=>[x,0,0,0,y,0,0,0,z];
+for(const x of [0,1e-10]){
+  const [collapsed,collapsedViewer]=rotationFixture(
+    [lin[0],diagonal(x,2,3),diagonal(2,3,4)]);
+  assert.deepEqual(audit(collapsed,collapsedViewer),
+    {reframe:'unavailable',comparedInstances:0});
+  const oneSide=structuredClone(collapsed);
+  oneSide.instances[1].transform.matrix[0]=1;
+  assert.equal(audit(oneSide,collapsedViewer).reframe,'unavailable');
+  const validViewer=structuredClone(collapsedViewer);
+  validViewer[1][0]=1;
+  assert.equal(audit(collapsed,validViewer).reframe,'unavailable');
+}
+const [reflected,reflectedViewer]=rotationFixture(
+  [lin[0],diagonal(-1,2,3),diagonal(2,3,4)]);
+assert.deepEqual(audit(reflected,reflectedViewer),
+  {reframe:'hypothesis-consistent',comparedInstances:3});
+const sparse=structuredClone(reflectedViewer);
+delete sparse[1][12];
+assert.equal(audit(reflected,sparse).reframe,'unavailable');
+console.log('PASS: singular and near-singular native/viewer frames refused before pairing; reflections remain eligible; missing matrix values refused');
