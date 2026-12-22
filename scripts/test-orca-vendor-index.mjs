@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -200,3 +200,37 @@ console.log("PASS: sparse multi-vendor selection preserves compatibility, proven
   assert.throws(()=>planSparseIndexedFilamentChain({...external,files:{[child.sub_path]:rec(child,["Parent"]) }},library,"Child"),/Invalid profile name/);
 }
 console.log("PASS: offline filament acquisition plan preserves local precedence and explicit library closure");
+
+// Full token inspection across a source boundary. Arrays replace rather than
+// concatenate; executable strings remain inert data; attribution is qualified.
+{
+  const child={name:"Vendor PLA",sub_path:"filament/Vendor PLA.json"};
+  const parent={name:"Library PLA",sub_path:"filament/base/Library PLA.json"};
+  const root={name:"Root",sub_path:"filament/base/Root.json"};
+  const primary={index:{name:"Vendor",version:index.version,filament_list:[child]},files:{
+    [child.sub_path]:{type:"filament",name:child.name,inherits:parent.name,nozzle_temperature:["215"],filament_start_gcode:"; inert fixture"}}};
+  const library={index:{name:"OrcaFilamentLibrary",version:index.version,filament_list:[parent,root]},files:{
+    [parent.sub_path]:{type:"filament",name:parent.name,inherits:root.name,nozzle_temperature:["200","210"],filament_density:["1.24"]},
+    [root.sub_path]:{type:"filament",name:root.name,filament_density:["1.2"],filament_vendor:["Generic"]}}};
+  const actual=resolveFullSparseIndexedFilament(primary,library,child.name);
+  assert.deepEqual(actual.chain,[root.name,parent.name,child.name]);
+  assert.deepEqual(actual.settings.nozzle_temperature,["215"]);
+  assert.deepEqual(actual.settings.filament_density,["1.24"]);
+  assert.deepEqual(actual.settings.filament_vendor,["Generic"]);
+  assert.equal(actual.settings.filament_start_gcode,"; inert fixture");
+  assert.equal(actual.sourceIdentityByKey.nozzle_temperature.vendor,"Vendor");
+  assert.equal(actual.sourceIdentityByKey.filament_density.path,parent.sub_path);
+  assert.equal(actual.sourceIdentityByKey.filament_vendor.version,index.version);
+  assert.equal(actual.usableForPrinting,false);
+  actual.settings.nozzle_temperature[0]="999";
+  assert.deepEqual(primary.files[child.sub_path].nozzle_temperature,["215"]);
+  assert.throws(()=>resolveFullSparseIndexedFilament(primary,{...library,files:{}},child.name),/Incomplete indexed filament chain/);
+  const unsafe={...primary,files:{[child.sub_path]:{...primary.files[child.sub_path],unknown:JSON.parse('{"__proto__":1}')}}};
+  assert.throws(()=>resolveFullSparseIndexedFilament(unsafe,library,child.name),/Unsafe Orca profile key/);
+  const same={...root,name:child.name};
+  const ambiguous={index:{...library.index,filament_list:[parent,same]},files:{
+    [parent.sub_path]:{...library.files[parent.sub_path],inherits:child.name},
+    [same.sub_path]:{type:"filament",name:child.name}}};
+  assert.throws(()=>resolveFullSparseIndexedFilament(primary,ambiguous,child.name),/Ambiguous name/);
+}
+console.log("PASS: qualified full filament inspection preserves values, source attribution and fail-closed boundaries");
