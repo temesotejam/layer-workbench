@@ -7,7 +7,7 @@
 const unavailable = Object.freeze({frame:'unavailable', comparedInstances:0});
 const finite = n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e7;
 const affine = (m, column) => Array.isArray(m) && m.length === 16 &&
-  m.every(finite) && (column
+  Array.from(m).every(finite) && (column
     ? [3,7,11].every(i=>Math.abs(m[i])<=1e-8)
     : [12,13,14].every(i=>Math.abs(m[i])<=1e-8)) &&
   Math.abs(m[15]-1)<=1e-8;
@@ -87,11 +87,21 @@ export function auditNative3mfFrameOffsets(nativeInstances, viewerMatrices,
   const matchesDelta=(i,j,delta)=>deltaFor(i,j).every((v,axis)=>
     Math.abs(v-delta[axis])<=translationToleranceMm);
 
+  // Require pairwise agreement, not merely proximity to an arbitrary
+  // first instance: offsets on opposite sides of that instance can differ
+  // by twice the tolerance. A span test is equivalent to all-pairs agreement.
+  const consistentMapping=mapping=>{
+    const deltas=mapping.map((j,i)=>deltaFor(i,j));
+    return [0,1,2].every(axis=>{
+      const values=deltas.map(d=>d[axis]);
+      return Math.max(...values)-Math.min(...values)<=translationToleranceMm;
+    });
+  };
+
   // With a unique linear assignment, test its translations directly.
   if(linearMatches.count===1) {
     const mapping=linearMatches.mapping;
-    const delta=deltaFor(0,mapping[0]);
-    const consistent=a.every((_,i)=>matchesDelta(i,mapping[i],delta));
+    const consistent=consistentMapping(mapping);
     return Object.freeze({frame:consistent?'common-offset':'instance-dependent',
       comparedInstances:n});
   }
@@ -100,20 +110,31 @@ export function auditNative3mfFrameOffsets(nativeInstances, viewerMatrices,
   // Try each possible first-instance match as a common translation anchor,
   // then require exactly ONE full matching respecting both the linear terms
   // and that same global translation. Never select by array/build order.
-  let commonMappings=0;
-  for(const j of candidates[0]) {
-    const delta=deltaFor(0,j);
+  // Choose an anchor by its actual matrix/translation, not input order.
+  // Identical native frames cannot have a unique correspondence anyway.
+  const anchor=a.map((x,i)=>({i,key:[...x.linear,...x.translation]}))
+    .sort((x,y)=>{for(let k=0;k<x.key.length;k++){
+      if(x.key[k]!==y.key[k])return x.key[k]-y.key[k];
+    }return 0;})[0].i;
+  let commonMappings=0, commonMapping=null;
+  for(const j of candidates[anchor]) {
+    const delta=deltaFor(anchor,j);
     const constrained=candidates.map((choices,i)=>
       choices.filter(k=>matchesDelta(i,k,delta)));
     if(constrained.some(choices=>choices.length===0)) continue;
-    commonMappings+=matchings(constrained,2-commonMappings).count;
+    const result=matchings(constrained,2-commonMappings);
+    commonMappings+=result.count;
+    if(result.count===1)commonMapping=result.mapping;
     if(commonMappings>1) break;
   }
   // If no globally translated matching exists, duplicated linear transforms
   // still cannot uniquely attribute a per-instance pivot difference.
   // Coincident placements with >1 valid matching remain ambiguous as well.
-  return Object.freeze({frame:commonMappings===1?'common-offset':'ambiguous',
-    comparedInstances:commonMappings===1?n:0});
+  // Anchor-filtered alternatives remain conservatively ambiguous. Only a
+  // uniquely identified candidate whose complete span passes is evidence.
+  const consistent=commonMappings===1&&consistentMapping(commonMapping);
+  return Object.freeze({frame:consistent?'common-offset':'ambiguous',
+    comparedInstances:consistent?n:0});
 }
 
 // Test the local mesh bounding-box center hypothesis without modifying any
