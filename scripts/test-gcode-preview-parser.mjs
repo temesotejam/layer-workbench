@@ -1330,3 +1330,27 @@ console.log("PASS: unsupported feed modes suppress mm/min witnesses without chan
   }
 }
 console.log("PASS: non-leading and padded mode words veto witnesses, ordinary comments and distinct commands do not");
+
+
+// Parenthesized comments must not truncate coordinates, extrusion or feed
+// words, and the witness pre-scan must use the same comment boundaries.
+{
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const strokes=p=>p.layers.flatMap(l=>l.segments);
+  const plain="G1 X10 E1 F600\nG1 X20 E2 F1200";
+  const decorated="G1 X10 (note; G93) E1 F600 ; G95 (unclosed\nG1 X20 (M200; note) E2 F1200";
+  assert.deepEqual(parseGcodeToolpaths(decorated,opts),parseGcodeToolpaths(plain,opts));
+  const leading=parseGcodeToolpaths("(note; start) G1 X10 E1 F600",opts);
+  assert.equal(strokes(leading).length,1);
+  assert.equal(strokes(leading)[0].x2,10);
+  assert.equal(strokes(leading)[0].feedrateMmMin,600);
+  const hidden=parseGcodeToolpaths("G1 X10 E1 F600\n(note; inside) G93\nG1 X20 E2 F1200",opts);
+  assert.ok(strokes(hidden).every(s=>s.feedrateMmMin===null));
+  const malformed=parseGcodeToolpaths("G1 X1 (unclosed; X20 E1 F600",opts);
+  assert.equal(strokes(malformed).length,0);
+  const joined=parseGcodeToolpaths("G1 X1(note)0 E1 F600",opts);
+  assert.equal(strokes(joined).length,0);
+  const nested=parseGcodeToolpaths("G1 X1 (outer (inner) X20 E1 F600",opts);
+  assert.equal(strokes(nested).length,0);
+}
+console.log("PASS: shared comment boundaries preserve valid motion words and reject ambiguous comment fragments");

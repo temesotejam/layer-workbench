@@ -5,6 +5,31 @@
 // This is a diagnostic renderer, not a firmware interpreter or print safety check.
 const TAU=2*Math.PI;
 const EPS=1e-9;
+// Both the geometry parser and the whole-file witness veto must see the
+// same executable text. A semicolon inside a parenthesized comment is
+// not an end-of-line comment; a semicolon outside it terminates the block.
+// Do not execute comments or interpret nested/malformed comment syntax.
+function executableBlock(raw) {
+  if(!raw.includes("("))return raw.split(";")[0].trim().toUpperCase();
+  let start=0;
+  const parts=[];
+  for(let i=0;i<raw.length;i++){
+    if(raw[i]===";"){
+      parts.push(raw.slice(start,i));
+      return parts.join("").trim().toUpperCase();
+    }
+    if(raw[i]==="("){
+      const end=raw.indexOf(")",i+1);
+      if(end<0 || raw.slice(i+1,end).includes("("))break;
+      parts.push(raw.slice(start,i)," ");
+      i=end;
+      start=i+1;
+    }
+  }
+  // Retain malformed text rather than manufacturing valid movement words.
+  parts.push(raw.slice(start));
+  return parts.join("").trim().toUpperCase();
+}
 // Validate complete G-code words before plotting. A global parameter regex
 // silently accepted a valid-looking substring of an invalid movement such as
 // "G1 X10oops Y5 E1", drawing a path that was never unambiguously commanded.
@@ -74,8 +99,7 @@ export function parseGcodeToolpaths(source, options={}) {
   // multiple commands or macros. Remove balanced parenthesized comments
   // before semicolon comments so a semicolon inside parentheses cannot hide
   // a following mode word. Accept zero-padded integer command spellings.
-  const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(
-    raw.replace(/\([^)]*\)/g,"").split(";")[0].trim().toUpperCase()));
+  const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(executableBlock(raw)));
   const feedrateWitnessEnabled=!hasCommand(/(?:^|[\s\d])G\s*0*(?:93|95)(?=$|[^0-9.])/);
   // Volumetric E also invalidates the optional linear-E flow estimate.
   const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
@@ -211,7 +235,7 @@ export function parseGcodeToolpaths(source, options={}) {
       else annotatedHeightMm=witness;
       continue;
     }
-    const line=input.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase();
+    const line=executableBlock(input);
     if(!line)continue;
     // Pinned Orca emits M135 Tn for MakerWare and M108 Tn for Sailfish.
     // These M-codes have other meanings in other dialects. Never infer a
