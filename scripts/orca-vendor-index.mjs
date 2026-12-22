@@ -2,7 +2,7 @@
 // Input is a versioned vendor index JSON plus a map of sub_path -> JSON record;
 // never fetch sub_paths over the network. Filament-library index is optional.
 // This stages Orca resources/profiles structure for validation, not production.
-import {resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
+import {resolveOrcaProfileCollection,selectIndexedOrcaProfileChains} from "./orca-profile-collection.mjs";
 
 const SECTIONS={
   machine_list:"machine",
@@ -69,6 +69,9 @@ export function extractVendorProfileRecords(index,files,options={}) {
 }
 export function resolveIndexedOrcaProfiles(index,files,selection,options={}) {
   const extracted=extractVendorProfileRecords(index,files,options);
-  const result=resolveOrcaProfileCollection(extracted.records,selection,options);
+  // The index can contain hundreds of presets. Only selected same-family
+  // inheritance chains enter the bounded diagnostic configuration resolver.
+  const selected=selectIndexedOrcaProfileChains(extracted.records,selection);
+  const result=resolveOrcaProfileCollection(selected,selection,options);
   return {...result,source:{vendor:extracted.vendor,version:extracted.version,entries:extracted.entryCount}};
 }
