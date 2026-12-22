@@ -69,12 +69,17 @@ export function parseGcodeToolpaths(source, options={}) {
   // Inverse-time (G93) or per-revolution (G95) makes that interpretation
   // unsafe. Suppress speed witnesses for the entire file, even if G94
   // appears later: this diagnostic does not implement feed-mode switching.
+  // Scan executable-looking words anywhere in a block, not only its
+  // first command. This is a conservative witness veto, not execution of
+  // multiple commands or macros. Remove balanced parenthesized comments
+  // before semicolon comments so a semicolon inside parentheses cannot hide
+  // a following mode word. Accept zero-padded integer command spellings.
   const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(
-    raw.split(";")[0].replace(/\([^)]*\)/g,"").trim().toUpperCase()));
-  const feedrateWitnessEnabled=!hasCommand(/^(?:N\d+\s*)?G\s*(?:93|95)(?=$|[^0-9.])/);
+    raw.replace(/\([^)]*\)/g,"").split(";")[0].trim().toUpperCase()));
+  const feedrateWitnessEnabled=!hasCommand(/(?:^|[\s\d])G\s*0*(?:93|95)(?=$|[^0-9.])/);
   // Volumetric E also invalidates the optional linear-E flow estimate.
   const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
-    && feedrateWitnessEnabled && !hasCommand(/^(?:N\d+\s*)?M\s*200(?=$|[^0-9.])/);
+    && feedrateWitnessEnabled && !hasCommand(/(?:^|[\s\d])M\s*0*200(?=$|[^0-9.])/);
   const byZ=new Map();
   // Stationary commanded E changes are point events, not geometric strokes.
   const retractionEvents=[];
