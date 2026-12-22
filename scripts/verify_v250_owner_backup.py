@@ -7,6 +7,7 @@ import zipfile
 import verify_accepted_wasm_archive as replay_guard
 import verify_browser_candidate_archive as browser_guard
 
+WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 REPLAY_SIZE = 9030187
 REPLAY_ID = 14871278509
 REPLAY_RUN = 45284215349
@@ -50,12 +51,31 @@ def verify_pair(replay, browser):
     }
 
 
+def private_restore_destination(destination):
+    """Refuse paths inside this checkout, including symlinked parents.
+
+    This is a checkout boundary, not a detector of arbitrary web roots.
+    The owner must still choose a private, owner-controlled parent.
+    """
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Destination already exists")
+    parent = destination.parent.resolve(strict=True)
+    if not parent.is_dir():
+        raise ValueError("Destination parent is not a directory")
+    resolved = parent / destination.name
+    if resolved.is_relative_to(WORKSPACE_ROOT.resolve()):
+        raise ValueError("Restore destination is inside the checkout")
+    return resolved
+
+
 def restore_browser(replay, browser, destination):
     """Check both exact originals before staging the current browser files.
 
     The existing extraction guard rechecks the fixed ZIP digest before writing.
     A historical replay or same-named replacement is never a fallback.
     """
+    destination = private_restore_destination(destination)
     report = verify_pair(replay, browser)
     replay_guard.verify_and_extract(browser, destination, browser_guard.ARCHIVE_SHA)
     report["browser_members_restored_locally"] = True
