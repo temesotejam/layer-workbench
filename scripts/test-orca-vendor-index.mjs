@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -164,3 +164,39 @@ console.log("PASS: sparse indexed family uses only selected closure without rela
     files:{...filament,[other.sub_path]:{name:other.name,type:"filament"}}}},selection),/Unused sparse/);
 }
 console.log("PASS: sparse multi-vendor selection preserves compatibility, provenance and exact family closures");
+
+
+// Offline plan only: do not substitute a library parent for a missing
+// local payload, and never jump from the library back into a vendor.
+{
+  const child={name:"Child",sub_path:"filament/Child.json"};
+  const parent={name:"Parent",sub_path:"filament/Parent.json"};
+  const root={name:"Root",sub_path:"filament/base/Root.json"};
+  const rec=(entry,inherits)=>({type:"filament",name:entry.name,inherits});
+  const primary={index:{name:"Vendor",version:index.version,filament_list:[child,parent]},
+    files:{[child.sub_path]:rec(child,"Parent")}};
+  const library={index:{name:"OrcaFilamentLibrary",version:index.version,filament_list:[parent,root]},files:{}};
+  let plan=planSparseIndexedFilamentChain(primary,library,"Child");
+  assert.equal(plan.status,"missing-file");
+  assert.equal(plan.required.vendor,"Vendor");
+  assert.equal(plan.required.path,parent.sub_path);
+  const completeLocal={...primary,files:{...primary.files,[parent.sub_path]:rec(parent,"")}};
+  assert.deepEqual(planSparseIndexedFilamentChain(completeLocal,library,"Child").chain.map(e=>e.vendor),["Vendor","Vendor"]);
+  const external={...primary,index:{...primary.index,filament_list:[child]}};
+  plan=planSparseIndexedFilamentChain(external,library,"Child");
+  assert.equal(plan.required.vendor,"OrcaFilamentLibrary");
+  const partial={...library,files:{[parent.sub_path]:rec(parent,"Root")}};
+  plan=planSparseIndexedFilamentChain(external,partial,"Child");
+  assert.equal(plan.required.path,root.sub_path);
+  const full={...partial,files:{...partial.files,[root.sub_path]:rec(root,"")}};
+  plan=planSparseIndexedFilamentChain(external,full,"Child");
+  assert.equal(plan.status,"complete");
+  assert.deepEqual(plan.chain.map(e=>[e.vendor,e.name]),[["OrcaFilamentLibrary","Root"],["OrcaFilamentLibrary","Parent"],["Vendor","Child"]]);
+  assert.throws(()=>planSparseIndexedFilamentChain(external,{...partial,files:{[parent.sub_path]:rec(parent,"Child")}},"Child"),/Missing indexed/);
+  assert.throws(()=>planSparseIndexedFilamentChain(external,{...partial,files:{[parent.sub_path]:rec(parent,"Parent")}},"Child"),/cycle/);
+  assert.throws(()=>planSparseIndexedFilamentChain(completeLocal,full,"Child"),/Unused sparse/);
+  assert.throws(()=>planSparseIndexedFilamentChain(external,{...library,index:{...library.index,name:"Other"}},"Child"),/fallback/);
+  assert.throws(()=>planSparseIndexedFilamentChain(external,library,"Parent"),/primary source/);
+  assert.throws(()=>planSparseIndexedFilamentChain({...external,files:{[child.sub_path]:rec(child,["Parent"]) }},library,"Child"),/Invalid profile name/);
+}
+console.log("PASS: offline filament acquisition plan preserves local precedence and explicit library closure");
