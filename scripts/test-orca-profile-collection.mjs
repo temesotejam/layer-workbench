@@ -2481,3 +2481,19 @@ console.log("PASS: explicit firmware retraction OFF only; invalid child does not
   }
 }
 console.log("PASS: exact neutral Z offset only; invalid child does not revive parent");
+
+// Profile family identifiers are exact JSON string tokens. Arrays that
+// stringify to a valid type and Object.prototype names are not domains.
+{
+  for(const type of [["machine"],["filament"],["process"],"constructor","toString","__proto__",null,42,{}, "Machine"]){
+    const malformed=[...profiles,{type,name:"unselected malformed record"}];
+    assert.throws(()=>resolve(malformed,selection),/Unknown Orca profile type/);
+    assert.throws(()=>resolveOrcaProfileFamily(malformed,"machine",selection.machine),/Unknown Orca profile type/);
+  }
+  const disguised=profiles.map(p=>p.name===selection.machine?{...p,type:["machine"]}:p);
+  assert.throws(()=>resolve(disguised,selection),/Unknown Orca profile type/);
+  for(const type of [["machine"],"constructor","__proto__"])
+    assert.throws(()=>resolveOrcaProfileFamily(profiles,type,selection.machine),/Unknown Orca profile type/);
+  assert.equal(resolve(profiles,selection).machine.name,selection.machine);
+}
+console.log("PASS: exact profile domain strings reject coercion and inherited property names in both resolvers");
