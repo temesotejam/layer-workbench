@@ -29,7 +29,8 @@ export function validateProfilePath(path) {
 }
 export function extractVendorProfileRecords(index,files,options={}) {
   if(!isRecord(index)||typeof index.name!=="string"||!index.name||
-     !/^\d{2}\.\d{2}\.\d{2}\.\d{2}$/.test(index.version||""))
+     typeof index.version!=="string" || index.version.length!==11 ||
+     !/^\d{2}\.\d{2}\.\d{2}\.\d{2}$/.test(index.version))
     throw new Error("Invalid Orca vendor index metadata");
   if(!isRecord(files)||Object.keys(files).length>MAX_FILE_RECORDS)
     throw new Error("Invalid supplied profile files");
@@ -51,8 +52,9 @@ export function extractVendorProfileRecords(index,files,options={}) {
       seenEntries.add(key);seenPaths.add(path);
       const rec=files[path];
       if(!isRecord(rec))throw new Error("Missing indexed profile file: "+path);
-      const length=JSON.stringify(rec).length;
-      if(length>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
+      const serialized=JSON.stringify(rec);
+      // The cap is serialized UTF-8 bytes, not JavaScript UTF-16 code units.
+      if(serialized.length>MAX_PROFILE_BYTES || new TextEncoder().encode(serialized).byteLength>MAX_PROFILE_BYTES)throw new Error("Profile record too large: "+path);
       if(rec.name!==item.name||rec.type!==type)
         throw new Error("Profile name/type mismatch: "+path);
       if(type==="machine_model")modelRecords.push(rec);
