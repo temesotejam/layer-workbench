@@ -222,3 +222,20 @@ export function resolveFullSparseIndexedFilament(primary,library,selected) {
     .map(([key,name])=>[key,{...identities.get(name)}]));
   return {...resolved,sourceChain:plan.chain,sourceIdentityByKey};
 }
+
+// Read-only full-token inspection for a single explicitly supplied vendor.
+// Unlike the restricted slice resolver this preserves unsupported settings
+// and inert G-code strings, with exact index identity for every inherited key.
+// No cross-vendor fallback, native compatibility evaluation or application.
+export function resolveFullSparseIndexedOrcaFamily(index,files,type,selected) {
+  const {records,source}=readSparseIndexedFamily(index,files,type);
+  const resolved=resolveFullOrcaProfileFamily(records,type,selected);
+  requireExactSparseChain(resolved,records);
+  const identities=new Map(listVendorProfileEntries(index).entries
+    .filter(entry=>entry.type===type && Object.hasOwn(files,entry.path))
+    .map(entry=>[entry.name,{vendor:source.vendor,version:source.version,name:entry.name,path:entry.path}]));
+  const sourceChain=resolved.chain.map(name=>({...identities.get(name)}));
+  const sourceIdentityByKey=Object.fromEntries(Object.entries(resolved.sourceByKey)
+    .map(([key,name])=>[key,{...identities.get(name)}]));
+  return {...resolved,source,sourceChain,sourceIdentityByKey};
+}

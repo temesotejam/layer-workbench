@@ -2,7 +2,7 @@
 // Assertions are on the authoritative source files, not synthetic fixtures.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -325,4 +325,35 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   }
   assert.equal(actual.usableForPrinting,false);
   console.log("PASS: pinned Generic PLA full-token settings and source-qualified provenance match existing resolver");
+}
+
+// Use real fixed upstream machine and process chains without dropping raw
+// options. This is a full-token inspection comparison, not native PrintConfig
+// effective equivalence or permission to use these settings for slicing.
+{
+  const full=JSON.parse(readFileSync("upstream-v250-full-indexes.json","utf8"));
+  const cr=JSON.parse(readFileSync("upstream-v250-creality-fixture.json","utf8"));
+  assert.equal(cr.upstream_commit,fixture.upstream_commit);
+  for(const [type,selected] of [["machine","Creality CR-10 0.4 nozzle"],["process","0.20mm Standard @Creality CR-10 0.4 nozzle"]]){
+    const supplied=Object.fromEntries(Object.entries(cr.files).filter(([,record])=>record.type===type));
+    const actual=resolveFullSparseIndexedOrcaFamily(full.indexes[1],supplied,type,selected);
+    const expected=resolveFullOrcaProfileFamily(Object.values(supplied),type,selected);
+    assert.deepEqual(actual.settings,expected.settings);
+    assert.deepEqual(actual.chain,expected.chain);
+    assert.deepEqual(actual.sourceByKey,expected.sourceByKey);
+    assert.equal(actual.source.loadedRecords,3);
+    assert.equal(actual.source.entries,1367);
+    assert.equal(actual.usableForPrinting,false);
+    for(const [key,name] of Object.entries(expected.sourceByKey)){
+      const source=actual.sourceIdentityByKey[key];
+      assert.equal(source.name,name);
+      assert.equal(source.vendor,"Creality");
+      assert.equal(supplied[source.path].name,name);
+      assert.deepEqual(actual.settings[key],expected.settings[key]);
+    }
+    const restricted=resolveOrcaProfileFamily(Object.values(supplied),type,selected);
+    assert.ok(restricted.unsupported.length>0);
+    assert.ok(restricted.unsupported.every(key=>Object.hasOwn(actual.settings,key)));
+    console.log("PINNED_FULL_SPARSE_FAMILY "+JSON.stringify({type,records:actual.source.loadedRecords,fullKeys:Object.keys(actual.settings).length,restrictedUnsupported:restricted.unsupported.length,usableForPrinting:false}));
+  }
 }
