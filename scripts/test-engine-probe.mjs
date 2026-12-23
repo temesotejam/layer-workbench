@@ -4023,9 +4023,10 @@ try {
   // A valid experiment may be inconclusive. No restricted adapter change.
   // Lower exactly one native bin from 8 to 2 mm/s; keep all other inputs fixed.
   // Only pair speeds when the ordered planar geometry agrees at 0.001 mm.
-  const base=overhangSpeedCases[3].roles;
-  const compareOverhangSamples=(roles,samples)=>Object.fromEntries(Object.keys(base).map(role=>
-    [role,pairedFeedrate(base[role],roles[role],overhangSpeedSamples[3][role],samples[role])]));
+  // Keep this distinct from the browser URL `base` in the enclosing scope.
+  const overhangBaselineRoles=overhangSpeedCases[3].roles;
+  const compareOverhangSamples=(roles,samples)=>Object.fromEntries(Object.keys(overhangBaselineRoles).map(role=>
+    [role,pairedFeedrate(overhangBaselineRoles[role],roles[role],overhangSpeedSamples[3][role],samples[role])]));
   const allLow=compareOverhangSamples(overhangSpeedCases[2].roles,overhangSpeedSamples[2]);
   const controlsValid=overhangSpeedReport.disabled_controls_stable&&Object.values(allLow).every(v=>v.same_ordered_geometry)&&
     Object.values(allLow).some(v=>v.slower_xy_mm>0.01);
