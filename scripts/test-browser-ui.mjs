@@ -180,6 +180,8 @@ try {
     console.log('PASS: local indexed chain inspection, inherited values, missing/unused rejection, reset and no engine application');
 
     const setFile=page.locator('#lab-index-set-file');
+    const setPlate=page.locator('#lab-index-set-plate');
+    assert.equal(await setPlate.inputValue(),'none');
     const setStatus=page.locator('#lab-index-set-status');
     const setDetail=page.locator('#lab-index-set-detail');
     const selection={machine:'Test Printer',filament:'Generic PLA',process:'Fine'};
@@ -209,6 +211,7 @@ try {
     const profileSet=JSON.parse(await setDetail.textContent());
     assert.equal(profileSet.machine.settings.nozzle_diameter,'0.4');
     assert.equal(profileSet.filament.settings.nozzle_temperature,'210');
+    assert.equal(profileSet.filament.selectedBed,null);
     assert.equal(profileSet.filament.source.vendor,'Filament Library');
     assert.equal(profileSet.process.settings.layer_height,'0.16');
     assert.deepEqual(profileSet.process.chain,['Fine']);
@@ -313,6 +316,49 @@ try {
       for(const type of ['machine','filament','process'])
         assert.ok(isDeepStrictEqual(readerResult.settings[type],inspectedReal[type].settings),type+' slice reader settings differ');
       console.log('PASS: real pinned sparse bundle accepted by restricted slice input reader; mismatched selection rejected (no engine invocation)');
+      // Exercise the explicit inspection-only plate selector against real
+      // native vectors. A material temperature is not printer compatibility.
+      const slicePlate=page.locator('#lab-orca-plate');
+      const originalSlicePlate=await slicePlate.inputValue();
+      for(const [plate,nativeName,key,temp] of [
+        ['hot','High Temp Plate','hot_plate_temp','55'],
+        ['cool','Cool Plate','cool_plate_temp','35'],
+        ['textured','Textured PEI Plate','textured_plate_temp','55'],
+        ['supertack','Supertack Plate','supertack_plate_temp','45']
+      ]){
+        await setPlate.selectOption(plate);
+        assert.equal(await setFile.inputValue(),'');
+        assert.equal(await setDetail.textContent(),'');
+        await uploadSet(realBundle);
+        await setStatus.getByText('Profile set resolved (restricted list check only; not applied).',{exact:true}).waitFor();
+        const mapped=JSON.parse(await setDetail.textContent());
+        assert.equal(mapped.filament.selectedBed.plateType,plate);
+        assert.equal(mapped.filament.selectedBed.bed_temperature,temp);
+        assert.equal(mapped.filament.selectedBed.initialLayerTemperature,temp);
+        assert.equal(mapped.filament.settings.curr_bed_type,nativeName);
+        assert.deepEqual(mapped.filament.settings[key],[temp]);
+        assert.deepEqual(mapped.filament.settings[key+'_initial_layer'],[temp]);
+        assert.ok(!mapped.filament.missingFromRestrictedSettings.some(e=>e.key===key||e.key===key+'_initial_layer'));
+        assert.deepEqual(mapped.machine,inspectedReal.machine);
+        assert.deepEqual(mapped.process,inspectedReal.process);
+        assert.equal(await slicePlate.inputValue(),originalSlicePlate);
+        assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+      }
+      for(const [plate,error] of [
+        ['engineering',/Profile set rejected:.*unsupported by filament/],
+        ['textured-cool',/Profile set rejected:.*plate temperature missing/]
+      ]){
+        await setPlate.selectOption(plate);
+        await uploadSet(realBundle);
+        await setStatus.getByText(error).waitFor();
+        assert.equal(await setDetail.textContent(),'');
+        assert.equal(await slicePlate.inputValue(),originalSlicePlate);
+      }
+      await setPlate.selectOption('none');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+      assert.deepEqual(JSON.parse(await setDetail.textContent()),inspectedReal);
+      console.log('PASS: four pinned explicit bed mappings, two rejected plates, reset and no slice application');
       // Remove a genuine inherited record; a previous successful result must
       // not remain visible and the engine controls must stay untouched.
       const incomplete=structuredClone(realBundle);

@@ -131,10 +131,19 @@ function installLocalProfileIndexPicker(root) {
     <pre id="lab-index-chain-detail"></pre>
     <small>Local inspection only. Supply exactly the selected preset and its inherited records in one JSON object keyed by indexed sub_path. One vendor/family only; restricted settings, no plate or extruder variant inference. Compatibility and engine application are not verified. No downloads or printing.</small>
     <h4>Local three-profile compatibility inspection</h4>
+    <label>Inspect explicit bed mapping <select id="lab-index-set-plate">
+      <option value="none">No explicit bed mapping</option>
+      <option value="hot">High Temp Plate</option>
+      <option value="cool">Cool Plate</option>
+      <option value="engineering">Engineering Plate</option>
+      <option value="textured">Textured PEI Plate</option>
+      <option value="textured-cool">Textured Cool Plate</option>
+      <option value="supertack">Supertack Plate</option>
+    </select></label>
     <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
     <p id="lab-index-set-status" role="status">No profile set loaded.</p>
     <pre id="lab-index-set-detail"></pre>
-    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. No conditional compatibility, variant inference, installation or engine application.</small>`;
+    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility; changing the bed clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
@@ -148,7 +157,14 @@ function installLocalProfileIndexPicker(root) {
   const setFile=section.querySelector('#lab-index-set-file');
   const setStatus=section.querySelector('#lab-index-set-status');
   const setDetail=section.querySelector('#lab-index-set-detail');
+  const setPlate=section.querySelector('#lab-index-set-plate');
   let setGeneration=0;
+  setPlate.addEventListener('change',()=>{
+    ++setGeneration;
+    setFile.value='';
+    setDetail.textContent='';
+    setStatus.textContent='No profile set loaded.';
+  });
   setFile.addEventListener('change',async()=>{
     const current=++setGeneration, selected=setFile.files?.[0];
     setDetail.textContent='';
@@ -165,7 +181,8 @@ function installLocalProfileIndexPicker(root) {
       if(!exactKeys(raw,['sources','selection'])||!exactKeys(raw.selection,types)||
          !exactKeys(raw.sources,types)||!types.every(type=>exactKeys(raw.sources[type],['index','files'])))
         throw new Error('Expected explicit machine/filament/process sources and selection');
-      const resolved=resolveSparseIndexedOrcaProfiles(raw.sources,raw.selection);
+      const resolved=resolveSparseIndexedOrcaProfiles(raw.sources,raw.selection,
+        {plateType:setPlate.value==='none'?undefined:setPlate.value});
       // Attribute raw keys absent from the restricted settings to the exact
       // winning inherited record. This is not the engine's effective config.
       const inspected=Object.fromEntries(types.map(type=>{
@@ -181,6 +198,7 @@ function installLocalProfileIndexPicker(root) {
           .map(key=>({key,source:full.sourceIdentityByKey[key],flaggedUnsupported:excluded.has(key)}));
         return [type,{name:restricted.name,source:resolved.sources[type],chain:restricted.chain,
           settings:restricted.settings,unsupportedCount:excluded.size,
+          ...(type==='filament'?{selectedBed:restricted.selectedBed}:{}),
           fullRawKeyCount:Object.keys(full.settings).length,missingFromRestrictedSettings}];
       }));
       setDetail.textContent=JSON.stringify(inspected,null,2);
