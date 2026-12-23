@@ -7,6 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
+import {listVendorProfileEntries} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -105,6 +106,75 @@ function collectUnedited3mfLocalBuilds(entries, geometry) {
   return builds;
 }
 
+
+ // Explicit localhost-only index browser: metadata selection, not a preset
+ // installation. Do not read any sub_path or modify the raw slice fields.
+function installLocalProfileIndexPicker(root) {
+  if(!checkIsolation() || !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ||
+     new URLSearchParams(location.search).get('engineLab')!=='1' ||
+     new URLSearchParams(location.search).get('profileIndex')!=='1') return;
+  const section=document.createElement('section');
+  section.id='lab-profile-index-picker';
+  section.innerHTML=`
+    <h3>Local Orca vendor index (metadata only)</h3>
+    <label>Vendor index JSON <input id="lab-index-file" type="file" accept=".json"></label>
+    <label>Profile family <select id="lab-index-family" disabled>
+      <option value="machine">Printer preset</option>
+      <option value="filament">Filament preset</option>
+      <option value="process">Process preset</option>
+    </select></label>
+    <label>Indexed name <select id="lab-index-entry" disabled></select></label>
+    <p id="lab-index-status" role="status">No index loaded.</p>
+    <p id="lab-index-detail"></p>
+    <small>Local metadata only. Includes base presets; compatibility, payloads and engine application are not verified. No downloads or printing.</small>`;
+  root.querySelector('h3').after(section);
+  const file=section.querySelector('#lab-index-file');
+  const family=section.querySelector('#lab-index-family');
+  const entry=section.querySelector('#lab-index-entry');
+  const status=section.querySelector('#lab-index-status');
+  const detail=section.querySelector('#lab-index-detail');
+  let generation=0, inventory=null, visible=[];
+  function render(){
+    visible=inventory?inventory.entries.filter(e=>e.type===family.value):[];
+    entry.replaceChildren(new Option('Choose an indexed name',''));
+    visible.forEach((e,i)=>entry.add(new Option(e.name,String(i))));
+    entry.value='';
+    family.disabled=!inventory;
+    entry.disabled=!visible.length;
+    detail.textContent='';
+  }
+  render();
+  family.addEventListener('change',render);
+  entry.addEventListener('change',()=>{
+    const chosen=entry.value===''?null:visible[Number(entry.value)];
+    detail.textContent=chosen&&inventory
+      ? inventory.vendor+' / '+inventory.version+' / '+chosen.type+' / '+chosen.path
+      : '';
+  });
+  file.addEventListener('change',async()=>{
+    const current=++generation;
+    inventory=null;
+    render();
+    const selected=file.files?.[0];
+    status.textContent=selected?'Reading local index…':'No index loaded.';
+    if(!selected)return;
+    try{
+      if(selected.size===0||selected.size>512*1024)throw new Error('Expected a nonempty index up to 512 KiB');
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer());
+      const listed=listVendorProfileEntries(JSON.parse(text));
+      if(current!==generation)return;
+      inventory=listed;
+      status.textContent='Indexed '+listed.entries.length+' entries from '+listed.vendor+' (metadata only).';
+      render();
+    }catch(error){
+      if(current!==generation)return;
+      inventory=null;
+      render();
+      status.textContent='Index rejected: '+String(error.message);
+    }
+  });
+}
+
 export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   const panel = document.querySelector(".slice-area");
   if (!panel) throw new Error("Prepare slice panel not found.");
@@ -145,6 +215,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     <p id="lab-status" role="status" aria-live="polite">No engine loaded.</p>
   `;
   panel.appendChild(root);
+  installLocalProfileIndexPicker(root);
   const preview=createLayerPreview(root);
   // Separate explicit diagnostic gate; no edit controls in the ordinary lab.
   const privateEnabled=checkIsolation() &&
