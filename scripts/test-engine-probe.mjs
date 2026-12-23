@@ -3910,6 +3910,72 @@ try {
   assert.ok(sphereFlowReport.cases.length===6&&sphereFlowReport.cases.every(v=>v.matches),
     'Sphere flow must isolate overhang, support body and interface, obey gate and retain actual tagged geometry');
 
+  // Direct API experiment on the already witnessed support sphere. The
+  // pinned v2.5.0 GCode.cpp computes speed from overlap and reference speed;
+  // set every bin equally, without claiming a role tag identifies a bin.
+  const overhangSpeedWitness=parsed=>{
+    assert.equal(parsed.skippedMalformedMotion,0);
+    assert.equal(parsed.skippedArcs,0);
+    return Object.fromEntries(['overhang wall','outer wall'].map(role=>{
+      const lengths=new Map();
+      let total=0,strokes=0;
+      for(const layer of parsed.layers)for(const s of layer.segments){
+        if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
+        assert.equal(s.sourceMotion,'G1');
+        assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.feedrateMmMin,s.commandedPositiveEMm].every(Number.isFinite));
+        assert.ok(s.feedrateMmMin>0&&s.commandedPositiveEMm>0);
+        const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        if(len<=0.001||Math.abs(s.z2-s.z1)>0.0005)continue;
+        const f=Number(s.feedrateMmMin.toFixed(3));
+        lengths.set(f,(lengths.get(f)??0)+len);
+        total+=len;strokes++;
+      }
+      assert.ok(strokes>0&&total>0,'Missing deposited '+role+' witness');
+      const bins=[...lengths].sort(([a],[b])=>a-b);
+      let cumulative=0;
+      const median=bins.find(([,length])=>(cumulative+=length)>=total/2)[0];
+      return [role,{strokes,xy_mm:Number(total.toFixed(6)),weighted_median_f_mm_min:median,
+        low_f_xy_mm:Number(bins.filter(([f])=>f<=120.01).reduce((sum,[,len])=>sum+len,0).toFixed(6)),
+        distinct_f_count:bins.length}];
+    }));
+  };
+  const speedEffect=(offLow,offHigh,onLow,onHigh)=>{
+    const c=onLow['overhang wall'],d=onHigh['overhang wall'];
+    const disabledStable=JSON.stringify(offLow)===JSON.stringify(offHigh);
+    const onResponse=c.weighted_median_f_mm_min<d.weighted_median_f_mm_min ||
+      c.low_f_xy_mm>d.low_f_xy_mm+0.01;
+    return {disabled_controls_stable:disabledStable,enabled_overhang_speed_response:onResponse,
+      result:disabledStable&&onResponse?'observed_raw_overhang_feedrate_response':'inconclusive',
+      native_desktop_parity:false,printer_ready:false};
+  };
+  {
+    const synthetic=f=>overhangSpeedWitness(parseGcodeToolpaths([
+      'G90','M83','G1 Z0.5 F1200','; FEATURE: Overhang wall','G1 X10 E0.1 F'+f,
+      '; FEATURE: Outer wall','G1 X20 E0.1 F720'].join('\n')));
+    const a=synthetic(720),b=synthetic(120),c=synthetic(480);
+    assert.equal(speedEffect(a,a,b,c).result,'observed_raw_overhang_feedrate_response');
+    assert.equal(speedEffect(a,a,c,c).result,'inconclusive');
+    assert.equal(speedEffect(a,b,b,c).result,'inconclusive');
+  }
+  const overhangSpeedCases=[];
+  for(const enabled of [false,true])for(const speed of [2,8]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      brim_type:'no_brim',skirt_loops:'0',enable_overhang_speed:[enabled?'1':'0'],
+      ...Object.fromEntries([1,2,3,4].map(i=>['overhang_'+i+'_4_speed',[String(speed)]]))
+    },sphereFlowStl);
+    overhangSpeedCases.push({enabled,speed_mm_s:speed,roles:overhangSpeedWitness(parseGcodeToolpaths(code))});
+  }
+  const overhangSpeedReport={fixture:'same support sphere; raw native-json; all four bins equal',
+    source_stl_sha256:createHash('sha256').update(sphereFlowStl).digest('hex'),
+    cases:overhangSpeedCases,...speedEffect(...overhangSpeedCases.map(c=>c.roles)),
+    limits:'Role-tagged planar positive-E F only; not individual overlap bins, complete path equivalence, or measured speed.'};
+  console.log('WASM_RAW_OVERHANG_SPEED '+JSON.stringify(overhangSpeedReport));
+  await writeFile(parityDir+'/raw-overhang-speed.json',JSON.stringify(overhangSpeedReport,null,2)+'\n');
+  // A valid experiment may be inconclusive. No restricted adapter change.
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
