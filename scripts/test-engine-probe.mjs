@@ -3917,7 +3917,7 @@ try {
     assert.equal(parsed.skippedMalformedMotion,0);
     assert.equal(parsed.skippedArcs,0);
     return Object.fromEntries(['overhang wall','outer wall'].map(role=>{
-      const lengths=new Map();
+      const lengths=new Map(),geometry=createHash('sha256');
       let total=0,strokes=0;
       for(const layer of parsed.layers)for(const s of layer.segments){
         if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
@@ -3929,6 +3929,7 @@ try {
         const f=Number(s.feedrateMmMin.toFixed(3));
         lengths.set(f,(lengths.get(f)??0)+len);
         total+=len;strokes++;
+        geometry.update(JSON.stringify([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2].map(v=>Math.round(v*1000)))+'\n');
       }
       assert.ok(strokes>0&&total>0,'Missing deposited '+role+' witness');
       const bins=[...lengths].sort(([a],[b])=>a-b);
@@ -3936,26 +3937,43 @@ try {
       const median=bins.find(([,length])=>(cumulative+=length)>=total/2)[0];
       return [role,{strokes,xy_mm:Number(total.toFixed(6)),weighted_median_f_mm_min:median,
         low_f_xy_mm:Number(bins.filter(([f])=>f<=120.01).reduce((sum,[,len])=>sum+len,0).toFixed(6)),
-        distinct_f_count:bins.length}];
+        distinct_f_count:bins.length,ordered_xyz_001mm_sha256:geometry.digest('hex')}];
     }));
   };
   const speedEffect=(offLow,offHigh,onLow,onHigh)=>{
-    const c=onLow['overhang wall'],d=onHigh['overhang wall'];
     const disabledStable=JSON.stringify(offLow)===JSON.stringify(offHigh);
-    const onResponse=c.weighted_median_f_mm_min<d.weighted_median_f_mm_min ||
-      c.low_f_xy_mm>d.low_f_xy_mm+0.01;
-    return {disabled_controls_stable:disabledStable,enabled_overhang_speed_response:onResponse,
-      result:disabledStable&&onResponse?'observed_raw_overhang_feedrate_response':'inconclusive',
+    // GCode.cpp estimates overlap for perimeter paths as well as bridges.
+    // A feature label is not an overlap bin; check each role independently.
+    const roles=Object.fromEntries(['overhang wall','outer wall'].map(role=>{
+      const c=onLow[role],d=onHigh[role];
+      const sameGeometry=c.strokes===d.strokes&&Math.abs(c.xy_mm-d.xy_mm)<=0.001&&
+        c.ordered_xyz_001mm_sha256===d.ordered_xyz_001mm_sha256;
+      const lowerMedian=c.weighted_median_f_mm_min<d.weighted_median_f_mm_min;
+      const moreLowF=c.low_f_xy_mm>d.low_f_xy_mm+0.01;
+      return [role,{same_ordered_geometry:sameGeometry,lower_median_f:lowerMedian,
+        additional_low_f_xy_mm:Number((c.low_f_xy_mm-d.low_f_xy_mm).toFixed(6)),
+        response:disabledStable&&sameGeometry&&(lowerMedian||moreLowF)}];
+    }));
+    const overhangResponse=roles['overhang wall'].response,outerResponse=roles['outer wall'].response;
+    return {disabled_controls_stable:disabledStable,enabled_overhang_speed_response:overhangResponse,
+      enabled_outer_wall_speed_response:outerResponse,role_response:roles,
+      result:overhangResponse?'observed_raw_overhang_feedrate_response':
+        outerResponse?'observed_raw_outer_wall_feedrate_response':'inconclusive',
       native_desktop_parity:false,printer_ready:false};
   };
   {
-    const synthetic=f=>overhangSpeedWitness(parseGcodeToolpaths([
+    const synthetic=(f,outerF=720,x=20)=>overhangSpeedWitness(parseGcodeToolpaths([
       'G90','M83','G1 Z0.5 F1200','; FEATURE: Overhang wall','G1 X10 E0.1 F'+f,
-      '; FEATURE: Outer wall','G1 X20 E0.1 F720'].join('\n')));
+      '; FEATURE: Outer wall','G1 X'+x+' E0.1 F'+outerF].join('\n')));
     const a=synthetic(720),b=synthetic(120),c=synthetic(480);
     assert.equal(speedEffect(a,a,b,c).result,'observed_raw_overhang_feedrate_response');
     assert.equal(speedEffect(a,a,c,c).result,'inconclusive');
     assert.equal(speedEffect(a,b,b,c).result,'inconclusive');
+    const outerLow=synthetic(720,120),outerHigh=synthetic(720,480);
+    assert.equal(speedEffect(a,a,outerLow,outerHigh).result,'observed_raw_outer_wall_feedrate_response');
+    assert.equal(speedEffect(a,a,outerLow,outerHigh).enabled_overhang_speed_response,false);
+    assert.equal(speedEffect(a,a,outerLow,synthetic(720,480,21)).result,'inconclusive');
+    assert.equal(speedEffect(a,outerLow,outerLow,outerHigh).result,'inconclusive');
   }
   const overhangSpeedCases=[];
   for(const enabled of [false,true])for(const speed of [2,8]){
