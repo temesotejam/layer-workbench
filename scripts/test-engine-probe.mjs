@@ -9870,6 +9870,53 @@ try {
       }
       console.log('PASS: source-pinned Generic PLA actual WASM outer-wall temperature witness',
         JSON.stringify({upstream:official.upstream_commit,plate:'hot',first,later,wallLayers:layers.length}));
+      // Real three-source selection through the same restricted Prepare input.
+      // Keep the CI-fetched originals untouched and never export raw G-code.
+      const cr10=JSON.parse(await readFile(process.env.PINNED_CR10_ENVELOPE_FIXTURE,'utf8'));
+      assert.equal(cr10.upstream_commit,official.upstream_commit);
+      const realSelection={machine:'Creality CR-10 0.4 nozzle',filament:selected,
+        process:'0.20mm Standard @Creality CR-10 0.4 nozzle'};
+      const realSources={filament:{index:official.vendor_index,files:official.files}};
+      for(const type of ['machine','process'])realSources[type]={index:cr10.vendor_index,
+        files:Object.fromEntries(Object.entries(cr10.files).filter(([,record])=>record.type===type))};
+      for(const type of ['machine','filament','process'])assert.equal(Object.keys(realSources[type].files).length,3);
+      const realBytes=Buffer.from(JSON.stringify({sources:realSources,selection:realSelection}));
+      assert.ok(realBytes.length<=512*1024);
+      await prepare.locator('#lab-orca-profiles').setInputFiles({
+        name:'pinned-real-three-source.json',mimeType:'application/json',buffer:realBytes,
+      });
+      for(const type of ['machine','filament','process'])
+        await prepare.locator('#lab-orca-'+type).fill(realSelection[type]);
+      await prepare.locator('#lab-slice').click();
+      await prepare.waitForFunction(()=>{
+        const s=document.querySelector('#lab-status')?.textContent||'';
+        return s.startsWith('PASS:')||s.startsWith('FAILED');
+      },null,{timeout:120000});
+      const realState=await prepare.locator('#lab-status').innerText();
+      assert.ok(realState.startsWith('PASS: 2 STL model(s)'),realState);
+      const excluded=Number(realState.match(/(\d+) unsupported keys excluded/)?.[1]);
+      assert.ok(Number.isInteger(excluded)&&excluded>0,'Restricted slice must disclose excluded settings');
+      assert.match(realState,/explicitly mapped hot bed 55/);
+      const realGcode=await prepare.locator('#lab-download').evaluate(async link=>
+        await(await fetch(link.href)).text());
+      assert.ok(realGcode.length>1000&&realGcode.length<20_000_000,'Bounded real profile G-code required');
+      const realWalls=parseGcodeToolpaths(realGcode).layers.map(layer=>({
+        z:layer.z,walls:layer.segments.filter(s=>s.extrusion===true&&s.feature==='outer wall'),
+      })).filter(layer=>layer.walls.length>0);
+      assert.ok(realWalls.length>=3,'Pinned Standard requires at least three deposited wall layers');
+      assert.ok(Math.abs(realWalls[0].z-0.2)<0.001,'Pinned Standard first-layer Z');
+      for(let i=1;i<realWalls.length;i++)
+        assert.ok(Math.abs(realWalls[i].z-realWalls[i-1].z-0.2)<0.001,'Pinned Standard deposited wall Z step');
+      const realFirst=summarize(realWalls.slice(0,1)),realLater=summarize(realWalls.slice(1));
+      for(const phase of [realFirst,realLater]){
+        assert.deepEqual(phase.nozzle,[220],'Pinned real three-source nozzle setpoint');
+        assert.deepEqual(phase.bed,[55],'Pinned real three-source hot bed setpoint');
+      }
+      console.log('PASS: pinned real three-source restricted Prepare WASM deposition witness',
+        JSON.stringify({upstream:official.upstream_commit,excluded,first:realFirst,later:realLater,
+          wallLayers:realWalls.length,layerHeightMm:0.2,full_profile_parity:false,usable_for_printing:false}));
+      await prepare.locator('#lab-orca-machine').fill('TestPrinter 0.4 nozzle');
+      await prepare.locator('#lab-orca-process').fill('0.16 Fine @TestPrinter');
       await uploadRawOrca();
       await prepare.locator('#lab-orca-filament').fill('Generic PLA @TestPrinter');
     }else console.log('SKIP: pinned PLA wall witness (local CI source fixtures not supplied)');
