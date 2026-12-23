@@ -375,7 +375,22 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.equal(report.requiresPathReferenceSpeed,true);
   assert.equal(report.usableForPrinting,false);
   const restricted=resolveOrcaProfileFamily(records,"process",selected);
-  assert.ok(report.fields.every(f=>restricted.unsupported.includes(f.key)));
+  const pinnedTuple={enable_overhang_speed:"1",overhang_1_4_speed:"0",
+    overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
+  for(const [key,token] of Object.entries(pinnedTuple)){
+    assert.deepEqual(restricted.settings[key],[token]);
+    assert.ok(!restricted.unsupported.includes(key));
+  }
+  // Shadow a valid inherited group with an unsupported nearer token.
+  const parent={type:"process",name:"overhang parent",...pinnedTuple};
+  for(const bad of ["nil","0%",["0"],0]){
+    const child={type:"process",name:"overhang child",inherits:parent.name,overhang_1_4_speed:bad};
+    const rejected=resolveOrcaProfileFamily([parent,child],"process",child.name);
+    for(const key of Object.keys(pinnedTuple)){
+      assert.equal(rejected.settings[key],undefined);
+      assert.ok(rejected.unsupported.includes(key));
+    }
+  }
   const sample=settings=>resolveFullOrcaProfileFamily([{type:"process",name:"test",...settings}],"process","test");
   const vector=inspectOrcaOverhangSpeedTokens(sample({
     enable_overhang_speed:["0","nil","1"],overhang_1_4_speed:["0","0%","nil","12.5"]

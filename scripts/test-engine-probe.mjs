@@ -2307,7 +2307,8 @@ try {
       outer_wall_line_width:'0.42',seam_position:'back',enable_arc_fitting:'disabled',
       elefant_foot_compensation:'0',xy_contour_compensation:'0',xy_hole_compensation:'0',seam_gap:'0',
       top_bottom_infill_wall_overlap:overlap,...(directions?{...(printFlowFilament===null?{infill_direction:'45'}:{}),...directions}:{})});
-    if(directions&&Object.entries(directions).some(([k,v])=>forwarded?.[k]!==v))
+    if(directions&&Object.entries(directions).some(([k,v])=>Array.isArray(v)
+      ? JSON.stringify(forwarded?.[k])!==JSON.stringify(v) : forwarded?.[k]!==v))
       throw new Error('Diagnostic direction setting not forwarded verbatim');
     if(forwarded?.top_bottom_infill_wall_overlap!==overlap||forwarded?.infill_wall_overlap!=='30%')
       throw new Error('Independent scalar overlap settings were not forwarded');
@@ -4143,6 +4144,39 @@ try {
     limits:'Same diagnostic sphere and generic settings; only the five pinned CR-10 overhang tokens, not the full official profile. Outer-wall planar positive-E feedrate witness, not all roles or physical speed.'};
   console.log('WASM_RAW_OVERHANG_MIXED_CR10 '+JSON.stringify(mixedOverhangReport));
   await writeFile(parityDir+'/raw-overhang-mixed-cr10.json',JSON.stringify(mixedOverhangReport,null,2)+'\n');
+
+  // Repeat the same four cases through the bounded process adapter. Its
+  // fixed support/infill controls are shared across cases; compare within
+  // this fixture rather than asserting raw/native equality across paths.
+  const restrictedMixedCases=[];
+  for(const {id,tokens} of mixedOverhangCases){
+    const directions={layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+      outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',sparse_infill_density:'20',
+      bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',
+      support_interface_speed:'30',brim_type:'no_brim',skirt_loops:'0',
+      enable_overhang_speed:['1'],
+      ...Object.fromEntries(tokens.map((token,i)=>['overhang_'+(i+1)+'_4_speed',[token]]))};
+    const samples={};
+    const code=await sliceRestrictedSolidOverlap('30%',directions,null,null,sphereFlowStl);
+    const roles=overhangSpeedWitness(parseGcodeToolpaths(code),samples);
+    restrictedMixedCases.push({id,tokens,roles,samples});
+  }
+  const [restrictedRef,restrictedPinned,restrictedExplicit,restrictedPositive]=restrictedMixedCases;
+  const restrictedMixed=compareMixed(restrictedRef,restrictedPinned);
+  const restrictedExplicitDiff=compareMixed(restrictedPinned,restrictedExplicit);
+  const restrictedPositiveDiff=compareMixed(restrictedPinned,restrictedPositive);
+  const restrictedMixedResult=classifyMixedOverhang(restrictedMixed['outer wall'],
+    restrictedExplicitDiff['outer wall'],restrictedPositiveDiff['outer wall'],controlsValid);
+  const restrictedMixedReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    cases:restrictedMixedCases.map(({id,tokens,roles})=>({id,tokens,roles})),
+    mixed_vs_reference:restrictedMixed,explicit_reference_vs_mixed:restrictedExplicitDiff,
+    first_bin_positive_control_vs_mixed:restrictedPositiveDiff,result:restrictedMixedResult,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_OVERHANG_MIXED_CR10 '+JSON.stringify(restrictedMixedReport));
+  await writeFile(parityDir+'/restricted-overhang-mixed-cr10.json',JSON.stringify(restrictedMixedReport,null,2)+'\n');
+  assert.equal(restrictedMixedResult,'observed_mixed_tuple_zero_sentinel_equivalence',
+    'Restricted overhang tuple must retain zero equivalence and both positive slowdown controls');
 
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
