@@ -4178,6 +4178,70 @@ try {
   assert.equal(restrictedMixedResult,'observed_mixed_tuple_zero_sentinel_equivalence',
     'Restricted overhang tuple must retain zero equivalence and both positive slowdown controls');
 
+  // Pinned v2.5.0 PerimeterGenerator.cpp gates lower-slice overhang
+  // classification on detect_overhang_wall (coBool). The CR-10 child sets 1.
+  // Unlike changing speed bins, toggling detection may change segmentation.
+  // Do not reuse the paired-feedrate equality requirement across ON/OFF.
+  const detectionWitness=parsed=>{
+    assert.equal(parsed.skippedMalformedMotion,0);
+    assert.equal(parsed.skippedArcs,0);
+    return Object.fromEntries(['outer wall','inner wall','overhang wall'].map(role=>{
+      const geometry=createHash('sha256');
+      let strokes=0,total=0;
+      for(const layer of parsed.layers)for(const s of layer.segments){
+        if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
+        assert.equal(s.sourceMotion,'G1');
+        assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+        assert.ok(s.commandedPositiveEMm>0);
+        const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        if(len<=0.001||Math.abs(s.z2-s.z1)>0.0005)continue;
+        total+=len;strokes++;
+        geometry.update(JSON.stringify([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2].map(v=>Math.round(v*1000)))+'\n');
+      }
+      return [role,{strokes,xy_mm:Number(total.toFixed(6)),ordered_xyz_001mm_sha256:geometry.digest('hex')}];
+    }));
+  };
+  const classifyOverhangDetection=(on,off,repeat)=>{
+    if(JSON.stringify(on)!==JSON.stringify(repeat))return 'inconclusive_repeatability';
+    if(![on,off].every(v=>v['outer wall'].strokes>0&&v['outer wall'].xy_mm>0))
+      return 'inconclusive_missing_outer_wall';
+    const a=on['overhang wall'],b=off['overhang wall'];
+    if(a.strokes===0||a.xy_mm<=0.01)return 'inconclusive_missing_positive_control';
+    if(b.strokes===0&&b.xy_mm===0)return 'observed_overhang_role_detection';
+    return 'overhang_role_persists_when_disabled';
+  };
+  {
+    const example=(withOverhang,x=20)=>detectionWitness(parseGcodeToolpaths([
+      'G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
+      ...(withOverhang?['; FEATURE: Overhang wall','G1 X'+x+' E0.1 F120']:[])
+    ].join('\n')));
+    const on=example(true),off=example(false);
+    assert.equal(classifyOverhangDetection(on,off,on),'observed_overhang_role_detection');
+    assert.equal(classifyOverhangDetection(on,on,on),'overhang_role_persists_when_disabled');
+    assert.equal(classifyOverhangDetection(on,off,example(true,21)),'inconclusive_repeatability');
+    assert.equal(classifyOverhangDetection(off,off,off),'inconclusive_missing_positive_control');
+    const missing={...off,'outer wall':off['inner wall']};
+    assert.equal(classifyOverhangDetection(on,missing,on),'inconclusive_missing_outer_wall');
+  }
+  const detectionCases=[];
+  for(const flag of ['1','0','1']){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:flag,extra_perimeters_on_overhangs:'0',
+      enable_overhang_speed:['1'],overhang_1_4_speed:['0'],overhang_2_4_speed:['50%'],
+      overhang_3_4_speed:['30%'],overhang_4_4_speed:['10%']},sphereFlowStl);
+    detectionCases.push({detect_overhang_wall:flag,roles:detectionWitness(parseGcodeToolpaths(code))});
+  }
+  const detectionReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    fixture:'same support sphere; raw native-json; explicit ON/OFF/ON',
+    cases:detectionCases,result:classifyOverhangDetection(...detectionCases.map(c=>c.roles)),
+    native_desktop_parity:false,restricted_admission:false,printer_ready:false,
+    limits:'Role-tagged planar positive-E paths above first layer only; classification evidence, not full geometry or speed equivalence.'};
+  console.log('WASM_RAW_DETECT_OVERHANG_WALL '+JSON.stringify(detectionReport));
+  await writeFile(parityDir+'/raw-detect-overhang-wall.json',JSON.stringify(detectionReport,null,2)+'\n');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
