@@ -9919,8 +9919,17 @@ try {
       // every expected layer, and reject strokes crossing the empty gap.
       assert.equal(realWalls.length,100,'Both fixture cubes are 20 mm tall at 0.2 mm');
       const regionCounts={left:0,right:0};
+      // Independent size/traversal witness: four repeated strokes or a
+      // collapsed contour can otherwise satisfy the regional stroke census.
+      // The original fixture uses 20 mm cubes (one was edited to scale 1.2).
+      // Broad bounds allow either retained or restored XY scale and normal
+      // wall inset; this does not assert exact desktop placement or bead width.
+      const extentSummary=Object.fromEntries(['left','right'].map(side=>[side,
+        {minSpanX:Infinity,maxSpanX:0,minSpanY:Infinity,maxSpanY:0,xyMm:0,commandedEMm:0}]));
       for(const layer of realWalls){
         const counts={left:0,right:0};
+        const extents=Object.fromEntries(['left','right'].map(side=>[side,
+          {minX:Infinity,maxX:-Infinity,minY:Infinity,maxY:-Infinity,dx:0,dy:0,xyMm:0,e:0}]));
         for(const s of layer.walls){
           assert.ok([s.x1,s.y1,s.x2,s.y2,s.z1,s.z2].every(Number.isFinite),
             'Require finite wall coordinates');
@@ -9932,15 +9941,38 @@ try {
           const left=Math.max(s.x1,s.x2)<165;
           const right=Math.min(s.x1,s.x2)>165;
           assert.ok(left||right,'Wall crosses the fixture separation plane');
-          counts[left?'left':'right']++;
+          const side=left?'left':'right';
+          counts[side]++;
+          const b=extents[side];
+          b.minX=Math.min(b.minX,s.x1,s.x2); b.maxX=Math.max(b.maxX,s.x1,s.x2);
+          b.minY=Math.min(b.minY,s.y1,s.y2); b.maxY=Math.max(b.maxY,s.y1,s.y2);
+          const dx=Math.abs(s.x2-s.x1),dy=Math.abs(s.y2-s.y1);
+          b.dx+=dx; b.dy+=dy; b.xyMm+=Math.hypot(dx,dy); b.e+=s.commandedPositiveEMm;
+          assert.ok(Math.min(dx,dy)<0.05,'Fixed axis-aligned cube wall must not traverse diagonally');
         }
         assert.ok(counts.left>=4&&counts.right>=4,
           'Both separated cube walls required at Z='+layer.z);
+        for(const side of ['left','right']){
+          const b=extents[side],w=b.maxX-b.minX,h=b.maxY-b.minY;
+          assert.ok(w>=18.5&&w<=25.5&&h>=18.5&&h<=25.5,
+            'Unexpected cube wall span at '+side+' Z='+layer.z+': '+w+' x '+h);
+          // A rectangular perimeter traverses each axis twice. Allow up to
+          // 1 mm of seam gap and rounding, but reject repeated/missing sides.
+          assert.ok(Math.abs(b.dx-2*w)<=1&&Math.abs(b.dy-2*h)<=1,
+            'Incomplete or repeated cube perimeter at '+side+' Z='+layer.z);
+          const q=extentSummary[side];
+          q.minSpanX=Math.min(q.minSpanX,w); q.maxSpanX=Math.max(q.maxSpanX,w);
+          q.minSpanY=Math.min(q.minSpanY,h); q.maxSpanY=Math.max(q.maxSpanY,h);
+          q.xyMm+=b.xyMm; q.commandedEMm+=b.e;
+        }
         regionCounts.left+=counts.left;
         regionCounts.right+=counts.right;
       }
       console.log('PASS: pinned real three-source independent two-region wall witness',
         JSON.stringify({wallLayers:realWalls.length,regionCounts,splitXmm:165,
+          full_profile_parity:false,usable_for_printing:false}));
+      console.log('PASS: pinned real three-source per-layer cube extent and traversal witness',
+        JSON.stringify({wallLayers:realWalls.length,regions:extentSummary,
           full_profile_parity:false,usable_for_printing:false}));
       console.log('PASS: pinned real three-source restricted Prepare WASM deposition witness',
         JSON.stringify({upstream:official.upstream_commit,excluded,first:realFirst,later:realLater,
