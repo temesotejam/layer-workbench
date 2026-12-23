@@ -137,3 +137,43 @@ export function inspectOrcaArraySettings(profile) {
     classification:"inspection-only; classified keys use pinned upstream ConfigDef sets"
   };
 }
+
+// Pinned v2.5.0 PrintConfig.cpp declares nullable per-nozzle vectors:
+// enable_overhang_speed (coBools), overhang_1_4_speed .. overhang_4_4_speed
+// (coFloatsOrPercents, ratio_over outer_wall_speed). Vendor process JSON
+// nevertheless contains scalar strings. GCode.cpp uses a path-dependent
+// reference speed and a <0.5 mm/s fallback; do not infer actual feedrates.
+export function inspectOrcaOverhangSpeedTokens(profile) {
+  if (!profile || profile.type!=="process" || !isObject(profile.settings) ||
+      !isObject(profile.sourceByKey))
+    throw new Error("Expected resolved full Orca process profile");
+  const keys=["enable_overhang_speed",...Array.from({length:4},(_,i)=>"overhang_"+(i+1)+"_4_speed")];
+  const fields=keys.map((key,i)=>{
+    const nativeType=i===0?"coBools":"coFloatsOrPercents";
+    const raw=profile.settings[key];
+    if (!Object.hasOwn(profile.settings,key))
+      return {key,nativeType,shape:"missing",source:null,tokens:[]};
+    const shape=Array.isArray(raw)?"array":"scalar";
+    const values=shape==="array"?raw:[raw];
+    if (!values.length || values.length>64)
+      throw new Error("Invalid overhang speed vector length: "+key);
+    const tokens=Array.from(values,value=>{
+      if (value==="nil") return {kind:"nullable",value:null};
+      if (i===0) {
+        if (value==="0" || value==="1")
+          return {kind:"boolean",value:value==="1"};
+        throw new Error("Invalid overhang enable token");
+      }
+      if (typeof value!=="string" || value.length>32 ||
+          !/^\d+(?:\.\d+)?%?$/.test(value))
+        throw new Error("Invalid overhang speed token: "+key);
+      const percent=value.endsWith("%");
+      const n=Number(percent?value.slice(0,-1):value);
+      if (!Number.isFinite(n)) throw new Error("Nonfinite overhang speed token");
+      return {kind:percent?"percent":"mm/s",value:n};
+    });
+    return {key,nativeType,shape,source:profile.sourceByKey[key]??null,tokens};
+  });
+  return {fields,requiresNativeVariantResolution:true,
+    requiresPathReferenceSpeed:true,usableForPrinting:false};
+}

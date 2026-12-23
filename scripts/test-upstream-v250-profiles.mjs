@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {makeRestrictedInitConfig} from "./slice-stl.mjs";
-import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaOverhangSpeedTokens} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentBedVectors,inspectOrcaModelBedEvidence} from "./orca-filament-material-inspection.mjs";
 
 const fixture=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
@@ -356,4 +356,37 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
     assert.ok(restricted.unsupported.every(key=>Object.hasOwn(actual.settings,key)));
     console.log("PINNED_FULL_SPARSE_FAMILY "+JSON.stringify({type,records:actual.source.loadedRecords,fullKeys:Object.keys(actual.settings).length,restrictedUnsupported:restricted.unsupported.length,usableForPrinting:false}));
   }
+}
+
+// Source-pinned overhang declarations: preserve units and nullable/vector
+// shape, never convert to effective nozzle or actual path speed.
+{
+  const cr=JSON.parse(readFileSync("upstream-v250-creality-fixture.json","utf8"));
+  const selected="0.20mm Standard @Creality CR-10 0.4 nozzle";
+  const records=Object.values(cr.files);
+  const full=resolveFullOrcaProfileFamily(records,"process",selected);
+  const report=inspectOrcaOverhangSpeedTokens(full);
+  assert.deepEqual(report.fields.map(f=>f.tokens),[
+    [{kind:"boolean",value:true}],[{kind:"mm/s",value:0}],
+    [{kind:"percent",value:50}],[{kind:"percent",value:30}],[{kind:"percent",value:10}]
+  ]);
+  assert.ok(report.fields.every(f=>f.shape==="scalar" && f.source===selected));
+  assert.equal(report.requiresNativeVariantResolution,true);
+  assert.equal(report.requiresPathReferenceSpeed,true);
+  assert.equal(report.usableForPrinting,false);
+  const restricted=resolveOrcaProfileFamily(records,"process",selected);
+  assert.ok(report.fields.every(f=>restricted.unsupported.includes(f.key)));
+  const sample=settings=>resolveFullOrcaProfileFamily([{type:"process",name:"test",...settings}],"process","test");
+  const vector=inspectOrcaOverhangSpeedTokens(sample({
+    enable_overhang_speed:["0","nil","1"],overhang_1_4_speed:["0","0%","nil","12.5"]
+  }));
+  assert.deepEqual(vector.fields[0].tokens,[{kind:"boolean",value:false},{kind:"nullable",value:null},{kind:"boolean",value:true}]);
+  assert.deepEqual(vector.fields[1].tokens,[{kind:"mm/s",value:0},{kind:"percent",value:0},{kind:"nullable",value:null},{kind:"mm/s",value:12.5}]);
+  assert.equal(vector.fields[1].shape,"array");
+  assert.equal(vector.fields[2].shape,"missing");
+  for(const bad of ["-1","10%%","1e3","NaN",null,[],["1",null],true,12])
+    assert.throws(()=>inspectOrcaOverhangSpeedTokens(sample({overhang_1_4_speed:bad})));
+  for(const bad of ["2",true,[],["1","true"]])
+    assert.throws(()=>inspectOrcaOverhangSpeedTokens(sample({enable_overhang_speed:bad})));
+  console.log("PASS: pinned CR-10 overhang declarations preserve units and shape, not effective path speeds");
 }
