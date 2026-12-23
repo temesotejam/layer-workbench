@@ -224,6 +224,60 @@ try {
     assert.equal(await page.locator('#lab-slice').isDisabled(),true);
     console.log('PASS: local sparse three-profile set inspection, explicit compatibility rejection, reset and no engine application');
 
+    // CI-only pinned source records; never commit or upload the fixture JSON.
+    if(process.env.UI_TEST_PINNED_PROFILES==='1'){
+      const [pla,cr]=await Promise.all([
+        'upstream-v250-filament-fixture.json','upstream-v250-creality-fixture.json'
+      ].map(async name=>JSON.parse(await readFile(name,'utf8'))));
+      const pinned='40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19';
+      assert.equal(pla.upstream_commit,pinned);
+      assert.equal(cr.upstream_commit,pinned);
+      const realSelection={machine:'Creality CR-10 0.4 nozzle',filament:'Generic PLA @System',
+        process:'0.20mm Standard @Creality CR-10 0.4 nozzle'};
+      // Use the genuine selected index entries, not synthetic presets or a
+      // duplicated full catalog that could exceed the UI's 512 KiB limit.
+      const realSources={filament:{index:pla.vendor_index,files:pla.files}};
+      for(const type of ['machine','process'])realSources[type]={index:cr.vendor_index,
+        files:Object.fromEntries(Object.entries(cr.files).filter(([,record])=>record.type===type))};
+      const realBundle={sources:realSources,selection:realSelection};
+      assert.ok(Buffer.byteLength(JSON.stringify(realBundle),'utf8')<=512*1024);
+      await uploadSet(realBundle);
+      await setStatus.getByText('Profile set resolved (restricted list check only; not applied).',{exact:true}).waitFor();
+      const inspectedReal=JSON.parse(await setDetail.textContent());
+      const {resolveOrcaProfileFamily}=await import('./orca-profile-collection.mjs');
+      for(const type of ['machine','filament','process']){
+        const expected=resolveOrcaProfileFamily(Object.values(realSources[type].files),type,realSelection[type]);
+        assert.equal(inspectedReal[type].name,realSelection[type]);
+        assert.deepEqual(inspectedReal[type].settings,expected.settings);
+        assert.deepEqual(inspectedReal[type].chain,expected.chain);
+        assert.equal(inspectedReal[type].chain.length,3);
+        assert.equal(inspectedReal[type].source.loadedRecords,3);
+        assert.equal(inspectedReal[type].source.vendor,type==='filament'?'OrcaFilamentLibrary':'Creality');
+        assert.equal(inspectedReal[type].unsupportedCount,expected.unsupported.length);
+        assert.ok(inspectedReal[type].unsupportedCount>0);
+      }
+      assert.equal(inspectedReal.machine.settings.nozzle_diameter,'0.4');
+      assert.equal(inspectedReal.filament.settings.nozzle_temperature,'220');
+      assert.deepEqual(inspectedReal.filament.settings.filament_flow_ratio,['0.98']);
+      assert.equal(inspectedReal.process.settings.layer_height,'0.2');
+      // Remove a genuine inherited record; a previous successful result must
+      // not remain visible and the engine controls must stay untouched.
+      const incomplete=structuredClone(realBundle);
+      const parentPath=Object.keys(incomplete.sources.filament.files).find(path=>
+        incomplete.sources.filament.files[path].name==='fdm_filament_pla');
+      assert.ok(parentPath);
+      delete incomplete.sources.filament.files[parentPath];
+      await uploadSet(incomplete);
+      await setStatus.getByText(/Profile set rejected:.*Missing inherited profile/).waitFor();
+      assert.equal(await setDetail.textContent(),'');
+      await setFile.setInputFiles([]);
+      await setStatus.getByText('No profile set loaded.',{exact:true}).waitFor();
+      assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
+      assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+      console.log('PASS: pinned real v2.5.0 CR-10, Generic PLA and Standard profile set in isolated Chrome (nine records; inspection only)');
+    }
+
+
 
   }else{
     assert.equal(await picker.count(),0,'nonisolated page must not expose picker even with flags');
