@@ -4242,6 +4242,27 @@ try {
   console.log('WASM_RAW_DETECT_OVERHANG_WALL '+JSON.stringify(detectionReport));
   await writeFile(parityDir+'/raw-detect-overhang-wall.json',JSON.stringify(detectionReport,null,2)+'\n');
 
+  // Independently exercise the Arachne perimeter path. Preserve the Classic
+  // report and do not infer either generator's behavior from the other.
+  const arachneDetectionCases=[];
+  for(const flag of ['1','0','1']){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'arachne',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+      support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+      brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:flag,extra_perimeters_on_overhangs:'0',
+      enable_overhang_speed:['1'],overhang_1_4_speed:['0'],overhang_2_4_speed:['50%'],
+      overhang_3_4_speed:['30%'],overhang_4_4_speed:['10%']},sphereFlowStl);
+    arachneDetectionCases.push({detect_overhang_wall:flag,roles:detectionWitness(parseGcodeToolpaths(code))});
+  }
+  const arachneDetectionReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    fixture:'same support sphere; raw native-json; Arachne; explicit ON/OFF/ON',
+    cases:arachneDetectionCases,result:classifyOverhangDetection(...arachneDetectionCases.map(c=>c.roles)),
+    native_desktop_parity:false,restricted_admission:false,printer_ready:false,
+    limits:'Role-tagged planar positive-E paths above first layer only; classification evidence, not full geometry or speed equivalence.'};
+  console.log('WASM_RAW_ARACHNE_DETECT_OVERHANG_WALL '+JSON.stringify(arachneDetectionReport));
+  await writeFile(parityDir+'/raw-arachne-detect-overhang-wall.json',JSON.stringify(arachneDetectionReport,null,2)+'\n');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
