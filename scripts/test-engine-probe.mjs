@@ -8311,7 +8311,18 @@ try {
       name:'orca-records.json',mimeType:'application/json',
       buffer:Buffer.from(JSON.stringify(indexedRawOrca)),
     });
-    await uploadRawOrca();
+    // Exercise the same sparse three-source format as the local picker in
+    // the real engine path; later tests retain the original indexed fixture.
+    const sparseSelection={machine:'TestPrinter 0.4 nozzle',filament:'Generic PLA @TestPrinter',process:'0.16 Fine @TestPrinter'};
+    const sparseSources=Object.fromEntries(['machine','filament','process'].map(type=>[type,{
+      index:{name:type==='filament'?'Test Filament Library':'Test Vendor',version:'01.00.00.00',
+        [type+'_list']:indexedRawOrca.vendor_index[type+'_list']},
+      files:Object.fromEntries(Object.entries(indexedRawOrca.files).filter(([,rec])=>rec.type===type))
+    }]));
+    await prepare.locator('#lab-orca-profiles').setInputFiles({
+      name:'explicit-sparse-set.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({sources:sparseSources,selection:sparseSelection}))
+    });
     await prepare.locator('#lab-orca-machine').fill('TestPrinter 0.4 nozzle');
     await prepare.locator('#lab-orca-filament').fill('Generic PLA @TestPrinter');
     await prepare.locator('#lab-orca-process').fill('0.16 Fine @TestPrinter');
@@ -8327,6 +8338,8 @@ try {
     assert.match(nativeStatus,/Orca raw preset selection/);
     assert.match(nativeStatus,/3 unsupported keys excluded/);
     assert.match(nativeStatus,/Nominal flow enabled/);
+    console.log('PASS: explicit sparse three-source bundle through actual isolated Prepare WASM slice');
+    await uploadRawOrca();
     // The default highest Z can be a final Z-hop/travel layer, not deposition.
     // Select a real planar extrusion layer from the generated download, and
     // require the exact formatted range, not merely a status/label match.
