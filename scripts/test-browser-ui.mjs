@@ -127,6 +127,56 @@ try {
     assert.equal(await entry.isDisabled(),true);
     assert.equal(await detail.textContent(),'');
     console.log('PASS: isolated local index picker family selection, inert labels, replacement/refusal and no slice application');
+    const chainFile=page.locator('#lab-index-chain-file');
+    const chainStatus=page.locator('#lab-index-chain-status');
+    const chainDetail=page.locator('#lab-index-chain-detail');
+    assert.equal(await chainFile.isDisabled(),true);
+    const chainIndex={name:'Test Vendor',version:'01.02.03.04',process_list:[
+      {name:'Base',sub_path:'process/Base.json'},
+      {name:'Fine',sub_path:'process/Fine.json'},
+      {name:'Other',sub_path:'process/Other.json'}]};
+    const records={
+      'process/Base.json':{type:'process',name:'Base',layer_height:'0.2',wall_loops:'2'},
+      'process/Fine.json':{type:'process',name:'Fine',inherits:'Base',layer_height:'0.16'}
+    };
+    const uploadChain=async value=>chainFile.setInputFiles({
+      name:'chain.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))
+    });
+    await upload(chainIndex);
+    await status.getByText('Indexed 3 entries from Test Vendor (metadata only).',{exact:true}).waitFor();
+    await family.selectOption('process');
+    assert.equal(await chainFile.isDisabled(),true);
+    await entry.selectOption('1');
+    assert.equal(await chainFile.isEnabled(),true);
+    await uploadChain(records);
+    await chainStatus.getByText('Chain resolved (restricted inspection only; not applied).',{exact:true}).waitFor();
+    const inspected=JSON.parse(await chainDetail.textContent());
+    assert.deepEqual(inspected.chain,['Base','Fine']);
+    assert.equal(inspected.settings.layer_height,0.16);
+    assert.equal(inspected.settings.wall_loops,2);
+    assert.equal(inspected.source.loadedRecords,2);
+    assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await uploadChain({'process/Fine.json':records['process/Fine.json']});
+    await chainStatus.getByText(/Chain rejected:.*Missing inherited profile/).waitFor();
+    assert.equal(await chainDetail.textContent(),'');
+    await uploadChain({...records,'process/Other.json':{name:'Other',type:'process'}});
+    await chainStatus.getByText(/Chain rejected:.*Unused sparse profile file/).waitFor();
+    await uploadChain(records);
+    await chainStatus.getByText(/Chain resolved/).waitFor();
+    await entry.selectOption('0');
+    assert.equal(await chainFile.inputValue(),'');
+    assert.equal(await chainDetail.textContent(),'');
+    await uploadChain({'process/Base.json':records['process/Base.json']});
+    await chainStatus.getByText(/Chain resolved/).waitFor();
+    await family.selectOption('machine');
+    assert.equal(await chainFile.isDisabled(),true);
+    assert.equal(await chainDetail.textContent(),'');
+    await indexFile.setInputFiles([]);
+    await status.getByText('No index loaded.',{exact:true}).waitFor();
+    assert.equal(await chainFile.isDisabled(),true);
+    console.log('PASS: local indexed chain inspection, inherited values, missing/unused rejection, reset and no engine application');
+
   }else{
     assert.equal(await picker.count(),0,'nonisolated page must not expose picker even with flags');
     console.log('PASS: nonisolated opt-in cannot expose local index picker');
