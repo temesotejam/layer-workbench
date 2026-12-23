@@ -140,6 +140,18 @@ function rawRepresentationHint(kind,key,native,restricted,nativeProfile,restrict
       }
     }
   }
+  // Only the complete pinned CR-10 source tuple admitted by PR #879.
+  // Preserve zero and percent tokens verbatim; this is a wire-shape hint,
+  // not a claim about effective speed, native path parity or other tuples.
+  const pinnedOverhang={enable_overhang_speed:"1",overhang_1_4_speed:"0",
+    overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
+  if(kind==="process" && Object.hasOwn(pinnedOverhang,key) &&
+      Object.entries(pinnedOverhang).every(([k,v])=>
+        Object.hasOwn(nativeProfile,k) && nativeProfile[k]===v &&
+        Object.hasOwn(restrictedProfile,k) && Array.isArray(restrictedProfile[k]) &&
+        restrictedProfile[k].length===1 && Object.hasOwn(restrictedProfile[k],0) &&
+        restrictedProfile[k][0]===v))
+    return "pinned-overhang-tuple-scalar-to-nozzle-vector";
   // Independent exact process jerk syntax only; not firmware equivalence.
   if(kind==="process" && Array.isArray(restricted) && restricted.length===1 &&
       Object.hasOwn(restricted,0) && typeof restricted[0]==="string"){

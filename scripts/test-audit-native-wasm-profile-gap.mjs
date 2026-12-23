@@ -631,3 +631,36 @@ console.log("PASS: exact pinned zero minimum feedrate pair independently audited
   assert.equal(audit(zero,zero,null).pinned_zero_z_offset.exact_zero_preserved,false);
 }
 console.log("PASS: exact pinned zero Z offset independently audited");
+
+// The exact complete source-pinned tuple is a syntax-only witness.
+{
+  const tuple={enable_overhang_speed:"1",overhang_1_4_speed:"0",
+    overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
+  const wire=Object.fromEntries(Object.entries(tuple).map(([k,v])=>[k,[v]]));
+  const audit=(n,w)=>auditProfileCoverage({...full,process:{layer_height:"0.2",...n}},
+    {...restricted,process:{settings:{layer_height:"0.2",...w}}});
+  const a=audit(tuple,wire);
+  assert.equal(a.families.process.recognized_syntax_only_count,5);
+  assert.equal(a.families.process.unexplained_raw_value_difference_count,0);
+  assert.deepEqual(a.families.process.raw_value_differences_requiring_review,Object.keys(tuple).sort());
+  for(const item of a.families.process.raw_value_difference_shapes)
+    assert.equal(item.syntax_only_hint,"pinned-overhang-tuple-scalar-to-nozzle-vector");
+  assert.equal(a.full_profile_parity_established,false);
+  assert.equal(a.native_vs_wasm_gcode_compared,false);
+  assert.equal(a.print_ready,false);
+  const partial={...wire};delete partial.overhang_4_4_speed;
+  for(const [n,w] of [[tuple,partial],[tuple,{...wire,overhang_1_4_speed:["100%"]}],
+    [tuple,{...wire,overhang_2_4_speed:["50%","50%"]}],
+    [tuple,{...wire,overhang_3_4_speed:Array(1)}],
+    [tuple,{...wire,enable_overhang_speed:[1]}],
+    [{...tuple,overhang_1_4_speed:0},wire],
+    [{...tuple,overhang_1_4_speed:"100%"},{...wire,overhang_1_4_speed:["100%"]}]]){
+    const rejected=audit(n,w);
+    assert.equal(rejected.families.process.recognized_syntax_only_count,0);
+    assert.ok(rejected.families.process.unexplained_raw_value_difference_count>0);
+  }
+  const unrelated=audit({...tuple,unrelated_speed:"10%"},{...wire,unrelated_speed:["10%"]});
+  assert.equal(unrelated.families.process.recognized_syntax_only_count,5);
+  assert.equal(unrelated.families.process.unexplained_raw_value_difference_count,1);
+  console.log("PASS: complete pinned overhang scalar/vector tuple syntax only; partial, changed and malformed tuples remain unexplained");
+}
