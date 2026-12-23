@@ -7,7 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
+import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -134,7 +134,7 @@ function installLocalProfileIndexPicker(root) {
     <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
     <p id="lab-index-set-status" role="status">No profile set loaded.</p>
     <pre id="lab-index-set-detail"></pre>
-    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only; no conditional compatibility, variant inference, installation or engine application.</small>`;
+    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
@@ -166,10 +166,24 @@ function installLocalProfileIndexPicker(root) {
          !exactKeys(raw.sources,types)||!types.every(type=>exactKeys(raw.sources[type],['index','files'])))
         throw new Error('Expected explicit machine/filament/process sources and selection');
       const resolved=resolveSparseIndexedOrcaProfiles(raw.sources,raw.selection);
-      setDetail.textContent=JSON.stringify(Object.fromEntries(types.map(type=>[type,{
-        name:resolved[type].name,source:resolved.sources[type],chain:resolved[type].chain,
-        settings:resolved[type].settings,unsupportedCount:resolved[type].unsupported.length
-      }])),null,2);
+      // Attribute raw keys absent from the restricted settings to the exact
+      // winning inherited record. This is not the engine's effective config.
+      const inspected=Object.fromEntries(types.map(type=>{
+        const {index,files}=raw.sources[type];
+        const full=resolveFullSparseIndexedOrcaFamily(index,files,type,raw.selection[type]);
+        const restricted=resolved[type];
+        if(full.chain.length!==restricted.chain.length ||
+           full.chain.some((name,i)=>name!==restricted.chain[i]))
+          throw new Error('Full and restricted profile chains differ');
+        const excluded=new Set(restricted.unsupported);
+        const missingFromRestrictedSettings=Object.keys(full.settings).sort()
+          .filter(key=>!Object.hasOwn(restricted.settings,key))
+          .map(key=>({key,source:full.sourceIdentityByKey[key],flaggedUnsupported:excluded.has(key)}));
+        return [type,{name:restricted.name,source:resolved.sources[type],chain:restricted.chain,
+          settings:restricted.settings,unsupportedCount:excluded.size,
+          fullRawKeyCount:Object.keys(full.settings).length,missingFromRestrictedSettings}];
+      }));
+      setDetail.textContent=JSON.stringify(inspected,null,2);
       setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
     }catch(error){
       if(current!==setGeneration)return;

@@ -193,6 +193,13 @@ try {
       filament:source('filament','Filament Library',{name:selection.filament,nozzle_temperature:['210'],bed_temperature:['55'],compatible_printers:[selection.machine]}),
       process:source('process','Printer Vendor',{name:selection.process,layer_height:'0.16',wall_loops:'2',compatible_printers:[selection.machine]})
     };
+    // Source provenance should follow the winning inherited record, without
+    // exposing unsupported raw values (including arbitrary script-like strings).
+    sources.machine.index.machine_list.unshift({name:'Base Printer',sub_path:'machine/base.json'});
+    sources.machine.files['machine/base.json']={name:'Base Printer',type:'machine',
+      diagnostic_inherited:'DO_NOT_DISPLAY_RAW_PARENT',diagnostic_shadowed:'DO_NOT_DISPLAY_RAW_OLD'};
+    Object.assign(sources.machine.files['machine/test.json'],{inherits:'Base Printer',
+      diagnostic_shadowed:'DO_NOT_DISPLAY_RAW_CHILD'});
     const uploadSet=async value=>setFile.setInputFiles({
       name:'set.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))
     });
@@ -205,6 +212,20 @@ try {
     assert.equal(profileSet.filament.source.vendor,'Filament Library');
     assert.equal(profileSet.process.settings.layer_height,'0.16');
     assert.deepEqual(profileSet.process.chain,['Fine']);
+    assert.deepEqual(profileSet.machine.chain,['Base Printer','Test Printer']);
+    assert.equal(profileSet.machine.unsupportedCount,2);
+    assert.equal(profileSet.machine.fullRawKeyCount,4);
+    assert.deepEqual(profileSet.machine.missingFromRestrictedSettings,[
+      {key:'diagnostic_inherited',source:{vendor:'Printer Vendor',version:'01.02.03.04',
+        name:'Base Printer',path:'machine/base.json'},flaggedUnsupported:true},
+      {key:'diagnostic_shadowed',source:{vendor:'Printer Vendor',version:'01.02.03.04',
+        name:'Test Printer',path:'machine/test.json'},flaggedUnsupported:true}
+    ]);
+    assert.equal((await setDetail.textContent()).includes('DO_NOT_DISPLAY_RAW_'),false);
+    assert.deepEqual(profileSet.process.missingFromRestrictedSettings,[
+      {key:'compatible_printers',source:{vendor:'Printer Vendor',version:'01.02.03.04',
+        name:'Fine',path:'process/test.json'},flaggedUnsupported:false}
+    ]);
     for(const type of ['filament','process']){
       const bad=structuredClone(bundle);
       bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
@@ -257,6 +278,21 @@ try {
         assert.equal(inspectedReal[type].source.vendor,type==='filament'?'OrcaFilamentLibrary':'Creality');
         assert.equal(inspectedReal[type].unsupportedCount,expected.unsupported.length);
         assert.ok(inspectedReal[type].unsupportedCount>0);
+        // Independently enumerate the winning raw keys in chain order.
+        const records=Object.entries(realSources[type].files);
+        const rawSources=new Map();
+        for(const name of expected.chain){
+          const [path,record]=records.find(([,record])=>record.name===name);
+          for(const key of Object.keys(record)){
+            if(['name','type','inherits'].includes(key))continue;
+            rawSources.set(key,{vendor:realSources[type].index.name,
+              version:realSources[type].index.version,name,path});
+          }
+        }
+        assert.equal(inspectedReal[type].fullRawKeyCount,rawSources.size);
+        assert.deepEqual(inspectedReal[type].missingFromRestrictedSettings,
+          [...rawSources.keys()].sort().filter(key=>!Object.hasOwn(expected.settings,key))
+            .map(key=>({key,source:rawSources.get(key),flaggedUnsupported:expected.unsupported.includes(key)})));
       }
       assert.equal(inspectedReal.machine.settings.nozzle_diameter,'0.4');
       assert.equal(inspectedReal.filament.settings.nozzle_temperature,'220');
