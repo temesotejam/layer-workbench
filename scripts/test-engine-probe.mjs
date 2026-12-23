@@ -9912,6 +9912,36 @@ try {
         assert.deepEqual(phase.nozzle,[220],'Pinned real three-source nozzle setpoint');
         assert.deepEqual(phase.bed,[55],'Pinned real three-source hot bed setpoint');
       }
+      // Both source cubes are 20 mm tall and separated by native X=165
+      // in this fixed Prepare fixture (same split as the area witness).
+      // A combined layer census can pass if the engine drops one object.
+      // Require positive-E planar XY outer-wall strokes in each region on
+      // every expected layer, and reject strokes crossing the empty gap.
+      assert.equal(realWalls.length,100,'Both fixture cubes are 20 mm tall at 0.2 mm');
+      const regionCounts={left:0,right:0};
+      for(const layer of realWalls){
+        const counts={left:0,right:0};
+        for(const s of layer.walls){
+          assert.ok([s.x1,s.y1,s.x2,s.y2,s.z1,s.z2].every(Number.isFinite),
+            'Require finite wall coordinates');
+          assert.ok(Math.abs(s.z1-s.z2)<0.001,'Require planar outer-wall strokes');
+          if(Math.hypot(s.x2-s.x1,s.y2-s.y1)<0.001)continue;
+          assert.equal(s.sourceMotion,'G1','Cube outer walls must be linear');
+          assert.ok(Number.isFinite(s.commandedPositiveEMm)&&s.commandedPositiveEMm>0,
+            'Require positive commanded filament E');
+          const left=Math.max(s.x1,s.x2)<165;
+          const right=Math.min(s.x1,s.x2)>165;
+          assert.ok(left||right,'Wall crosses the fixture separation plane');
+          counts[left?'left':'right']++;
+        }
+        assert.ok(counts.left>=4&&counts.right>=4,
+          'Both separated cube walls required at Z='+layer.z);
+        regionCounts.left+=counts.left;
+        regionCounts.right+=counts.right;
+      }
+      console.log('PASS: pinned real three-source independent two-region wall witness',
+        JSON.stringify({wallLayers:realWalls.length,regionCounts,splitXmm:165,
+          full_profile_parity:false,usable_for_printing:false}));
       console.log('PASS: pinned real three-source restricted Prepare WASM deposition witness',
         JSON.stringify({upstream:official.upstream_commit,excluded,first:realFirst,later:realLater,
           wallLayers:realWalls.length,layerHeightMm:0.2,full_profile_parity:false,usable_for_printing:false}));
