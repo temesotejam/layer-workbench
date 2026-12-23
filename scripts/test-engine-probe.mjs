@@ -4049,6 +4049,50 @@ try {
   console.log('WASM_RAW_OVERHANG_SINGLE_BIN '+JSON.stringify(singleBinReport));
   await writeFile(parityDir+'/raw-overhang-single-bin.json',JSON.stringify(singleBinReport,null,2)+'\n');
 
+  // GCode.cpp (pinned v2.5.0) resolves percentage speeds against a
+  // role-dependent reference, capped by volumetric flow and scarf speed.
+  // On this fixture outer_wall_speed=12, so compare 50% with 6 mm/s.
+  // Do not infer inner-wall or bridge equivalence from an outer-wall match.
+  const classifyOverhangPercent=(absoluteVsBaseline,percentVsBaseline,percentVsAbsolute,validControls)=>{
+    if(!validControls||![absoluteVsBaseline,percentVsBaseline,percentVsAbsolute].every(v=>v.same_ordered_geometry))
+      return 'inconclusive_geometry_or_controls';
+    if(absoluteVsBaseline.slower_xy_mm<=0.01||percentVsBaseline.slower_xy_mm<=0.01||
+      absoluteVsBaseline.faster_xy_mm>0.01||percentVsBaseline.faster_xy_mm>0.01)
+      return 'inconclusive_no_clean_slowdown';
+    return percentVsAbsolute.max_abs_delta_f_mm_min<=0.01
+      ?'observed_outer_wall_percent_equivalence':'observed_outer_wall_feedrate_difference';
+  };
+  {
+    const slowed={same_ordered_geometry:true,slower_xy_mm:10,faster_xy_mm:0,max_abs_delta_f_mm_min:120};
+    const equal={...slowed,slower_xy_mm:0,max_abs_delta_f_mm_min:0};
+    assert.equal(classifyOverhangPercent(slowed,slowed,equal,true),'observed_outer_wall_percent_equivalence');
+    assert.equal(classifyOverhangPercent(slowed,slowed,{...equal,max_abs_delta_f_mm_min:1},true),'observed_outer_wall_feedrate_difference');
+    assert.equal(classifyOverhangPercent(slowed,equal,equal,true),'inconclusive_no_clean_slowdown');
+    assert.equal(classifyOverhangPercent(slowed,slowed,{same_ordered_geometry:false},true),'inconclusive_geometry_or_controls');
+    assert.equal(classifyOverhangPercent(slowed,slowed,equal,false),'inconclusive_geometry_or_controls');
+  }
+  const percentWitnessCases=[];
+  for(const token of ['6','50%']){
+    const samples={};
+    const code=await sliceOverhangSpeeds(true,Array(4).fill(token));
+    const roles=overhangSpeedWitness(parseGcodeToolpaths(code),samples);
+    percentWitnessCases.push({token,roles,samples,versus_8mm_s:compareOverhangSamples(roles,samples)});
+  }
+  const [absoluteWitness,relativeWitness]=percentWitnessCases;
+  const percentVsAbsolute=Object.fromEntries(Object.keys(absoluteWitness.roles).map(role=>
+    [role,pairedFeedrate(absoluteWitness.roles[role],relativeWitness.roles[role],
+      absoluteWitness.samples[role],relativeWitness.samples[role])]));
+  const overhangPercentReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    configured_outer_wall_mm_s:12,configured_inner_wall_mm_s:16,controls_valid:controlsValid,
+    cases:percentWitnessCases.map(({token,roles,versus_8mm_s})=>({token,roles,versus_8mm_s})),
+    percent_vs_absolute:percentVsAbsolute,
+    result:classifyOverhangPercent(absoluteWitness.versus_8mm_s['outer wall'],
+      relativeWitness.versus_8mm_s['outer wall'],percentVsAbsolute['outer wall'],controlsValid),
+    native_desktop_parity:false,printer_ready:false,
+    limits:'Outer-wall planar positive-E feedrate witness only; not other roles, all reference-speed limits, individual bins, full path parity or actual printer speed.'};
+  console.log('WASM_RAW_OVERHANG_PERCENT '+JSON.stringify(overhangPercentReport));
+  await writeFile(parityDir+'/raw-overhang-percent.json',JSON.stringify(overhangPercentReport,null,2)+'\n');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
