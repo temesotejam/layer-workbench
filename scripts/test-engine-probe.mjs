@@ -4093,6 +4093,57 @@ try {
   console.log('WASM_RAW_OVERHANG_PERCENT '+JSON.stringify(overhangPercentReport));
   await writeFile(parityDir+'/raw-overhang-percent.json',JSON.stringify(overhangPercentReport,null,2)+'\n');
 
+  // Pinned CR-10 Standard tuple: 0,50%,30%,10% (real profile test).
+  // GCode.cpp substitutes 100% when a resolved speed is below 0.5 mm/s.
+  // Verify the sentinel in context before any restricted admission.
+  const classifyMixedOverhang=(mixed,explicit,positive,valid)=>{
+    if(!valid||![mixed,explicit,positive].every(v=>v.same_ordered_geometry))
+      return 'inconclusive_geometry_or_controls';
+    if(mixed.slower_xy_mm<=0.01||mixed.faster_xy_mm>0.01||
+       positive.slower_xy_mm<=0.01||positive.faster_xy_mm>0.01)
+      return 'inconclusive_no_clean_slowdown';
+    return explicit.max_abs_delta_f_mm_min<=0.01
+      ?'observed_mixed_tuple_zero_sentinel_equivalence':'observed_zero_sentinel_difference';
+  };
+  {
+    const slow={same_ordered_geometry:true,slower_xy_mm:10,faster_xy_mm:0,max_abs_delta_f_mm_min:60};
+    const equal={...slow,slower_xy_mm:0,max_abs_delta_f_mm_min:0};
+    assert.equal(classifyMixedOverhang(slow,equal,slow,true),'observed_mixed_tuple_zero_sentinel_equivalence');
+    assert.equal(classifyMixedOverhang(slow,{...equal,max_abs_delta_f_mm_min:1},slow,true),'observed_zero_sentinel_difference');
+    assert.equal(classifyMixedOverhang(slow,equal,equal,true),'inconclusive_no_clean_slowdown');
+    assert.equal(classifyMixedOverhang(slow,{same_ordered_geometry:false},slow,true),'inconclusive_geometry_or_controls');
+    assert.equal(classifyMixedOverhang(slow,equal,slow,false),'inconclusive_geometry_or_controls');
+  }
+  const mixedOverhangCases=[];
+  for(const [id,tokens] of [
+    ['reference',['100%','100%','100%','100%']],
+    ['pinned-cr10-tuple',['0','50%','30%','10%']],
+    ['explicit-reference',['100%','50%','30%','10%']],
+    ['first-bin-positive-control',['10%','50%','30%','10%']]
+  ]){
+    const samples={};
+    const code=await sliceOverhangSpeeds(true,tokens);
+    const roles=overhangSpeedWitness(parseGcodeToolpaths(code),samples);
+    mixedOverhangCases.push({id,tokens,roles,samples});
+  }
+  const [mixedRef,mixedPinned,mixedExplicit,mixedPositive]=mixedOverhangCases;
+  const compareMixed=(a,b)=>Object.fromEntries(Object.keys(a.roles).map(role=>
+    [role,pairedFeedrate(a.roles[role],b.roles[role],a.samples[role],b.samples[role])]));
+  const mixedVsRef=compareMixed(mixedRef,mixedPinned);
+  const explicitVsMixed=compareMixed(mixedPinned,mixedExplicit);
+  const positiveVsMixed=compareMixed(mixedPinned,mixedPositive);
+  const mixedOverhangReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    configured_outer_wall_mm_s:12,configured_inner_wall_mm_s:16,
+    cases:mixedOverhangCases.map(({id,tokens,roles})=>({id,tokens,roles})),
+    mixed_vs_reference:mixedVsRef,explicit_reference_vs_mixed:explicitVsMixed,
+    first_bin_positive_control_vs_mixed:positiveVsMixed,
+    result:classifyMixedOverhang(mixedVsRef['outer wall'],explicitVsMixed['outer wall'],
+      positiveVsMixed['outer wall'],controlsValid),
+    native_desktop_parity:false,restricted_admission:false,printer_ready:false,
+    limits:'Same diagnostic sphere and generic settings; only the five pinned CR-10 overhang tokens, not the full official profile. Outer-wall planar positive-E feedrate witness, not all roles or physical speed.'};
+  console.log('WASM_RAW_OVERHANG_MIXED_CR10 '+JSON.stringify(mixedOverhangReport));
+  await writeFile(parityDir+'/raw-overhang-mixed-cr10.json',JSON.stringify(mixedOverhangReport,null,2)+'\n');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
