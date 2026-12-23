@@ -3,6 +3,7 @@
 // never fetch sub_paths over the network. Filament-library index is optional.
 // This stages Orca resources/profiles structure for validation, not production.
 import {resolveOrcaProfileCollection,selectIndexedOrcaProfileChains,resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
+import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 
 const SECTIONS={
   machine_list:"machine",
@@ -199,4 +200,25 @@ export function planSparseIndexedFilamentChain(primary,library,selected) {
     }
     if(!entry)throw new Error("Missing indexed filament parent: "+parent);
   }
+}
+
+// Inspection-only full-token resolution of a completed source-qualified plan.
+// Reuse the bounded full resolver; do not flatten distinct same-name records
+// into its name-keyed registry. No native installation or print approval.
+export function resolveFullSparseIndexedFilament(primary,library,selected) {
+  const plan=planSparseIndexedFilamentChain(primary,library,selected);
+  if(plan.status!=="complete")throw new Error("Incomplete indexed filament chain: "+plan.required.vendor+"/"+plan.required.path);
+  const identities=new Map();
+  const records=plan.chain.map(item=>{
+    if(identities.has(item.name))throw new Error("Ambiguous name across indexed filament sources: "+item.name);
+    identities.set(item.name,item);
+    const source=item.vendor===primary.index.name?primary:library;
+    return readIndexedRecord(source.files,{...item,type:"filament"});
+  });
+  const resolved=resolveFullOrcaProfileFamily(records,"filament",selected);
+  if(resolved.chain.length!==plan.chain.length||resolved.chain.some((name,i)=>name!==plan.chain[i].name))
+    throw new Error("Resolved filament chain differs from acquisition plan");
+  const sourceIdentityByKey=Object.fromEntries(Object.entries(resolved.sourceByKey)
+    .map(([key,name])=>[key,{...identities.get(name)}]));
+  return {...resolved,sourceChain:plan.chain,sourceIdentityByKey};
 }
