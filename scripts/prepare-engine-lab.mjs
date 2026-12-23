@@ -7,7 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
+import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -129,7 +129,12 @@ function installLocalProfileIndexPicker(root) {
     <label>Selected chain files JSON (path to record map) <input id="lab-index-chain-file" type="file" accept=".json" disabled></label>
     <p id="lab-index-chain-status" role="status">Choose an indexed name first.</p>
     <pre id="lab-index-chain-detail"></pre>
-    <small>Local inspection only. Supply exactly the selected preset and its inherited records in one JSON object keyed by indexed sub_path. One vendor/family only; restricted settings, no plate or extruder variant inference. Compatibility and engine application are not verified. No downloads or printing.</small>`;
+    <small>Local inspection only. Supply exactly the selected preset and its inherited records in one JSON object keyed by indexed sub_path. One vendor/family only; restricted settings, no plate or extruder variant inference. Compatibility and engine application are not verified. No downloads or printing.</small>
+    <h4>Local three-profile compatibility inspection</h4>
+    <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
+    <p id="lab-index-set-status" role="status">No profile set loaded.</p>
+    <pre id="lab-index-set-detail"></pre>
+    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only; no conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
@@ -140,6 +145,38 @@ function installLocalProfileIndexPicker(root) {
   const chainStatus=section.querySelector('#lab-index-chain-status');
   const chainDetail=section.querySelector('#lab-index-chain-detail');
   let generation=0, chainGeneration=0, rawIndex=null, inventory=null, visible=[];
+  const setFile=section.querySelector('#lab-index-set-file');
+  const setStatus=section.querySelector('#lab-index-set-status');
+  const setDetail=section.querySelector('#lab-index-set-detail');
+  let setGeneration=0;
+  setFile.addEventListener('change',async()=>{
+    const current=++setGeneration, selected=setFile.files?.[0];
+    setDetail.textContent='';
+    setStatus.textContent=selected?'Reading local profile set…':'No profile set loaded.';
+    if(!selected)return;
+    try{
+      if(selected.size===0||selected.size>512*1024)throw new Error('Expected a nonempty profile set up to 512 KiB');
+      const payload=new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer());
+      if(current!==setGeneration)return;
+      const raw=JSON.parse(payload);
+      const exactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+        Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+      const types=['machine','filament','process'];
+      if(!exactKeys(raw,['sources','selection'])||!exactKeys(raw.selection,types)||
+         !exactKeys(raw.sources,types)||!types.every(type=>exactKeys(raw.sources[type],['index','files'])))
+        throw new Error('Expected explicit machine/filament/process sources and selection');
+      const resolved=resolveSparseIndexedOrcaProfiles(raw.sources,raw.selection);
+      setDetail.textContent=JSON.stringify(Object.fromEntries(types.map(type=>[type,{
+        name:resolved[type].name,source:resolved.sources[type],chain:resolved[type].chain,
+        settings:resolved[type].settings,unsupportedCount:resolved[type].unsupported.length
+      }])),null,2);
+      setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
+    }catch(error){
+      if(current!==setGeneration)return;
+      setDetail.textContent='';
+      setStatus.textContent='Profile set rejected: '+String(error.message);
+    }
+  });
   function chosenEntry(){
     return entry.value===''?null:visible[Number(entry.value)]??null;
   }

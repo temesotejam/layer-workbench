@@ -177,6 +177,54 @@ try {
     assert.equal(await chainFile.isDisabled(),true);
     console.log('PASS: local indexed chain inspection, inherited values, missing/unused rejection, reset and no engine application');
 
+    const setFile=page.locator('#lab-index-set-file');
+    const setStatus=page.locator('#lab-index-set-status');
+    const setDetail=page.locator('#lab-index-set-detail');
+    const selection={machine:'Test Printer',filament:'Generic PLA',process:'Fine'};
+    const source=(type,vendor,record)=>({
+      index:{name:vendor,version:'01.02.03.04',
+        [type+'_list']:[{name:record.name,sub_path:type+'/test.json'}]},
+      files:{[type+'/test.json']:{type,...record}}
+    });
+    const sources={
+      machine:source('machine','Printer Vendor',{name:selection.machine,nozzle_diameter:['0.4'],printable_height:'250'}),
+      filament:source('filament','Filament Library',{name:selection.filament,nozzle_temperature:['210'],bed_temperature:['55'],compatible_printers:[selection.machine]}),
+      process:source('process','Printer Vendor',{name:selection.process,layer_height:'0.16',wall_loops:'2',compatible_printers:[selection.machine]})
+    };
+    const uploadSet=async value=>setFile.setInputFiles({
+      name:'set.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))
+    });
+    const bundle={sources,selection};
+    await uploadSet(bundle);
+    await setStatus.getByText('Profile set resolved (restricted list check only; not applied).',{exact:true}).waitFor();
+    const profileSet=JSON.parse(await setDetail.textContent());
+    assert.equal(profileSet.machine.settings.nozzle_diameter,'0.4');
+    assert.equal(profileSet.filament.settings.nozzle_temperature,'210');
+    assert.equal(profileSet.filament.source.vendor,'Filament Library');
+    assert.equal(profileSet.process.settings.layer_height,'0.16');
+    assert.deepEqual(profileSet.process.chain,['Fine']);
+    for(const type of ['filament','process']){
+      const bad=structuredClone(bundle);
+      bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
+      await uploadSet(bad);
+      await setStatus.getByText(/Profile set rejected:.*not compatible/).waitFor();
+      assert.equal(await setDetail.textContent(),'');
+      await uploadSet(bundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+    }
+    await uploadSet({...bundle,options:{}});
+    await setStatus.getByText(/Profile set rejected:.*explicit/).waitFor();
+    assert.equal(await setDetail.textContent(),'');
+    await uploadSet(bundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    await setFile.setInputFiles([]);
+    await setStatus.getByText('No profile set loaded.',{exact:true}).waitFor();
+    assert.equal(await setDetail.textContent(),'');
+    assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    console.log('PASS: local sparse three-profile set inspection, explicit compatibility rejection, reset and no engine application');
+
+
   }else{
     assert.equal(await picker.count(),0,'nonisolated page must not expose picker even with flags');
     console.log('PASS: nonisolated opt-in cannot expose local index picker');
