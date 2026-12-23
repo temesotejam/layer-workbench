@@ -204,6 +204,8 @@ const PROCESS_ENUMS=Object.freeze({
   align_infill_direction_to_model:new Set(["0","1"]),
   // Pinned CR-10 classic wall generator explicitly enables thin-wall detection.
   detect_thin_wall:new Set(["0","1"]),
+  // Preserve explicit native scalar only; no inferred detection default.
+  detect_overhang_wall:new Set(["0","1"]),
   // Preserve independent native single-wall surface toggles.
   only_one_wall_top:new Set(["0","1"]),
   only_one_wall_first_layer:new Set(["0","1"]),

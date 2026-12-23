@@ -4263,6 +4263,32 @@ try {
   console.log('WASM_RAW_ARACHNE_DETECT_OVERHANG_WALL '+JSON.stringify(arachneDetectionReport));
   await writeFile(parityDir+'/raw-arachne-detect-overhang-wall.json',JSON.stringify(arachneDetectionReport,null,2)+'\n');
 
+  // Admission gate: independently exercise the exact scalar through the
+  // restricted adapter. Its CI-only fixture differs from the raw path;
+  // require repeatability and positive/negative controls within each generator.
+  const restrictedDetectionReports=[];
+  for(const generator of ['classic','arachne']){
+    const cases=[];
+    for(const flag of ['1','0','1']){
+      const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:generator,
+        wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+        sparse_infill_density:'20',bridge_speed:'40',enable_support:'1',support_type:'normal(auto)',
+        support_threshold_angle:'70',support_line_width:'0.42',support_speed:'30',support_interface_speed:'30',
+        brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:flag,
+        enable_overhang_speed:['1'],overhang_1_4_speed:['0'],overhang_2_4_speed:['50%'],
+        overhang_3_4_speed:['30%'],overhang_4_4_speed:['10%']},null,null,sphereFlowStl);
+      cases.push({detect_overhang_wall:flag,roles:detectionWitness(parseGcodeToolpaths(code))});
+    }
+    restrictedDetectionReports.push({generator,cases,result:classifyOverhangDetection(...cases.map(c=>c.roles))});
+  }
+  const restrictedDetectionReport={source_stl_sha256:singleBinReport.source_stl_sha256,
+    generators:restrictedDetectionReports,native_desktop_parity:false,printer_ready:false,
+    limits:'Restricted diagnostic fixture; role-tagged positive-E paths, not complete geometry or native parity.'};
+  console.log('WASM_RESTRICTED_DETECT_OVERHANG_WALL '+JSON.stringify(restrictedDetectionReport));
+  await writeFile(parityDir+'/restricted-detect-overhang-wall.json',JSON.stringify(restrictedDetectionReport,null,2)+'\n');
+  for(const report of restrictedDetectionReports)
+    assert.equal(report.result,'observed_overhang_role_detection',report.generator+' restricted detection witness');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.

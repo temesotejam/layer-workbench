@@ -375,6 +375,16 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.equal(report.requiresPathReferenceSpeed,true);
   assert.equal(report.usableForPrinting,false);
   const restricted=resolveOrcaProfileFamily(records,"process",selected);
+  assert.equal(full.settings.detect_overhang_wall,"1");
+  assert.equal(restricted.settings.detect_overhang_wall,"1");
+  assert.ok(!restricted.unsupported.includes("detect_overhang_wall"));
+  const detectionParent={type:"process",name:"detection parent",detect_overhang_wall:"1"};
+  const detectionChild={type:"process",name:"detection child",inherits:detectionParent.name};
+  assert.equal(resolveOrcaProfileFamily([detectionParent,detectionChild],"process",detectionChild.name).settings.detect_overhang_wall,"1");
+  assert.equal(resolveOrcaProfileFamily([detectionParent,{...detectionChild,detect_overhang_wall:"0"}],"process",detectionChild.name).settings.detect_overhang_wall,"0");
+  for(const bad of [null,1,true,"nil",["1"]]){
+    assert.throws(()=>resolveOrcaProfileFamily([detectionParent,{...detectionChild,detect_overhang_wall:bad}],"process",detectionChild.name),/Invalid native process enum/);
+  }
   const pinnedTuple={enable_overhang_speed:"1",overhang_1_4_speed:"0",
     overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
   for(const [key,token] of Object.entries(pinnedTuple)){
