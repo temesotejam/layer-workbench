@@ -7,6 +7,9 @@ on:
       - "app.js"
       - "styles.css"
       - "scripts/test-browser-ui.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-profile-collection.mjs"
       - "scripts/prepare-camera-fit.mjs"
       - "scripts/prepare-find-space.mjs"
       - "scripts/test-prepare-find-space.mjs"
@@ -22,6 +25,9 @@ on:
       - "app.js"
       - "styles.css"
       - "scripts/test-browser-ui.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-profile-collection.mjs"
       - "scripts/prepare-camera-fit.mjs"
       - "scripts/prepare-find-space.mjs"
       - "scripts/test-prepare-find-space.mjs"
@@ -60,6 +66,9 @@ jobs:
           google-chrome --version
       - name: Generate source-independent synthetic two-build 3MF
         run: python3 scripts/make_3mf_two_build_fixture.py --output browser-test-artifacts/viewer-two-build.3mf
+      # Pinned upstream JSON remains on the runner, outside screenshot artifacts.
+      - name: Fetch pinned real v2.5.0 profile fixtures for isolated inspection
+        run: python3 scripts/fetch-upstream-v250-fixture.py
       - name: Serve local site and run actual browser smoke
         shell: bash
         run: |
@@ -75,7 +84,7 @@ jobs:
             sleep 1
           done
           node scripts/test-browser-ui.mjs
-          UI_TEST_URL='http://127.0.0.1:8766/?engineLab=1' node scripts/test-browser-ui.mjs
+          UI_TEST_PINNED_PROFILES=1 UI_TEST_URL='http://127.0.0.1:8766/?engineLab=1' node scripts/test-browser-ui.mjs
       - name: Retain visual evidence
         if: always()
         uses: actions/upload-artifact@v4
