@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
+import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 
 const index={
  name:"Sample Vendor",version:"01.00.00.00",
@@ -234,3 +234,36 @@ console.log("PASS: offline filament acquisition plan preserves local precedence 
   assert.throws(()=>resolveFullSparseIndexedFilament(primary,ambiguous,child.name),/Ambiguous name/);
 }
 console.log("PASS: qualified full filament inspection preserves values, source attribution and fail-closed boundaries");
+
+// Full sparse inspection retains raw types and unsupported fields separately
+// from the restricted slice path. Require exact selected closure and provenance.
+{
+  const parent="machine/fdm_machine_common.json",child="machine/Test Printer 0.4 nozzle.json";
+  const supplied={
+    [parent]:{...files[parent],machine_start_gcode:"; inert fixture",custom_vector:["a","b"]},
+    [child]:{...files[child],custom_vector:["c"]},
+  };
+  const full=resolveFullSparseIndexedOrcaFamily(index,supplied,"machine",selection.machine);
+  assert.deepEqual(full.settings.nozzle_diameter,["0.4"]);
+  assert.deepEqual(full.settings.custom_vector,["c"]);
+  assert.equal(full.settings.machine_start_gcode,"; inert fixture");
+  assert.deepEqual(full.sourceChain.map(x=>x.path),[parent,child]);
+  assert.equal(full.sourceIdentityByKey.machine_start_gcode.path,parent);
+  assert.equal(full.sourceIdentityByKey.custom_vector.path,child);
+  assert.equal(full.sourceIdentityByKey.nozzle_diameter.vendor,index.name);
+  assert.equal(full.usableForPrinting,false);
+  full.settings.custom_vector[0]="changed";
+  assert.deepEqual(supplied[child].custom_vector,["c"]);
+  assert.throws(()=>resolveFullSparseIndexedOrcaFamily(index,{[child]:supplied[child]},"machine",selection.machine),/Missing Orca profile ancestor/);
+  assert.throws(()=>resolveFullSparseIndexedOrcaFamily(index,{...supplied,[parent]:{...supplied[parent],inherits:selection.machine}},"machine",selection.machine),/cycle/);
+  assert.throws(()=>resolveFullSparseIndexedOrcaFamily(index,{...supplied,[parent]:{...supplied[parent],extra:JSON.parse('{"__proto__":1}')}},"machine",selection.machine),/Unsafe Orca profile key/);
+  const unused={name:"Unused",sub_path:"machine/Unused.json"};
+  assert.throws(()=>resolveFullSparseIndexedOrcaFamily({...index,machine_list:[...index.machine_list,unused]},
+    {...supplied,[unused.sub_path]:{type:"machine",name:unused.name}},"machine",selection.machine),/Unused sparse/);
+  const pk="process/0.20mm Standard @Test.json";
+  const process=resolveFullSparseIndexedOrcaFamily(index,{[pk]:files[pk]},"process",selection.process);
+  assert.equal(process.settings.wall_loops,"2");
+  assert.equal(process.sourceIdentityByKey.wall_loops.path,pk);
+  assert.throws(()=>resolveFullSparseIndexedOrcaFamily(index,{[pk]:files[pk]},"machine",selection.machine),/wrong-family/);
+}
+console.log("PASS: full sparse indexed machine/process inspection preserves raw values and source identity");
