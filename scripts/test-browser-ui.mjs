@@ -2,6 +2,7 @@
 // No WASM candidate binaries are published or used by this test.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { findViewerSpace, arrangeViewerSpaces } from './prepare-find-space.mjs';
 
@@ -68,6 +69,7 @@ try {
   // engine artifact. Normal isolated lab and nonisolated page must not expose it.
   const picker = page.locator('#lab-profile-index-picker');
   const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
+  if(process.env.UI_TEST_PINNED_PROFILES==='1')assert.equal(isolated,true,'pinned profile test requires isolation');
   if(isolated && new URL(site).searchParams.get('engineLab')==='1')
     await page.locator('#lab-status').waitFor({state:'attached',timeout:30000});
   assert.equal(await picker.count(),0,'picker requires additional explicit opt-in');
@@ -248,7 +250,7 @@ try {
       for(const type of ['machine','filament','process']){
         const expected=resolveOrcaProfileFamily(Object.values(realSources[type].files),type,realSelection[type]);
         assert.equal(inspectedReal[type].name,realSelection[type]);
-        assert.deepEqual(inspectedReal[type].settings,expected.settings);
+        assert.ok(isDeepStrictEqual(inspectedReal[type].settings,expected.settings),type+' restricted settings differ');
         assert.deepEqual(inspectedReal[type].chain,expected.chain);
         assert.equal(inspectedReal[type].chain.length,3);
         assert.equal(inspectedReal[type].source.loadedRecords,3);
@@ -1032,7 +1034,8 @@ try {
     (is3mfBuildLab ? 'isolated per-build' : 'public single-root') + ')');
 } catch (error) {
   await mkdir('browser-test-artifacts', { recursive: true });
-  await page.screenshot({ path: 'browser-test-artifacts/prepare-failure.png', fullPage: true }).catch(() => {});
+  await page.screenshot({ path: 'browser-test-artifacts/prepare-failure.png', fullPage: true,
+    mask: [page.locator('#lab-profile-index-picker')] }).catch(() => {});
   console.error('Browser errors:', errors);
   throw error;
 } finally {
