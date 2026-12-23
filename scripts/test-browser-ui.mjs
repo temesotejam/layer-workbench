@@ -262,6 +262,21 @@ try {
       assert.equal(inspectedReal.filament.settings.nozzle_temperature,'220');
       assert.deepEqual(inspectedReal.filament.settings.filament_flow_ratio,['0.98']);
       assert.equal(inspectedReal.process.settings.layer_height,'0.2');
+      // Same explicit file format accepted by the actual slice input reader.
+      // Exercise it in Chrome with the real pinned records, not a mocked resolver.
+      const readerResult=await page.evaluate(async ({bundle,selection})=>{
+        const {readOrcaProfileCollection}=await import('./scripts/orca-profile-collection.mjs');
+        const file=new File([JSON.stringify(bundle)],'explicit-set.json',{type:'application/json'});
+        const resolved=await readOrcaProfileCollection(file,selection);
+        let rejected=false;
+        try{await readOrcaProfileCollection(file,{...selection,process:'Other preset'});}
+        catch(error){rejected=/matching explicit/.test(error.message);}
+        return {rejected,settings:Object.fromEntries(['machine','filament','process'].map(t=>[t,resolved[t].settings]))};
+      },{bundle:realBundle,selection:realSelection});
+      assert.ok(readerResult.rejected,'Mismatching explicit selection must fail closed');
+      for(const type of ['machine','filament','process'])
+        assert.ok(isDeepStrictEqual(readerResult.settings[type],inspectedReal[type].settings),type+' slice reader settings differ');
+      console.log('PASS: real pinned sparse bundle accepted by restricted slice input reader; mismatched selection rejected (no engine invocation)');
       // Remove a genuine inherited record; a previous successful result must
       // not remain visible and the engine controls must stay untouched.
       const incomplete=structuredClone(realBundle);

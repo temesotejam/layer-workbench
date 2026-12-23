@@ -1,4 +1,4 @@
-import {resolveIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
+import {resolveIndexedOrcaProfiles,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
 import {parseTestProcessOverrides,isTestAccelerationKey,isTestJerkKey} from "./test-process-profile.mjs";
 // Restricted reader for OrcaSlicer's REAL flat JSON profile record shape.
 // A vendor index references files under machine/, filament/, process/; this
@@ -803,6 +803,17 @@ export async function readOrcaProfileCollection(file,selection,options={}){
   if(!file||!file.name.toLowerCase().endsWith('.json')||file.size>512*1024)
     throw new Error('Expected local JSON profile collection under 512 KB');
   const raw=JSON.parse(await file.text());
+  // Explicit sparse bundle from the isolated index inspection. Never infer
+  // the user's selected names or fall back to another format on failure.
+  if(dict(raw)&&(Object.hasOwn(raw,'sources')||Object.hasOwn(raw,'selection'))){
+    const types=['machine','filament','process'];
+    const exact=(v,keys)=>dict(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+    if(!exact(raw,['sources','selection'])||!exact(raw.sources,types)||
+       !exact(raw.selection,types)||!exact(selection,types)||
+       !types.every(type=>exact(raw.sources[type],['index','files'])&&raw.selection[type]===selection[type]))
+      throw new Error('Sparse profile bundle requires matching explicit machine/filament/process selection');
+    return resolveSparseIndexedOrcaProfiles(raw.sources,selection,options);
+  }
   if(raw.vendor_index && raw.files)
     return resolveIndexedOrcaProfiles(raw.vendor_index,raw.files,selection,options);
   return resolveOrcaProfileCollection(raw.profiles,selection,options);
