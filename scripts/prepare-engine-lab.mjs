@@ -7,7 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {listVendorProfileEntries} from "./orca-vendor-index.mjs";
+import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -108,7 +108,7 @@ function collectUnedited3mfLocalBuilds(entries, geometry) {
 
 
  // Explicit localhost-only index browser: metadata selection, not a preset
- // installation. Do not read any sub_path or modify the raw slice fields.
+ // installation. Inspect only explicit local payload maps; never fetch paths or modify slice fields.
 function installLocalProfileIndexPicker(root) {
   if(!checkIsolation() || !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ||
      new URLSearchParams(location.search).get('engineLab')!=='1' ||
@@ -126,14 +126,30 @@ function installLocalProfileIndexPicker(root) {
     <label>Indexed name <select id="lab-index-entry" disabled></select></label>
     <p id="lab-index-status" role="status">No index loaded.</p>
     <p id="lab-index-detail"></p>
-    <small>Local metadata only. Includes base presets; compatibility, payloads and engine application are not verified. No downloads or printing.</small>`;
+    <label>Selected chain files JSON (path to record map) <input id="lab-index-chain-file" type="file" accept=".json" disabled></label>
+    <p id="lab-index-chain-status" role="status">Choose an indexed name first.</p>
+    <pre id="lab-index-chain-detail"></pre>
+    <small>Local inspection only. Supply exactly the selected preset and its inherited records in one JSON object keyed by indexed sub_path. One vendor/family only; restricted settings, no plate or extruder variant inference. Compatibility and engine application are not verified. No downloads or printing.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
   const entry=section.querySelector('#lab-index-entry');
   const status=section.querySelector('#lab-index-status');
   const detail=section.querySelector('#lab-index-detail');
-  let generation=0, inventory=null, visible=[];
+  const chainFile=section.querySelector('#lab-index-chain-file');
+  const chainStatus=section.querySelector('#lab-index-chain-status');
+  const chainDetail=section.querySelector('#lab-index-chain-detail');
+  let generation=0, chainGeneration=0, rawIndex=null, inventory=null, visible=[];
+  function chosenEntry(){
+    return entry.value===''?null:visible[Number(entry.value)]??null;
+  }
+  function resetChain(){
+    ++chainGeneration;
+    chainFile.value='';
+    chainFile.disabled=!chosenEntry();
+    chainDetail.textContent='';
+    chainStatus.textContent=chosenEntry()?'Choose a local chain file map.':'Choose an indexed name first.';
+  }
   function render(){
     visible=inventory?inventory.entries.filter(e=>e.type===family.value):[];
     entry.replaceChildren(new Option('Choose an indexed name',''));
@@ -142,17 +158,42 @@ function installLocalProfileIndexPicker(root) {
     family.disabled=!inventory;
     entry.disabled=!visible.length;
     detail.textContent='';
+    resetChain();
   }
   render();
   family.addEventListener('change',render);
   entry.addEventListener('change',()=>{
-    const chosen=entry.value===''?null:visible[Number(entry.value)];
+    const chosen=chosenEntry();
+    resetChain();
     detail.textContent=chosen&&inventory
       ? inventory.vendor+' / '+inventory.version+' / '+chosen.type+' / '+chosen.path
       : '';
   });
+  chainFile.addEventListener('change',async()=>{
+    const current=++chainGeneration;
+    const chosen=chosenEntry(), index=rawIndex, selected=chainFile.files?.[0];
+    chainDetail.textContent='';
+    chainStatus.textContent=selected?'Reading local chain…':'Choose a local chain file map.';
+    if(!selected||!chosen||!index)return;
+    try{
+      if(selected.size===0||selected.size>512*1024)throw new Error('Expected a nonempty chain map up to 512 KiB');
+      const payload=new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer());
+      if(current!==chainGeneration)return;
+      const resolved=resolveSparseIndexedOrcaFamily(index,JSON.parse(payload),chosen.type,chosen.name);
+      chainDetail.textContent=JSON.stringify({
+        source:resolved.source,chain:resolved.chain,settings:resolved.settings,
+        unsupportedCount:resolved.unsupported.length
+      },null,2);
+      chainStatus.textContent='Chain resolved (restricted inspection only; not applied).';
+    }catch(error){
+      if(current!==chainGeneration)return;
+      chainDetail.textContent='';
+      chainStatus.textContent='Chain rejected: '+String(error.message);
+    }
+  });
   file.addEventListener('change',async()=>{
     const current=++generation;
+    rawIndex=null;
     inventory=null;
     render();
     const selected=file.files?.[0];
@@ -161,13 +202,16 @@ function installLocalProfileIndexPicker(root) {
     try{
       if(selected.size===0||selected.size>512*1024)throw new Error('Expected a nonempty index up to 512 KiB');
       const text=new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer());
-      const listed=listVendorProfileEntries(JSON.parse(text));
+      const parsed=JSON.parse(text);
+      const listed=listVendorProfileEntries(parsed);
       if(current!==generation)return;
+      rawIndex=parsed;
       inventory=listed;
       status.textContent='Indexed '+listed.entries.length+' entries from '+listed.vendor+' (metadata only).';
       render();
     }catch(error){
       if(current!==generation)return;
+      rawIndex=null;
       inventory=null;
       render();
       status.textContent='Index rejected: '+String(error.message);
