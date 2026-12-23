@@ -63,6 +63,77 @@ try {
   await page.goto(site, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('#viewport-canvas canvas').waitFor({ state: 'visible', timeout: 90000 });
   assert.equal(await page.title(), 'Layer Workbench');
+
+  // Exercise the actual index picker with local file input, but without an
+  // engine artifact. Normal isolated lab and nonisolated page must not expose it.
+  const picker = page.locator('#lab-profile-index-picker');
+  const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
+  if(isolated && new URL(site).searchParams.get('engineLab')==='1')
+    await page.locator('#lab-status').waitFor({state:'attached',timeout:30000});
+  assert.equal(await picker.count(),0,'picker requires additional explicit opt-in');
+  const pickerURL=new URL(site);
+  pickerURL.searchParams.set('engineLab','1');
+  pickerURL.searchParams.set('profileIndex','1');
+  await page.goto(pickerURL.href,{waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+  if(isolated){
+    await picker.waitFor({state:'attached',timeout:30000});
+    const indexFile=page.locator('#lab-index-file');
+    const family=page.locator('#lab-index-family');
+    const entry=page.locator('#lab-index-entry');
+    const status=page.locator('#lab-index-status');
+    const detail=page.locator('#lab-index-detail');
+    assert.equal(await family.isDisabled(),true);
+    assert.equal(await entry.isDisabled(),true);
+    const metadata={name:'Test Vendor',version:'01.02.03.04',
+      machine_list:[{name:'Same name',sub_path:'machine/test.json'}],
+      filament_list:[{name:'Same name',sub_path:'filament/test.json'}],
+      process_list:[{name:'<img src=x onerror=alert(1)>',sub_path:'process/test.json'}],
+      machine_model_list:[{name:'Model only',sub_path:'machine/model.json'}]};
+    const upload=async (value)=>indexFile.setInputFiles({
+      name:'vendor.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))
+    });
+    await upload(metadata);
+    await status.getByText('Indexed 4 entries from Test Vendor (metadata only).',{exact:true}).waitFor();
+    assert.equal(await entry.inputValue(),'');
+    assert.deepEqual(await entry.locator('option').allTextContents(),['Choose an indexed name','Same name']);
+    await entry.selectOption('0');
+    assert.equal(await detail.textContent(),'Test Vendor / 01.02.03.04 / machine / machine/test.json');
+    await family.selectOption('filament');
+    assert.equal(await entry.inputValue(),'');
+    assert.equal(await detail.textContent(),'');
+    await entry.selectOption('0');
+    assert.match(await detail.textContent(),/filament\/test\.json$/);
+    await family.selectOption('process');
+    assert.deepEqual(await entry.locator('option').allTextContents(),
+      ['Choose an indexed name','<img src=x onerror=alert(1)>']);
+    assert.equal(await picker.locator('img').count(),0,'index labels must be inert text');
+    await entry.selectOption('0');
+    assert.equal(await page.locator('#lab-orca-process').inputValue(),'','metadata cannot alter slice selection');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await upload({...metadata,version:['01.02.03.04']});
+    await status.getByText(/Index rejected:/).waitFor();
+    assert.equal(await family.isDisabled(),true);
+    assert.equal(await entry.isDisabled(),true);
+    assert.equal(await detail.textContent(),'');
+    await upload({name:'Library',version:'01.02.03.04',filament_list:metadata.filament_list});
+    await status.getByText('Indexed 1 entries from Library (metadata only).',{exact:true}).waitFor();
+    assert.equal(await entry.isDisabled(),true,'replacement must not retain previous process options');
+    await family.selectOption('filament');
+    assert.deepEqual(await entry.locator('option').allTextContents(),['Choose an indexed name','Same name']);
+    assert.equal(await entry.inputValue(),'');
+    await indexFile.setInputFiles([]);
+    await status.getByText('No index loaded.',{exact:true}).waitFor();
+    assert.equal(await entry.isDisabled(),true);
+    assert.equal(await detail.textContent(),'');
+    console.log('PASS: isolated local index picker family selection, inert labels, replacement/refusal and no slice application');
+  }else{
+    assert.equal(await picker.count(),0,'nonisolated page must not expose picker even with flags');
+    console.log('PASS: nonisolated opt-in cannot expose local index picker');
+  }
+  await page.goto(site,{waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
+
   const placementButton = page.locator('#check-placement');
   const placementStatus = page.locator('#placement-status');
   const findSpaceButton = page.locator('#find-space');
