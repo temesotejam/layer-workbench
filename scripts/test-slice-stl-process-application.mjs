@@ -2719,3 +2719,16 @@ console.log("PASS: exact firmware retraction OFF wire; direct ON or invalid/conf
   assert.deepEqual(conflict.calls,[]);
 }
 console.log("PASS: exact neutral Z offset wire; direct nonzero or invalid/conflicting input refused before allocation");
+
+{
+  const tokens={enable_overhang_speed:"1",overhang_1_4_speed:"0",
+    overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
+  const wire=Object.fromEntries(Object.entries(tokens).map(([k,v])=>[k,[v]]));
+  const {engine,calls}=mockedEngine();
+  await sliceMultiStlWithEngine(engine,items,null,tokens);
+  assert.deepEqual(calls.find(c=>c.name==="applyProfile").value,wire);
+  const bad=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(bad.engine,items,null,{overhang_1_4_speed:"0"}),/overhang/);
+  assert.equal(bad.calls.length,0);
+  console.log("PASS: exact overhang tuple reaches native-json unchanged; partial rejected before session");
+}

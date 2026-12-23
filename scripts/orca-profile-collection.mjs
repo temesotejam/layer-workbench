@@ -1,5 +1,5 @@
 import {resolveIndexedOrcaProfiles,resolveSparseIndexedOrcaProfiles} from "./orca-vendor-index.mjs";
-import {parseTestProcessOverrides,isTestAccelerationKey,isTestJerkKey} from "./test-process-profile.mjs";
+import {parseTestProcessOverrides,isTestAccelerationKey,isTestJerkKey,OVERHANG_SPEED_KEYS} from "./test-process-profile.mjs";
 // Restricted reader for OrcaSlicer's REAL flat JSON profile record shape.
 // A vendor index references files under machine/, filament/, process/; this
 // tool accepts an explicitly selected local collection of those JSON records.
@@ -421,6 +421,18 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
             throw new Error("Invalid native process enum: "+key);
           settings[key]=token;
         }else if(!META.has(key))unsupported.add(key);
+      }
+    }
+    // Only the exact source-pinned scalar CR-10 tuple is admitted from
+    // inherited profiles. A nearer malformed/missing/nil/vector token leaves
+    // the entire group unsupported; never fall back to a parent's tuple.
+    if(type==="process"){
+      const expected=["1","0","50%","30%","10%"];
+      const raw=Object.fromEntries(OVERHANG_SPEED_KEYS.map(key=>[key,
+        [...chain].reverse().find(p=>Object.hasOwn(p,key))?.[key]]));
+      if(OVERHANG_SPEED_KEYS.every((key,i)=>raw[key]===expected[i])){
+        Object.assign(settings,parseTestProcessOverrides(raw));
+        for(const key of OVERHANG_SPEED_KEYS)unsupported.delete(key);
       }
     }
     // Validate only the effective top gap. Pinned CR-10 shadows the common

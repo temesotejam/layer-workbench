@@ -377,16 +377,48 @@ export function boundedOrganicFractionalTuple(input) {
   })?normalized:null;
 }
 
+// Source-pinned v2.5.0 nullable nozzle vectors. Admit only complete tuples
+// witnessed on the isolated sphere (PR #878), not arbitrary vector/variant
+// selection or independent overrides. Preserve zero and % as native tokens.
+export const OVERHANG_SPEED_KEYS=Object.freeze(["enable_overhang_speed",
+  "overhang_1_4_speed","overhang_2_4_speed","overhang_3_4_speed","overhang_4_4_speed"]);
+const WITNESSED_OVERHANG_TUPLES=[
+  ["1","0","50%","30%","10%"],
+  ["1","100%","100%","100%","100%"],
+  ["1","100%","50%","30%","10%"],
+  ["1","10%","50%","30%","10%"]
+];
+function parseOverhangTuple(input) {
+  if(!OVERHANG_SPEED_KEYS.some(key=>Object.hasOwn(input,key)))return null;
+  const tokens=OVERHANG_SPEED_KEYS.map(key=>{
+    if(!Object.hasOwn(input,key))throw new Error("Incomplete witnessed overhang speed tuple");
+    const v=input[key];
+    if(Array.isArray(v)){
+      if(v.length!==1||!Object.hasOwn(v,0))throw new Error("Invalid single-slot overhang speed vector: "+key);
+      return v[0];
+    }
+    return v;
+  });
+  if(!WITNESSED_OVERHANG_TUPLES.some(tuple=>tuple.every((v,i)=>v===tokens[i])))
+    throw new Error("Unsupported witnessed overhang speed tuple");
+  return Object.fromEntries(OVERHANG_SPEED_KEYS.map((key,i)=>[key,[tokens[i]]]));
+}
+
 export function parseTestProcessOverrides(input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Expected a flat process override JSON object.");
   const entries = Object.entries(input);
   if (!entries.length) throw new Error("No process overrides provided.");
-  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1 + SMALL_PERIMETER_KEYS.size)
+  if (entries.length > Object.keys(LIMITS).length + Object.keys(ENUMS).length + ABS_ACCEL.size + REL_ACCEL.size + ABS_JERK.size + 1 + SMALL_PERIMETER_KEYS.size + OVERHANG_SPEED_KEYS.length)
     throw new Error("Too many override settings.");
   const clean = {};
   const fractional=boundedOrganicFractionalTuple(input);
+  const overhangTuple=parseOverhangTuple(input);
   for(const [key,inputValue] of entries) {
+    if(OVERHANG_SPEED_KEYS.includes(key)){
+      clean[key]=overhangTuple[key];
+      continue;
+    }
     if (isTestAccelerationKey(key)) {
       clean[key] = parseAcceleration(key,inputValue);
       continue;

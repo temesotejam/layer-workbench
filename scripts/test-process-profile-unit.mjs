@@ -1000,3 +1000,22 @@ console.log("PASS: explicit Organic branch density witnessed percentages only");
 for (const flag of ["0","1"]) assert.deepEqual(parseTestProcessOverrides({align_infill_direction_to_model:flag,infill_direction:"45"}),{align_infill_direction_to_model:flag,infill_direction:"45"});
 for (const bad of [0,1,true,false,null,["1"],{},"","true","01"," 1","1\n","2"]) assert.throws(()=>parseTestProcessOverrides({align_infill_direction_to_model:bad}),/Unsupported native enum value/);
 assert.ok(!Object.hasOwn(parseTestProcessOverrides({infill_direction:"45"}),"align_infill_direction_to_model"));
+
+ // Exact complete source-pinned tuple, native one-slot wire, no partial or
+ // implicit numeric/percent coercion.
+{
+  const tuple={enable_overhang_speed:"1",overhang_1_4_speed:"0",
+    overhang_2_4_speed:"50%",overhang_3_4_speed:"30%",overhang_4_4_speed:"10%"};
+  const wire=Object.fromEntries(Object.entries(tuple).map(([k,v])=>[k,[v]]));
+  assert.deepEqual(parseTestProcessOverrides(tuple),wire);
+  assert.deepEqual(parseTestProcessOverrides(wire),wire);
+  for(const bad of [null,0,"0%","nil",["0","0"],[],[0],["0 "]]){
+    assert.throws(()=>parseTestProcessOverrides({...tuple,overhang_1_4_speed:bad}),/overhang/);
+  }
+  for(const key of Object.keys(tuple)){
+    const partial={...tuple};delete partial[key];
+    assert.throws(()=>parseTestProcessOverrides(partial),/overhang/);
+  }
+  assert.throws(()=>parseTestProcessOverrides({...tuple,enable_overhang_speed:"0"}),/overhang/);
+  console.log("PASS: complete witnessed overhang tuple only, single-slot wire and negative controls");
+}
