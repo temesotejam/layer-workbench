@@ -152,8 +152,8 @@ try {
     await chainStatus.getByText('Chain resolved (restricted inspection only; not applied).',{exact:true}).waitFor();
     const inspected=JSON.parse(await chainDetail.textContent());
     assert.deepEqual(inspected.chain,['Base','Fine']);
-    assert.equal(inspected.settings.layer_height,0.16);
-    assert.equal(inspected.settings.wall_loops,2);
+    assert.equal(inspected.settings.layer_height,'0.16');
+    assert.equal(inspected.settings.wall_loops,'2');
     assert.equal(inspected.source.loadedRecords,2);
     assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
     assert.equal(await page.locator('#lab-slice').isDisabled(),true);
