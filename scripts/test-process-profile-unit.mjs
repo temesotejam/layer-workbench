@@ -1019,3 +1019,12 @@ assert.ok(!Object.hasOwn(parseTestProcessOverrides({infill_direction:"45"}),"ali
   assert.throws(()=>parseTestProcessOverrides({...tuple,enable_overhang_speed:"0"}),/overhang/);
   console.log("PASS: complete witnessed overhang tuple only, single-slot wire and negative controls");
 }
+
+// Pinned scalar coBool: no boolean, numeric, vector or textual coercion.
+for(const flag of ["0","1"]){
+  assert.deepEqual(parseTestProcessOverrides({detect_overhang_wall:flag}),{detect_overhang_wall:flag});
+}
+for(const bad of [true,false,0,1,"true","false","2","nil"," 1",["1"],null]){
+  assert.throws(()=>parseTestProcessOverrides({detect_overhang_wall:bad}),/native enum/);
+}
+console.log("PASS: detect_overhang_wall exact scalar bool only");

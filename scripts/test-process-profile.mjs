@@ -308,6 +308,8 @@ const ENUMS = Object.freeze({
   infill_combination: new Set(["0","1"]),
   // Native coBool; the classic perimeter generator can add thin-wall paths.
   detect_thin_wall: new Set(["0","1"]),
+  // Pinned scalar coBool; raw ON/OFF/ON role witnesses in both wall generators.
+  detect_overhang_wall: new Set(["0","1"]),
   // Raw isolated CR-10 witness #49299639459; explicit classic InnerOuter only.
   precise_outer_wall: new Set(["0","1"]),
   // Native coBool options for a single wall on top/first layers.

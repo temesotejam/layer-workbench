@@ -2732,3 +2732,20 @@ console.log("PASS: exact neutral Z offset wire; direct nonzero or invalid/confli
   assert.equal(bad.calls.length,0);
   console.log("PASS: exact overhang tuple reaches native-json unchanged; partial rejected before session");
 }
+
+// Native scalar forwarded without coercion, inherited value overridden explicitly.
+for(const generator of ["classic","arachne"]){
+  const preset={...selected,process:{settings:{...selected.process.settings,wall_generator:generator,detect_overhang_wall:"1"}}};
+  for(const flag of [null,"0","1"]){
+    const {engine,calls}=mockedEngine();
+    await sliceMultiStlWithEngine(engine,items,null,flag===null?null:{detect_overhang_wall:flag},preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value.detect_overhang_wall,flag??"1");
+    assert.equal(applied.value.wall_generator,generator);
+  }
+  const invalid=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{detect_overhang_wall:["1"]},preset),/native enum/);
+  assert.equal(invalid.calls.length,0);
+}
+console.log("PASS: inherited and manual overhang detection wire; invalid vector refused before allocation");
