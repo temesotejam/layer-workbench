@@ -66,6 +66,16 @@ function preciseShelfSettings(source,selected,detect,extra){
   assert.equal(before.wall_sequence,'inner wall/outer wall');
   return {...before,precise_outer_wall:'1'};
 }
+// Pin: PrintConfig.cpp defines resolution as coFloat, default 0.01 mm.
+// CR-10 explicitly selects 0.012 mm. Change this input independently;
+// a null effect on this rectilinear fixture is a valid diagnostic outcome.
+const resolutionCases=[['resolution-base','1','0'],['resolution-on','1','1']];
+function resolutionShelfSettings(source,selected,detect,extra){
+  assert.equal(source.resolution,'0.012','Pinned native baseline resolution must be 0.012');
+  const before=shelfSettings(source,selected,detect,extra);
+  assert.equal(before.resolution,'0.012');
+  return {...before,resolution:'0.01'};
+}
 function shelfSettings(source,selected,detect,extra,twoTop=false){
   assert.equal(source.only_one_wall_top,'1','Pinned native baseline must enable one-wall top');
   return {...source,...selected,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra,
@@ -75,8 +85,9 @@ function prepare(dir,generator){
   const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
-  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases]){
+  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases,...resolutionCases]){
     const settings=label.startsWith('precise-')?preciseShelfSettings(source,selected,detect,extra):
+      label.startsWith('resolution-')?resolutionShelfSettings(source,selected,detect,extra):
       shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
     const bytes=JSON.stringify(settings,null,2)+'\n';
     writeFileSync(join(dir,'shelf-'+generator+'-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
@@ -125,6 +136,13 @@ function measure(dir,generator){
     effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
   }));
+  console.log('NATIVE_'+generator.toUpperCase()+'_RESOLUTION_SENSITIVITY '+JSON.stringify({
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_input:'resolution',baseline:'0.012',candidate:'0.01',unit:'mm',
+    comparisons:sensitivityComparisons(resolutionCases),
+    effective_config_identity_verified:false,native_wasm_equal_inputs:false,
+    native_desktop_parity:false,printer_ready:false
+  }));
 }
 function selfTest(){
   assert.deepEqual(generatorFixed('classic'),fixed);
@@ -153,6 +171,22 @@ function selfTest(){
     for(const bad of [undefined,'outer wall/inner wall'])assert.throws(()=>preciseShelfSettings({...source,wall_sequence:bad},selected,'1',extra),/inner-outer/);
   }
   console.log('PASS: precise-wall sensitivity changes exactly one input with required wall sequence in both generators');
+  for(const generator of ['classic','arachne'])for(const extra of ['0','1']){
+    const source=Object.freeze({only_one_wall_top:'1',precise_outer_wall:'0',
+      wall_sequence:'inner wall/outer wall',resolution:'0.012',arbitrary_preserved:'value'});
+    const selected=generatorFixed(generator);
+    const before=shelfSettings(source,selected,'1',extra);
+    const after=resolutionShelfSettings(source,selected,'1',extra);
+    assert.deepEqual(Object.keys(after).filter(k=>after[k]!==before[k]),['resolution']);
+    assert.equal(after.resolution,'0.01');
+    assert.equal(after.only_one_wall_top,'1');
+    assert.equal(after.precise_outer_wall,'0');
+    assert.equal(source.resolution,'0.012');
+    for(const bad of [undefined,'0.01',0.012,'0.012mm',['0.012']])
+      assert.throws(()=>resolutionShelfSettings({...source,resolution:bad},selected,'1',extra),/baseline resolution/);
+    assert.throws(()=>resolutionShelfSettings(source,{...selected,resolution:'0.02'},'1',extra));
+  }
+  console.log('PASS: resolution sensitivity changes exactly one pinned input in both generators');
   for(const bad of [undefined,'Arachne','../classic',''])assert.throws(()=>generatorFixed(bad),/Unsupported wall generator/);
   const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
     ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));
