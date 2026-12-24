@@ -36,6 +36,44 @@ function witness(code){
     return [role,{strokes,xy_mm:Number(total.toFixed(6)),ordered_xyz_001mm_sha256:hash.digest('hex')}];
   }));
 }
+// Native-side layer witnesses for future exact-pinned WASM replay. Preserve
+// segment multiplicity: an undirected hash removes only direction and order,
+// NOT subdivision, overlaps, extrusion amount, or geometric tolerance.
+function layerWitness(code){
+  const aggregate=witness(code),parsed=parseGcodeToolpaths(code);
+  const roles=Object.fromEntries(Object.keys(aggregate).map(role=>[role,[]]));
+  const digest=rows=>createHash('sha256').update(rows.map(v=>JSON.stringify(v)+'\n').join('')).digest('hex');
+  for(const [role,layers] of Object.entries(roles)){
+    let count=0,total=0;
+    const all=[];
+    for(const layer of parsed.layers){
+      const ordered=[];
+      let length=0;
+      for(const s of layer.segments){
+        if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
+        const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        if(len<=0.001||Math.abs(s.z2-s.z1)>0.0005)continue;
+        const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2].map(v=>Math.round(v*1000));
+        ordered.push(xyz);
+        length+=len;
+      }
+      if(!ordered.length)continue;
+      const undirected=ordered.map(xyz=>{
+        const a=xyz.slice(0,3),b=xyz.slice(3);
+        return JSON.stringify(a)<=JSON.stringify(b)?xyz:[...b,...a];
+      }).sort((a,b)=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
+      all.push(...ordered);
+      count+=ordered.length;total+=length;
+      layers.push({z_mm:layer.z,strokes:ordered.length,xy_mm:Number(length.toFixed(6)),
+        ordered_xyz_001mm_sha256:digest(ordered),
+        undirected_segment_multiset_001mm_sha256:digest(undirected)});
+    }
+    assert.equal(count,aggregate[role].strokes);
+    assert.equal(Number(total.toFixed(6)),aggregate[role].xy_mm);
+    assert.equal(digest(all),aggregate[role].ordered_xyz_001mm_sha256);
+  }
+  return roles;
+}
 function classify([base,on,off,offExtra,repeat]){
   const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   if(![base,on,off,offExtra,repeat].every(v=>v['outer wall'].strokes>0))return 'inconclusive_missing_wall';
@@ -319,6 +357,21 @@ function measure(dir,generator){
     effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
   }));
+  // Historical shelf logs contain only aggregate role witnesses. Do not
+  // fabricate layer matches: record native-side layer hashes independently.
+  const layerCases=bridgeFlowCases.map(([label,detect,extra])=>{
+    const path=join(dir,generator,label,'plate_1.gcode'),size=statSync(path).size;
+    assert.ok(size>=1024&&size<=20_000_000,'G-code size outside fixture budget');
+    const roles=layerWitness(readFileSync(path,'utf8'));
+    assert.ok(roles['outer wall'].length>0);
+    return {label,detect,extra,roles};
+  });
+  console.log('NATIVE_'+generator.toUpperCase()+'_LAYER_ROLE_WITNESS '+JSON.stringify({
+    upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    cases:layerCases,native_only:true,historical_wasm_layer_data_available:false,
+    native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
+  }));
   console.log('NATIVE_'+generator.toUpperCase()+'_HISTORICAL_WASM_ROLE_COMPARISON '+JSON.stringify({
     historical_run:51484241939,historical_job:159104060836,
     source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
@@ -434,6 +487,25 @@ function selfTest(){
   const missing=witness('G90\nM83\nG1 Z0.5\nG1 X1 E0.1');
   assert.equal(classify([base,on,missing,off,on]),'inconclusive_missing_wall');
   console.log('PASS: native shelf witness positive and five negative controls');
+  const layerCode=(moves)=>['G90','M83','G1 X0 Y0 Z0.25','; FEATURE: Outer wall',
+    'G1 X1 E0.1','G1 X0 Y0 Z0.5',...moves,
+    'G1 X0 Y0 Z0.75','; FEATURE: Inner wall','G1 X3 E0.1'].join('\n');
+  const original=layerWitness(layerCode(['G1 X10 E0.1','G1 Y10 E0.1']));
+  const reversed=layerWitness(layerCode(['G1 X10 Y10','G1 Y0 E0.1','G1 X0 E0.1']));
+  const split=layerWitness(layerCode(['G1 X5 E0.1','G1 X10 E0.1','G1 Y10 E0.1']));
+  assert.equal(original['outer wall'].length,1);
+  assert.equal(original['outer wall'][0].z_mm,0.5);
+  assert.equal(original['outer wall'][0].strokes,2);
+  assert.equal(original['outer wall'][0].xy_mm,20);
+  assert.equal(original['inner wall'][0].z_mm,0.75);
+  assert.equal(original['overhang wall'].length,0);
+  const a=original['outer wall'][0],b=reversed['outer wall'][0],c=split['outer wall'][0];
+  assert.notEqual(a.ordered_xyz_001mm_sha256,b.ordered_xyz_001mm_sha256);
+  assert.equal(a.undirected_segment_multiset_001mm_sha256,b.undirected_segment_multiset_001mm_sha256);
+  assert.equal(a.xy_mm,c.xy_mm);
+  assert.equal(c.strokes,3);
+  assert.notEqual(a.undirected_segment_multiset_001mm_sha256,c.undirected_segment_multiset_001mm_sha256);
+  console.log('PASS: layer role witnesses retain layer and multiplicity, ignore direction/order only in secondary hash');
   for(const generator of ['classic','arachne']){
     const rows=historicalWasm[generator].map((c,i)=>({...c,label:i===0?'joint-flow-base':'joint-flow-on'}));
     const perfect=historicalComparison(generator,rows);
