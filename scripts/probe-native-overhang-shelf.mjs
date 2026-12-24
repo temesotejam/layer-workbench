@@ -69,6 +69,14 @@ function preciseShelfSettings(source,selected,detect,extra){
 // Pin: PrintConfig.cpp defines resolution as coFloat, default 0.01 mm.
 // CR-10 explicitly selects 0.012 mm. Change this input independently;
 // a null effect on this rectilinear fixture is a valid diagnostic outcome.
+// Joint top-wall/precise-wall intervention: a 2x2 contrast with the
+// existing baseline and single-setting variants, at each extra-wall value.
+const jointCases=[['joint-base','1','0'],['joint-on','1','1']];
+function jointShelfSettings(source,selected,detect,extra){
+  const before=preciseShelfSettings(source,selected,detect,extra);
+  assert.equal(before.only_one_wall_top,'1');
+  return {...before,only_one_wall_top:'0'};
+}
 const resolutionCases=[['resolution-base','1','0'],['resolution-on','1','1']];
 function resolutionShelfSettings(source,selected,detect,extra){
   assert.equal(source.resolution,'0.012','Pinned native baseline resolution must be 0.012');
@@ -85,14 +93,26 @@ function prepare(dir,generator){
   const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
-  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases,...resolutionCases]){
-    const settings=label.startsWith('precise-')?preciseShelfSettings(source,selected,detect,extra):
+  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases,...resolutionCases,...jointCases]){
+    const settings=label.startsWith('joint-')?jointShelfSettings(source,selected,detect,extra):
+      label.startsWith('precise-')?preciseShelfSettings(source,selected,detect,extra):
       label.startsWith('resolution-')?resolutionShelfSettings(source,selected,detect,extra):
       shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
     const bytes=JSON.stringify(settings,null,2)+'\n';
     writeFileSync(join(dir,'shelf-'+generator+'-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
     console.log('NATIVE_SHELF_PROCESS_SHA256',generator,label,createHash('sha256').update(bytes).digest('hex'));
   }
+}
+// Difference-in-differences: AB - A - B + baseline. This is a
+// diagnostic contrast, not a requirement that toolpaths be additive.
+function interaction(base,top,precise,joint){
+  return Object.fromEntries(Object.entries(base).map(([role,b])=>{
+    const a=top[role],p=precise[role],j=joint[role];
+    return [role,{baseline:b,top_only:a,precise_only:p,joint:j,
+      interaction_xy_mm:Number((j.xy_mm-a.xy_mm-p.xy_mm+b.xy_mm).toFixed(6)),
+      interaction_strokes:j.strokes-a.strokes-p.strokes+b.strokes,
+      joint_equals_baseline_xyz:j.ordered_xyz_001mm_sha256===b.ordered_xyz_001mm_sha256}];
+  }));
 }
 function measure(dir,generator){
   const selected=generatorFixed(generator);
@@ -143,6 +163,21 @@ function measure(dir,generator){
     effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
   }));
+  const topRows=topCases.map(readCase),preciseRows=preciseCases.map(readCase),jointRows=jointCases.map(readCase);
+  console.log('NATIVE_'+generator.toUpperCase()+'_TOP_PRECISE_INTERACTION '+JSON.stringify({
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_inputs:{only_one_wall_top:['1','0'],precise_outer_wall:['0','1']},
+    comparisons:jointRows.map((j,i)=>{
+      const b=rows[i],a=topRows[i],p=preciseRows[i];
+      for(const v of [a,p,j]){
+        assert.equal(v.detect,b.detect);
+        assert.equal(v.extra,b.extra);
+        assert.ok(v.roles['outer wall'].strokes>0);
+      }
+      return {label:j.label,extra:j.extra,roles:interaction(b.roles,a.roles,p.roles,j.roles)};
+    }),effective_config_identity_verified:false,native_wasm_equal_inputs:false,
+    native_desktop_parity:false,printer_ready:false
+  }));
 }
 function selfTest(){
   assert.deepEqual(generatorFixed('classic'),fixed);
@@ -187,6 +222,34 @@ function selfTest(){
     assert.throws(()=>resolutionShelfSettings(source,{...selected,resolution:'0.02'},'1',extra));
   }
   console.log('PASS: resolution sensitivity changes exactly one pinned input in both generators');
+  for(const generator of ['classic','arachne'])for(const extra of ['0','1']){
+    const source=Object.freeze({only_one_wall_top:'1',precise_outer_wall:'0',
+      wall_sequence:'inner wall/outer wall',resolution:'0.012',arbitrary_preserved:'value'});
+    const selected=generatorFixed(generator);
+    const before=shelfSettings(source,selected,'1',extra);
+    const after=jointShelfSettings(source,selected,'1',extra);
+    assert.deepEqual(Object.keys(after).filter(k=>after[k]!==before[k]).sort(),
+      ['only_one_wall_top','precise_outer_wall']);
+    assert.equal(after.only_one_wall_top,'0');
+    assert.equal(after.precise_outer_wall,'1');
+    assert.equal(after.resolution,'0.012');
+    assert.equal(after.arbitrary_preserved,'value');
+    assert.throws(()=>jointShelfSettings({...source,wall_sequence:'outer wall/inner wall'},selected,'1',extra),/inner-outer/);
+    assert.throws(()=>jointShelfSettings({...source,only_one_wall_top:'0'},selected,'1',extra),/baseline/);
+    assert.throws(()=>jointShelfSettings(source,{...selected,precise_outer_wall:'1'},'1',extra));
+  }
+  const metric=(xy_mm,strokes,hash)=>({xy_mm,strokes,ordered_xyz_001mm_sha256:hash});
+  const contrast=interaction({wall:metric(10,2,'a')},{wall:metric(12,3,'b')},
+    {wall:metric(13,4,'c')},{wall:metric(16,6,'d')}).wall;
+  assert.equal(contrast.interaction_xy_mm,1);
+  assert.equal(contrast.interaction_strokes,1);
+  assert.equal(contrast.joint_equals_baseline_xyz,false);
+  const additive=interaction({wall:metric(10,2,'a')},{wall:metric(12,3,'b')},
+    {wall:metric(13,4,'c')},{wall:metric(15,5,'a')}).wall;
+  assert.equal(additive.interaction_xy_mm,0);
+  assert.equal(additive.interaction_strokes,0);
+  assert.equal(additive.joint_equals_baseline_xyz,true);
+  console.log('PASS: joint top/precise contrast changes exactly two pinned inputs and measures non-additivity');
   for(const bad of [undefined,'Arachne','../classic',''])assert.throws(()=>generatorFixed(bad),/Unsupported wall generator/);
   const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
     ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));

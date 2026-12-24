@@ -119,7 +119,7 @@ jobs:
           python3 scripts/wrap_overhang_shelf_3mf.py --stl "${RUNNER_TEMP}/shelf.stl" --export-dir "${RUNNER_TEMP}/shelf-export"
           echo "Geometry gate only; no G-code, WASM parity, or print readiness. No artifacts redistributed."
 
-      - name: Slice Classic and Arachne shelf using pinned full native profiles, controls and independent top/precise-wall/resolution sensitivity
+      - name: Slice Classic and Arachne shelf using pinned full native profiles, controls and independent top/precise-wall/resolution sensitivity and joint top-precise contrast
         shell: bash
         run: |
           set -euo pipefail
@@ -133,7 +133,7 @@ jobs:
           for generator in classic arachne; do
             node scripts/probe-native-overhang-shelf.mjs --prepare "${profiles}" "${generator}"
             mkdir "${out}/${generator}"
-            for label in base on off off-extra repeat top-two-base top-two-on precise-base precise-on resolution-base resolution-on; do
+            for label in base on off off-extra repeat top-two-base top-two-on precise-base precise-on resolution-base resolution-on joint-base joint-on; do
               mkdir "${out}/${generator}/${label}"
               timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
                 --load-settings "${profiles}/shelf-${generator}-${label}.json;${profiles}/machine.json" \
