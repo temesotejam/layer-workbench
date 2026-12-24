@@ -378,6 +378,16 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.equal(full.settings.detect_overhang_wall,"1");
   assert.equal(restricted.settings.detect_overhang_wall,"1");
   assert.ok(!restricted.unsupported.includes("detect_overhang_wall"));
+  assert.equal(full.settings.extra_perimeters_on_overhangs,"0");
+  assert.equal(restricted.settings.extra_perimeters_on_overhangs,"0");
+  assert.ok(!restricted.unsupported.includes("extra_perimeters_on_overhangs"));
+  const extraParent={type:"process",name:"extra parent",extra_perimeters_on_overhangs:"0"};
+  const extraChild={type:"process",name:"extra child",inherits:extraParent.name};
+  assert.equal(resolveOrcaProfileFamily([extraParent,extraChild],"process",extraChild.name).settings.extra_perimeters_on_overhangs,"0");
+  assert.equal(resolveOrcaProfileFamily([extraParent,{...extraChild,extra_perimeters_on_overhangs:"1"}],"process",extraChild.name).settings.extra_perimeters_on_overhangs,"1");
+  for(const bad of [null,1,true,"nil",["1"]]){
+    assert.throws(()=>resolveOrcaProfileFamily([extraParent,{...extraChild,extra_perimeters_on_overhangs:bad}],"process",extraChild.name),/Invalid native process enum/);
+  }
   const detectionParent={type:"process",name:"detection parent",detect_overhang_wall:"1"};
   const detectionChild={type:"process",name:"detection child",inherits:detectionParent.name};
   assert.equal(resolveOrcaProfileFamily([detectionParent,detectionChild],"process",detectionChild.name).settings.detect_overhang_wall,"1");
