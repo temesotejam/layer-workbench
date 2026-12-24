@@ -68,6 +68,8 @@ on:
       - "scripts/test-gap-ring-fixture.mjs"
       - "scripts/bridge-arch-fixture.mjs"
       - "scripts/test-bridge-arch-fixture.mjs"
+      - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/support-sphere-fixture.mjs"
       - "scripts/test-support-sphere-fixture.mjs"
       - "scripts/bridge-feature-diagnostic.mjs"
@@ -154,6 +156,8 @@ on:
       - "scripts/test-gap-ring-fixture.mjs"
       - "scripts/bridge-arch-fixture.mjs"
       - "scripts/test-bridge-arch-fixture.mjs"
+      - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/support-sphere-fixture.mjs"
       - "scripts/test-support-sphere-fixture.mjs"
       - "scripts/bridge-feature-diagnostic.mjs"
@@ -218,6 +222,7 @@ jobs:
           node scripts/test-audit-wasm-cube-deposition.mjs
           node scripts/test-audit-wasm-skirt-distance.mjs
           node scripts/test-bridge-arch-fixture.mjs
+          node scripts/test-overhang-shelf-fixture.mjs
           node scripts/test-support-sphere-fixture.mjs
           node scripts/test-bridge-feature-diagnostic.mjs
           node scripts/test-support-feature-diagnostic.mjs

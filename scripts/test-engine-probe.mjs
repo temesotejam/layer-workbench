@@ -9,6 +9,7 @@ import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
 import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration,auditOuterWallModalJerk,auditMarlinTravelModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
+import {makeOverhangShelfStl} from './overhang-shelf-fixture.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
 import {auditVerticalShellDeposition} from './vertical-shell-diagnostic.mjs';
 import {auditSurfaceSkinPattern} from './surface-skin-diagnostic.mjs';
@@ -4292,19 +4293,7 @@ try {
   // Pinned PerimeterGenerator.cpp: apply_extra_perimeters requires detection,
   // non-spiral mode, lower slices and wall_loops > 0. Use a one-sided shelf:
   // unlike a bridge between two anchors, its unsupported interior is wide.
-  const shelfOutline=[[0,0],[10,0],[10,8],[24,8],[24,12],[0,12],[0,8]];
-  const shelfVertices=[...shelfOutline.map(([x,z])=>[x,0,z]),
-    ...shelfOutline.map(([x,z])=>[x,18,z])];
-  const shelfFaces=[];
-  for(const [a,b,c] of [[0,1,2],[0,2,6],[6,2,5],[2,3,4],[2,4,5]]){
-    shelfFaces.push([a+1,b+1,c+1],[c+8,b+8,a+8]);
-  }
-  for(let i=0;i<shelfOutline.length;i++){
-    const j=(i+1)%shelfOutline.length;
-    shelfFaces.push([i+1,i+8,j+8],[i+1,j+8,j+1]);
-  }
-  const shelfStl=objToBinaryStl([...shelfVertices.map(v=>'v '+v.join(' ')),
-    ...shelfFaces.map(v=>'f '+v.join(' '))].join('\n')+'\n');
+  const shelfStl=makeOverhangShelfStl();
   const classifyExtraOverhang=(base,on,off,offExtra,repeat)=>{
     const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     if(![base,on,off,offExtra,repeat].every(v=>v['outer wall'].strokes>0))
