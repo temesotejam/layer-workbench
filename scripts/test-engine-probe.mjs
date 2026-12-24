@@ -4345,6 +4345,27 @@ try {
   assert.equal(extraOverhangReport.result,'observed_extra_overhang_perimeters',
     'Extra perimeter witness must increase overhang-wall length only with detection enabled');
 
+  // Arachne reaches the same upstream apply_extra_perimeters helper via
+  // its own wall generator. Require an independent witness, not equality
+  // with Classic; keep both reports and the existing Classic gate.
+  const arachneExtraOverhangCases=[];
+  for(const [detect,extra] of [['1','0'],['1','1'],['0','0'],['0','1'],['1','1']]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'arachne',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
+      brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
+      extra_perimeters_on_overhangs:extra},shelfStl);
+    arachneExtraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+  }
+  const arachneExtraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
+    fixture:'one-sided shelf; Arachne; raw native-json; no supports',
+    cases:arachneExtraOverhangCases,result:classifyExtraOverhang(...arachneExtraOverhangCases.map(c=>c.roles)),
+    native_desktop_parity:false,restricted_admission:false,printer_ready:false};
+  console.log('WASM_RAW_ARACHNE_EXTRA_OVERHANG_PERIMETERS '+JSON.stringify(arachneExtraOverhangReport));
+  await writeFile(parityDir+'/raw-arachne-extra-overhang-perimeters.json',JSON.stringify(arachneExtraOverhangReport,null,2)+'\n');
+  assert.equal(arachneExtraOverhangReport.result,'observed_extra_overhang_perimeters',
+    'Arachne extra perimeter witness must increase overhang-wall length only with detection enabled');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
