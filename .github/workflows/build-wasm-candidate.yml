@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # Read the exact successful native reference job, not binary artifacts.
 
 concurrency:
   group: wasm-v2.5.0-candidate
@@ -46,6 +47,23 @@ jobs:
       # GitHub-hosted Ubuntu 24.04 already ships the build toolchain.
       # Avoid apt-get: Azure Ubuntu mirror DNS failed repeatedly even with
       # 3 retries (run #43051471275), before CMake could start.
+      # Recover only the synthetic reference witnesses before costly compilation.
+      - name: Verify and extract pinned native shelf reference
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/extract-native-shelf-witness.mjs --self-test
+          mkdir "${RUNNER_TEMP}/native-shelf-reference"
+          ref="${RUNNER_TEMP}/native-shelf-reference"
+          gh api repos/temesotejam/layer-workbench/actions/runs/51679844856 > "$ref/run.json"
+          gh api repos/temesotejam/layer-workbench/actions/runs/51679844856/jobs > "$ref/jobs.json"
+          gh api repos/temesotejam/layer-workbench/actions/jobs/159752410139/logs > "$ref/native.log"
+          node scripts/extract-native-shelf-witness.mjs "$ref/run.json" "$ref/jobs.json" "$ref/native.log" "$ref"
+          node scripts/probe-native-overhang-shelf.mjs --self-test
+          rm "$ref/native.log"
+
       - name: Verify preinstalled build tools (APT-free)
         shell: bash
         run: bash scripts/prepare-wasm-runner.sh
@@ -57,6 +75,9 @@ jobs:
 
       - name: Clone target OrcaSlicer source
         run: git clone --depth 1 --branch v2.5.0 https://github.com/OrcaSlicer/OrcaSlicer.git orcawasm/orca
+
+      - name: Reject upstream tag drift before compilation
+        run: test "$(git -C orcawasm/orca rev-parse HEAD)" = 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19
 
       - name: Cache Emscripten SDK
         id: cache-emsdk
@@ -403,13 +424,253 @@ jobs:
             echo "- Upstream source commit: $(git -C orcawasm/orca rev-parse HEAD 2>/dev/null || echo unavailable)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload candidate artifacts
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          path: |
-            orcawasm/artifacts/slicer-mt.js
-            orcawasm/artifacts/slicer-mt.wasm
-          if-no-files-found: error
-          retention-days: 30
+      # Recovery experiment: the old exact artifact is unavailable. Test the
+      # newly built bytes in this same runner, without uploading any engine
+      # binary or changing the historical pinned browser gate.
+      - name: Record fresh candidate identity (not historical equivalence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C orcawasm rev-parse HEAD)" = 60a09e04f1990be39c8f6f35dffef1a2c9e224c4
+          test "$(git -C orcawasm/orca rev-parse HEAD)" = 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19
+          test -s orcawasm/artifacts/slicer-mt.js
+          test -s orcawasm/artifacts/slicer-mt.wasm
+          sha256sum orcawasm/artifacts/slicer-mt.js orcawasm/artifacts/slicer-mt.wasm
+          wc -c orcawasm/artifacts/slicer-mt.js orcawasm/artifacts/slicer-mt.wasm
+
+      - name: Install pinned Playwright controller
+        run: npm install --no-save --no-package-lock playwright@1.56.1
+
+      - name: Exercise fresh candidate in isolated Chrome without binary upload
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          node --check scripts/test-fresh-candidate-chrome.mjs
+          node scripts/test-fresh-candidate-chrome.mjs
+
+      # Restore the independent strict Chrome hierarchy gate on the fresh bytes.
+      # Keep the historical artifact consumer unchanged until this gate passes.
+      # Synthetic archives stay on this runner; no engine or G-code upload.
+      - name: Verify fresh candidate native 3MF hierarchy in isolated Chrome
+        timeout-minutes: 18
+        env:
+          ENGINE_ARTIFACT_DIR: orcawasm/artifacts
+          ENGINE_PROBE_URL: http://127.0.0.1:8766/
+          CHECK_REPLACEMENT_GUARD: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ENGINE_ARTIFACT_DIR/slicer-mt.js"
+          test -s "$ENGINE_ARTIFACT_DIR/slicer-mt.wasm"
+          node --check scripts/test-candidate-browser-3mf.mjs
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-fresh-3mf-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          CHECK_REPLACEMENT_GUARD=1 node scripts/test-candidate-browser-3mf.mjs
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --expected-build-items 2 --min-triangles 24 \
+            --report parity-output/fresh-native-3mf-scene.json
+          python3 scripts/check_3mf_stl_bounds.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --stl parity-output/wasm-multiobject-converted.stl \
+            --report parity-output/fresh-native-3mf-stl-comparison.json
+          echo 'PASS: fresh same-run strict native 3MF browser gate and independent scene/STL audits'
+
+      # Recover the broader historical browser assertions without substituting
+      # the fresh engine for its expired identity or uploading fixture G-code.
+      # Keep the preceding strict native 3MF gate independent and unchanged.
+      - name: Run full historical browser assertions against fresh bytes
+        timeout-minutes: 25
+        shell: bash
+        env:
+          PINNED_CR10_ENVELOPE_FIXTURE: upstream-v250-creality-fixture.json
+          ENGINE_ARTIFACT_DIR: orcawasm/artifacts
+          ENGINE_PROBE_URL: http://127.0.0.1:8766/
+        run: |
+          set -euo pipefail
+          # Source fixture stays in the runner root, outside parity-output and Pages.
+          python3 scripts/fetch-upstream-v250-fixture.py
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          # Independent Core 3MF with two build placements; local diagnostic only.
+          python3 scripts/make_3mf_two_build_fixture.py --output parity-output/two-build-items.3mf
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/two-build-items.3mf \
+            --expected-build-items 2 --min-triangles 12 \
+            --report parity-output/two-build-items-scene.json
+          # Rotated + nonuniformly scaled Core build item: real Chrome must
+          # compare Three.js geometry/affines with the independent native WASM.
+          python3 scripts/make_3mf_two_build_fixture.py \
+            --output parity-output/two-build-rotated-scaled.3mf --rotated-scaled
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/two-build-rotated-scaled.3mf \
+            --expected-build-items 2 --min-triangles 12 \
+            --report parity-output/two-build-rotated-scaled-scene.json
+          # Different resource meshes and reversed build order: detect incorrect
+          # objectid binding that matching two identical cube instances misses.
+          python3 scripts/make_3mf_two_build_fixture.py \
+            --output parity-output/two-build-distinct-reversed.3mf \
+            --rotated-scaled --distinct-objects --reverse-build-order
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/two-build-distinct-reversed.3mf \
+            --expected-build-items 2 --min-triangles 12 \
+            --report parity-output/two-build-distinct-reversed-scene.json
+          # Three independent transforms on the same Core mesh exercise the
+          # shared-local-origin hypothesis using the REAL pinned WASM candidate.
+          # The two-build fixture alone is mathematically insufficient.
+          python3 scripts/make_3mf_two_build_fixture.py \
+            --output parity-output/three-build-shared-mesh.3mf \
+            --rotated-scaled --third-shared-mesh
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/three-build-shared-mesh.3mf \
+            --expected-build-items 3 --min-triangles 12 \
+            --report parity-output/three-build-shared-mesh-scene.json
+          # Independent original Core triangle indices; local CI artifact only.
+          python3 scripts/export_core_fixture_facets.py \
+            --input parity-output/three-build-shared-mesh.3mf \
+            --output parity-output/three-build-source-facets.json
+          # Controlled positive-volume Core face order: identical vertices,
+          # build references and transforms; ONLY v2/v3 are swapped.
+          # Keep the synthetic archive and source coordinates local to CI.
+          python3 scripts/make_3mf_two_build_fixture.py \
+            --output parity-output/three-build-positive-winding.3mf \
+            --rotated-scaled --third-shared-mesh --positive-winding
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/three-build-positive-winding.3mf \
+            --expected-build-items 3 --min-triangles 12 \
+            --report parity-output/three-build-positive-winding-scene.json
+          python3 scripts/export_core_fixture_facets.py \
+            --input parity-output/three-build-positive-winding.3mf \
+            --output parity-output/three-build-positive-source-facets.json
+          node scripts/test-browser-bed-palette.mjs
+          node scripts/test-engine-probe.mjs
+          # Compare actual 3MF bytes exported and re-imported by the browser
+          # engine. This is not a desktop 3MF parity result.
+          python3 scripts/compare_3mf_metadata.py \
+            --baseline parity-output/wasm-native-3mf.3mf \
+            --candidate parity-output/wasm-native-3mf-preserved.3mf \
+            --scope all --report parity-output/browser-3mf-preservation.json
+          # Inspect actual WASM-created core 3MF scene, including nonempty
+          # mesh triangles, build item count and raw instance transforms.
+          # This is a diagnostic check, not proof of desktop 3MF compatibility.
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/wasm-native-3mf.3mf \
+            --expected-build-items 1 --min-triangles 12 \
+            --report parity-output/browser-3mf-scene.json
+          python3 scripts/check_3mf_stl_bounds.py \
+            --input parity-output/wasm-native-3mf.3mf \
+            --stl parity-output/wasm-3mf-converted.stl \
+            --report parity-output/browser-3mf-stl-bounds.json
+          # The replacement candidate preserves two distinct build items.
+          # Require both source mesh resources and placements; not desktop parity.
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --expected-build-items 2 --min-triangles 24 \
+            --report parity-output/browser-multiobject-3mf-scene.json
+          python3 scripts/check_3mf_stl_bounds.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --stl parity-output/wasm-multiobject-converted.stl \
+            --report parity-output/browser-multiobject-3mf-stl-comparison.json
+          # Separate loss on export (Core XML) from loss on reimport (API manifest).
+          # A diagnostic outcome does not turn an existing parity gap into PASS.
+          python3 scripts/classify_3mf_hierarchy_gap.py \
+            --summary parity-output/wasm-multiobject-3mf-summary.json \
+            --scene parity-output/browser-multiobject-3mf-scene.json \
+            --report parity-output/browser-multiobject-hierarchy-stage.json
+          # Shared-input mesh with two placed native instances. Record BOTH
+          # effective geometry and exported Core 3MF hierarchy; matching
+          # triangle counts alone cannot prove preservation of instancing.
+          # A shared 12-triangle mesh placed twice has 12 resource triangles
+          # and 24 resolved triangle instances, not 24 resource triangles.
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/wasm-sharedmesh-3mf.3mf \
+            --expected-build-items 2 --min-triangles 12 \
+            --report parity-output/browser-sharedmesh-3mf-scene.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          scene = json.loads(Path("parity-output/browser-sharedmesh-3mf-scene.json").read_text())
+          expected = {"modelParts": 1, "totalBuildItems": 2,
+                      "totalMeshTriangles": 12, "totalResolvedMeshInstances": 2,
+                      "totalResolvedTriangleInstances": 24}
+          for key, count in expected.items():
+              if type(scene.get(key)) is not int or scene[key] != count:
+                  raise SystemExit(f"Shared Core regression: {key}={scene.get(key)!r}, expected {count}")
+          print("PASS: one 12-triangle resource, two builds, 24 resolved triangles")
+          PY
+          python3 scripts/check_3mf_stl_bounds.py \
+            --input parity-output/wasm-sharedmesh-3mf.3mf \
+            --stl parity-output/wasm-sharedmesh-converted.stl \
+            --report parity-output/browser-sharedmesh-3mf-stl-comparison.json
+          python3 scripts/classify_3mf_hierarchy_gap.py \
+            --summary parity-output/wasm-sharedmesh-3mf-summary.json \
+            --scene parity-output/browser-sharedmesh-3mf-scene.json \
+            --report parity-output/browser-sharedmesh-hierarchy-stage.json
+          # Count classifier alone is diagnostic; explicitly require the
+          # expected resource cardinality and reimport retention in this fixture.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for name, resources in (("multiobject", 2), ("sharedmesh", 1)):
+              report = json.loads(Path(f"parity-output/browser-{name}-hierarchy-stage.json").read_text())
+              core = report["exportedCore"]
+              expected = {"DistinctBuildRoots": resources, "DistinctResolvedMeshResources": resources,
+                          "ResolvedMeshInstances": 2, "BuildItems": 2, "ResolvedTriangleInstances": 24}
+              if report["firstObservedGap"] != "counts-retained-placement-unverified" or any(
+                  type(core.get(key)) is not int or core[key] != count for key, count in expected.items()
+              ):
+                  raise SystemExit(f"Unexpected {name} Core/reimport hierarchy: {report}")
+              print(f"PASS: {name} Core/reimport counts retained; separate geometry gate required")
+          PY
+          echo 'PASS: fresh same-run historical browser assertions (not historical binary equivalence or desktop parity)'
+
+      # This is a diagnostic comparison of selected role-tagged strokes, not
+      # identical effective profiles, exact G-code, or print readiness.
+      - name: Compare fresh WASM and pinned native shelf layer witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${RUNNER_TEMP}/native-shelf-reference"
+          node scripts/probe-native-overhang-shelf.mjs --compare-reports "$ref/native-classic.json" parity-output/raw-extra-overhang-perimeters.json classic > "$ref/classic-comparison.json"
+          node scripts/probe-native-overhang-shelf.mjs --compare-reports "$ref/native-arachne.json" parity-output/raw-arachne-extra-overhang-perimeters.json arachne > "$ref/arachne-comparison.json"
+          node --input-type=module - "$ref" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          for(const generator of ['classic','arachne']){
+            const report=JSON.parse(readFileSync(process.argv[2]+'/'+generator+'-comparison.json','utf8'));
+            assert.equal(report.generator,generator);
+            assert.equal(report.effective_config_identity_verified,false);
+            assert.equal(report.native_desktop_parity,false);
+            assert.equal(report.printer_ready,false);
+            const cases=report.comparisons.map(c=>({label:c.label,roles:Object.fromEntries(
+              Object.entries(c.roles).map(([role,d])=>[role,{counts:d.counts,
+                geometry_changed_z_mm:d.rows.filter(r=>r.kind==='geometry_changed').map(r=>r.z_mm),
+                ordered_e_mismatch:d.rows.filter(r=>r.ordered_positive_e_equal===false).length,
+                ordered_f_mismatch:d.rows.filter(r=>r.ordered_feedrate_equal===false).length}]))}));
+            console.log('FRESH_NATIVE_WASM_SHELF_COMPARISON '+JSON.stringify({generator,cases,
+              native_run:51679844856,native_job:159752410139,effective_config_identity_verified:false,
+              native_desktop_parity:false,printer_ready:false}));
+          }
+          JS
+          echo 'PASS: compared fresh WASM and pinned native witnesses; differences are diagnostic, not parity approval'
