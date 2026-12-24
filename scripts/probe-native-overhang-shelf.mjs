@@ -54,6 +54,18 @@ function generatorFixed(generator){
 // this one input without assuming that the historical effective config
 // is fully known. Keep the original five-condition gate unchanged.
 const topCases=[['top-two-base','1','0'],['top-two-on','1','1']];
+// Pinned PrintConfig.cpp: precise_outer_wall is true by default; CR-10
+// overrides it to false. PerimeterGenerator requires InnerOuter sequence.
+// Compare independently of the top-wall toggle (never mix both changes).
+const preciseCases=[['precise-base','1','0'],['precise-on','1','1']];
+function preciseShelfSettings(source,selected,detect,extra){
+  assert.equal(source.precise_outer_wall,'0','Pinned native baseline must disable precise wall');
+  assert.equal(source.wall_sequence,'inner wall/outer wall','Precise wall requires inner-outer sequence');
+  const before=shelfSettings(source,selected,detect,extra);
+  assert.equal(before.precise_outer_wall,'0');
+  assert.equal(before.wall_sequence,'inner wall/outer wall');
+  return {...before,precise_outer_wall:'1'};
+}
 function shelfSettings(source,selected,detect,extra,twoTop=false){
   assert.equal(source.only_one_wall_top,'1','Pinned native baseline must enable one-wall top');
   return {...source,...selected,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra,
@@ -63,8 +75,9 @@ function prepare(dir,generator){
   const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
-  for(const [label,detect,extra] of [...cases,...topCases]){
-    const settings=shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
+  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases]){
+    const settings=label.startsWith('precise-')?preciseShelfSettings(source,selected,detect,extra):
+      shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
     const bytes=JSON.stringify(settings,null,2)+'\n';
     writeFileSync(join(dir,'shelf-'+generator+'-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
     console.log('NATIVE_SHELF_PROCESS_SHA256',generator,label,createHash('sha256').update(bytes).digest('hex'));
@@ -86,8 +99,7 @@ function measure(dir,generator){
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
   assert.equal(result,'observed_extra_overhang_perimeters');
-  const variants=topCases.map(readCase);
-  const comparisons=variants.map((variant,i)=>{
+  const sensitivityComparisons=variants=>variants.map(readCase).map((variant,i)=>{
     const baseline=rows[i];
     assert.equal(baseline.detect,variant.detect);
     assert.equal(baseline.extra,variant.extra);
@@ -102,7 +114,14 @@ function measure(dir,generator){
   });
   console.log('NATIVE_'+generator.toUpperCase()+'_TOP_WALL_SENSITIVITY '+JSON.stringify({
     source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
-    changed_input:'only_one_wall_top',baseline:'1',candidate:'0',comparisons,
+    changed_input:'only_one_wall_top',baseline:'1',candidate:'0',comparisons:sensitivityComparisons(topCases),
+    effective_config_identity_verified:false,native_wasm_equal_inputs:false,
+    native_desktop_parity:false,printer_ready:false
+  }));
+  console.log('NATIVE_'+generator.toUpperCase()+'_PRECISE_WALL_SENSITIVITY '+JSON.stringify({
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_input:'precise_outer_wall',baseline:'0',candidate:'1',
+    wall_sequence:'inner wall/outer wall',comparisons:sensitivityComparisons(preciseCases),
     effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
   }));
@@ -121,6 +140,19 @@ function selfTest(){
     assert.throws(()=>shelfSettings({},generatorFixed(generator),'1','1'),/Pinned native baseline/);
   }
   console.log('PASS: one-wall top sensitivity changes exactly one input in both generators');
+  for(const generator of ['classic','arachne'])for(const extra of ['0','1']){
+    const source={only_one_wall_top:'1',precise_outer_wall:'0',wall_sequence:'inner wall/outer wall',arbitrary_preserved:'value'};
+    const selected=generatorFixed(generator);
+    const before=shelfSettings(source,selected,'1',extra);
+    const after=preciseShelfSettings(source,selected,'1',extra);
+    assert.deepEqual(Object.keys(after).filter(k=>after[k]!==before[k]),['precise_outer_wall']);
+    assert.equal(after.precise_outer_wall,'1');
+    assert.equal(after.only_one_wall_top,'1');
+    assert.equal(source.precise_outer_wall,'0');
+    for(const bad of [undefined,'1',true])assert.throws(()=>preciseShelfSettings({...source,precise_outer_wall:bad},selected,'1',extra),/baseline/);
+    for(const bad of [undefined,'outer wall/inner wall'])assert.throws(()=>preciseShelfSettings({...source,wall_sequence:bad},selected,'1',extra),/inner-outer/);
+  }
+  console.log('PASS: precise-wall sensitivity changes exactly one input with required wall sequence in both generators');
   for(const bad of [undefined,'Arachne','../classic',''])assert.throws(()=>generatorFixed(bad),/Unsupported wall generator/);
   const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
     ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));
