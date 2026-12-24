@@ -4366,6 +4366,30 @@ try {
   assert.equal(arachneExtraOverhangReport.result,'observed_extra_overhang_perimeters',
     'Arachne extra perimeter witness must increase overhang-wall length only with detection enabled');
 
+  // Restricted admission: use the same shelf and independent controls for
+  // both generators. The tested toggles must enter via the adapter, not
+  // the diagnostic-only fixture injection.
+  const restrictedExtraReports=[];
+  for(const generator of ['classic','arachne']){
+    const cases=[];
+    for(const [detect,extra] of [['1','0'],['1','1'],['0','0'],['0','1'],['1','1']]){
+      const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:generator,
+        wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+        sparse_infill_density:'20',bridge_speed:'40',enable_support:'0',
+        brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
+        extra_perimeters_on_overhangs:extra},null,null,shelfStl);
+      cases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+    }
+    restrictedExtraReports.push({generator,cases,result:classifyExtraOverhang(...cases.map(c=>c.roles))});
+  }
+  const restrictedExtraReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
+    fixture:'one-sided shelf; restricted adapter; no supports',generators:restrictedExtraReports,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_EXTRA_OVERHANG_PERIMETERS '+JSON.stringify(restrictedExtraReport));
+  await writeFile(parityDir+'/restricted-extra-overhang-perimeters.json',JSON.stringify(restrictedExtraReport,null,2)+'\n');
+  for(const report of restrictedExtraReports)
+    assert.equal(report.result,'observed_extra_overhang_perimeters',report.generator+' restricted extra perimeter witness');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
