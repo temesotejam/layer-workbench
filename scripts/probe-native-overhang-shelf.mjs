@@ -36,6 +36,54 @@ function witness(code){
     return [role,{strokes,xy_mm:Number(total.toFixed(6)),ordered_xyz_001mm_sha256:hash.digest('hex')}];
   }));
 }
+// Diagnostic only: subdivision-invariant coverage of exactly collinear
+// quantized segments. Not a tolerance-based or extrusion/sequence match.
+function collinearCoverageRows(rows){
+  // Exact integer-micrometre XYZ lattice. The canonical primitive direction,
+  // line moment (p x d) and projected interval (p dot d) identify a 3D line
+  // without floating-point slopes, and preserve repeated/overlapping passes.
+  const abs=x=>x<0n?-x:x;
+  const gcd=(a,b)=>{a=abs(a);b=abs(b);while(b){[a,b]=[b,a%b];}return a;};
+  const lines=new Map(),points=new Map();
+  for(const row of rows){
+    if(row.length!==6||!row.every(Number.isSafeInteger))throw Error('Unsafe quantized coverage coordinate');
+    const p=row.slice(0,3).map(BigInt),q=row.slice(3).map(BigInt);
+    let d=q.map((x,i)=>x-p[i]);
+    const g=d.reduce(gcd,0n);
+    if(g===0n){
+      // A nonzero physical stroke may collapse during quantization.
+      // Keep the point multiplicity instead of silently dropping it.
+      const key=p.join(',');
+      points.set(key,(points.get(key)??0)+1);
+      continue;
+    }
+    d=d.map(x=>x/g);
+    if(d.find(x=>x!==0n)<0n)d=d.map(x=>-x);
+    const moment=[p[1]*d[2]-p[2]*d[1],p[2]*d[0]-p[0]*d[2],p[0]*d[1]-p[1]*d[0]];
+    const key=[...d,...moment].join(',');
+    const project=a=>a.reduce((sum,x,i)=>sum+x*d[i],0n);
+    let lo=project(p),hi=project(q);
+    if(lo>hi)[lo,hi]=[hi,lo];
+    if(!lines.has(key))lines.set(key,new Map());
+    const events=lines.get(key);
+    events.set(lo,(events.get(lo)??0)+1);
+    events.set(hi,(events.get(hi)??0)-1);
+  }
+  const result=[];
+  for(const key of [...lines.keys()].sort()){
+    const events=[...lines.get(key)].filter(([,n])=>n!==0).sort(([a],[b])=>a<b?-1:a>b?1:0);
+    let count=0,previous=null;
+    for(const [at,delta] of events){
+      if(count>0)result.push(['line',key,String(previous),String(at),count]);
+      count+=delta;
+      if(count<0)throw Error('Invalid coverage multiplicity');
+      previous=at;
+    }
+    if(count!==0)throw Error('Unbalanced coverage intervals');
+  }
+  for(const key of [...points.keys()].sort())result.push(['point',key,points.get(key)]);
+  return result;
+}
 // Native-side layer witnesses for future exact-pinned WASM replay. Preserve
 // segment multiplicity: an undirected hash removes only direction and order,
 // NOT subdivision, overlaps, extrusion amount, or geometric tolerance.
@@ -66,7 +114,8 @@ function layerWitness(code){
       count+=ordered.length;total+=length;
       layers.push({z_mm:layer.z,strokes:ordered.length,xy_mm:Number(length.toFixed(6)),
         ordered_xyz_001mm_sha256:digest(ordered),
-        undirected_segment_multiset_001mm_sha256:digest(undirected)});
+        undirected_segment_multiset_001mm_sha256:digest(undirected),
+        collinear_coverage_multiset_001mm_sha256:digest(collinearCoverageRows(ordered))});
     }
     assert.equal(count,aggregate[role].strokes);
     assert.equal(Number(total.toFixed(6)),aggregate[role].xy_mm);
@@ -506,6 +555,23 @@ function selfTest(){
   assert.equal(c.strokes,3);
   assert.notEqual(a.undirected_segment_multiset_001mm_sha256,c.undirected_segment_multiset_001mm_sha256);
   console.log('PASS: layer role witnesses retain layer and multiplicity, ignore direction/order only in secondary hash');
+  assert.equal(a.collinear_coverage_multiset_001mm_sha256,b.collinear_coverage_multiset_001mm_sha256);
+  assert.equal(a.collinear_coverage_multiset_001mm_sha256,c.collinear_coverage_multiset_001mm_sha256);
+  const p=x=>[x,2,3],seg=(a,b)=>[...a,...b],s=(a,b)=>seg(p(a),p(b));
+  const cover=collinearCoverageRows;
+  assert.deepEqual(cover([s(-10,10)]),cover([s(10,0),s(-10,0)]));
+  assert.notDeepEqual(cover([s(-10,10)]),cover([s(-10,-1),s(0,10)]));
+  assert.notDeepEqual(cover([s(-10,10)]),cover([s(-10,1),s(0,10)]));
+  assert.deepEqual(cover([s(0,10),s(3,7)]),cover([s(0,3),s(3,7),s(3,7),s(7,10)]));
+  assert.notDeepEqual(cover([s(0,10),s(0,10)]),cover([s(0,10)]));
+  assert.deepEqual(cover([seg([0,0,0],[6,9,3])]),
+    cover([seg([2,3,1],[0,0,0]),seg([2,3,1],[6,9,3])]));
+  assert.notDeepEqual(cover([s(0,10)]),cover([seg([0,3,3],[10,3,3])]));
+  assert.notDeepEqual(cover([s(0,10)]),cover([seg([0,2,4],[10,2,4])]));
+  assert.notDeepEqual(cover([s(0,10)]),cover([s(0,10),s(5,5)]));
+  assert.throws(()=>cover([[0,0,0,NaN,1,2]]),/Unsafe quantized/);
+  assert.throws(()=>cover([[0,0,0,1,2,Number.MAX_SAFE_INTEGER+1]]),/Unsafe quantized/);
+  console.log('PASS: exact lattice coverage ignores collinear subdivision but preserves gaps, overlaps, offsets and multiplicity');
   for(const generator of ['classic','arachne']){
     const rows=historicalWasm[generator].map((c,i)=>({...c,label:i===0?'joint-flow-base':'joint-flow-on'}));
     const perfect=historicalComparison(generator,rows);
