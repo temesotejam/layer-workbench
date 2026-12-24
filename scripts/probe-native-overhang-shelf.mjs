@@ -45,32 +45,42 @@ function classify([base,on,off,offExtra,repeat]){
   return on['overhang wall'].xy_mm>base['overhang wall'].xy_mm+0.01
     ?'observed_extra_overhang_perimeters':'inconclusive_no_extra_path';
 }
-function prepare(dir){
+function generatorFixed(generator){
+  assert.ok(generator==='classic'||generator==='arachne','Unsupported wall generator');
+  return {...fixed,wall_generator:generator};
+}
+function prepare(dir,generator){
+  const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
   for(const [label,detect,extra] of cases){
-    const settings={...source,...fixed,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra};
+    const settings={...source,...selected,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra};
     const bytes=JSON.stringify(settings,null,2)+'\n';
-    writeFileSync(join(dir,'shelf-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
-    console.log('NATIVE_SHELF_PROCESS_SHA256',label,createHash('sha256').update(bytes).digest('hex'));
+    writeFileSync(join(dir,'shelf-'+generator+'-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
+    console.log('NATIVE_SHELF_PROCESS_SHA256',generator,label,createHash('sha256').update(bytes).digest('hex'));
   }
 }
-function measure(dir){
+function measure(dir,generator){
+  const selected=generatorFixed(generator);
   const rows=cases.map(([label,detect,extra])=>{
-    const path=join(dir,label,'plate_1.gcode'),size=statSync(path).size;
+    const path=join(dir,generator,label,'plate_1.gcode'),size=statSync(path).size;
     assert.ok(size>=1024&&size<=20_000_000,'G-code size outside fixture budget');
     return {label,detect,extra,roles:witness(readFileSync(path,'utf8'))};
   });
   const result=classify(rows.map(r=>r.roles));
-  console.log('NATIVE_CLASSIC_EXTRA_OVERHANG '+JSON.stringify({
+  console.log('NATIVE_'+generator.toUpperCase()+'_EXTRA_OVERHANG '+JSON.stringify({
     upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
     source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
-    profile:'full CR-10 + Generic PLA; explicit process overrides',fixed,cases:rows,result,
+    profile:'full CR-10 + Generic PLA; explicit process overrides',fixed:selected,cases:rows,result,
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
   assert.equal(result,'observed_extra_overhang_perimeters');
 }
 function selfTest(){
+  assert.deepEqual(generatorFixed('classic'),fixed);
+  assert.deepEqual(generatorFixed('arachne'),{...fixed,wall_generator:'arachne'});
+  assert.equal(fixed.wall_generator,'classic');
+  for(const bad of [undefined,'Arachne','../classic',''])assert.throws(()=>generatorFixed(bad),/Unsupported wall generator/);
   const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
     ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));
   const base=make(2),on=make(5),off=make(0);
@@ -85,8 +95,8 @@ function selfTest(){
   assert.equal(classify([base,on,missing,off,on]),'inconclusive_missing_wall');
   console.log('PASS: native shelf witness positive and five negative controls');
 }
-const [,,mode,dir]=process.argv;
-if(mode==='--self-test'&&!dir)selfTest();
-else if(mode==='--prepare'&&dir)prepare(dir);
-else if(mode==='--measure'&&dir)measure(dir);
-else throw Error('Expected --self-test, --prepare DIR or --measure DIR');
+const [,,mode,dir,generator,...unexpected]=process.argv;
+if(mode==='--self-test'&&!dir&&!generator&&!unexpected.length)selfTest();
+else if(mode==='--prepare'&&dir&&generator&&!unexpected.length)prepare(dir,generator);
+else if(mode==='--measure'&&dir&&generator&&!unexpected.length)measure(dir,generator);
+else throw Error('Expected --self-test, --prepare DIR GENERATOR or --measure DIR GENERATOR');

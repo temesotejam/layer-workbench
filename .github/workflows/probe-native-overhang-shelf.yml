@@ -119,7 +119,7 @@ jobs:
           python3 scripts/wrap_overhang_shelf_3mf.py --stl "${RUNNER_TEMP}/shelf.stl" --export-dir "${RUNNER_TEMP}/shelf-export"
           echo "Geometry gate only; no G-code, WASM parity, or print readiness. No artifacts redistributed."
 
-      - name: Slice Classic shelf using pinned full native profiles and controls
+      - name: Slice Classic and Arachne shelf using pinned full native profiles and independent controls
         shell: bash
         run: |
           set -euo pipefail
@@ -127,20 +127,23 @@ jobs:
           python3 scripts/fetch-upstream-v250-fixture.py
           profiles="${RUNNER_TEMP}/shelf-profiles"
           node scripts/prepare-native-v250-presets.mjs upstream-v250-creality-fixture.json upstream-v250-filament-fixture.json "${profiles}"
-          node scripts/probe-native-overhang-shelf.mjs --prepare "${profiles}"
           app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
           out="${RUNNER_TEMP}/shelf-gcode"
           mkdir "${out}"
-          for label in base on off off-extra repeat; do
-            mkdir "${out}/${label}"
-            timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
-              --load-settings "${profiles}/shelf-${label}.json;${profiles}/machine.json" \
-              --load-filaments "${profiles}/filament.json" --arrange 0 --slice 0 \
-              --outputdir "${out}/${label}" > "${RUNNER_TEMP}/shelf-${label}.log" 2>&1 || {
-                tail -n 100 "${RUNNER_TEMP}/shelf-${label}.log"
-                exit 1
-              }
-            test -s "${out}/${label}/plate_1.gcode"
+          for generator in classic arachne; do
+            node scripts/probe-native-overhang-shelf.mjs --prepare "${profiles}" "${generator}"
+            mkdir "${out}/${generator}"
+            for label in base on off off-extra repeat; do
+              mkdir "${out}/${generator}/${label}"
+              timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
+                --load-settings "${profiles}/shelf-${generator}-${label}.json;${profiles}/machine.json" \
+                --load-filaments "${profiles}/filament.json" --arrange 0 --slice 0 \
+                --outputdir "${out}/${generator}/${label}" > "${RUNNER_TEMP}/shelf-${generator}-${label}.log" 2>&1 || {
+                  tail -n 100 "${RUNNER_TEMP}/shelf-${generator}-${label}.log"
+                  exit 1
+                }
+              test -s "${out}/${generator}/${label}/plate_1.gcode"
+            done
+            node scripts/probe-native-overhang-shelf.mjs --measure "${out}" "${generator}"
           done
-          node scripts/probe-native-overhang-shelf.mjs --measure "${out}"
           echo "Native-only role witness; no G-code or profiles redistributed."
