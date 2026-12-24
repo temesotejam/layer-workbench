@@ -1,0 +1,92 @@
+// Native-only, full source-pinned CR-10 diagnostic, never print approval.
+// Match the historical WASM role witness, not its complete effective profile.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,statSync} from 'node:fs';
+import {join} from 'node:path';
+import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
+
+const cases=[['base','1','0'],['on','1','1'],['off','0','0'],['off-extra','0','1'],['repeat','1','1']];
+const fixed={layer_height:'0.25',wall_generator:'classic',wall_loops:'2',
+  top_shell_layers:'3',bottom_shell_layers:'3',top_surface_pattern:'monotonic',
+  bottom_surface_pattern:'monotonic',sparse_infill_pattern:'grid',sparse_infill_density:'20%',
+  infill_wall_overlap:'30%',top_bottom_infill_wall_overlap:'30%',line_width:'0.42',
+  inner_wall_line_width:'0.45',outer_wall_line_width:'0.42',solid_infill_line_width:'0.42',
+  raft_layers:'0',spiral_mode:'0',seam_position:'back',seam_slope_type:'none',
+  enable_arc_fitting:'disabled',elefant_foot_compensation:'0',xy_contour_compensation:'0',
+  xy_hole_compensation:'0',seam_gap:'0',outer_wall_speed:'12',inner_wall_speed:'16',
+  travel_speed:'50',bridge_speed:'40',enable_support:'0',brim_type:'no_brim',skirt_loops:'0'};
+function witness(code){
+  const parsed=parseGcodeToolpaths(code);
+  assert.equal(parsed.skippedMalformedMotion,0);
+  assert.equal(parsed.skippedArcs,0);
+  return Object.fromEntries(['outer wall','inner wall','overhang wall'].map(role=>{
+    const hash=createHash('sha256');
+    let strokes=0,total=0;
+    for(const layer of parsed.layers)for(const s of layer.segments){
+      if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
+      assert.equal(s.sourceMotion,'G1');
+      assert.ok([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.commandedPositiveEMm].every(Number.isFinite));
+      assert.ok(s.commandedPositiveEMm>0);
+      const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+      if(len<=0.001||Math.abs(s.z2-s.z1)>0.0005)continue;
+      total+=len;strokes++;
+      hash.update(JSON.stringify([s.x1,s.y1,s.z1,s.x2,s.y2,s.z2].map(v=>Math.round(v*1000)))+'\n');
+    }
+    return [role,{strokes,xy_mm:Number(total.toFixed(6)),ordered_xyz_001mm_sha256:hash.digest('hex')}];
+  }));
+}
+function classify([base,on,off,offExtra,repeat]){
+  const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  if(![base,on,off,offExtra,repeat].every(v=>v['outer wall'].strokes>0))return 'inconclusive_missing_wall';
+  if(!eq(on,repeat))return 'inconclusive_repeatability';
+  if(!eq(off,offExtra))return 'unexpected_effect_without_detection';
+  if(off['overhang wall'].strokes!==0||base['overhang wall'].strokes===0)return 'inconclusive_detection_control';
+  return on['overhang wall'].xy_mm>base['overhang wall'].xy_mm+0.01
+    ?'observed_extra_overhang_perimeters':'inconclusive_no_extra_path';
+}
+function prepare(dir){
+  const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
+  assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
+  for(const [label,detect,extra] of cases){
+    const settings={...source,...fixed,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra};
+    const bytes=JSON.stringify(settings,null,2)+'\n';
+    writeFileSync(join(dir,'shelf-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
+    console.log('NATIVE_SHELF_PROCESS_SHA256',label,createHash('sha256').update(bytes).digest('hex'));
+  }
+}
+function measure(dir){
+  const rows=cases.map(([label,detect,extra])=>{
+    const path=join(dir,label,'plate_1.gcode'),size=statSync(path).size;
+    assert.ok(size>=1024&&size<=20_000_000,'G-code size outside fixture budget');
+    return {label,detect,extra,roles:witness(readFileSync(path,'utf8'))};
+  });
+  const result=classify(rows.map(r=>r.roles));
+  console.log('NATIVE_CLASSIC_EXTRA_OVERHANG '+JSON.stringify({
+    upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    profile:'full CR-10 + Generic PLA; explicit process overrides',fixed,cases:rows,result,
+    native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
+  }));
+  assert.equal(result,'observed_extra_overhang_perimeters');
+}
+function selfTest(){
+  const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
+    ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));
+  const base=make(2),on=make(5),off=make(0);
+  assert.equal(base['overhang wall'].xy_mm,2);
+  assert.equal(on['overhang wall'].xy_mm,5);
+  assert.equal(classify([base,on,off,off,on]),'observed_extra_overhang_perimeters');
+  assert.equal(classify([base,on,off,base,on]),'unexpected_effect_without_detection');
+  assert.equal(classify([base,on,off,off,base]),'inconclusive_repeatability');
+  assert.equal(classify([base,base,off,off,base]),'inconclusive_no_extra_path');
+  assert.equal(classify([off,on,off,off,on]),'inconclusive_detection_control');
+  const missing=witness('G90\nM83\nG1 Z0.5\nG1 X1 E0.1');
+  assert.equal(classify([base,on,missing,off,on]),'inconclusive_missing_wall');
+  console.log('PASS: native shelf witness positive and five negative controls');
+}
+const [,,mode,dir]=process.argv;
+if(mode==='--self-test'&&!dir)selfTest();
+else if(mode==='--prepare'&&dir)prepare(dir);
+else if(mode==='--measure'&&dir)measure(dir);
+else throw Error('Expected --self-test, --prepare DIR or --measure DIR');
