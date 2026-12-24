@@ -69,6 +69,7 @@ on:
       - "scripts/bridge-arch-fixture.mjs"
       - "scripts/test-bridge-arch-fixture.mjs"
       - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
       - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/support-sphere-fixture.mjs"
       - "scripts/test-support-sphere-fixture.mjs"
@@ -157,6 +158,7 @@ on:
       - "scripts/bridge-arch-fixture.mjs"
       - "scripts/test-bridge-arch-fixture.mjs"
       - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
       - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/support-sphere-fixture.mjs"
       - "scripts/test-support-sphere-fixture.mjs"
@@ -223,6 +225,7 @@ jobs:
           node scripts/test-audit-wasm-skirt-distance.mjs
           node scripts/test-bridge-arch-fixture.mjs
           node scripts/test-overhang-shelf-fixture.mjs
+          node scripts/probe-native-overhang-shelf.mjs --self-test
           node scripts/test-support-sphere-fixture.mjs
           node scripts/test-bridge-feature-diagnostic.mjs
           node scripts/test-support-feature-diagnostic.mjs

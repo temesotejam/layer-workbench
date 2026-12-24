@@ -10,6 +10,7 @@ import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWa
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
 import {makeOverhangShelfStl} from './overhang-shelf-fixture.mjs';
+import {witness as shelfRoleWitness,layerWitness as shelfLayerWitness} from './overhang-shelf-role-witness.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
 import {auditVerticalShellDeposition} from './vertical-shell-diagnostic.mjs';
 import {auditSurfaceSkinPattern} from './surface-skin-diagnostic.mjs';
@@ -4323,7 +4324,9 @@ try {
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
       brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
       extra_perimeters_on_overhangs:extra},shelfStl);
-    extraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+    const roles=detectionWitness(parseGcodeToolpaths(code));
+    assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+    extraOverhangCases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
   }
   const extraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
     fixture:'one-sided shelf; Classic; raw native-json; no supports',
@@ -4344,7 +4347,9 @@ try {
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
       brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
       extra_perimeters_on_overhangs:extra},shelfStl);
-    arachneExtraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+    const roles=detectionWitness(parseGcodeToolpaths(code));
+    assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+    arachneExtraOverhangCases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
   }
   const arachneExtraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
     fixture:'one-sided shelf; Arachne; raw native-json; no supports',
@@ -4367,7 +4372,9 @@ try {
         sparse_infill_density:'20',bridge_speed:'40',enable_support:'0',
         brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
         extra_perimeters_on_overhangs:extra},null,null,shelfStl);
-      cases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+      const roles=detectionWitness(parseGcodeToolpaths(code));
+      assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+      cases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
     }
     restrictedExtraReports.push({generator,cases,result:classifyExtraOverhang(...cases.map(c=>c.roles))});
   }

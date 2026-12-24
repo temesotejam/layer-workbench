@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/probe-native-overhang-shelf.yml"
       - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
       - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/obj-to-stl.mjs"
       - "scripts/wrap_overhang_shelf_3mf.py"
@@ -23,6 +24,7 @@ on:
     paths:
       - ".github/workflows/probe-native-overhang-shelf.yml"
       - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
       - "scripts/test-overhang-shelf-fixture.mjs"
       - "scripts/obj-to-stl.mjs"
       - "scripts/wrap_overhang_shelf_3mf.py"
