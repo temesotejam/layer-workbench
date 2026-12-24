@@ -128,6 +128,125 @@ function interaction(base,top,precise,joint){
       joint_equals_baseline_xyz:j.ordered_xyz_001mm_sha256===b.ordered_xyz_001mm_sha256}];
   }));
 }
+// Frozen bounded summaries, not G-code or an alternative engine. Source:
+// https://github.com/temesotejam/layer-workbench/actions/runs/51484241939/job/159104060836
+// WASM_RAW_EXTRA_OVERHANG_PERIMETERS and WASM_RAW_ARACHNE_EXTRA_OVERHANG_PERIMETERS.
+// The historical full effective profile was not captured. Do not use this
+// comparison to certify parity, relax the native gate or restore WASM CI.
+const historicalWasm={
+  "classic": [
+    {
+      "detect": "1",
+      "extra": "0",
+      "roles": {
+        "outer wall": {
+          "strokes": 189,
+          "xy_mm": 2956.28,
+          "ordered_xyz_001mm_sha256": "e0d4081d685c3f55073286dc852674302b7fb8b38a25ba691f23d88c9d59f96a"
+        },
+        "inner wall": {
+          "strokes": 187,
+          "xy_mm": 2794.46,
+          "ordered_xyz_001mm_sha256": "695403926c6596b9e792594d3e50ad05e53d97e4ea68dc56a4be6ed7862abaf7"
+        },
+        "overhang wall": {
+          "strokes": 6,
+          "xy_mm": 87.78,
+          "ordered_xyz_001mm_sha256": "f10e60643c73449d9695df4a9e6b4518cb898a698e25bb671256bd0dd81c6ac4"
+        }
+      }
+    },
+    {
+      "detect": "1",
+      "extra": "1",
+      "roles": {
+        "outer wall": {
+          "strokes": 189,
+          "xy_mm": 2956.28,
+          "ordered_xyz_001mm_sha256": "e0d4081d685c3f55073286dc852674302b7fb8b38a25ba691f23d88c9d59f96a"
+        },
+        "inner wall": {
+          "strokes": 187,
+          "xy_mm": 2794.46,
+          "ordered_xyz_001mm_sha256": "695403926c6596b9e792594d3e50ad05e53d97e4ea68dc56a4be6ed7862abaf7"
+        },
+        "overhang wall": {
+          "strokes": 261,
+          "xy_mm": 766.51,
+          "ordered_xyz_001mm_sha256": "2820d1a0e21c295e456208dede76583eecd21c5458b3a89815ff3e10a15a0e0a"
+        }
+      }
+    }
+  ],
+  "arachne": [
+    {
+      "detect": "1",
+      "extra": "0",
+      "roles": {
+        "outer wall": {
+          "strokes": 189,
+          "xy_mm": 2956.28,
+          "ordered_xyz_001mm_sha256": "e0d4081d685c3f55073286dc852674302b7fb8b38a25ba691f23d88c9d59f96a"
+        },
+        "inner wall": {
+          "strokes": 187,
+          "xy_mm": 2804.504,
+          "ordered_xyz_001mm_sha256": "2607f861713b907df395ea840a896662b6ec81bc186fb4be24b676b6324142b7"
+        },
+        "overhang wall": {
+          "strokes": 6,
+          "xy_mm": 87.888,
+          "ordered_xyz_001mm_sha256": "ec294b86a73e4170181bf323c75fc4a0761b180567d14df285d89f192ba2748d"
+        }
+      }
+    },
+    {
+      "detect": "1",
+      "extra": "1",
+      "roles": {
+        "outer wall": {
+          "strokes": 189,
+          "xy_mm": 2956.28,
+          "ordered_xyz_001mm_sha256": "e0d4081d685c3f55073286dc852674302b7fb8b38a25ba691f23d88c9d59f96a"
+        },
+        "inner wall": {
+          "strokes": 187,
+          "xy_mm": 2804.504,
+          "ordered_xyz_001mm_sha256": "2607f861713b907df395ea840a896662b6ec81bc186fb4be24b676b6324142b7"
+        },
+        "overhang wall": {
+          "strokes": 265,
+          "xy_mm": 775.434,
+          "ordered_xyz_001mm_sha256": "64356f43f0149a15ff8e591b9a797f1225a7f8421553ff318fcb9f0f63e403d0"
+        }
+      }
+    }
+  ]
+};
+function historicalComparison(generator, nativeRows){
+  generatorFixed(generator);
+  assert.equal(nativeRows.length,2);
+  return nativeRows.map((row,i)=>{
+    const historical=historicalWasm[generator][i];
+    assert.equal(row.label,i===0?'joint-flow-base':'joint-flow-on');
+    assert.equal(row.detect,historical.detect);
+    assert.equal(row.extra,historical.extra);
+    assert.deepEqual(Object.keys(row.roles).sort(),Object.keys(historical.roles).sort());
+    return {label:row.label,detect:row.detect,extra:row.extra,roles:Object.fromEntries(
+      Object.entries(historical.roles).map(([role,wasm])=>{
+        const native=row.roles[role];
+        assert.ok(Number.isFinite(native.xy_mm)&&native.xy_mm>=0);
+        assert.ok(Number.isSafeInteger(native.strokes)&&native.strokes>=0);
+        assert.match(native.ordered_xyz_001mm_sha256,/^[a-f0-9]{64}$/);
+        const delta=Number((native.xy_mm-wasm.xy_mm).toFixed(6));
+        const strokes=native.strokes-wasm.strokes;
+        const ordered=native.ordered_xyz_001mm_sha256===wasm.ordered_xyz_001mm_sha256;
+        return [role,{native,wasm,delta_xy_mm:delta,delta_strokes:strokes,
+          ordered_xyz_equal:ordered,
+          role_witness_equal:delta===0&&strokes===0&&ordered}];
+      }))};
+  });
+}
 function measure(dir,generator){
   const selected=generatorFixed(generator);
   const readCase=([label,detect,extra])=>{
@@ -199,6 +318,14 @@ function measure(dir,generator){
     comparisons:sensitivityComparisons(bridgeFlowCases,jointRows),
     effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
+  }));
+  console.log('NATIVE_'+generator.toUpperCase()+'_HISTORICAL_WASM_ROLE_COMPARISON '+JSON.stringify({
+    historical_run:51484241939,historical_job:159104060836,
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    native_variant:'joint top/precise wall and bridge flow',
+    comparisons:historicalComparison(generator,bridgeFlowCases.map(readCase)),
+    historical_summary_only:true,effective_config_identity_verified:false,
+    native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
 }
 function selfTest(){
@@ -307,6 +434,26 @@ function selfTest(){
   const missing=witness('G90\nM83\nG1 Z0.5\nG1 X1 E0.1');
   assert.equal(classify([base,on,missing,off,on]),'inconclusive_missing_wall');
   console.log('PASS: native shelf witness positive and five negative controls');
+  for(const generator of ['classic','arachne']){
+    const rows=historicalWasm[generator].map((c,i)=>({...c,label:i===0?'joint-flow-base':'joint-flow-on'}));
+    const perfect=historicalComparison(generator,rows);
+    assert.ok(perfect.every(c=>Object.values(c.roles).every(v=>v.role_witness_equal)));
+    const altered=structuredClone(rows);
+    altered[1].roles['overhang wall'].ordered_xyz_001mm_sha256='a'.repeat(64);
+    const mismatch=historicalComparison(generator,altered)[1].roles['overhang wall'];
+    assert.equal(mismatch.delta_xy_mm,0);
+    assert.equal(mismatch.delta_strokes,0);
+    assert.equal(mismatch.ordered_xyz_equal,false);
+    assert.equal(mismatch.role_witness_equal,false);
+    const differentCount=structuredClone(rows);
+    differentCount[1].roles['inner wall'].strokes++;
+    assert.equal(historicalComparison(generator,differentCount)[1].roles['inner wall'].role_witness_equal,false);
+    assert.throws(()=>historicalComparison(generator,[rows[1],rows[0]]));
+    assert.throws(()=>historicalComparison(generator,rows.slice(0,1)));
+    assert.throws(()=>historicalComparison(generator,[{...rows[0],roles:{}},rows[1]]));
+  }
+  assert.throws(()=>historicalComparison('unknown',[]));
+  console.log('PASS: frozen historical role comparison distinguishes length, count and ordered hash; rejects mismatched cases');
 }
 const [,,mode,dir,generator,...unexpected]=process.argv;
 if(mode==='--self-test'&&!dir&&!generator&&!unexpected.length)selfTest();
