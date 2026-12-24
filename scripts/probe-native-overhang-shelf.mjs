@@ -405,6 +405,53 @@ function compareLayerRoles(before,after){
   }));
 }
 
+// Compare actual independently generated reports, never the frozen aggregate
+// fallback. The fixture hash is a declared provenance field, not a proof of
+// equal effective profiles or of the authenticity of arbitrary JSON inputs.
+function compareShelfReports(native,wasm,generator){
+  generatorFixed(generator);
+  const fixtureHash='fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402';
+  assert.equal(native.upstream_commit,'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19');
+  for(const report of [native,wasm]){
+    assert.equal(report.source_stl_sha256,fixtureHash,'Shelf fixture identity mismatch');
+    assert.equal(report.native_desktop_parity,false);
+    assert.equal(report.printer_ready,false);
+  }
+  assert.equal(native.native_only,true);
+  assert.equal(native.native_wasm_equal_inputs,false);
+  assert.equal(wasm.restricted_admission,false);
+  assert.equal(wasm.result,'observed_extra_overhang_perimeters');
+  assert.equal(wasm.fixture,'one-sided shelf; '+(generator==='classic'?'Classic':'Arachne')+'; raw native-json; no supports','Wrong generator or route');
+  assert.ok(Array.isArray(native.cases)&&native.cases.length===2);
+  assert.ok(Array.isArray(wasm.cases)&&wasm.cases.length===cases.length);
+  for(const [i,[label,detect,extra]] of cases.entries()){
+    const row=wasm.cases[i];
+    assert.equal(row.detect,detect,'WASM case detection mismatch');
+    assert.equal(row.extra,extra,'WASM case extra mismatch');
+    assert.ok(Array.isArray(row.layer_roles?.['outer wall'])&&row.layer_roles['outer wall'].length>0,
+      'Fresh WASM layer witness required');
+    // Reject partially copied or malformed witness rows, including controls.
+    compareLayerRoles(row.layer_roles,row.layer_roles);
+  }
+  const comparisons=bridgeFlowCases.map(([label,detect,extra],i)=>{
+    const a=native.cases[i],b=wasm.cases[i];
+    assert.equal(a.label,label,'Native case label mismatch');
+    assert.equal(a.detect,detect);
+    assert.equal(a.extra,extra);
+    assert.ok(Array.isArray(a.roles?.['outer wall'])&&a.roles['outer wall'].length>0);
+    return {label,detect,extra,roles:compareLayerRoles(a.roles,b.layer_roles)};
+  });
+  return {generator,source_stl_sha256:fixtureHash,comparisons,
+    comparison_scope:'Selected role-tagged strokes above first layer; native joint-flow vs raw WASM',
+    provenance_fields_checked:true,effective_config_identity_verified:false,
+    native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false};
+}
+function readWitnessReport(path){
+  const size=statSync(path).size;
+  assert.ok(size>0&&size<=20_000_000,'Witness report outside size budget');
+  return JSON.parse(readFileSync(path,'utf8'));
+}
+
 function selfTest(){
   assert.deepEqual(generatorFixed('classic'),fixed);
   assert.deepEqual(generatorFixed('arachne'),{...fixed,wall_generator:'arachne'});
@@ -596,6 +643,32 @@ function selfTest(){
   badSequence['outer wall'][0].ordered_feedrate_1e6_sha256='a'.repeat(64);
   assert.throws(()=>compareOuter(sequence,badSequence),/Incomplete feedrate sequence/);
   console.log('PASS: swapped E or F commands detected despite equal totals and XYZ; incomparable sequences remain null');
+  // The actual report interface must fail closed on old aggregate-only logs,
+  // swapped generators/cases and different source fixtures.
+  for(const generator of ['classic','arachne']){
+    const identity={source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+      native_desktop_parity:false,printer_ready:false};
+    const native={...identity,upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
+      native_only:true,native_wasm_equal_inputs:false,
+      cases:bridgeFlowCases.map(([label,detect,extra])=>({label,detect,extra,roles:sequence}))};
+    const wasm={...identity,fixture:'one-sided shelf; '+(generator==='classic'?'Classic':'Arachne')+'; raw native-json; no supports',
+      restricted_admission:false,result:'observed_extra_overhang_perimeters',
+      cases:cases.map(([label,detect,extra],i)=>({detect,extra,layer_roles:i===1?eSwap:sequence}))};
+    const compared=compareShelfReports(native,wasm,generator);
+    assert.equal(compared.comparisons[0].roles['outer wall'].rows[0].ordered_positive_e_equal,true);
+    assert.equal(compared.comparisons[1].roles['outer wall'].rows[0].ordered_positive_e_equal,false);
+    assert.equal(compared.native_desktop_parity,false);
+    assert.equal(compared.effective_config_identity_verified,false);
+    assert.throws(()=>compareShelfReports(native,wasm,generator==='classic'?'arachne':'classic'),/Wrong generator/);
+    assert.throws(()=>compareShelfReports(native,{...wasm,source_stl_sha256:'0'.repeat(64)},generator),/fixture identity/);
+    const missing=structuredClone(wasm);delete missing.cases[0].layer_roles;
+    assert.throws(()=>compareShelfReports(native,missing,generator),/Fresh WASM layer witness/);
+    const swapped=structuredClone(wasm);[swapped.cases[0],swapped.cases[1]]=[swapped.cases[1],swapped.cases[0]];
+    assert.throws(()=>compareShelfReports(native,swapped,generator),/case extra mismatch/);
+    const wrong=structuredClone(native);wrong.cases[1].label='joint-on';
+    assert.throws(()=>compareShelfReports(wrong,wasm,generator),/Native case label/);
+  }
+  console.log('PASS: actual native/raw WASM report comparator rejects wrong fixture, route, cases and aggregate-only reports');
   const p=x=>[x,2,3],seg=(a,b)=>[...a,...b],s=(a,b)=>seg(p(a),p(b));
   const cover=collinearCoverageRows;
   assert.deepEqual(cover([s(-10,10)]),cover([s(10,0),s(-10,0)]));
@@ -636,4 +709,6 @@ const [,,mode,dir,generator,...unexpected]=process.argv;
 if(mode==='--self-test'&&!dir&&!generator&&!unexpected.length)selfTest();
 else if(mode==='--prepare'&&dir&&generator&&!unexpected.length)prepare(dir,generator);
 else if(mode==='--measure'&&dir&&generator&&!unexpected.length)measure(dir,generator);
-else throw Error('Expected --self-test, --prepare DIR GENERATOR or --measure DIR GENERATOR');
+else if(mode==='--compare-reports'&&dir&&generator&&unexpected.length===1)
+  console.log(JSON.stringify(compareShelfReports(readWitnessReport(dir),readWitnessReport(generator),unexpected[0])));
+else throw Error('Expected --self-test, --prepare DIR GENERATOR, --measure DIR GENERATOR or --compare-reports NATIVE_JSON WASM_JSON GENERATOR');
