@@ -59,7 +59,8 @@ jobs:
           ref="${RUNNER_TEMP}/native-shelf-reference"
           gh api repos/temesotejam/layer-workbench/actions/runs/51679844856 > "$ref/run.json"
           gh api repos/temesotejam/layer-workbench/actions/runs/51679844856/jobs > "$ref/jobs.json"
-          gh api repos/temesotejam/layer-workbench/actions/jobs/159752410139/logs > "$ref/native.log"
+          # Raw log has ANSI escapes; redirect only to a private runner file, never stdout.
+          gh api --allow-escape-sequences repos/temesotejam/layer-workbench/actions/jobs/159752410139/logs > "$ref/native.log"
           node scripts/extract-native-shelf-witness.mjs "$ref/run.json" "$ref/jobs.json" "$ref/native.log" "$ref"
           node scripts/probe-native-overhang-shelf.mjs --self-test
           rm "$ref/native.log"
