@@ -438,3 +438,37 @@ jobs:
           curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
           node --check scripts/test-fresh-candidate-chrome.mjs
           node scripts/test-fresh-candidate-chrome.mjs
+
+      # Restore the independent strict Chrome hierarchy gate on the fresh bytes.
+      # Keep the historical artifact consumer unchanged until this gate passes.
+      # Synthetic archives stay on this runner; no engine or G-code upload.
+      - name: Verify fresh candidate native 3MF hierarchy in isolated Chrome
+        timeout-minutes: 18
+        env:
+          ENGINE_ARTIFACT_DIR: orcawasm/artifacts
+          ENGINE_PROBE_URL: http://127.0.0.1:8766/
+          CHECK_REPLACEMENT_GUARD: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ENGINE_ARTIFACT_DIR/slicer-mt.js"
+          test -s "$ENGINE_ARTIFACT_DIR/slicer-mt.wasm"
+          node --check scripts/test-candidate-browser-3mf.mjs
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-fresh-3mf-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          CHECK_REPLACEMENT_GUARD=1 node scripts/test-candidate-browser-3mf.mjs
+          python3 scripts/audit_3mf_scene.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --expected-build-items 2 --min-triangles 24 \
+            --report parity-output/fresh-native-3mf-scene.json
+          python3 scripts/check_3mf_stl_bounds.py \
+            --input parity-output/wasm-multiobject-3mf.3mf \
+            --stl parity-output/wasm-multiobject-converted.stl \
+            --report parity-output/fresh-native-3mf-stl-comparison.json
+          echo 'PASS: fresh same-run strict native 3MF browser gate and independent scene/STL audits'
