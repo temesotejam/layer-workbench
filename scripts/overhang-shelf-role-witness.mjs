@@ -83,7 +83,7 @@ export function layerWitness(code){
     const all=[];
     for(const layer of parsed.layers){
       const ordered=[];
-      let length=0;
+      let length=0,positiveE=0,nominalSeconds=0,knownFeedrateStrokes=0;
       for(const s of layer.segments){
         if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
         const len=Math.hypot(s.x2-s.x1,s.y2-s.y1);
@@ -91,6 +91,13 @@ export function layerWitness(code){
         const xyz=[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2].map(v=>Math.round(v*1000));
         ordered.push(xyz);
         length+=len;
+        assert.ok(Number.isFinite(s.commandedPositiveEMm)&&s.commandedPositiveEMm>0);
+        positiveE+=s.commandedPositiveEMm;
+        // Command witness only: no acceleration, dwell, travel or physical extrusion inference.
+        if(Number.isFinite(s.feedrateMmMin)&&s.feedrateMmMin>0){
+          nominalSeconds+=60*len/s.feedrateMmMin;
+          knownFeedrateStrokes++;
+        }
       }
       if(!ordered.length)continue;
       const undirected=ordered.map(xyz=>{
@@ -99,7 +106,13 @@ export function layerWitness(code){
       }).sort((a,b)=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
       all.push(...ordered);
       count+=ordered.length;total+=length;
+      assert.ok(Number.isFinite(positiveE)&&Number.isFinite(nominalSeconds));
       layers.push({z_mm:layer.z,strokes:ordered.length,xy_mm:Number(length.toFixed(6)),
+        // Sum of parser-reported positive E-axis commands on these selected strokes,
+        // not deposited volume or a physical filament-length claim for arbitrary dialects.
+        positive_e_axis_sum:Number(positiveE.toFixed(9)),
+        known_feedrate_strokes:knownFeedrateStrokes,
+        nominal_xy_seconds:knownFeedrateStrokes===ordered.length?Number(nominalSeconds.toFixed(9)):null,
         ordered_xyz_001mm_sha256:digest(ordered),
         undirected_segment_multiset_001mm_sha256:digest(undirected),
         collinear_coverage_multiset_001mm_sha256:digest(collinearCoverageRows(ordered))});

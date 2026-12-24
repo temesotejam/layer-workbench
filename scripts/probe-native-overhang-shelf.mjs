@@ -351,6 +351,12 @@ function compareLayerRoles(before,after){
       assert.ok(Number.isSafeInteger(row.strokes)&&row.strokes>0);
       assert.ok(Number.isFinite(row.xy_mm)&&row.xy_mm>0);
       for(const key of hashes)assert.match(row[key],/^[a-f0-9]{64}$/);
+      assert.ok(Number.isFinite(row.positive_e_axis_sum)&&row.positive_e_axis_sum>=0,'Invalid E witness');
+      assert.ok(Number.isSafeInteger(row.known_feedrate_strokes)&&row.known_feedrate_strokes>=0&&
+        row.known_feedrate_strokes<=row.strokes,'Invalid feedrate coverage');
+      if(row.known_feedrate_strokes===row.strokes)
+        assert.ok(Number.isFinite(row.nominal_xy_seconds)&&row.nominal_xy_seconds>=0,'Invalid nominal time');
+      else assert.equal(row.nominal_xy_seconds,null,'Incomplete feedrate witness');
       assert.ok(!map.has(row.z_mm),'Duplicate witness Z');
       map.set(row.z_mm,row);
     }
@@ -376,7 +382,12 @@ function compareLayerRoles(before,after){
       }
       counts[kind]++;
       return {z_mm:z,kind,delta_xy_mm:Number(((y?.xy_mm??0)-(x?.xy_mm??0)).toFixed(6)),
-        delta_strokes:(y?.strokes??0)-(x?.strokes??0)};
+        delta_strokes:(y?.strokes??0)-(x?.strokes??0),
+        delta_positive_e_axis_sum:Number(((y?.positive_e_axis_sum??0)-(x?.positive_e_axis_sum??0)).toFixed(9)),
+        // Missing layer contributes zero motion, but a present layer with an
+        // unknown F command must remain unknown rather than imply zero time.
+        delta_nominal_xy_seconds:x?.nominal_xy_seconds===null||y?.nominal_xy_seconds===null?null:
+          Number(((y?.nominal_xy_seconds??0)-(x?.nominal_xy_seconds??0)).toFixed(9))};
     });
     return [role,{counts,rows}];
   }));
@@ -527,6 +538,27 @@ function selfTest(){
   inconsistent['outer wall'][0].collinear_coverage_multiset_001mm_sha256='f'.repeat(64);
   assert.throws(()=>compareOuter(original,inconsistent),/Inconsistent ordered witness/);
   console.log('PASS: layer contrast separates ordered, undirected, subdivision, geometry and missing-Z differences');
+  // Equal XYZ does not imply equal positive E or modal commanded F.
+  const slow=layerWitness(layerCode(['G1 X10 E0.1 F600','G1 Y10 E0.2']));
+  const fast=layerWitness(layerCode(['G1 X10 E0.2 F1200','G1 Y10 E0.4']));
+  const motion=compareOuter(slow,fast).rows[0];
+  assert.equal(motion.kind,'ordered_quantized');
+  assert.equal(slow['outer wall'][0].positive_e_axis_sum,0.3);
+  assert.equal(slow['outer wall'][0].known_feedrate_strokes,2);
+  assert.equal(slow['outer wall'][0].nominal_xy_seconds,2);
+  assert.equal(motion.delta_positive_e_axis_sum,0.3);
+  assert.equal(motion.delta_nominal_xy_seconds,-1);
+  assert.equal(compareOuter(original,fast).rows[0].delta_nominal_xy_seconds,null);
+  const partial=layerWitness(layerCode(['G1 X10 E0.1','G1 Y10 E0.1 F600']));
+  assert.equal(partial['outer wall'][0].known_feedrate_strokes,1);
+  assert.equal(partial['outer wall'][0].nominal_xy_seconds,null);
+  const inverse=layerWitness('G90\nM83\nG93\nG1 Z0.5\n; FEATURE: Outer wall\nG1 X10 E0.1 F600');
+  assert.equal(inverse['outer wall'][0].known_feedrate_strokes,0);
+  assert.equal(inverse['outer wall'][0].nominal_xy_seconds,null);
+  const malformed=structuredClone(partial);
+  malformed['outer wall'][0].nominal_xy_seconds=1;
+  assert.throws(()=>compareOuter(original,malformed),/Incomplete feedrate witness/);
+  console.log('PASS: equal geometry can differ in commanded E and nominal XY seconds; unknown F stays unknown');
   const p=x=>[x,2,3],seg=(a,b)=>[...a,...b],s=(a,b)=>seg(p(a),p(b));
   const cover=collinearCoverageRows;
   assert.deepEqual(cover([s(-10,10)]),cover([s(10,0),s(-10,0)]));
