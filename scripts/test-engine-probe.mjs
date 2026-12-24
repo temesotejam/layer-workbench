@@ -4289,6 +4289,62 @@ try {
   for(const report of restrictedDetectionReports)
     assert.equal(report.result,'observed_overhang_role_detection',report.generator+' restricted detection witness');
 
+  // Pinned PerimeterGenerator.cpp: apply_extra_perimeters requires detection,
+  // non-spiral mode, lower slices and wall_loops > 0. Use a one-sided shelf:
+  // unlike a bridge between two anchors, its unsupported interior is wide.
+  const shelfOutline=[[0,0],[10,0],[10,8],[24,8],[24,12],[0,12],[0,8]];
+  const shelfVertices=[...shelfOutline.map(([x,z])=>[x,0,z]),
+    ...shelfOutline.map(([x,z])=>[x,18,z])];
+  const shelfFaces=[];
+  for(const [a,b,c] of [[0,1,2],[0,2,6],[6,2,5],[2,3,4],[2,4,5]]){
+    shelfFaces.push([a+1,b+1,c+1],[c+8,b+8,a+8]);
+  }
+  for(let i=0;i<shelfOutline.length;i++){
+    const j=(i+1)%shelfOutline.length;
+    shelfFaces.push([i+1,i+8,j+8],[i+1,j+8,j+1]);
+  }
+  const shelfStl=objToBinaryStl([...shelfVertices.map(v=>'v '+v.join(' ')),
+    ...shelfFaces.map(v=>'f '+v.join(' '))].join('\n')+'\n');
+  const classifyExtraOverhang=(base,on,off,offExtra,repeat)=>{
+    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(![base,on,off,offExtra,repeat].every(v=>v['outer wall'].strokes>0))
+      return 'inconclusive_missing_wall';
+    if(!equal(on,repeat))return 'inconclusive_repeatability';
+    if(!equal(off,offExtra))return 'unexpected_effect_without_detection';
+    if(off['overhang wall'].strokes!==0||base['overhang wall'].strokes===0)
+      return 'inconclusive_detection_control';
+    if(on['overhang wall'].xy_mm>base['overhang wall'].xy_mm+0.01)
+      return 'observed_extra_overhang_perimeters';
+    return 'inconclusive_no_extra_path';
+  };
+  {
+    const summary=(n,outer=1)=>({'outer wall':{strokes:outer},'overhang wall':{strokes:n,xy_mm:n}});
+    const base=summary(2),on=summary(5),off=summary(0);
+    assert.equal(classifyExtraOverhang(base,on,off,off,on),'observed_extra_overhang_perimeters');
+    assert.equal(classifyExtraOverhang(base,on,off,base,on),'unexpected_effect_without_detection');
+    assert.equal(classifyExtraOverhang(base,on,off,off,base),'inconclusive_repeatability');
+    assert.equal(classifyExtraOverhang(base,base,off,off,base),'inconclusive_no_extra_path');
+    assert.equal(classifyExtraOverhang(off,on,off,off,on),'inconclusive_detection_control');
+    assert.equal(classifyExtraOverhang(base,on,summary(0,0),off,on),'inconclusive_missing_wall');
+  }
+  const extraOverhangCases=[];
+  for(const [detect,extra] of [['1','0'],['1','1'],['0','0'],['0','1'],['1','1']]){
+    const code=await sliceSolidOverlap('30%',{layer_height:'0.25',wall_generator:'classic',
+      wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+      sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
+      brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
+      extra_perimeters_on_overhangs:extra},shelfStl);
+    extraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+  }
+  const extraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
+    fixture:'one-sided shelf; Classic; raw native-json; no supports',
+    cases:extraOverhangCases,result:classifyExtraOverhang(...extraOverhangCases.map(c=>c.roles)),
+    native_desktop_parity:false,restricted_admission:false,printer_ready:false};
+  console.log('WASM_RAW_EXTRA_OVERHANG_PERIMETERS '+JSON.stringify(extraOverhangReport));
+  await writeFile(parityDir+'/raw-extra-overhang-perimeters.json',JSON.stringify(extraOverhangReport,null,2)+'\n');
+  assert.equal(extraOverhangReport.result,'observed_extra_overhang_perimeters',
+    'Extra perimeter witness must increase overhang-wall length only with detection enabled');
+
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.
   // Reuse the existing 70-degree unity sphere measurement, varying only angle.
