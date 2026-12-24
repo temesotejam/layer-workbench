@@ -2749,3 +2749,22 @@ for(const generator of ["classic","arachne"]){
   assert.equal(invalid.calls.length,0);
 }
 console.log("PASS: inherited and manual overhang detection wire; invalid vector refused before allocation");
+
+// Preserve independent toggles through the restricted bridge; no implied detection.
+for(const generator of ["classic","arachne"]){
+  const preset={...selected,process:{settings:{...selected.process.settings,wall_generator:generator,detect_overhang_wall:"1",extra_perimeters_on_overhangs:"0"}}};
+  for(const [detect,extra] of [[null,null],["1","1"],["0","1"],["0","0"]]){
+    const {engine,calls}=mockedEngine();
+    const overrides=detect===null?null:{detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra};
+    await sliceMultiStlWithEngine(engine,items,null,overrides,preset);
+    const applied=calls.find(c=>c.name==="applyProfile");
+    assert.equal(applied.format,"orca.native-json");
+    assert.equal(applied.value.wall_generator,generator);
+    assert.equal(applied.value.detect_overhang_wall,detect??"1");
+    assert.equal(applied.value.extra_perimeters_on_overhangs,extra??"0");
+  }
+  const invalid=mockedEngine();
+  await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{extra_perimeters_on_overhangs:["1"]},preset),/native enum/);
+  assert.equal(invalid.calls.length,0);
+}
+console.log("PASS: inherited and manual extra-overhang wire; detection independent; invalid vector refused before allocation");

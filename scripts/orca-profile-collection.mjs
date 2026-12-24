@@ -206,6 +206,8 @@ const PROCESS_ENUMS=Object.freeze({
   detect_thin_wall:new Set(["0","1"]),
   // Preserve explicit native scalar only; no inferred detection default.
   detect_overhang_wall:new Set(["0","1"]),
+  // Preserve explicit scalar; do not infer or enable detection.
+  extra_perimeters_on_overhangs:new Set(["0","1"]),
   // Preserve independent native single-wall surface toggles.
   only_one_wall_top:new Set(["0","1"]),
   only_one_wall_first_layer:new Set(["0","1"]),

@@ -9,6 +9,8 @@ import {parseGcodeToolpaths} from './gcode-preview-parser.mjs';
 import {auditAccelerationCommandPair,countPrintAccelerationCommands,auditOuterWallModalAcceleration,auditInfillModalAcceleration,auditBridgeModalAcceleration,auditOuterWallModalJerk,auditMarlinTravelModalAcceleration} from './audit-wasm-acceleration-commands.mjs';
 import {makeGapRingObj} from './gap-ring-fixture.mjs';
 import {makeBridgeArchObj} from './bridge-arch-fixture.mjs';
+import {makeOverhangShelfStl} from './overhang-shelf-fixture.mjs';
+import {witness as shelfRoleWitness,layerWitness as shelfLayerWitness} from './overhang-shelf-role-witness.mjs';
 import {makeSupportSphereObj} from './support-sphere-fixture.mjs';
 import {auditVerticalShellDeposition} from './vertical-shell-diagnostic.mjs';
 import {auditSurfaceSkinPattern} from './surface-skin-diagnostic.mjs';
@@ -4292,19 +4294,7 @@ try {
   // Pinned PerimeterGenerator.cpp: apply_extra_perimeters requires detection,
   // non-spiral mode, lower slices and wall_loops > 0. Use a one-sided shelf:
   // unlike a bridge between two anchors, its unsupported interior is wide.
-  const shelfOutline=[[0,0],[10,0],[10,8],[24,8],[24,12],[0,12],[0,8]];
-  const shelfVertices=[...shelfOutline.map(([x,z])=>[x,0,z]),
-    ...shelfOutline.map(([x,z])=>[x,18,z])];
-  const shelfFaces=[];
-  for(const [a,b,c] of [[0,1,2],[0,2,6],[6,2,5],[2,3,4],[2,4,5]]){
-    shelfFaces.push([a+1,b+1,c+1],[c+8,b+8,a+8]);
-  }
-  for(let i=0;i<shelfOutline.length;i++){
-    const j=(i+1)%shelfOutline.length;
-    shelfFaces.push([i+1,i+8,j+8],[i+1,j+8,j+1]);
-  }
-  const shelfStl=objToBinaryStl([...shelfVertices.map(v=>'v '+v.join(' ')),
-    ...shelfFaces.map(v=>'f '+v.join(' '))].join('\n')+'\n');
+  const shelfStl=makeOverhangShelfStl();
   const classifyExtraOverhang=(base,on,off,offExtra,repeat)=>{
     const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     if(![base,on,off,offExtra,repeat].every(v=>v['outer wall'].strokes>0))
@@ -4334,7 +4324,9 @@ try {
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
       brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
       extra_perimeters_on_overhangs:extra},shelfStl);
-    extraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+    const roles=detectionWitness(parseGcodeToolpaths(code));
+    assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+    extraOverhangCases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
   }
   const extraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
     fixture:'one-sided shelf; Classic; raw native-json; no supports',
@@ -4355,7 +4347,9 @@ try {
       sparse_infill_density:'20%',bridge_speed:'40',enable_support:'0',
       brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
       extra_perimeters_on_overhangs:extra},shelfStl);
-    arachneExtraOverhangCases.push({detect,extra,roles:detectionWitness(parseGcodeToolpaths(code))});
+    const roles=detectionWitness(parseGcodeToolpaths(code));
+    assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+    arachneExtraOverhangCases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
   }
   const arachneExtraOverhangReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
     fixture:'one-sided shelf; Arachne; raw native-json; no supports',
@@ -4365,6 +4359,32 @@ try {
   await writeFile(parityDir+'/raw-arachne-extra-overhang-perimeters.json',JSON.stringify(arachneExtraOverhangReport,null,2)+'\n');
   assert.equal(arachneExtraOverhangReport.result,'observed_extra_overhang_perimeters',
     'Arachne extra perimeter witness must increase overhang-wall length only with detection enabled');
+
+  // Restricted admission: use the same shelf and independent controls for
+  // both generators. The tested toggles must enter via the adapter, not
+  // the diagnostic-only fixture injection.
+  const restrictedExtraReports=[];
+  for(const generator of ['classic','arachne']){
+    const cases=[];
+    for(const [detect,extra] of [['1','0'],['1','1'],['0','0'],['0','1'],['1','1']]){
+      const code=await sliceRestrictedSolidOverlap('30%',{layer_height:'0.25',wall_generator:generator,
+        wall_loops:'2',outer_wall_speed:'12',inner_wall_speed:'16',travel_speed:'50',
+        sparse_infill_density:'20',bridge_speed:'40',enable_support:'0',
+        brim_type:'no_brim',skirt_loops:'0',detect_overhang_wall:detect,
+        extra_perimeters_on_overhangs:extra},null,null,shelfStl);
+      const roles=detectionWitness(parseGcodeToolpaths(code));
+      assert.deepEqual(shelfRoleWitness(code),roles,'Shared shelf role summary differs from existing independent browser summary');
+      cases.push({detect,extra,roles,layer_roles:shelfLayerWitness(code)});
+    }
+    restrictedExtraReports.push({generator,cases,result:classifyExtraOverhang(...cases.map(c=>c.roles))});
+  }
+  const restrictedExtraReport={source_stl_sha256:createHash('sha256').update(shelfStl).digest('hex'),
+    fixture:'one-sided shelf; restricted adapter; no supports',generators:restrictedExtraReports,
+    native_desktop_parity:false,printer_ready:false};
+  console.log('WASM_RESTRICTED_EXTRA_OVERHANG_PERIMETERS '+JSON.stringify(restrictedExtraReport));
+  await writeFile(parityDir+'/restricted-extra-overhang-perimeters.json',JSON.stringify(restrictedExtraReport,null,2)+'\n');
+  for(const report of restrictedExtraReports)
+    assert.equal(report.result,'observed_extra_overhang_perimeters',report.generator+' restricted extra perimeter witness');
 
   // Raw-only native threshold witness. A larger positive angle requests
   // support on more slopes; zero selects a different overlap mode and is excluded.

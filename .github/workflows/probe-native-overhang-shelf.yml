@@ -1,0 +1,151 @@
+name: Probe official v2.5.0 native overhang shelf
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/probe-native-overhang-shelf.yml"
+      - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
+      - "scripts/test-overhang-shelf-fixture.mjs"
+      - "scripts/obj-to-stl.mjs"
+      - "scripts/wrap_overhang_shelf_3mf.py"
+      - "scripts/test_wrap_overhang_shelf_3mf.py"
+      - "scripts/wrap_parity_cube_3mf.py"
+      - "scripts/verify_native_exported_stl.py"
+      - "scripts/probe-native-overhang-shelf.mjs"
+      - "scripts/gcode-preview-parser.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-vendor-index.mjs"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-native-overhang-shelf.yml"
+      - "scripts/overhang-shelf-fixture.mjs"
+      - "scripts/overhang-shelf-role-witness.mjs"
+      - "scripts/test-overhang-shelf-fixture.mjs"
+      - "scripts/obj-to-stl.mjs"
+      - "scripts/wrap_overhang_shelf_3mf.py"
+      - "scripts/test_wrap_overhang_shelf_3mf.py"
+      - "scripts/wrap_parity_cube_3mf.py"
+      - "scripts/verify_native_exported_stl.py"
+      - "scripts/probe-native-overhang-shelf.mjs"
+      - "scripts/gcode-preview-parser.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-vendor-index.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  offline-shelf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact shared geometry and Core placement offline
+        run: |
+          set -euo pipefail
+          node scripts/test-overhang-shelf-fixture.mjs
+          node scripts/probe-native-overhang-shelf.mjs --self-test
+          node --input-type=module -e "import {makeOverhangShelfStl} from './scripts/overhang-shelf-fixture.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[1],makeOverhangShelfStl(),{flag:'wx'});" "${RUNNER_TEMP}/shelf.stl"
+          python3 scripts/test_wrap_overhang_shelf_3mf.py "${RUNNER_TEMP}/shelf.stl"
+
+  native-shelf:
+    needs: offline-shelf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the official v2.5.0 Linux AppImage only inside CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p native-cli-output
+          asset="OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          url="https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/${asset}"
+          curl --fail --location --show-error --silent --retry 3 \
+            --retry-all-errors --max-time 360 --max-filesize 800000000 \
+            "${url}" -o "${RUNNER_TEMP}/${asset}"
+          test "$(wc -c < "${RUNNER_TEMP}/${asset}")" -gt 50000000
+          file "${RUNNER_TEMP}/${asset}" | tee native-cli-output/appimage-format.txt
+          grep -q 'ELF' native-cli-output/appimage-format.txt
+          sha256sum "${RUNNER_TEMP}/${asset}" | tee native-cli-output/official-v250-appimage.sha256
+          # Observed on the official release asset in two independent PR CI downloads.
+          actual="$(sha256sum "${RUNNER_TEMP}/${asset}" | cut -d ' ' -f1)"
+          test "${actual}" = "d13eb0a9cd618ed080ab6b82c64c0a60c4501aac91e88d5ac2c3b526fb141a7c"
+          chmod +x "${RUNNER_TEMP}/${asset}"
+
+      - name: Install the host libraries required by the official AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Hosted runners sometimes select a very slow regional EC2
+          # Ubuntu mirror; the last two PR probes reached the job timeout
+          # while downloading ordinary dependencies. Change only that mirror
+          # on this ephemeral runner, retaining Ubuntu's signed repositories
+          # and its separate security source.
+          for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources; do
+            if [ -f "${source}" ] && grep -Eq '([a-z0-9-]+\.)?ec2\.archive\.ubuntu\.com' "${source}"; then
+              sudo sed -i -E 's@https?://[a-z0-9.-]+\.ec2\.archive\.ubuntu\.com/ubuntu@http://archive.ubuntu.com/ubuntu@g' "${source}"
+              echo "Switched regional EC2 archive mirror to standard Ubuntu archive in ${source}"
+            fi
+          done
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            libopengl0 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libglu1-mesa
+
+
+      - name: Export exactly placed shelf from official native CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "import {makeOverhangShelfStl} from './scripts/overhang-shelf-fixture.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[1],makeOverhangShelfStl(),{flag:'wx'});" "${RUNNER_TEMP}/shelf.stl"
+          python3 scripts/wrap_overhang_shelf_3mf.py --stl "${RUNNER_TEMP}/shelf.stl" --output "${RUNNER_TEMP}/shelf.3mf"
+          mkdir "${RUNNER_TEMP}/shelf-export"
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" --arrange 0 --export-stl --outputdir "${RUNNER_TEMP}/shelf-export" > "${RUNNER_TEMP}/shelf-export.log" 2>&1 || {
+            tail -n 100 "${RUNNER_TEMP}/shelf-export.log"
+            exit 1
+          }
+          python3 scripts/wrap_overhang_shelf_3mf.py --stl "${RUNNER_TEMP}/shelf.stl" --export-dir "${RUNNER_TEMP}/shelf-export"
+          echo "Geometry gate only; no G-code, WASM parity, or print readiness. No artifacts redistributed."
+
+      - name: Slice Classic and Arachne shelf using pinned full native profiles, controls and independent top/precise-wall/resolution sensitivity and joint top-precise/bridge-flow contrast
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/test-prepare-native-v250-presets.mjs
+          python3 scripts/fetch-upstream-v250-fixture.py
+          profiles="${RUNNER_TEMP}/shelf-profiles"
+          node scripts/prepare-native-v250-presets.mjs upstream-v250-creality-fixture.json upstream-v250-filament-fixture.json "${profiles}"
+          app="${RUNNER_TEMP}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.0.AppImage"
+          out="${RUNNER_TEMP}/shelf-gcode"
+          mkdir "${out}"
+          for generator in classic arachne; do
+            node scripts/probe-native-overhang-shelf.mjs --prepare "${profiles}" "${generator}"
+            mkdir "${out}/${generator}"
+            for label in base on off off-extra repeat top-two-base top-two-on precise-base precise-on resolution-base resolution-on joint-base joint-on joint-flow-base joint-flow-on; do
+              mkdir "${out}/${generator}/${label}"
+              timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
+                --load-settings "${profiles}/shelf-${generator}-${label}.json;${profiles}/machine.json" \
+                --load-filaments "${profiles}/filament.json" --arrange 0 --slice 0 \
+                --outputdir "${out}/${generator}/${label}" > "${RUNNER_TEMP}/shelf-${generator}-${label}.log" 2>&1 || {
+                  tail -n 100 "${RUNNER_TEMP}/shelf-${generator}-${label}.log"
+                  exit 1
+                }
+              test -s "${out}/${generator}/${label}/plate_1.gcode"
+            done
+            node scripts/probe-native-overhang-shelf.mjs --measure "${out}" "${generator}"
+          done
+          echo "Native-only role witness; no G-code or profiles redistributed."

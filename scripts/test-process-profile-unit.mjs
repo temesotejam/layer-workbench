@@ -1028,3 +1028,12 @@ for(const bad of [true,false,0,1,"true","false","2","nil"," 1",["1"],null]){
   assert.throws(()=>parseTestProcessOverrides({detect_overhang_wall:bad}),/native enum/);
 }
 console.log("PASS: detect_overhang_wall exact scalar bool only");
+
+ // Exact scalar coBool; do not infer detect_overhang_wall.
+for(const flag of ["0","1"]){
+  assert.deepEqual(parseTestProcessOverrides({extra_perimeters_on_overhangs:flag}),{extra_perimeters_on_overhangs:flag});
+}
+for(const bad of [true,false,0,1,"true","false","2","nil"," 1",["1"],[],null]){
+  assert.throws(()=>parseTestProcessOverrides({extra_perimeters_on_overhangs:bad}),/native enum/);
+}
+console.log("PASS: extra_perimeters_on_overhangs exact scalar bool only");
