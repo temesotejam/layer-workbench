@@ -49,12 +49,22 @@ function generatorFixed(generator){
   assert.ok(generator==='classic'||generator==='arachne','Unsupported wall generator');
   return {...fixed,wall_generator:generator};
 }
+// The pinned CR-10 child enables one-wall top surfaces; the historical
+// raw WASM fixture did not override the upstream false default. Isolate
+// this one input without assuming that the historical effective config
+// is fully known. Keep the original five-condition gate unchanged.
+const topCases=[['top-two-base','1','0'],['top-two-on','1','1']];
+function shelfSettings(source,selected,detect,extra,twoTop=false){
+  assert.equal(source.only_one_wall_top,'1','Pinned native baseline must enable one-wall top');
+  return {...source,...selected,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra,
+    ...(twoTop?{only_one_wall_top:'0'}:{})};
+}
 function prepare(dir,generator){
   const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
-  for(const [label,detect,extra] of cases){
-    const settings={...source,...selected,detect_overhang_wall:detect,extra_perimeters_on_overhangs:extra};
+  for(const [label,detect,extra] of [...cases,...topCases]){
+    const settings=shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
     const bytes=JSON.stringify(settings,null,2)+'\n';
     writeFileSync(join(dir,'shelf-'+generator+'-'+label+'.json'),bytes,{flag:'wx',mode:0o600});
     console.log('NATIVE_SHELF_PROCESS_SHA256',generator,label,createHash('sha256').update(bytes).digest('hex'));
@@ -62,11 +72,12 @@ function prepare(dir,generator){
 }
 function measure(dir,generator){
   const selected=generatorFixed(generator);
-  const rows=cases.map(([label,detect,extra])=>{
+  const readCase=([label,detect,extra])=>{
     const path=join(dir,generator,label,'plate_1.gcode'),size=statSync(path).size;
     assert.ok(size>=1024&&size<=20_000_000,'G-code size outside fixture budget');
     return {label,detect,extra,roles:witness(readFileSync(path,'utf8'))};
-  });
+  };
+  const rows=cases.map(readCase);
   const result=classify(rows.map(r=>r.roles));
   console.log('NATIVE_'+generator.toUpperCase()+'_EXTRA_OVERHANG '+JSON.stringify({
     upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
@@ -75,11 +86,41 @@ function measure(dir,generator){
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
   assert.equal(result,'observed_extra_overhang_perimeters');
+  const variants=topCases.map(readCase);
+  const comparisons=variants.map((variant,i)=>{
+    const baseline=rows[i];
+    assert.equal(baseline.detect,variant.detect);
+    assert.equal(baseline.extra,variant.extra);
+    assert.ok(variant.roles['outer wall'].strokes>0);
+    return {label:variant.label,baseline_label:baseline.label,roles:Object.fromEntries(
+      Object.entries(variant.roles).map(([role,after])=>{
+        const before=baseline.roles[role];
+        return [role,{before,after,delta_xy_mm:Number((after.xy_mm-before.xy_mm).toFixed(6)),
+          delta_strokes:after.strokes-before.strokes,
+          ordered_xyz_equal:before.ordered_xyz_001mm_sha256===after.ordered_xyz_001mm_sha256}];
+      }))};
+  });
+  console.log('NATIVE_'+generator.toUpperCase()+'_TOP_WALL_SENSITIVITY '+JSON.stringify({
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_input:'only_one_wall_top',baseline:'1',candidate:'0',comparisons,
+    effective_config_identity_verified:false,native_wasm_equal_inputs:false,
+    native_desktop_parity:false,printer_ready:false
+  }));
 }
 function selfTest(){
   assert.deepEqual(generatorFixed('classic'),fixed);
   assert.deepEqual(generatorFixed('arachne'),{...fixed,wall_generator:'arachne'});
   assert.equal(fixed.wall_generator,'classic');
+  for(const generator of ['classic','arachne']){
+    const source={only_one_wall_top:'1',arbitrary_preserved:'value'};
+    const before=shelfSettings(source,generatorFixed(generator),'1','1');
+    const after=shelfSettings(source,generatorFixed(generator),'1','1',true);
+    assert.deepEqual(Object.keys(after).filter(k=>after[k]!==before[k]),['only_one_wall_top']);
+    assert.equal(after.only_one_wall_top,'0');
+    assert.equal(source.only_one_wall_top,'1');
+    assert.throws(()=>shelfSettings({},generatorFixed(generator),'1','1'),/Pinned native baseline/);
+  }
+  console.log('PASS: one-wall top sensitivity changes exactly one input in both generators');
   for(const bad of [undefined,'Arachne','../classic',''])assert.throws(()=>generatorFixed(bad),/Unsupported wall generator/);
   const make=(x)=>witness(['G90','M83','G1 Z0.5 F1200','; FEATURE: Outer wall','G1 X10 E0.1 F720',
     ...(x?['; FEATURE: Overhang wall','G1 X'+(10+x)+' E0.1 F120']:[])].join('\n'));
