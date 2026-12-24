@@ -77,6 +77,19 @@ function jointShelfSettings(source,selected,detect,extra){
   assert.equal(before.only_one_wall_top,'1');
   return {...before,only_one_wall_top:'0'};
 }
+// Pinned LayerRegion.cpp sets overhang_flow via bridging_flow(frPerimeter,
+// thick_bridges). With thick bridges disabled, bridge_flow affects Flow.
+// PerimeterGenerator uses this flow's spacing for the extra paths.
+// CR-10 selects 0.95; upstream default is 1. Hold the joint variant fixed.
+const bridgeFlowCases=[['joint-flow-base','1','0'],['joint-flow-on','1','1']];
+function jointBridgeFlowSettings(source,selected,detect,extra){
+  assert.equal(source.bridge_flow,'0.95','Pinned native baseline bridge_flow must be 0.95');
+  assert.equal(source.thick_bridges,'0','Pinned native baseline must disable thick bridges');
+  const before=jointShelfSettings(source,selected,detect,extra);
+  assert.equal(before.bridge_flow,'0.95');
+  assert.equal(before.thick_bridges,'0');
+  return {...before,bridge_flow:'1'};
+}
 const resolutionCases=[['resolution-base','1','0'],['resolution-on','1','1']];
 function resolutionShelfSettings(source,selected,detect,extra){
   assert.equal(source.resolution,'0.012','Pinned native baseline resolution must be 0.012');
@@ -93,8 +106,9 @@ function prepare(dir,generator){
   const selected=generatorFixed(generator);
   const source=JSON.parse(readFileSync(join(dir,'process.json'),'utf8'));
   assert.equal(source.name,'0.20mm Standard @Creality CR-10 0.4 nozzle');
-  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases,...resolutionCases,...jointCases]){
-    const settings=label.startsWith('joint-')?jointShelfSettings(source,selected,detect,extra):
+  for(const [label,detect,extra] of [...cases,...topCases,...preciseCases,...resolutionCases,...jointCases,...bridgeFlowCases]){
+    const settings=label.startsWith('joint-flow-')?jointBridgeFlowSettings(source,selected,detect,extra):
+      label.startsWith('joint-')?jointShelfSettings(source,selected,detect,extra):
       label.startsWith('precise-')?preciseShelfSettings(source,selected,detect,extra):
       label.startsWith('resolution-')?resolutionShelfSettings(source,selected,detect,extra):
       shelfSettings(source,selected,detect,extra,label.startsWith('top-two-'));
@@ -130,8 +144,8 @@ function measure(dir,generator){
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
   assert.equal(result,'observed_extra_overhang_perimeters');
-  const sensitivityComparisons=variants=>variants.map(readCase).map((variant,i)=>{
-    const baseline=rows[i];
+  const sensitivityComparisons=(variants,baselines=rows)=>variants.map(readCase).map((variant,i)=>{
+    const baseline=baselines[i];
     assert.equal(baseline.detect,variant.detect);
     assert.equal(baseline.extra,variant.extra);
     assert.ok(variant.roles['outer wall'].strokes>0);
@@ -176,6 +190,14 @@ function measure(dir,generator){
       }
       return {label:j.label,extra:j.extra,roles:interaction(b.roles,a.roles,p.roles,j.roles)};
     }),effective_config_identity_verified:false,native_wasm_equal_inputs:false,
+    native_desktop_parity:false,printer_ready:false
+  }));
+  console.log('NATIVE_'+generator.toUpperCase()+'_JOINT_BRIDGE_FLOW_SENSITIVITY '+JSON.stringify({
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_input:'bridge_flow',baseline:'0.95',candidate:'1',
+    held_inputs:{only_one_wall_top:'0',precise_outer_wall:'1',thick_bridges:'0'},
+    comparisons:sensitivityComparisons(bridgeFlowCases,jointRows),
+    effective_config_identity_verified:false,native_wasm_equal_inputs:false,
     native_desktop_parity:false,printer_ready:false
   }));
 }
@@ -238,6 +260,27 @@ function selfTest(){
     assert.throws(()=>jointShelfSettings({...source,only_one_wall_top:'0'},selected,'1',extra),/baseline/);
     assert.throws(()=>jointShelfSettings(source,{...selected,precise_outer_wall:'1'},'1',extra));
   }
+  for(const generator of ['classic','arachne'])for(const extra of ['0','1']){
+    const source=Object.freeze({only_one_wall_top:'1',precise_outer_wall:'0',
+      wall_sequence:'inner wall/outer wall',resolution:'0.012',bridge_flow:'0.95',
+      thick_bridges:'0',arbitrary_preserved:'value'});
+    const selected=generatorFixed(generator);
+    const before=jointShelfSettings(source,selected,'1',extra);
+    const after=jointBridgeFlowSettings(source,selected,'1',extra);
+    assert.deepEqual(Object.keys(after).filter(k=>after[k]!==before[k]),['bridge_flow']);
+    assert.equal(after.bridge_flow,'1');
+    assert.equal(after.only_one_wall_top,'0');
+    assert.equal(after.precise_outer_wall,'1');
+    assert.equal(after.extra_perimeters_on_overhangs,extra);
+    assert.equal(after.thick_bridges,'0');
+    assert.equal(after.arbitrary_preserved,'value');
+    for(const bad of [undefined,0.95,'1','95%',['0.95']])
+      assert.throws(()=>jointBridgeFlowSettings({...source,bridge_flow:bad},selected,'1',extra),/baseline bridge_flow/);
+    for(const bad of [undefined,'1',false])
+      assert.throws(()=>jointBridgeFlowSettings({...source,thick_bridges:bad},selected,'1',extra),/thick bridges/);
+    assert.throws(()=>jointBridgeFlowSettings(source,{...selected,bridge_flow:'1'},'1',extra));
+  }
+  console.log('PASS: joint bridge flow sensitivity changes exactly one pinned input in both generators');
   const metric=(xy_mm,strokes,hash)=>({xy_mm,strokes,ordered_xyz_001mm_sha256:hash});
   const contrast=interaction({wall:metric(10,2,'a')},{wall:metric(12,3,'b')},
     {wall:metric(13,4,'c')},{wall:metric(16,6,'d')}).wall;
