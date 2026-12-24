@@ -352,11 +352,16 @@ function compareLayerRoles(before,after){
       assert.ok(Number.isFinite(row.xy_mm)&&row.xy_mm>0);
       for(const key of hashes)assert.match(row[key],/^[a-f0-9]{64}$/);
       assert.ok(Number.isFinite(row.positive_e_axis_sum)&&row.positive_e_axis_sum>=0,'Invalid E witness');
+      assert.match(row.ordered_positive_e_1e9_sha256,/^[a-f0-9]{64}$/);
       assert.ok(Number.isSafeInteger(row.known_feedrate_strokes)&&row.known_feedrate_strokes>=0&&
         row.known_feedrate_strokes<=row.strokes,'Invalid feedrate coverage');
-      if(row.known_feedrate_strokes===row.strokes)
+      if(row.known_feedrate_strokes===row.strokes){
         assert.ok(Number.isFinite(row.nominal_xy_seconds)&&row.nominal_xy_seconds>=0,'Invalid nominal time');
-      else assert.equal(row.nominal_xy_seconds,null,'Incomplete feedrate witness');
+        assert.match(row.ordered_feedrate_1e6_sha256,/^[a-f0-9]{64}$/);
+      }else{
+        assert.equal(row.nominal_xy_seconds,null,'Incomplete feedrate witness');
+        assert.equal(row.ordered_feedrate_1e6_sha256,null,'Incomplete feedrate sequence');
+      }
       assert.ok(!map.has(row.z_mm),'Duplicate witness Z');
       map.set(row.z_mm,row);
     }
@@ -381,7 +386,14 @@ function compareLayerRoles(before,after){
           coverage?'coverage_only':'geometry_changed';
       }
       counts[kind]++;
-      return {z_mm:z,kind,delta_xy_mm:Number(((y?.xy_mm??0)-(x?.xy_mm??0)).toFixed(6)),
+      // Compare ordered command sequences only where the associated ordered
+      // quantized geometry matches. Otherwise there is no stroke correspondence.
+      const sameOrdered=kind==='ordered_quantized';
+      return {z_mm:z,kind,
+        ordered_positive_e_equal:sameOrdered?x.ordered_positive_e_1e9_sha256===y.ordered_positive_e_1e9_sha256:null,
+        ordered_feedrate_equal:sameOrdered&&x.ordered_feedrate_1e6_sha256!==null&&y.ordered_feedrate_1e6_sha256!==null?
+          x.ordered_feedrate_1e6_sha256===y.ordered_feedrate_1e6_sha256:null,
+        delta_xy_mm:Number(((y?.xy_mm??0)-(x?.xy_mm??0)).toFixed(6)),
         delta_strokes:(y?.strokes??0)-(x?.strokes??0),
         delta_positive_e_axis_sum:Number(((y?.positive_e_axis_sum??0)-(x?.positive_e_axis_sum??0)).toFixed(9)),
         // Missing layer contributes zero motion, but a present layer with an
@@ -559,6 +571,31 @@ function selfTest(){
   malformed['outer wall'][0].nominal_xy_seconds=1;
   assert.throws(()=>compareOuter(original,malformed),/Incomplete feedrate witness/);
   console.log('PASS: equal geometry can differ in commanded E and nominal XY seconds; unknown F stays unknown');
+  // Two equal-length strokes: swapping E or F preserves the totals but
+  // changes which location receives that extrusion or speed command.
+  const sequence=layerWitness(layerCode(['G1 X10 E0.1 F600','G1 Y10 E0.2 F1200']));
+  const eSwap=layerWitness(layerCode(['G1 X10 E0.2 F600','G1 Y10 E0.1 F1200']));
+  const fSwap=layerWitness(layerCode(['G1 X10 E0.1 F1200','G1 Y10 E0.2 F600']));
+  const same=compareOuter(sequence,sequence).rows[0];
+  assert.equal(same.ordered_positive_e_equal,true);
+  assert.equal(same.ordered_feedrate_equal,true);
+  const eDiff=compareOuter(sequence,eSwap).rows[0];
+  assert.equal(eDiff.delta_positive_e_axis_sum,0);
+  assert.equal(eDiff.delta_nominal_xy_seconds,0);
+  assert.equal(eDiff.ordered_positive_e_equal,false);
+  assert.equal(eDiff.ordered_feedrate_equal,true);
+  const fDiff=compareOuter(sequence,fSwap).rows[0];
+  assert.equal(fDiff.delta_positive_e_axis_sum,0);
+  assert.equal(fDiff.delta_nominal_xy_seconds,0);
+  assert.equal(fDiff.ordered_positive_e_equal,true);
+  assert.equal(fDiff.ordered_feedrate_equal,false);
+  assert.equal(compareOuter(sequence,partial).rows[0].ordered_feedrate_equal,null);
+  assert.equal(compareOuter(original,split).rows[0].ordered_positive_e_equal,null);
+  assert.equal(compareOuter(original,reversed).rows[0].ordered_feedrate_equal,null);
+  const badSequence=structuredClone(partial);
+  badSequence['outer wall'][0].ordered_feedrate_1e6_sha256='a'.repeat(64);
+  assert.throws(()=>compareOuter(sequence,badSequence),/Incomplete feedrate sequence/);
+  console.log('PASS: swapped E or F commands detected despite equal totals and XYZ; incomparable sequences remain null');
   const p=x=>[x,2,3],seg=(a,b)=>[...a,...b],s=(a,b)=>seg(p(a),p(b));
   const cover=collinearCoverageRows;
   assert.deepEqual(cover([s(-10,10)]),cover([s(10,0),s(-10,0)]));

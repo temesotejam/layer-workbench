@@ -82,7 +82,7 @@ export function layerWitness(code){
     let count=0,total=0;
     const all=[];
     for(const layer of parsed.layers){
-      const ordered=[];
+      const ordered=[],orderedE=[],orderedF=[];
       let length=0,positiveE=0,nominalSeconds=0,knownFeedrateStrokes=0;
       for(const s of layer.segments){
         if(s.feature!==role||!s.extrusion||layer.z<=0.25)continue;
@@ -93,8 +93,13 @@ export function layerWitness(code){
         length+=len;
         assert.ok(Number.isFinite(s.commandedPositiveEMm)&&s.commandedPositiveEMm>0);
         positiveE+=s.commandedPositiveEMm;
+        // Keep command distribution, not merely the aggregate. Use parser
+        // values rounded to 9 E-axis and 6 feedrate decimal places.
+        orderedE.push(Number(s.commandedPositiveEMm.toFixed(9)));
+        const knownF=Number.isFinite(s.feedrateMmMin)&&s.feedrateMmMin>0;
+        orderedF.push(knownF?Number(s.feedrateMmMin.toFixed(6)):null);
         // Command witness only: no acceleration, dwell, travel or physical extrusion inference.
-        if(Number.isFinite(s.feedrateMmMin)&&s.feedrateMmMin>0){
+        if(knownF){
           nominalSeconds+=60*len/s.feedrateMmMin;
           knownFeedrateStrokes++;
         }
@@ -114,6 +119,9 @@ export function layerWitness(code){
         known_feedrate_strokes:knownFeedrateStrokes,
         nominal_xy_seconds:knownFeedrateStrokes===ordered.length?Number(nominalSeconds.toFixed(9)):null,
         ordered_xyz_001mm_sha256:digest(ordered),
+        ordered_positive_e_1e9_sha256:digest(orderedE),
+        // A partial or unknown feedrate sequence is not a comparable witness.
+        ordered_feedrate_1e6_sha256:knownFeedrateStrokes===ordered.length?digest(orderedF):null,
         undirected_segment_multiset_001mm_sha256:digest(undirected),
         collinear_coverage_multiset_001mm_sha256:digest(collinearCoverageRows(ordered))});
     }
