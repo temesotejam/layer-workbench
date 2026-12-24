@@ -58,6 +58,9 @@ jobs:
       - name: Clone target OrcaSlicer source
         run: git clone --depth 1 --branch v2.5.0 https://github.com/OrcaSlicer/OrcaSlicer.git orcawasm/orca
 
+      - name: Reject upstream tag drift before compilation
+        run: test "$(git -C orcawasm/orca rev-parse HEAD)" = 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19
+
       - name: Cache Emscripten SDK
         id: cache-emsdk
         uses: actions/cache@v4
@@ -403,13 +406,35 @@ jobs:
             echo "- Upstream source commit: $(git -C orcawasm/orca rev-parse HEAD 2>/dev/null || echo unavailable)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload candidate artifacts
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          path: |
-            orcawasm/artifacts/slicer-mt.js
-            orcawasm/artifacts/slicer-mt.wasm
-          if-no-files-found: error
-          retention-days: 30
+      # Recovery experiment: the old exact artifact is unavailable. Test the
+      # newly built bytes in this same runner, without uploading any engine
+      # binary or changing the historical pinned browser gate.
+      - name: Record fresh candidate identity (not historical equivalence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C orcawasm rev-parse HEAD)" = 60a09e04f1990be39c8f6f35dffef1a2c9e224c4
+          test "$(git -C orcawasm/orca rev-parse HEAD)" = 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19
+          test -s orcawasm/artifacts/slicer-mt.js
+          test -s orcawasm/artifacts/slicer-mt.wasm
+          sha256sum orcawasm/artifacts/slicer-mt.js orcawasm/artifacts/slicer-mt.wasm
+          wc -c orcawasm/artifacts/slicer-mt.js orcawasm/artifacts/slicer-mt.wasm
+
+      - name: Install pinned Playwright controller
+        run: npm install --no-save --no-package-lock playwright@1.56.1
+
+      - name: Exercise fresh candidate in isolated Chrome without binary upload
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-layer-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          node --check scripts/test-fresh-candidate-chrome.mjs
+          node scripts/test-fresh-candidate-chrome.mjs
