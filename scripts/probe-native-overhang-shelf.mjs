@@ -301,18 +301,32 @@ function measure(dir,generator){
   }));
   // Historical shelf logs contain only aggregate role witnesses. Do not
   // fabricate layer matches: record native-side layer hashes independently.
-  const layerCases=bridgeFlowCases.map(([label,detect,extra])=>{
+  const readLayerCase=([label,detect,extra])=>{
     const path=join(dir,generator,label,'plate_1.gcode'),size=statSync(path).size;
     assert.ok(size>=1024&&size<=20_000_000,'G-code size outside fixture budget');
     const roles=layerWitness(readFileSync(path,'utf8'));
     assert.ok(roles['outer wall'].length>0);
     return {label,detect,extra,roles};
-  });
+  };
+  const layerCases=bridgeFlowCases.map(readLayerCase);
   console.log('NATIVE_'+generator.toUpperCase()+'_LAYER_ROLE_WITNESS '+JSON.stringify({
     upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
     source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
     cases:layerCases,native_only:true,historical_wasm_layer_data_available:false,
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
+  }));
+  const jointLayerCases=jointCases.map(readLayerCase);
+  console.log('NATIVE_'+generator.toUpperCase()+'_BRIDGE_FLOW_LAYER_CONTRAST '+JSON.stringify({
+    upstream_commit:'40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19',
+    source_stl_sha256:'fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402',
+    changed_input:'bridge_flow',before:'0.95',after:'1',
+    comparisons:layerCases.map((row,i)=>{
+      const baseline=jointLayerCases[i];
+      assert.equal(row.detect,baseline.detect);
+      assert.equal(row.extra,baseline.extra);
+      return {label:row.label,baseline_label:baseline.label,extra:row.extra,
+        roles:compareLayerRoles(baseline.roles,row.roles)};
+    }),native_only:true,native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
   console.log('NATIVE_'+generator.toUpperCase()+'_HISTORICAL_WASM_ROLE_COMPARISON '+JSON.stringify({
     historical_run:51484241939,historical_job:159104060836,
@@ -323,6 +337,51 @@ function measure(dir,generator){
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false
   }));
 }
+// Compare matching Z levels, never align by array ordinal. These are
+// quantized geometry witnesses only; no extrusion, speed or full G-code parity.
+function compareLayerRoles(before,after){
+  const roles=['outer wall','inner wall','overhang wall'];
+  const hashes=['ordered_xyz_001mm_sha256','undirected_segment_multiset_001mm_sha256',
+    'collinear_coverage_multiset_001mm_sha256'];
+  const index=rows=>{
+    assert.ok(Array.isArray(rows)&&rows.length<=2000,'Invalid layer witness rows');
+    const map=new Map();
+    for(const row of rows){
+      assert.ok(Number.isFinite(row.z_mm)&&row.z_mm>0.25,'Invalid witness Z');
+      assert.ok(Number.isSafeInteger(row.strokes)&&row.strokes>0);
+      assert.ok(Number.isFinite(row.xy_mm)&&row.xy_mm>0);
+      for(const key of hashes)assert.match(row[key],/^[a-f0-9]{64}$/);
+      assert.ok(!map.has(row.z_mm),'Duplicate witness Z');
+      map.set(row.z_mm,row);
+    }
+    return map;
+  };
+  for(const input of [before,after])assert.deepEqual(Object.keys(input).sort(),[...roles].sort());
+  return Object.fromEntries(roles.map(role=>{
+    const a=index(before[role]),b=index(after[role]);
+    const levels=[...new Set([...a.keys(),...b.keys()])].sort((x,y)=>x-y);
+    const counts={ordered_quantized:0,undirected_only:0,coverage_only:0,
+      geometry_changed:0,before_only:0,after_only:0};
+    const rows=levels.map(z=>{
+      const x=a.get(z),y=b.get(z);
+      let kind;
+      if(!x)kind='after_only';
+      else if(!y)kind='before_only';
+      else {
+        const [ordered,undirected,coverage]=hashes.map(key=>x[key]===y[key]);
+        assert.ok(!ordered||(undirected&&coverage),'Inconsistent ordered witness');
+        assert.ok(!undirected||coverage,'Inconsistent undirected witness');
+        kind=ordered?'ordered_quantized':undirected?'undirected_only':
+          coverage?'coverage_only':'geometry_changed';
+      }
+      counts[kind]++;
+      return {z_mm:z,kind,delta_xy_mm:Number(((y?.xy_mm??0)-(x?.xy_mm??0)).toFixed(6)),
+        delta_strokes:(y?.strokes??0)-(x?.strokes??0)};
+    });
+    return [role,{counts,rows}];
+  }));
+}
+
 function selfTest(){
   assert.deepEqual(generatorFixed('classic'),fixed);
   assert.deepEqual(generatorFixed('arachne'),{...fixed,wall_generator:'arachne'});
@@ -450,6 +509,24 @@ function selfTest(){
   console.log('PASS: layer role witnesses retain layer and multiplicity, ignore direction/order only in secondary hash');
   assert.equal(a.collinear_coverage_multiset_001mm_sha256,b.collinear_coverage_multiset_001mm_sha256);
   assert.equal(a.collinear_coverage_multiset_001mm_sha256,c.collinear_coverage_multiset_001mm_sha256);
+  const compareOuter=(x,y)=>compareLayerRoles(x,y)['outer wall'];
+  assert.equal(compareOuter(original,original).counts.ordered_quantized,1);
+  assert.equal(compareOuter(original,reversed).counts.undirected_only,1);
+  assert.equal(compareOuter(original,split).counts.coverage_only,1);
+  const shortened=layerWitness(layerCode(['G1 X9 E0.1','G1 Y10 E0.1']));
+  assert.equal(compareOuter(original,shortened).counts.geometry_changed,1);
+  assert.equal(compareOuter(original,shortened).rows[0].delta_xy_mm,-1);
+  const shifted=structuredClone(original);
+  shifted['outer wall'][0].z_mm=0.6;
+  assert.deepEqual(compareOuter(original,shifted).rows.map(r=>r.kind),['before_only','after_only']);
+  const duplicate=structuredClone(original);
+  duplicate['outer wall'].push(duplicate['outer wall'][0]);
+  assert.throws(()=>compareOuter(original,duplicate),/Duplicate witness Z/);
+  assert.throws(()=>compareLayerRoles(original,{}));
+  const inconsistent=structuredClone(original);
+  inconsistent['outer wall'][0].collinear_coverage_multiset_001mm_sha256='f'.repeat(64);
+  assert.throws(()=>compareOuter(original,inconsistent),/Inconsistent ordered witness/);
+  console.log('PASS: layer contrast separates ordered, undirected, subdivision, geometry and missing-Z differences');
   const p=x=>[x,2,3],seg=(a,b)=>[...a,...b],s=(a,b)=>seg(p(a),p(b));
   const cover=collinearCoverageRows;
   assert.deepEqual(cover([s(-10,10)]),cover([s(10,0),s(-10,0)]));
