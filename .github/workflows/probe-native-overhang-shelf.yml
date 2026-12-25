@@ -14,6 +14,7 @@ on:
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/verify_native_exported_stl.py"
       - "scripts/probe-native-overhang-shelf.mjs"
+      - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/gcode-preview-parser.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/prepare-native-v250-presets.mjs"
@@ -32,6 +33,7 @@ on:
       - "scripts/wrap_parity_cube_3mf.py"
       - "scripts/verify_native_exported_stl.py"
       - "scripts/probe-native-overhang-shelf.mjs"
+      - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/gcode-preview-parser.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/prepare-native-v250-presets.mjs"
@@ -55,6 +57,7 @@ jobs:
           set -euo pipefail
           node scripts/test-overhang-shelf-fixture.mjs
           node scripts/probe-native-overhang-shelf.mjs --self-test
+          node scripts/audit-shelf-cap-config.mjs --self-test
           node --input-type=module -e "import {makeOverhangShelfStl} from './scripts/overhang-shelf-fixture.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[1],makeOverhangShelfStl(),{flag:'wx'});" "${RUNNER_TEMP}/shelf.stl"
           python3 scripts/test_wrap_overhang_shelf_3mf.py "${RUNNER_TEMP}/shelf.stl"
 
@@ -147,5 +150,6 @@ jobs:
               test -s "${out}/${generator}/${label}/plate_1.gcode"
             done
             node scripts/probe-native-overhang-shelf.mjs --measure "${out}" "${generator}"
+            node scripts/audit-shelf-cap-config.mjs "${profiles}/filament.json" "${out}/${generator}/joint-flow-on/plate_1.gcode" "${generator}"
           done
           echo "Native-only role witness; no G-code or profiles redistributed."
