@@ -4,6 +4,7 @@ on:
     paths:
       - "scripts/audit-native-cap-report.mjs"
       - "scripts/fixtures/shelf-native-cap-51801343091.json"
+      - "scripts/fixtures/shelf-native-speed-fan-51830642304.json"
       - ".github/workflows/verify-native-cap-offline.yml"
   workflow_dispatch:
 permissions:
@@ -43,4 +44,49 @@ jobs:
           }
           for(const key of ['provenance_authenticated','effective_config_identity_verified','native_desktop_parity','printer_ready'])assert.equal(report[key],false);
           console.log('PASS: recorded native-cap witnesses reproduce 190 geometry classes and strict counts; no parity promotion');
+          JS
+      - name: Audit recorded native speed/fan factorial contrast
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const {records,run_id,job_id,commit}=JSON.parse(readFileSync('scripts/fixtures/shelf-native-speed-fan-51830642304.json','utf8'));
+          assert.equal(run_id,51830642304);
+          assert.equal(job_id,160238493904);
+          assert.equal(commit,'da23b8bfecb26f060a9712f19d36743dc1561ffd');
+          assert.deepEqual(records.map(r=>r.generator).sort(),['arachne','classic']);
+          const edges=['s1-f1__s0-f1','s1-f0__s0-f0','s1-f1__s1-f0','s0-f1__s0-f0'];
+          const roles=['outer wall','inner wall','overhang wall'];
+          for(const r of records){
+            assert.equal(r.serialized_controls_verified,true);
+            for(const k of ['active_slot_verified','native_wasm_equal_inputs','native_desktop_parity','printer_ready'])assert.equal(r[k],false);
+            assert.deepEqual(Object.keys(r.comparisons).sort(),[...edges].sort());
+            for(const role of roles){
+              const rows=edges.map(e=>{
+                assert.deepEqual(Object.keys(r.comparisons[e]).sort(),[...roles].sort());
+                return r.comparisons[e][role];
+              });
+              const over=role==='overhang wall';
+              for(const [i,row] of rows.entries()){
+                const split=over?i<2:i===1||i===3;
+                const total=over?1:47;
+                const expected=split?(over?{coverage:1}:{ordered:46,coverage:1}):{ordered:total};
+                assert.deepEqual(row.counts,expected);
+                assert.equal(row.ordered_feed_comparable,split?total-1:total);
+                assert.equal(row.ordered_feed_changed,!over&&i===0?1:0);
+                const focus=row.focus_z_8_2;
+                assert.equal(focus.z_mm,8.2);
+                assert.equal(focus.geometry,split?'coverage':'ordered');
+                assert.equal(focus.feed_equal,split?null:!(!over&&i===0));
+                assert.ok(Number.isFinite(focus.delta_nominal_xy_seconds));
+              }
+              const t=rows.map(row=>row.focus_z_8_2.delta_nominal_xy_seconds);
+              const expected=over?(r.generator==='classic'?-7.784283333:-7.996380303):role==='outer wall'?-0.173333333:-0.1375;
+              assert.ok(Math.abs(t[0]-expected)<1e-8);
+              assert.ok(Math.abs(t[1]-expected)<1e-8);
+              assert.equal(t[2],0);assert.equal(t[3],0);
+              assert.ok(Math.abs(t[0]+t[3]-t[2]-t[1])<1e-8);
+            }
+          }
+          console.log('PASS: native speed/fan recorded factorial contrast, 24 role-edge summaries, timing closure and no parity promotion');
           JS
