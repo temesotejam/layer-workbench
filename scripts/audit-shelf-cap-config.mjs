@@ -96,7 +96,7 @@ function serializedSnapshot(code){
     if(line==='; CONFIG_BLOCK_START'){assert.equal(phase,0,'Duplicate or nested config block');phase=1;continue;}
     if(line==='; CONFIG_BLOCK_END'){assert.equal(phase,1,'Unexpected config end');phase=2;continue;}
     if(phase!==1)continue;
-    const m=/^; ([a-z_]+) = (.*)$/.exec(line);
+    const m=/^; ([a-z][a-z0-9_]*) = (.*)$/.exec(line);
     if(!m||(!keys.includes(m[1])&&m[1]!==variantKey&&!Object.hasOwn(overhangTypes,m[1])))continue;
     assert.ok(!Object.hasOwn(values,m[1]),'Duplicate config key: '+m[1]);
     values[m[1]]=Object.hasOwn(overhangTypes,m[1])?overhangValue(m[1],m[2]):m[1]===variantKey?serializedVariants(m[2]):vector(m[1],m[2].split(','));
