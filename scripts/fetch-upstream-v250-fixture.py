@@ -7,6 +7,8 @@ a narrow, pinned set of real machine, process and filament profiles.
 import hashlib
 import json
 import pathlib
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -22,8 +24,20 @@ def fetch(relative):
         raise ValueError("unsafe relative path")
     url = ROOT + urllib.parse.quote(relative, safe="/")
     request = urllib.request.Request(url, headers={"User-Agent": "layer-workbench-pinned-fixture-check"})
-    with urllib.request.urlopen(request, timeout=35) as response:
-        data = response.read(1_000_001)
+    # Retry only transient HTTP failures, without changing the pinned URL,
+    # response size cap, JSON validation, or permanent-error behavior.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=35) as response:
+                data = response.read(1_000_001)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+            exc.close()
+            delay = 2 ** (attempt + 1)
+            print(f"Transient upstream HTTP {exc.code}; retry {attempt + 1}/2 in {delay}s", flush=True)
+            time.sleep(delay)
     if len(data) > 1_000_000:
         raise ValueError("upstream file unexpectedly large")
     print(f"UPSTREAM {relative}: {len(data)} bytes SHA256 {hashlib.sha256(data).hexdigest()}")
