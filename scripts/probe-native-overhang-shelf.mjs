@@ -408,6 +408,33 @@ function compareLayerRoles(before,after){
 // Compare actual independently generated reports, never the frozen aggregate
 // fallback. The fixture hash is a declared provenance field, not a proof of
 // equal effective profiles or of the authenticity of arbitrary JSON inputs.
+// Contrast of two cross-engine gaps: (WASM on - native on) -
+// (WASM off - native off). This does not establish causal equivalence
+// because effective profiles are not identical.
+function extraWallEffectContrast(base,on){
+  const keys=['delta_xy_mm','delta_strokes','delta_positive_e_axis_sum','delta_nominal_xy_seconds'];
+  const precision=[6,0,9,9];
+  return Object.fromEntries(Object.keys(base).map(role=>{
+    const a=new Map(base[role].rows.map(row=>[row.z_mm,row]));
+    const b=new Map(on[role].rows.map(row=>[row.z_mm,row]));
+    const zs=[...new Set([...a.keys(),...b.keys()])].sort((x,y)=>x-y);
+    const rows=zs.map(z=>{
+      const x=a.get(z),y=b.get(z);
+      const values=keys.map((key,i)=>{
+        // A missing role at Z in BOTH engines has zero gap for that case;
+        // unknown commanded feedrate in a present layer remains unknown.
+        const v=x?x[key]:0,w=y?y[key]:0;
+        return v===null||w===null?null:Number((w-v).toFixed(precision[i]));
+      });
+      return {z_mm:z,base_kind:x?.kind??'absent_both',on_kind:y?.kind??'absent_both',
+        ...Object.fromEntries(keys.map((key,i)=>[key,values[i]]))};
+    });
+    const totals=Object.fromEntries(keys.map((key,i)=>[key,
+      rows.some(row=>row[key]===null)?null:Number(rows.reduce((sum,row)=>sum+row[key],0).toFixed(precision[i]))]));
+    return [role,{rows,totals}];
+  }));
+}
+
 function compareShelfReports(native,wasm,generator){
   generatorFixed(generator);
   const fixtureHash='fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402';
@@ -442,6 +469,8 @@ function compareShelfReports(native,wasm,generator){
     return {label,detect,extra,roles:compareLayerRoles(a.roles,b.layer_roles)};
   });
   return {generator,source_stl_sha256:fixtureHash,comparisons,
+    extra_wall_effect_contrast:extraWallEffectContrast(comparisons[0].roles,comparisons[1].roles),
+    extra_wall_effect_contrast_scope:'WASM minus native gap, on minus base; descriptive only',
     comparison_scope:'Selected role-tagged strokes above first layer; native joint-flow vs raw WASM',
     provenance_fields_checked:true,effective_config_identity_verified:false,
     native_wasm_equal_inputs:false,native_desktop_parity:false,printer_ready:false};
@@ -597,6 +626,22 @@ function selfTest(){
   inconsistent['outer wall'][0].collinear_coverage_multiset_001mm_sha256='f'.repeat(64);
   assert.throws(()=>compareOuter(original,inconsistent),/Inconsistent ordered witness/);
   console.log('PASS: layer contrast separates ordered, undirected, subdivision, geometry and missing-Z differences');
+  // Cross-engine contrast cancels a constant geometry gap and preserves
+  // case-specific differences, including layers absent from both engines.
+  const originalGap=compareLayerRoles(original,shortened);
+  const noGap=compareLayerRoles(original,original);
+  const cancelled=extraWallEffectContrast(originalGap,originalGap)['outer wall'];
+  assert.equal(cancelled.totals.delta_xy_mm,0);
+  const changed=extraWallEffectContrast(noGap,originalGap)['outer wall'];
+  assert.equal(changed.rows[0].delta_xy_mm,-1);
+  assert.equal(changed.totals.delta_xy_mm,-1);
+  assert.equal(changed.totals.delta_nominal_xy_seconds,null);
+  const onlyOn=extraWallEffectContrast(compareLayerRoles(
+    {'outer wall':[],'inner wall':[],'overhang wall':[]},
+    {'outer wall':[],'inner wall':[],'overhang wall':[]}),originalGap)['outer wall'];
+  assert.equal(onlyOn.rows[0].base_kind,'absent_both');
+  assert.equal(onlyOn.totals.delta_xy_mm,-1);
+  console.log('PASS: paired extra-wall contrast cancels constant gaps, preserves missing layers and unknown F');
   // Equal XYZ does not imply equal positive E or modal commanded F.
   const slow=layerWitness(layerCode(['G1 X10 E0.1 F600','G1 Y10 E0.2']));
   const fast=layerWitness(layerCode(['G1 X10 E0.2 F1200','G1 Y10 E0.4']));
@@ -659,6 +704,8 @@ function selfTest(){
     assert.equal(compared.comparisons[1].roles['outer wall'].rows[0].ordered_positive_e_equal,false);
     assert.equal(compared.native_desktop_parity,false);
     assert.equal(compared.effective_config_identity_verified,false);
+    assert.equal(compared.extra_wall_effect_contrast['outer wall'].totals.delta_positive_e_axis_sum,0);
+    assert.equal(compared.extra_wall_effect_contrast['outer wall'].totals.delta_xy_mm,0);
     assert.throws(()=>compareShelfReports(native,wasm,generator==='classic'?'arachne':'classic'),/Wrong generator/);
     assert.throws(()=>compareShelfReports(native,{...wasm,source_stl_sha256:'0'.repeat(64)},generator),/fixture identity/);
     const missing=structuredClone(wasm);delete missing.cases[0].layer_roles;
