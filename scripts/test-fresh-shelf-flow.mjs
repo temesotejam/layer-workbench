@@ -112,6 +112,40 @@ function capSettings(fixed,cap,ratio){
   return {...fixed,filament_max_volumetric_speed:[cap],filament_flow_ratio:[ratio],
     filament_adaptive_volumetric_speed:['0']};
 }
+// At fixed flow, keep geometry-matched layers even when a different cap
+// changes the F sequence. Strict compareRoles is retained as a separate gate.
+// Ratios describe the selected XY commands, never actual elapsed/print time.
+function capTimingContrast(a,b){
+  const x=index(a),y=index(b),rows=[];
+  const near=(v,target)=>Math.abs(v-target)<=0.0005;
+  for(const z of [...new Set([...x.keys(),...y.keys()])].sort((a,b)=>a-b)){
+    const l=x.get(z),r=y.get(z);
+    if(!l||!r){rows.push({z_mm:z,status:'missing-or-added'});continue;}
+    if(l.strokes!==r.strokes||l.ordered_xyz_001mm_sha256!==r.ordered_xyz_001mm_sha256){
+      rows.push({z_mm:z,status:'geometry-or-order-changed'});continue;
+    }
+    if(l.ordered_feedrate_1e6_sha256===null||r.ordered_feedrate_1e6_sha256===null){
+      rows.push({z_mm:z,status:'feedrate-unknown'});continue;
+    }
+    for(const row of [l,r]){
+      assert.equal(row.known_feedrate_strokes,row.strokes);
+      assert.ok(Number.isFinite(row.nominal_xy_seconds)&&row.nominal_xy_seconds>0,'Invalid nominal XY time');
+    }
+    const e=r.positive_e_axis_sum/l.positive_e_axis_sum;
+    const t=r.nominal_xy_seconds/l.nominal_xy_seconds;
+    const rate=e/t;
+    assert.ok([e,t,rate].every(v=>Number.isFinite(v)&&v>0));
+    const changed=l.ordered_feedrate_1e6_sha256!==r.ordered_feedrate_1e6_sha256;
+    const status=!near(e,1)?'extrusion-response-differs':
+      !changed&&!near(t,1)?'inconsistent-timing-witness':
+      !changed?'fixed-feedrate-consistent':
+      near(t,1)?'changed-feedrate-similar-aggregate-time':
+      t<1?'higher-cap-shorter-nominal-time':'higher-cap-longer-nominal-time';
+    rows.push({z_mm:z,status,feedrate_sequence_changed:changed,
+      positive_e_ratio:e,nominal_xy_time_ratio:t,aggregate_e_per_nominal_second_ratio:rate});
+  }
+  return {rows,causal_cap_verified:false,physical_flow_verified:false};
+}
 function summarizeCapMatrix(results){
   assert.deepEqual(Object.keys(results).sort(),capCases.map(([label])=>label).sort());
   for(const [label] of capCases){
@@ -123,6 +157,9 @@ function summarizeCapMatrix(results){
       results[cap+'-100'][role],results[cap+'-098'][role],0.98)]))])),
     cap_response_at_fixed_flow:Object.fromEntries(['100','098'].map(flow=>[flow,
       compareRoles(results['low-'+flow],results['high-'+flow],1)])),
+    cap_timing_at_fixed_flow:Object.fromEntries(['100','098'].map(flow=>[flow,
+      Object.fromEntries(roles.map(role=>[role,capTimingContrast(
+        results['low-'+flow][role],results['high-'+flow][role])]))])),
     // The first contrast can localize a timing response. The second verifies
     // whether changing the cap alters F at fixed flow. Neither alone proves
     // the cap is binding; cooling and other speed constraints remain possible.
@@ -179,6 +216,25 @@ function selfTest(){
   assert.equal(m.flow_response_by_cap.high['overhang wall'].rows[0].status,'fixed-feedrate-consistent');
   assert.equal(m.cap_response_at_fixed_flow['100']['overhang wall'].feedrate_changed,1);
   assert.equal(m.causal_cap_verified,false);
+  const ct=m.cap_timing_at_fixed_flow['100']['overhang wall'].rows[0];
+  assert.equal(ct.status,'higher-cap-shorter-nominal-time');
+  assert.equal(ct.positive_e_ratio,1);
+  assert.equal(ct.nominal_xy_time_ratio,0.5);
+  assert.equal(ct.aggregate_e_per_nominal_second_ratio,2);
+  assert.equal(m.cap_timing_at_fixed_flow['098']['overhang wall'].rows[0].status,'higher-cap-shorter-nominal-time');
+  assert.equal(m.cap_timing_at_fixed_flow['100']['overhang wall'].causal_cap_verified,false);
+  const capTiming=b=>capTimingContrast([timed],[b]).rows[0];
+  assert.equal(capTiming(timed).status,'fixed-feedrate-consistent');
+  assert.equal(capTiming({...high,nominal_xy_seconds:10}).status,'changed-feedrate-similar-aggregate-time');
+  assert.equal(capTiming({...high,nominal_xy_seconds:11}).status,'higher-cap-longer-nominal-time');
+  assert.equal(capTiming({...high,positive_e_axis_sum:1.9}).status,'extrusion-response-differs');
+  assert.equal(capTiming({...timed,nominal_xy_seconds:5}).status,'inconsistent-timing-witness');
+  assert.equal(capTiming({...high,ordered_feedrate_1e6_sha256:null}).status,'feedrate-unknown');
+  assert.equal(capTiming({...high,ordered_xyz_001mm_sha256:'e'.repeat(64)}).status,'geometry-or-order-changed');
+  assert.equal(capTimingContrast([timed],[]).rows[0].status,'missing-or-added');
+  assert.throws(()=>capTiming({...high,nominal_xy_seconds:0}));
+  assert.throws(()=>capTiming({...high,known_feedrate_strokes:1}));
+  console.log('PASS: fixed-flow cap timing contrasts preserve changed feedrates and contradictory controls');
   assert.throws(()=>summarizeCapMatrix({...matrix,'high-098':{...matrix['high-098'],'overhang wall':[]}}));
   assert.throws(()=>summarizeCapMatrix({...matrix,extra:matrix['low-100']}));
   console.log('PASS: independent synthetic 2x2 cap/flow arms, timing contrasts and refusal controls');
