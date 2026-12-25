@@ -146,6 +146,29 @@ function capTimingContrast(a,b){
   }
   return {rows,causal_cap_verified:false,physical_flow_verified:false};
 }
+// Distinguish sequence, direction, subdivision and coverage without relaxing
+// the strict ordered comparison. Coverage is exact on the 0.001 mm lattice,
+// including multiplicity; it is not continuous geometry or print equivalence.
+function capGeometryContrast(a,b){
+  const x=index(a),y=index(b),rows=[];
+  const fields=['undirected_segment_multiset_001mm_sha256','collinear_coverage_multiset_001mm_sha256'];
+  for(const row of [...x.values(),...y.values()])
+    for(const field of fields)assert.match(row[field],/^[a-f0-9]{64}$/);
+  for(const z of [...new Set([...x.keys(),...y.keys()])].sort((a,b)=>a-b)){
+    const l=x.get(z),r=y.get(z);
+    if(!l||!r){rows.push({z_mm:z,status:'missing-or-added'});continue;}
+    const ordered=l.ordered_xyz_001mm_sha256===r.ordered_xyz_001mm_sha256;
+    const undirected=l[fields[0]]===r[fields[0]];
+    const coverage=l[fields[1]]===r[fields[1]];
+    const sameCount=l.strokes===r.strokes;
+    assert.ok(!ordered||undirected&&sameCount,'Contradictory ordered geometry witness');
+    assert.ok(!undirected||coverage&&sameCount,'Contradictory undirected geometry witness');
+    const status=ordered?'ordered-match':undirected?'order-or-direction-differs':
+      coverage?'segment-partition-differs-coverage-matches':'quantized-coverage-differs';
+    rows.push({z_mm:z,status,baseline_strokes:l.strokes,candidate_strokes:r.strokes});
+  }
+  return {rows,coordinate_quantization_mm:0.001,strict_parity_gate_unchanged:true};
+}
 function summarizeCapMatrix(results){
   assert.deepEqual(Object.keys(results).sort(),capCases.map(([label])=>label).sort());
   for(const [label] of capCases){
@@ -159,6 +182,9 @@ function summarizeCapMatrix(results){
       compareRoles(results['low-'+flow],results['high-'+flow],1)])),
     cap_timing_at_fixed_flow:Object.fromEntries(['100','098'].map(flow=>[flow,
       Object.fromEntries(roles.map(role=>[role,capTimingContrast(
+        results['low-'+flow][role],results['high-'+flow][role])]))])),
+    cap_geometry_at_fixed_flow:Object.fromEntries(['100','098'].map(flow=>[flow,
+      Object.fromEntries(roles.map(role=>[role,capGeometryContrast(
         results['low-'+flow][role],results['high-'+flow][role])]))])),
     // The first contrast can localize a timing response. The second verifies
     // whether changing the cap alters F at fixed flow. Neither alone proves
@@ -242,7 +268,9 @@ function offlineMatrixReport(records){
 }
 function selfTest(){
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
-    ordered_feedrate_1e6_sha256:'b'.repeat(64)};
+    ordered_feedrate_1e6_sha256:'b'.repeat(64),
+    undirected_segment_multiset_001mm_sha256:'c'.repeat(64),
+    collinear_coverage_multiset_001mm_sha256:'d'.repeat(64)};
   const scaled={...row,positive_e_axis_sum:1.96};
   assert.equal(compare([row],[scaled],0.98).within_0005,1);
   assert.equal(compare([row],[row],0.98).within_0005,0);
@@ -272,6 +300,29 @@ function selfTest(){
   assert.throws(()=>timing({...capped,known_feedrate_strokes:1}));
   assert.throws(()=>flowTimingContrast([timed,timed],[capped],0.98));
   assert.equal(flowTimingContrast([timed],[capped],0.98).causal_cap_verified,false);
+  const geometry=b=>capGeometryContrast([row],[b]).rows[0].status;
+  assert.equal(geometry(row),'ordered-match');
+  assert.equal(geometry({...row,ordered_xyz_001mm_sha256:'e'.repeat(64)}),'order-or-direction-differs');
+  assert.equal(geometry({...row,strokes:3,ordered_xyz_001mm_sha256:'e'.repeat(64),
+    undirected_segment_multiset_001mm_sha256:'f'.repeat(64)}),'segment-partition-differs-coverage-matches');
+  assert.equal(geometry({...row,ordered_xyz_001mm_sha256:'e'.repeat(64),
+    undirected_segment_multiset_001mm_sha256:'f'.repeat(64),
+    collinear_coverage_multiset_001mm_sha256:'0'.repeat(64)}),'quantized-coverage-differs');
+  assert.equal(capGeometryContrast([row],[]).rows[0].status,'missing-or-added');
+  assert.throws(()=>geometry({...row,strokes:3}));
+  assert.throws(()=>geometry({...row,undirected_segment_multiset_001mm_sha256:undefined}));
+  assert.throws(()=>geometry({...row,collinear_coverage_multiset_001mm_sha256:'f'.repeat(64)}));
+  // Exercise the actual shared parser and witness, not just invented hashes.
+  const sample=moves=>layerWitness('G90\nM83\nG1 X0 Y0 Z1 F1200\n;TYPE:Overhang wall\n'+moves+'\n')['overhang wall'];
+  const straight=sample('G1 X10 E1');
+  const split=sample('G1 X5 E0.5\nG1 X10 E0.5');
+  const reversed=sample('G0 X10\nG1 X0 E1');
+  const shifted=sample('G1 X10 Y1 E1');
+  assert.equal(straight.length,1);
+  assert.equal(capGeometryContrast(straight,split).rows[0].status,'segment-partition-differs-coverage-matches');
+  assert.equal(capGeometryContrast(straight,reversed).rows[0].status,'order-or-direction-differs');
+  assert.equal(capGeometryContrast(straight,shifted).rows[0].status,'quantized-coverage-differs');
+  console.log('PASS: cap geometry distinguishes order/direction, partition and quantized coverage');
   const fixed={wall_generator:'classic',bridge_speed:'40'};
   const arms=Object.fromEntries(capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]));
   assert.deepEqual(Object.keys(arms).sort(),['high-098','high-100','low-098','low-100']);
