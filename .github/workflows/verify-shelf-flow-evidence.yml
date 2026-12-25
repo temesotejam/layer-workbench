@@ -4,6 +4,8 @@ on:
     paths:
       - "scripts/test-shelf-flow-evidence.mjs"
       - "scripts/test-fresh-shelf-flow.mjs"
+      - "scripts/test-measured-shelf-cap-matrix.mjs"
+      - "scripts/fixtures/shelf-cap-matrix-51756788697.json"
       - "scripts/fixtures/shelf-flow-witness-51718643711.json"
       - ".github/workflows/verify-shelf-flow-evidence.yml"
   workflow_dispatch:
@@ -20,3 +22,4 @@ jobs:
           node-version: 22
       - run: node scripts/test-shelf-flow-evidence.mjs
       - run: node scripts/test-fresh-shelf-flow.mjs --self-test
+      - run: node scripts/test-measured-shelf-cap-matrix.mjs
