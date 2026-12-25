@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/audit-native-cap-report.mjs"
+      - "scripts/fixtures/shelf-native-cap-51801343091.json"
       - ".github/workflows/verify-native-cap-offline.yml"
   workflow_dispatch:
 permissions:
@@ -17,3 +18,29 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/audit-native-cap-report.mjs --self-test
+      - name: Audit recorded real WASM witnesses (no binary execution)
+        run: |
+          node scripts/audit-native-cap-report.mjs scripts/fixtures/shelf-native-cap-51801343091.json > "${RUNNER_TEMP}/native-cap-audit.json"
+          cat "${RUNNER_TEMP}/native-cap-audit.json"
+          node --input-type=module - "${RUNNER_TEMP}/native-cap-audit.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const report=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          for(const generator of ['classic','arachne']){
+            for(const role of ['outer wall','inner wall','overhang wall']){
+              const row=report.by_generator[generator][role];
+              const ordinary=role!=='overhang wall';
+              assert.equal(row.common_native_geometry_layers,ordinary?47:1);
+              assert.equal(row.same_geometry_class,ordinary?47:1);
+              assert.equal(row.closer_at_12,0);
+              assert.equal(row.closer_at_20,0);
+              assert.equal(row.unavailable,0);
+              for(const cap of [12,20]){
+                assert.equal(row['strict_comparable_at_'+cap],ordinary?46:0);
+                assert.equal(row['strict_e_within_tolerance_at_'+cap],ordinary?46:0);
+              }
+            }
+          }
+          for(const key of ['provenance_authenticated','effective_config_identity_verified','native_desktop_parity','printer_ready'])assert.equal(report[key],false);
+          console.log('PASS: recorded native-cap witnesses reproduce 190 geometry classes and strict counts; no parity promotion');
+          JS
