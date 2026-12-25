@@ -2,6 +2,7 @@ name: Verify synthetic shelf flow evidence offline
 on:
   pull_request:
     paths:
+      - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/test-shelf-flow-evidence.mjs"
       - "scripts/test-fresh-shelf-flow.mjs"
       - "scripts/test-measured-shelf-cap-matrix.mjs"
@@ -23,3 +24,4 @@ jobs:
       - run: node scripts/test-shelf-flow-evidence.mjs
       - run: node scripts/test-fresh-shelf-flow.mjs --self-test
       - run: node scripts/test-measured-shelf-cap-matrix.mjs
+      - run: node scripts/audit-shelf-cap-config.mjs --self-test
