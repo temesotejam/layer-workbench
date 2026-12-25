@@ -97,6 +97,38 @@ function flowTimingContrast(a,b,expected){
   }
   return {rows,causal_cap_verified:false,physical_flow_verified:false};
 }
+// Synthetic diagnostic only: 2 mm³/s is the pinned PrintConfig default;
+// 20 mm³/s is a deliberately higher experimental control, not a printer preset.
+// Explicitly disable the adaptive setting in ALL four arms. Never vary the
+// cap and flow together when estimating a main effect.
+const capCases=Object.freeze([
+  ['low-100','2','1'],['low-098','2','0.98'],
+  ['high-100','20','1'],['high-098','20','0.98']
+].map(Object.freeze));
+function capSettings(fixed,cap,ratio){
+  assert.ok(capCases.some(([,c,r])=>c===cap&&r===ratio),'Unknown synthetic cap arm');
+  for(const key of ['filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed'])
+    assert.ok(!Object.hasOwn(fixed,key),'Unexpected fixed input '+key);
+  return {...fixed,filament_max_volumetric_speed:[cap],filament_flow_ratio:[ratio],
+    filament_adaptive_volumetric_speed:['0']};
+}
+function summarizeCapMatrix(results){
+  assert.deepEqual(Object.keys(results).sort(),capCases.map(([label])=>label).sort());
+  for(const [label] of capCases){
+    assert.deepEqual(Object.keys(results[label]).sort(),roles.slice().sort());
+    for(const role of roles)assert.ok(index(results[label][role]).size>0,'Missing role '+role);
+  }
+  return {flow_response_by_cap:Object.fromEntries(['low','high'].map(cap=>[cap,
+    Object.fromEntries(roles.map(role=>[role,flowTimingContrast(
+      results[cap+'-100'][role],results[cap+'-098'][role],0.98)]))])),
+    cap_response_at_fixed_flow:Object.fromEntries(['100','098'].map(flow=>[flow,
+      compareRoles(results['low-'+flow],results['high-'+flow],1)])),
+    // The first contrast can localize a timing response. The second verifies
+    // whether changing the cap alters F at fixed flow. Neither alone proves
+    // the cap is binding; cooling and other speed constraints remain possible.
+    causal_cap_verified:false,effective_config_identity_verified:false,
+    native_desktop_parity:false,printer_ready:false};
+}
 function selfTest(){
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
     ordered_feedrate_1e6_sha256:'b'.repeat(64)};
@@ -129,10 +161,31 @@ function selfTest(){
   assert.throws(()=>timing({...capped,known_feedrate_strokes:1}));
   assert.throws(()=>flowTimingContrast([timed,timed],[capped],0.98));
   assert.equal(flowTimingContrast([timed],[capped],0.98).causal_cap_verified,false);
+  const fixed={wall_generator:'classic',bridge_speed:'40'};
+  const arms=Object.fromEntries(capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]));
+  assert.deepEqual(Object.keys(arms).sort(),['high-098','high-100','low-098','low-100']);
+  for(const [label,cap,ratio] of capCases){
+    assert.deepEqual(arms[label],{...fixed,filament_max_volumetric_speed:[cap],
+      filament_flow_ratio:[ratio],filament_adaptive_volumetric_speed:['0']});
+  }
+  assert.throws(()=>capSettings(fixed,'0','1'));
+  assert.throws(()=>capSettings({...fixed,filament_flow_ratio:['1']},'2','1'));
+  const forRoles=row=>Object.fromEntries(roles.map(role=>[role,[row]]));
+  const high={...timed,nominal_xy_seconds:5,ordered_feedrate_1e6_sha256:'d'.repeat(64)};
+  const matrix={'low-100':forRoles(timed),'low-098':forRoles(capped),
+    'high-100':forRoles(high),'high-098':forRoles({...high,positive_e_axis_sum:1.96})};
+  const m=summarizeCapMatrix(matrix);
+  assert.equal(m.flow_response_by_cap.low['overhang wall'].rows[0].status,'aggregate-constant-e-rate-consistent');
+  assert.equal(m.flow_response_by_cap.high['overhang wall'].rows[0].status,'fixed-feedrate-consistent');
+  assert.equal(m.cap_response_at_fixed_flow['100']['overhang wall'].feedrate_changed,1);
+  assert.equal(m.causal_cap_verified,false);
+  assert.throws(()=>summarizeCapMatrix({...matrix,'high-098':{...matrix['high-098'],'overhang wall':[]}}));
+  assert.throws(()=>summarizeCapMatrix({...matrix,extra:matrix['low-100']}));
+  console.log('PASS: independent synthetic 2x2 cap/flow arms, timing contrasts and refusal controls');
   console.log('PASS: separate flow timing contrast; fixed, capped, mixed, unknown and malformed controls');
   console.log('PASS: shelf flow witness positive, negative, missing, unknown and malformed controls');
 }
-async function run(referenceDir){
+async function run(referenceDir,volumetricMatrix=false){
   selfTest();
   const {chromium}=await import('playwright');
   const js=await readFile('orcawasm/artifacts/slicer-mt.js');
@@ -177,8 +230,9 @@ async function run(referenceDir){
         top_bottom_infill_wall_overlap:'30%',layer_height:'0.25',outer_wall_speed:'12',inner_wall_speed:'16',
         travel_speed:'50',bridge_speed:'40',enable_support:'0',brim_type:'no_brim',skirt_loops:'0',
         detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
-      for(const ratio of ['omitted','1','0.98']){
-        const settings={...fixed,...(ratio==='omitted'?{}:{filament_flow_ratio:[ratio]})};
+      const conditions=volumetricMatrix?capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]):
+        ['omitted','1','0.98'].map(ratio=>[ratio,{...fixed,...(ratio==='omitted'?{}:{filament_flow_ratio:[ratio]})}]);
+      for(const [ratio,settings] of conditions){
         const code=await page.evaluate(async({bytes,settings})=>{
           if(!crossOriginIsolated||location.hostname!=='127.0.0.1')throw Error('Isolated localhost required');
           const {GENERIC_PLA_TEST_CONFIG,makeSingleStlManifest}=await import('./scripts/slice-stl.mjs');
@@ -198,6 +252,13 @@ async function run(referenceDir){
         assert.ok(code.length>1000&&code.length<20_000_000);
         results[ratio]=layerWitness(code);
         for(const role of roles)assert.ok(results[ratio][role].length>0,'Missing shelf role '+role);
+      }
+      if(volumetricMatrix){
+        console.log('FRESH_SHELF_VOLUMETRIC_MATRIX '+JSON.stringify({generator,
+          source_stl_sha256:fixtureSha,upstream_commit:upstream,wasm_sha256:sha(wasm),js_sha256:sha(js),
+          cap_mm3_s:[2,20],flow_ratio:[1,0.98],adaptive_volumetric_speed:false,
+          ...summarizeCapMatrix(results)}));
+        continue;
       }
       const omittedToExplicit=compareRoles(results.omitted,results['1'],1);
       const explicitFlowResponse=compareRoles(results['1'],results['0.98'],0.98);
@@ -219,4 +280,8 @@ async function run(referenceDir){
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==='--self-test')selfTest();
 else if(args.length===1)await run(args[0]);
-else throw Error('Expected --self-test or NATIVE_REFERENCE_DIR');
+// Opt-in only on a fresh verified candidate, with the existing isolated
+// diagnostic server and native reference directory. No new build is triggered
+// just by adding this experiment.
+else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],true);
+else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR or --volumetric-matrix NATIVE_REFERENCE_DIR');
