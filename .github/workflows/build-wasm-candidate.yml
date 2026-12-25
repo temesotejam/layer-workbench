@@ -677,3 +677,25 @@ jobs:
           }
           JS
           echo 'PASS: compared fresh WASM and pinned native witnesses; differences are diagnostic, not parity approval'
+
+      # Run the new 2x2 experiment only on the same successfully verified
+      # candidate. Do not upload executable artifacts or start a second build.
+      # The 2 and 20 mm3/s caps are diagnostic controls, not printer presets.
+      - name: Measure independent shelf cap and flow matrix in isolated Chrome
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s orcawasm/artifacts/slicer-mt.js
+          test -s orcawasm/artifacts/slicer-mt.wasm
+          python3 scripts/serve-isolated.py --port 8766 > /tmp/isolated-cap-matrix-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
+          node --check scripts/test-fresh-shelf-flow.mjs
+          node scripts/test-fresh-shelf-flow.mjs --volumetric-matrix "${RUNNER_TEMP}/native-shelf-reference"
+          echo 'PASS: completed eight synthetic cap/flow slices; causal cap and native parity remain unverified'

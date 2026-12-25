@@ -1,0 +1,363 @@
+{
+  "source_run": 51718643711,
+  "source_job": 159879692846,
+  "source_head": "9c6dc803a35d906098b986884c98dde92017d699",
+  "source_step": "Exercise fresh candidate and shelf flow in isolated Chrome without binary upload",
+  "source_step_conclusion": "success",
+  "reports": [
+    {
+      "generator": "classic",
+      "case": "on",
+      "source_stl_sha256": "fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402",
+      "wasm_sha256": "4eba398eb39ce8f362cddbb693000d5766ae5e0c627c86ae3c73ab5b1a89fbaa",
+      "js_sha256": "b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af",
+      "native_run": 51679844856,
+      "native_job": 159752410139,
+      "tolerance_absolute_ratio": 0.0005,
+      "omittedToExplicit": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 1,
+          "within_0005": 1,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        }
+      },
+      "explicitFlowResponse": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 0.9799940049700733,
+          "ratio_median": 0.9799971287744652,
+          "ratio_max": 0.9800034454816338
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 0.9799989495748166,
+          "ratio_median": 0.980002278416316,
+          "ratio_max": 0.9800085387258323
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 1,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "nativeToExplicit100": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 0,
+          "ratio_min": 1.020404337401703,
+          "ratio_median": 1.020404337401703,
+          "ratio_max": 1.020407831086052
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 0,
+          "ratio_min": 1.020409257003654,
+          "ratio_median": 1.020409257003654,
+          "ratio_max": 1.0204153444971567
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "nativeToExplicit098": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 46,
+          "ratio_min": 0.9999901332991289,
+          "ratio_median": 0.9999950666495646,
+          "ratio_max": 1
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 46,
+          "ratio_min": 1,
+          "ratio_median": 1.0000048721071861,
+          "ratio_max": 1.0000062835778694
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "effective_config_identity_verified": false,
+      "native_desktop_parity": false,
+      "printer_ready": false
+    },
+    {
+      "generator": "arachne",
+      "case": "on",
+      "source_stl_sha256": "fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402",
+      "wasm_sha256": "4eba398eb39ce8f362cddbb693000d5766ae5e0c627c86ae3c73ab5b1a89fbaa",
+      "js_sha256": "b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af",
+      "native_run": 51679844856,
+      "native_job": 159752410139,
+      "tolerance_absolute_ratio": 0.0005,
+      "omittedToExplicit": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 1,
+          "within_0005": 1,
+          "ratio_min": 1,
+          "ratio_median": 1,
+          "ratio_max": 1
+        }
+      },
+      "explicitFlowResponse": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 0.9799940049700733,
+          "ratio_median": 0.9799987429715188,
+          "ratio_max": 0.9800026569896306
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 47,
+          "within_0005": 47,
+          "ratio_min": 0.9800006756528495,
+          "ratio_median": 0.9800021871122038,
+          "ratio_max": 0.9800021871122038
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 0,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 1,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "nativeToExplicit100": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 0,
+          "ratio_min": 1.0203994040512674,
+          "ratio_median": 1.020404337401703,
+          "ratio_max": 1.020407831086052
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 0,
+          "ratio_min": 1.0204068204462993,
+          "ratio_median": 1.0204108366162743,
+          "ratio_max": 1.0204108366162743
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "nativeToExplicit098": {
+        "outer wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 46,
+          "ratio_min": 0.9999901332991289,
+          "ratio_median": 0.9999901332991289,
+          "ratio_max": 0.9999967446433106
+        },
+        "inner wall": {
+          "baseline_layers": 47,
+          "candidate_layers": 47,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 46,
+          "within_0005": 46,
+          "ratio_min": 1,
+          "ratio_median": 1.0000048516369424,
+          "ratio_max": 1.0000048516369424
+        },
+        "overhang wall": {
+          "baseline_layers": 1,
+          "candidate_layers": 1,
+          "missing_or_added": 0,
+          "geometry_or_order_changed": 1,
+          "feedrate_unknown": 0,
+          "feedrate_changed": 0,
+          "comparable": 0,
+          "within_0005": 0,
+          "ratio_min": null,
+          "ratio_median": null,
+          "ratio_max": null
+        }
+      },
+      "effective_config_identity_verified": false,
+      "native_desktop_parity": false,
+      "printer_ready": false
+    }
+  ]
+}
