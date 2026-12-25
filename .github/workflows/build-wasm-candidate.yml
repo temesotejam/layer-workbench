@@ -63,6 +63,7 @@ jobs:
           gh api --allow-escape-sequences repos/temesotejam/layer-workbench/actions/jobs/159752410139/logs > "$ref/native.log"
           node scripts/extract-native-shelf-witness.mjs "$ref/run.json" "$ref/jobs.json" "$ref/native.log" "$ref"
           node scripts/probe-native-overhang-shelf.mjs --self-test
+          node scripts/test-fresh-shelf-flow.mjs --self-test
           rm "$ref/native.log"
 
       - name: Verify preinstalled build tools (APT-free)
@@ -442,8 +443,8 @@ jobs:
       - name: Install pinned Playwright controller
         run: npm install --no-save --no-package-lock playwright@1.56.1
 
-      - name: Exercise fresh candidate in isolated Chrome without binary upload
-        timeout-minutes: 8
+      - name: Exercise fresh candidate and shelf flow in isolated Chrome without binary upload
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -457,6 +458,7 @@ jobs:
           curl -fsS http://127.0.0.1:8766/engine-probe.html >/dev/null
           node --check scripts/test-fresh-candidate-chrome.mjs
           node scripts/test-fresh-candidate-chrome.mjs
+          node scripts/test-fresh-shelf-flow.mjs "${RUNNER_TEMP}/native-shelf-reference"
 
       # Restore the independent strict Chrome hierarchy gate on the fresh bytes.
       # Keep the historical artifact consumer unchanged until this gate passes.
