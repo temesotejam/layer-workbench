@@ -169,6 +169,36 @@ function capGeometryContrast(a,b){
   }
   return {rows,coordinate_quantization_mm:0.001,strict_parity_gate_unchanged:true};
 }
+// Native serialized metadata witness: run 51793825252 / job 160121251097.
+// Both wall generators reported 12 mm3/s, 0.98, 1.75 mm, adaptive OFF
+// and Direct Drive Standard. The variant label is NOT applied here:
+// explicit scalar-slot vectors isolate the cap without asserting profile identity.
+function nativeCapSettings(fixed,cap){
+  assert.ok(['12','20'].includes(cap),'Unknown native-cap diagnostic arm');
+  for(const key of ['filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed','filament_diameter','filament_extruder_variant'])
+    assert.ok(!Object.hasOwn(fixed,key),'Unexpected fixed input '+key);
+  return {...fixed,filament_max_volumetric_speed:[cap],filament_flow_ratio:['0.98'],
+    filament_adaptive_volumetric_speed:['0'],filament_diameter:['1.75']};
+}
+function summarizeNativeCap(native,results){
+  assert.deepEqual(Object.keys(results).sort(),['12','20']);
+  for(const role of roles)for(const source of [native,results['12'],results['20']])
+    assert.ok(Array.isArray(source[role])&&source[role].length>0,'Missing shelf role '+role);
+  return {
+    native_serialized_config_run:51793825252,native_serialized_config_job:160121251097,
+    native_serialized_variant:'Direct Drive Standard',variant_label_applied:false,
+    native_role_reference_run:51679844856,native_role_reference_job:159752410139,
+    requested_cap_mm3_s:[12,20],requested_flow_ratio:0.98,requested_filament_diameter_mm:1.75,
+    requested_adaptive_volumetric_speed:false,
+    native_to_wasm_by_cap:Object.fromEntries(['12','20'].map(cap=>[cap,{
+      strict:compareRoles(native,results[cap],1),
+      geometry:Object.fromEntries(roles.map(role=>[role,capGeometryContrast(native[role],results[cap][role])]))
+    }])),
+    wasm_cap_timing:Object.fromEntries(roles.map(role=>[role,capTimingContrast(results['12'][role],results['20'][role])])),
+    wasm_cap_geometry:Object.fromEntries(roles.map(role=>[role,capGeometryContrast(results['12'][role],results['20'][role])])),
+    active_filament_slot_verified:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false
+  };
+}
 function summarizeCapMatrix(results){
   assert.deepEqual(Object.keys(results).sort(),capCases.map(([label])=>label).sort());
   for(const [label] of capCases){
@@ -334,6 +364,22 @@ function selfTest(){
   assert.throws(()=>capSettings({...fixed,filament_flow_ratio:['1']},'2','1'));
   const forRoles=row=>Object.fromEntries(roles.map(role=>[role,[row]]));
   const high={...timed,nominal_xy_seconds:5,ordered_feedrate_1e6_sha256:'d'.repeat(64)};
+  assert.deepEqual(nativeCapSettings(fixed,'12'),{...fixed,filament_max_volumetric_speed:['12'],
+    filament_flow_ratio:['0.98'],filament_adaptive_volumetric_speed:['0'],filament_diameter:['1.75']});
+  assert.deepEqual(nativeCapSettings(fixed,'20').filament_max_volumetric_speed,['20']);
+  assert.throws(()=>nativeCapSettings(fixed,'2'));
+  for(const key of ['filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed','filament_diameter','filament_extruder_variant'])
+    assert.throws(()=>nativeCapSettings({...fixed,[key]:['1']},'12'));
+  const pair={'12':forRoles(timed),'20':forRoles(high)};
+  const matched=summarizeNativeCap(forRoles(timed),pair);
+  assert.equal(matched.native_to_wasm_by_cap['12'].strict['overhang wall'].within_0005,1);
+  assert.equal(matched.native_to_wasm_by_cap['20'].strict['overhang wall'].feedrate_changed,1);
+  assert.equal(matched.wasm_cap_timing['overhang wall'].rows[0].status,'higher-cap-shorter-nominal-time');
+  assert.equal(matched.wasm_cap_geometry['overhang wall'].rows[0].status,'ordered-match');
+  assert.equal(matched.effective_config_identity_verified,false);
+  assert.throws(()=>summarizeNativeCap(forRoles(timed),{'12':pair['12']}));
+  assert.throws(()=>summarizeNativeCap(forRoles(timed),{...pair,'20':{...pair['20'],'overhang wall':[]}}));
+  console.log('PASS: native-serialized 12 vs 20 cap arm, fixed flow and diameter, strict and geometry comparisons');
   const matrix={'low-100':forRoles(timed),'low-098':forRoles(capped),
     'high-100':forRoles(high),'high-098':forRoles({...high,positive_e_axis_sum:1.96})};
   const m=summarizeCapMatrix(matrix);
@@ -386,7 +432,7 @@ function selfTest(){
   console.log('PASS: separate flow timing contrast; fixed, capped, mixed, unknown and malformed controls');
   console.log('PASS: shelf flow witness positive, negative, missing, unknown and malformed controls');
 }
-async function run(referenceDir,volumetricMatrix=false){
+async function run(referenceDir,mode='flow'){
   selfTest();
   const {chromium}=await import('playwright');
   const js=await readFile('orcawasm/artifacts/slicer-mt.js');
@@ -431,7 +477,8 @@ async function run(referenceDir,volumetricMatrix=false){
         top_bottom_infill_wall_overlap:'30%',layer_height:'0.25',outer_wall_speed:'12',inner_wall_speed:'16',
         travel_speed:'50',bridge_speed:'40',enable_support:'0',brim_type:'no_brim',skirt_loops:'0',
         detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
-      const conditions=volumetricMatrix?capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]):
+      const conditions=mode==='native-cap'?['12','20'].map(cap=>[cap,nativeCapSettings(fixed,cap)]):
+        mode==='matrix'?capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]):
         ['omitted','1','0.98'].map(ratio=>[ratio,{...fixed,...(ratio==='omitted'?{}:{filament_flow_ratio:[ratio]})}]);
       for(const [ratio,settings] of conditions){
         const code=await page.evaluate(async({bytes,settings})=>{
@@ -454,7 +501,13 @@ async function run(referenceDir,volumetricMatrix=false){
         results[ratio]=layerWitness(code);
         for(const role of roles)assert.ok(results[ratio][role].length>0,'Missing shelf role '+role);
       }
-      if(volumetricMatrix){
+      if(mode==='native-cap'){
+        console.log('FRESH_SHELF_NATIVE_CAP '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
+          upstream_commit:upstream,wasm_sha256:sha(wasm),js_sha256:sha(js),
+          ...summarizeNativeCap(native.cases[1].roles,results)}));
+        continue;
+      }
+      if(mode==='matrix'){
         console.log('FRESH_SHELF_VOLUMETRIC_MATRIX '+JSON.stringify({generator,
           source_stl_sha256:fixtureSha,upstream_commit:upstream,wasm_sha256:sha(wasm),js_sha256:sha(js),
           cap_mm3_s:[2,20],flow_ratio:[1,0.98],adaptive_volumetric_speed:false,
@@ -489,5 +542,6 @@ else if(args.length===1)await run(args[0]);
 // Opt-in only on a fresh verified candidate, with the existing isolated
 // diagnostic server and native reference directory. No new build is triggered
 // just by adding this experiment.
-else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],true);
-else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
+else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],'matrix');
+else if(args.length===2&&args[0]==='--native-cap')await run(args[1],'native-cap');
+else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR, --native-cap NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
