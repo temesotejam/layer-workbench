@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/test-shelf-flow-evidence.mjs"
+      - "scripts/test-fresh-shelf-flow.mjs"
       - "scripts/fixtures/shelf-flow-witness-51718643711.json"
       - ".github/workflows/verify-shelf-flow-evidence.yml"
   workflow_dispatch:
@@ -18,3 +19,4 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/test-shelf-flow-evidence.mjs
+      - run: node scripts/test-fresh-shelf-flow.mjs --self-test

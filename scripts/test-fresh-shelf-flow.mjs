@@ -62,6 +62,41 @@ function compare(a,b,expected){
 function compareRoles(a,b,expected){
   return Object.fromEntries(roles.map(role=>[role,compare(a[role],b[role],expected)]));
 }
+// Separate diagnostic: retain matched-geometry layers even when the F hash
+// changes. The strict extrusion comparison above remains unchanged.
+// GCode.cpp at the pinned upstream revision uses effective mm3/mm (including
+// filament_flow_ratio) in the volumetric speed cap. A constant aggregate E/T
+// is only consistent with a cap, not proof of a cap or a per-stroke match.
+function flowTimingContrast(a,b,expected){
+  assert.ok(Number.isFinite(expected)&&expected>0&&Math.abs(expected-1)>0.001);
+  const x=index(a),y=index(b),rows=[];
+  const near=(v,target)=>Math.abs(v-target)<=0.0005;
+  for(const z of [...new Set([...x.keys(),...y.keys()])].sort((a,b)=>a-b)){
+    const l=x.get(z),r=y.get(z);
+    if(!l||!r){rows.push({z_mm:z,status:'missing-or-added'});continue;}
+    if(l.strokes!==r.strokes||l.ordered_xyz_001mm_sha256!==r.ordered_xyz_001mm_sha256){
+      rows.push({z_mm:z,status:'geometry-or-order-changed'});continue;
+    }
+    if(l.ordered_feedrate_1e6_sha256===null||r.ordered_feedrate_1e6_sha256===null){
+      rows.push({z_mm:z,status:'feedrate-unknown'});continue;
+    }
+    for(const row of [l,r]){
+      assert.equal(row.known_feedrate_strokes,row.strokes);
+      assert.ok(Number.isFinite(row.nominal_xy_seconds)&&row.nominal_xy_seconds>0,'Invalid nominal XY time');
+    }
+    const e=r.positive_e_axis_sum/l.positive_e_axis_sum;
+    const t=r.nominal_xy_seconds/l.nominal_xy_seconds;
+    const rate=e/t;
+    assert.ok([e,t,rate].every(v=>Number.isFinite(v)&&v>0));
+    const changed=l.ordered_feedrate_1e6_sha256!==r.ordered_feedrate_1e6_sha256;
+    const status=!near(e,expected)?'extrusion-response-differs':
+      changed&&near(t,expected)&&near(rate,1)?'aggregate-constant-e-rate-consistent':
+      !changed&&near(t,1)?'fixed-feedrate-consistent':'other-timing-response';
+    rows.push({z_mm:z,status,feedrate_sequence_changed:changed,
+      positive_e_ratio:e,nominal_xy_time_ratio:t,aggregate_e_per_nominal_second_ratio:rate});
+  }
+  return {rows,causal_cap_verified:false,physical_flow_verified:false};
+}
 function selfTest(){
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
     ordered_feedrate_1e6_sha256:'b'.repeat(64)};
@@ -76,6 +111,25 @@ function selfTest(){
   assert.throws(()=>compare([row,row],[scaled],0.98));
   assert.throws(()=>compare([row],[{...scaled,positive_e_axis_sum:0}],0.98));
   assert.throws(()=>compare([row],[{...scaled,ordered_feedrate_1e6_sha256:undefined}],0.98));
+  // The 0.98 flow case predicts 0.98 nominal time only if the effective
+  // path is fully limited by a constant volumetric cap; test alternatives.
+  const timed={...row,known_feedrate_strokes:2,nominal_xy_seconds:10};
+  const capped={...timed,positive_e_axis_sum:1.96,nominal_xy_seconds:9.8,ordered_feedrate_1e6_sha256:'c'.repeat(64)};
+  const timing=b=>flowTimingContrast([timed],[b],0.98).rows[0];
+  assert.equal(timing(capped).status,'aggregate-constant-e-rate-consistent');
+  assert.ok(Math.abs(timing(capped).aggregate_e_per_nominal_second_ratio-1)<1e-12);
+  assert.equal(timing({...timed,positive_e_axis_sum:1.96}).status,'fixed-feedrate-consistent');
+  assert.equal(timing({...capped,nominal_xy_seconds:9.9}).status,'other-timing-response');
+  assert.equal(timing({...capped,nominal_xy_seconds:10}).status,'other-timing-response');
+  assert.equal(timing({...capped,positive_e_axis_sum:2}).status,'extrusion-response-differs');
+  assert.equal(timing({...capped,ordered_feedrate_1e6_sha256:null}).status,'feedrate-unknown');
+  assert.equal(timing({...capped,ordered_xyz_001mm_sha256:'d'.repeat(64)}).status,'geometry-or-order-changed');
+  assert.equal(flowTimingContrast([timed],[],0.98).rows[0].status,'missing-or-added');
+  assert.throws(()=>timing({...capped,nominal_xy_seconds:0}));
+  assert.throws(()=>timing({...capped,known_feedrate_strokes:1}));
+  assert.throws(()=>flowTimingContrast([timed,timed],[capped],0.98));
+  assert.equal(flowTimingContrast([timed],[capped],0.98).causal_cap_verified,false);
+  console.log('PASS: separate flow timing contrast; fixed, capped, mixed, unknown and malformed controls');
   console.log('PASS: shelf flow witness positive, negative, missing, unknown and malformed controls');
 }
 async function run(referenceDir){
@@ -147,6 +201,9 @@ async function run(referenceDir){
       }
       const omittedToExplicit=compareRoles(results.omitted,results['1'],1);
       const explicitFlowResponse=compareRoles(results['1'],results['0.98'],0.98);
+      const overhangFlowTiming=flowTimingContrast(results['1']['overhang wall'],results['0.98']['overhang wall'],0.98);
+      console.log('FRESH_SHELF_OVERHANG_FLOW_TIMING '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
+        wasm_sha256:sha(wasm),js_sha256:sha(js),flow_from:1,flow_to:0.98,...overhangFlowTiming}));
       const nativeToExplicit100=compareRoles(native.cases[1].roles,results['1'],1);
       const nativeToExplicit098=compareRoles(native.cases[1].roles,results['0.98'],1);
       // Report both supporting and contradictory evidence; do not equate a
