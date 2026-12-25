@@ -389,7 +389,12 @@ function compareLayerRoles(before,after){
       // Compare ordered command sequences only where the associated ordered
       // quantized geometry matches. Otherwise there is no stroke correspondence.
       const sameOrdered=kind==='ordered_quantized';
+      // Layer aggregate ratio is descriptive only, not per-stroke scaling proof.
+      // Do not divide by zero or compare layers lacking ordered correspondence.
+      const ratio=sameOrdered&&x.positive_e_axis_sum>0?
+        y.positive_e_axis_sum/x.positive_e_axis_sum:null;
       return {z_mm:z,kind,
+        ordered_geometry_e_sum_ratio:Number.isFinite(ratio)?ratio:null,
         ordered_positive_e_equal:sameOrdered?x.ordered_positive_e_1e9_sha256===y.ordered_positive_e_1e9_sha256:null,
         ordered_feedrate_equal:sameOrdered&&x.ordered_feedrate_1e6_sha256!==null&&y.ordered_feedrate_1e6_sha256!==null?
           x.ordered_feedrate_1e6_sha256===y.ordered_feedrate_1e6_sha256:null,
@@ -401,7 +406,12 @@ function compareLayerRoles(before,after){
         delta_nominal_xy_seconds:x?.nominal_xy_seconds===null||y?.nominal_xy_seconds===null?null:
           Number(((y?.nominal_xy_seconds??0)-(x?.nominal_xy_seconds??0)).toFixed(9))};
     });
-    return [role,{counts,rows}];
+    const ratios=rows.map(r=>r.ordered_geometry_e_sum_ratio).filter(r=>r!==null).sort((a,b)=>a-b);
+    const mid=Math.floor(ratios.length/2);
+    const median=ratios.length%2?ratios[mid]:ratios[mid-1]/2+ratios[mid]/2;
+    return [role,{counts,rows,ordered_geometry_e_sum_ratio_summary:{
+      comparable_layers:ratios.length,not_comparable_layers:rows.length-ratios.length,
+      min:ratios[0]??null,median:ratios.length?median:null,max:ratios.at(-1)??null}}];
   }));
 }
 
@@ -651,6 +661,21 @@ function selfTest(){
   assert.equal(slow['outer wall'][0].known_feedrate_strokes,2);
   assert.equal(slow['outer wall'][0].nominal_xy_seconds,2);
   assert.equal(motion.delta_positive_e_axis_sum,0.3);
+  assert.equal(motion.ordered_geometry_e_sum_ratio,2);
+  assert.deepEqual(compareOuter(slow,fast).ordered_geometry_e_sum_ratio_summary,
+    {comparable_layers:1,not_comparable_layers:0,min:2,median:2,max:2});
+  const zeroE=structuredClone(slow);
+  zeroE['outer wall'][0].positive_e_axis_sum=0;
+  assert.equal(compareOuter(zeroE,fast).rows[0].ordered_geometry_e_sum_ratio,null);
+  assert.deepEqual(compareOuter(original,split).ordered_geometry_e_sum_ratio_summary,
+    {comparable_layers:0,not_comparable_layers:1,min:null,median:null,max:null});
+  const doubledLayers=structuredClone(slow);
+  doubledLayers['outer wall'].push({...doubledLayers['outer wall'][0],z_mm:1});
+  const variedLayers=structuredClone(doubledLayers);
+  variedLayers['outer wall'][0].positive_e_axis_sum=0.6;
+  variedLayers['outer wall'][1].positive_e_axis_sum=1.2;
+  assert.deepEqual(compareOuter(doubledLayers,variedLayers).ordered_geometry_e_sum_ratio_summary,
+    {comparable_layers:2,not_comparable_layers:0,min:2,median:3,max:4});
   assert.equal(motion.delta_nominal_xy_seconds,-1);
   assert.equal(compareOuter(original,fast).rows[0].delta_nominal_xy_seconds,null);
   const partial=layerWitness(layerCode(['G1 X10 E0.1','G1 Y10 E0.1 F600']));
@@ -673,6 +698,7 @@ function selfTest(){
   assert.equal(same.ordered_feedrate_equal,true);
   const eDiff=compareOuter(sequence,eSwap).rows[0];
   assert.equal(eDiff.delta_positive_e_axis_sum,0);
+  assert.equal(eDiff.ordered_geometry_e_sum_ratio,1); // Aggregate match does not erase ordered E mismatch.
   assert.equal(eDiff.delta_nominal_xy_seconds,0);
   assert.equal(eDiff.ordered_positive_e_equal,false);
   assert.equal(eDiff.ordered_feedrate_equal,true);
