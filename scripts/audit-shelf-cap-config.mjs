@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 
 const keys=['filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed','filament_diameter'];
 function vector(key,values){
@@ -89,7 +90,7 @@ function overhangValue(key,value){
   });
   return type==='bool'?parsed[0]:parsed;
 }
-function serializedSnapshot(code){
+export function serializedSnapshot(code){
   let phase=0;
   const values=Object.create(null);
   for(const line of code.split(/\r?\n/)){
@@ -188,6 +189,7 @@ function selfTest(){
   console.log('PASS: shelf cap serialized config witness and fail-closed controls');
   console.log('PASS: overhang serialized speed units, nullable vectors, cooling controls and refusal tests');
 }
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==='--self-test')selfTest();
 else if(args.length===3){
@@ -195,3 +197,4 @@ else if(args.length===3){
   assert.ok(statSync(profilePath).size<1_000_000&&statSync(gcodePath).size<20_000_000,'Input too large');
   console.log('NATIVE_SHELF_CAP_CONFIG '+JSON.stringify(report(JSON.parse(readFileSync(profilePath,'utf8')),readFileSync(gcodePath,'utf8'),generator)));
 }else throw Error('Expected --self-test or FILAMENT_JSON GCODE GENERATOR');
+}
