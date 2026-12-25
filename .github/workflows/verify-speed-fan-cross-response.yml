@@ -1,0 +1,20 @@
+name: Verify speed/fan cross-response offline
+on:
+  pull_request:
+    paths:
+      - "scripts/audit-speed-fan-cross-response.mjs"
+      - "scripts/fixtures/shelf-native-speed-fan-51830642304.json"
+      - ".github/workflows/verify-speed-fan-cross-response.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/audit-speed-fan-cross-response.mjs --self-test scripts/fixtures/shelf-native-speed-fan-51830642304.json
