@@ -681,8 +681,8 @@ jobs:
       # Run the new 2x2 experiment only on the same successfully verified
       # candidate. Do not upload executable artifacts or start a second build.
       # The 2 and 20 mm3/s caps are diagnostic controls, not printer presets.
-      - name: Measure independent shelf cap and flow matrix in isolated Chrome
-        timeout-minutes: 20
+      - name: Measure independent shelf cap, flow and speed/fan matrices in isolated Chrome
+        timeout-minutes: 30
         shell: bash
         run: |
           set -euo pipefail
@@ -702,3 +702,6 @@ jobs:
           # Same locally verified binary; explicit 12 mm3/s native metadata target versus 20 control.
           node scripts/test-fresh-shelf-flow.mjs --native-cap "${RUNNER_TEMP}/native-shelf-reference"
           echo 'PASS: completed four native-target/control cap slices; full profile parity remains unverified'
+          # Reuse this exact verified runner-local candidate; no binary retention or publication.
+          node scripts/test-fresh-shelf-flow.mjs --speed-fan "${RUNNER_TEMP}/native-shelf-reference"
+          echo 'PASS: completed eight synthetic speed/fan slices; serialized settings and geometry/timing diagnostics are not full profile parity'

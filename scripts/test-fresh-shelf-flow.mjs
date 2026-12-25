@@ -6,6 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {makeOverhangShelfStl} from './overhang-shelf-fixture.mjs';
 import {layerWitness} from './overhang-shelf-role-witness.mjs';
+import {serializedSnapshot} from './audit-shelf-cap-config.mjs';
 
 const roles=['outer wall','inner wall','overhang wall'];
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -180,6 +181,93 @@ function nativeCapSettings(fixed,cap){
   return {...fixed,filament_max_volumetric_speed:[cap],filament_flow_ratio:['0.98'],
     filament_adaptive_volumetric_speed:['0'],filament_diameter:['1.75']};
 }
+// Explicit localhost-only 2x2 diagnostic, same scalar process / one-slot
+// filament wire format as the earlier native-cap and native speed/fan probes.
+// Keep the numeric speeds fixed in all arms. A requested setting is not
+// an active engine setting until independently witnessed.
+const speedFanCases=Object.freeze([
+  ['s1-f1','1','1'],['s0-f1','0','1'],['s1-f0','1','0'],['s0-f0','0','0']
+].map(Object.freeze));
+const speedFanEdges=[['s1-f1','s0-f1'],['s1-f0','s0-f0'],['s1-f1','s1-f0'],['s0-f1','s0-f0']];
+function speedFanSettings(fixed,speed,fan){
+  assert.ok(speedFanCases.some(([,s,f])=>s===speed&&f===fan),'Unknown speed/fan arm');
+  assert.equal(fixed.detect_overhang_wall,'1');
+  assert.equal(fixed.extra_perimeters_on_overhangs,'1');
+  const controls={enable_overhang_speed:speed,enable_overhang_bridge_fan:[fan],
+    overhang_1_4_speed:'0',overhang_2_4_speed:'50%',overhang_3_4_speed:'30%',overhang_4_4_speed:'10%',
+    slowdown_for_curled_perimeters:'0',slow_down_for_layer_cooling:['1']};
+  for(const k of Object.keys(controls))assert.ok(!Object.hasOwn(fixed,k),'Unexpected fixed input '+k);
+  return {...nativeCapSettings(fixed,'12'),...controls};
+}
+function speedFanSnapshot(code,speed,fan){
+  // Some adapters omit CONFIG_BLOCK entirely. Preserve that uncertainty,
+  // but a present malformed/duplicate block is not accepted.
+  if(!code.includes('; CONFIG_BLOCK_START')&&!code.includes('; CONFIG_BLOCK_END'))
+    return {status:'missing-config-block',controls:null};
+  const p=serializedSnapshot(code);
+  const expected={enable_overhang_speed:[speed==='1'],enable_overhang_bridge_fan:[fan==='1'],
+    overhang_1_4_speed:[{value:0,unit:'mm/s'}],overhang_2_4_speed:[{value:50,unit:'percent'}],
+    overhang_3_4_speed:[{value:30,unit:'percent'}],overhang_4_4_speed:[{value:10,unit:'percent'}],
+    slowdown_for_curled_perimeters:[false],slow_down_for_layer_cooling:[true],
+    detect_overhang_wall:true,extra_perimeters_on_overhangs:true};
+  const controls=Object.fromEntries(Object.keys(expected).map(k=>[k,
+    p[k]===null?'missing':JSON.stringify(p[k])===JSON.stringify(expected[k])?'matches-request':'differs-from-request']));
+  return {status:Object.values(controls).every(v=>v==='matches-request')?'serialized-controls-match':'serialized-controls-not-verified',controls};
+}
+function summarizeSpeedFan(results){
+  assert.deepEqual(Object.keys(results).sort(),speedFanCases.map(([label])=>label).sort());
+  const comparisons={};
+  for(const [a,b] of speedFanEdges){
+    comparisons[a+'__'+b]=Object.fromEntries(roles.map(role=>{
+      const x=index(results[a][role]),y=index(results[b][role]);
+      assert.ok(x.size&&y.size,'Missing role '+role);
+      const rows=capGeometryContrast(results[a][role],results[b][role]).rows;
+      const counts={};
+      for(const row of rows)counts[row.status]=(counts[row.status]??0)+1;
+      const focus=rows.find(r=>Math.abs(r.z_mm-8.2)<1e-6)??null;
+      const l=focus?x.get(focus.z_mm):null,r=focus?y.get(focus.z_mm):null;
+      const f='ordered_feedrate_1e6_sha256';
+      const comparable=focus?.status==='ordered-match'&&l?.[f]!=null&&r?.[f]!=null;
+      const knownTime=l&&r&&[l,r].every(v=>Number.isFinite(v.nominal_xy_seconds)&&v.nominal_xy_seconds>=0);
+      return [role,{counts,strict:compare(results[a][role],results[b][role],1),
+        focus_z_8_2:focus?{geometry:focus.status,feed_equal:comparable?l[f]===r[f]:null,
+          delta_nominal_xy_seconds:knownTime?Number((r.nominal_xy_seconds-l.nominal_xy_seconds).toFixed(9)):null}:null}];
+    }));
+  }
+  return {comparisons,active_slot_verified:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false};
+}
+function speedFanSelfTest(){
+  const fixed={detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
+  const arms=speedFanCases.map(([label,s,f])=>[label,speedFanSettings(fixed,s,f)]);
+  assert.equal(new Set(arms.map(([,v])=>JSON.stringify(v))).size,4);
+  for(const [,v] of arms){
+    assert.deepEqual(v.filament_max_volumetric_speed,['12']);
+    assert.deepEqual(v.filament_flow_ratio,['0.98']);
+    assert.equal(v.overhang_2_4_speed,'50%');
+    assert.deepEqual(v.slow_down_for_layer_cooling,['1']);
+  }
+  assert.throws(()=>speedFanSettings(fixed,'2','1'));
+  assert.throws(()=>speedFanSettings({...fixed,enable_overhang_speed:'1'},'0','1'));
+  assert.throws(()=>speedFanSettings({...fixed,detect_overhang_wall:'0'},'0','1'));
+  assert.equal(speedFanSnapshot('G90','1','1').status,'missing-config-block');
+  const block='; CONFIG_BLOCK_START\n; enable_overhang_speed = 0\n; enable_overhang_bridge_fan = 1\n; CONFIG_BLOCK_END';
+  const snapshot=speedFanSnapshot(block,'1','1');
+  assert.equal(snapshot.status,'serialized-controls-not-verified');
+  assert.equal(snapshot.controls.enable_overhang_speed,'differs-from-request');
+  assert.equal(snapshot.controls.enable_overhang_bridge_fan,'matches-request');
+  assert.equal(snapshot.controls.overhang_1_4_speed,'missing');
+  assert.throws(()=>speedFanSnapshot(block+'\n'+block,'1','1'));
+  const make=moves=>layerWitness('G90\nM83\nG1 X0 Y0 Z8.2 F1200\n;TYPE:Overhang wall\n'+moves+'\n')['overhang wall'];
+  const a=make('G1 X10 E1'),b=make('G1 X5 E0.5\nG1 X10 E0.5');
+  const result=Object.fromEntries(speedFanCases.map(([label,s])=>[label,Object.fromEntries(roles.map(role=>[role,s==='1'?a:b]))]));
+  const report=summarizeSpeedFan(result);
+  assert.equal(report.comparisons['s1-f1__s0-f1']['outer wall'].focus_z_8_2.geometry,'segment-partition-differs-coverage-matches');
+  assert.equal(report.comparisons['s1-f1__s0-f1']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds,0);
+  assert.equal(report.comparisons['s1-f1__s1-f0']['outer wall'].focus_z_8_2.feed_equal,true);
+  assert.equal(report.native_desktop_parity,false);
+  assert.throws(()=>summarizeSpeedFan({...result,'s0-f0':{}}));
+  console.log('PASS: isolated WASM speed/fan factorial settings, serialized witness and independent geometry/timing controls');
+}
 function summarizeNativeCap(native,results){
   assert.deepEqual(Object.keys(results).sort(),['12','20']);
   for(const role of roles)for(const source of [native,results['12'],results['20']])
@@ -297,6 +385,7 @@ function offlineMatrixReport(records){
     native_desktop_parity:false,printer_ready:false};
 }
 function selfTest(){
+  speedFanSelfTest();
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
     ordered_feedrate_1e6_sha256:'b'.repeat(64),
     undirected_segment_multiset_001mm_sha256:'c'.repeat(64),
@@ -466,7 +555,7 @@ async function run(referenceDir,mode='flow'){
       assert.equal(native.native_desktop_parity,false);
       assert.equal(native.printer_ready,false);
       assert.equal(native.cases[1].label,'joint-flow-on');
-      const results={};
+      const results={},snapshots={};
       // Reproduce the raw shelf ON case; only the filament vector changes.
       const fixed={wall_generator:generator,wall_loops:'2',
         top_shell_layers:'3',bottom_shell_layers:'3',top_surface_pattern:'monotonic',bottom_surface_pattern:'monotonic',
@@ -477,7 +566,8 @@ async function run(referenceDir,mode='flow'){
         top_bottom_infill_wall_overlap:'30%',layer_height:'0.25',outer_wall_speed:'12',inner_wall_speed:'16',
         travel_speed:'50',bridge_speed:'40',enable_support:'0',brim_type:'no_brim',skirt_loops:'0',
         detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
-      const conditions=mode==='native-cap'?['12','20'].map(cap=>[cap,nativeCapSettings(fixed,cap)]):
+      const conditions=mode==='speed-fan'?speedFanCases.map(([label,s,f])=>[label,speedFanSettings(fixed,s,f)]):
+        mode==='native-cap'?['12','20'].map(cap=>[cap,nativeCapSettings(fixed,cap)]):
         mode==='matrix'?capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]):
         ['omitted','1','0.98'].map(ratio=>[ratio,{...fixed,...(ratio==='omitted'?{}:{filament_flow_ratio:[ratio]})}]);
       for(const [ratio,settings] of conditions){
@@ -499,7 +589,17 @@ async function run(referenceDir,mode='flow'){
         },{bytes:Array.from(stl),settings});
         assert.ok(code.length>1000&&code.length<20_000_000);
         results[ratio]=layerWitness(code);
+        if(mode==='speed-fan'){
+          const [,speed,fan]=speedFanCases.find(([label])=>label===ratio);
+          snapshots[ratio]=speedFanSnapshot(code,speed,fan);
+        }
         for(const role of roles)assert.ok(results[ratio][role].length>0,'Missing shelf role '+role);
+      }
+      if(mode==='speed-fan'){
+        console.log('FRESH_SHELF_SPEED_FAN '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
+          upstream_commit:upstream,wasm_sha256:sha(wasm),js_sha256:sha(js),
+          native_reference_run:51830642304,serialized_witnesses:snapshots,...summarizeSpeedFan(results)}));
+        continue;
       }
       if(mode==='native-cap'){
         console.log('FRESH_SHELF_NATIVE_CAP '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
@@ -544,4 +644,5 @@ else if(args.length===1)await run(args[0]);
 // just by adding this experiment.
 else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],'matrix');
 else if(args.length===2&&args[0]==='--native-cap')await run(args[1],'native-cap');
-else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR, --native-cap NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
+else if(args.length===2&&args[0]==='--speed-fan')await run(args[1],'speed-fan');
+else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR, --native-cap NATIVE_REFERENCE_DIR, --speed-fan NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');

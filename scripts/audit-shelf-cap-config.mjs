@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 
 const keys=['filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed','filament_diameter'];
 function vector(key,values){
@@ -54,20 +55,55 @@ function sourceSnapshot(profile){
   assert.equal(profile.name,'Generic PLA @System');
   return Object.fromEntries(keys.map(k=>[k,Object.hasOwn(profile,k)?vector(k,profile[k]):null]));
 }
-function serializedSnapshot(code){
+// Pinned PrintConfig.cpp: nozzle-indexed nullable coBools and
+// coFloatsOrPercents; filament-indexed cooling bool. GCode.cpp L9693-L9780
+// uses both speed and fan transitions to split emitted paths. Retain units,
+// nil and vector cardinality; a serialized vector is not an active slot.
+const overhangTypes=Object.freeze({
+  enable_overhang_speed:'nullable-bool-vector',
+  slowdown_for_curled_perimeters:'bool-vector',
+  overhang_1_4_speed:'nullable-speed-vector',
+  overhang_2_4_speed:'nullable-speed-vector',
+  overhang_3_4_speed:'nullable-speed-vector',
+  overhang_4_4_speed:'nullable-speed-vector',
+  enable_overhang_bridge_fan:'bool-vector',
+  slow_down_for_layer_cooling:'bool-vector',
+  detect_overhang_wall:'bool',
+  extra_perimeters_on_overhangs:'bool'
+});
+function overhangValue(key,value){
+  const type=overhangTypes[key];
+  assert.ok(type);
+  const tokens=value.split(',');
+  assert.ok(tokens.length>=1&&tokens.length<=64,'Invalid overhang vector length: '+key);
+  if(type==='bool')assert.equal(tokens.length,1,'Expected scalar: '+key);
+  const parsed=tokens.map(token=>{
+    if(token==='nil'&&type.startsWith('nullable-'))return null;
+    if(type.endsWith('bool-vector')||type==='bool'){
+      assert.ok(token==='0'||token==='1','Invalid overhang boolean: '+key);
+      return token==='1';
+    }
+    assert.ok(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$/.test(token),'Invalid overhang speed: '+key);
+    const percent=token.endsWith('%'),n=Number(percent?token.slice(0,-1):token);
+    assert.ok(Number.isFinite(n)&&n>=0,'Invalid overhang speed value: '+key);
+    return {value:n,unit:percent?'percent':'mm/s'};
+  });
+  return type==='bool'?parsed[0]:parsed;
+}
+export function serializedSnapshot(code){
   let phase=0;
   const values=Object.create(null);
   for(const line of code.split(/\r?\n/)){
     if(line==='; CONFIG_BLOCK_START'){assert.equal(phase,0,'Duplicate or nested config block');phase=1;continue;}
     if(line==='; CONFIG_BLOCK_END'){assert.equal(phase,1,'Unexpected config end');phase=2;continue;}
     if(phase!==1)continue;
-    const m=/^; ([a-z_]+) = (.*)$/.exec(line);
-    if(!m||(!keys.includes(m[1])&&m[1]!==variantKey))continue;
+    const m=/^; ([a-z][a-z0-9_]*) = (.*)$/.exec(line);
+    if(!m||(!keys.includes(m[1])&&m[1]!==variantKey&&!Object.hasOwn(overhangTypes,m[1])))continue;
     assert.ok(!Object.hasOwn(values,m[1]),'Duplicate config key: '+m[1]);
-    values[m[1]]=m[1]===variantKey?serializedVariants(m[2]):vector(m[1],m[2].split(','));
+    values[m[1]]=Object.hasOwn(overhangTypes,m[1])?overhangValue(m[1],m[2]):m[1]===variantKey?serializedVariants(m[2]):vector(m[1],m[2].split(','));
   }
   assert.equal(phase,2,'Missing or unterminated config block');
-  return Object.fromEntries([...keys,variantKey].map(k=>[k,values[k]??null]));
+  return Object.fromEntries([...keys,variantKey,...Object.keys(overhangTypes)].map(k=>[k,values[k]??null]));
 }
 function report(source,serialized,generator){
   assert.ok(['classic','arachne'].includes(generator));
@@ -78,6 +114,8 @@ function report(source,serialized,generator){
     JSON.stringify(input[k])===JSON.stringify(snapshot[k])?'same-vector':'different-vector']));
   return {generator,source_profile_vectors:input,serialized_config_vectors:snapshot,comparison,
     cap_projection:projection,
+    serialized_overhang_controls:Object.fromEntries(Object.keys(overhangTypes).map(k=>[k,parsed[k]])),
+    overhang_active_nozzle_or_filament_slot_verified:false,
     source_sha256:createHash('sha256').update(JSON.stringify(source)).digest('hex'),
     gcode_sha256:createHash('sha256').update(serialized).digest('hex'),
     active_filament_slot_verified:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false};
@@ -118,8 +156,40 @@ function selfTest(){
   assert.throws(()=>report(withVariants,labeled.replace('"Bowden Standard"','"Bowden Standard";"Bowden Standard"'),'classic'));
   assert.throws(()=>report(withVariants,labeled.replace('"Bowden Standard"','Bowden Standard'),'classic'));
   assert.throws(()=>report({...withVariants,[variantKey]:['Bowden Standard','Bowden Standard']},labeled,'classic'));
+  const overhang=body.replace('; CONFIG_BLOCK_END',[
+    '; enable_overhang_speed = 1,nil',
+    '; slowdown_for_curled_perimeters = 0',
+    '; overhang_1_4_speed = 0,25%,nil',
+    '; overhang_2_4_speed = 25',
+    '; overhang_3_4_speed = 25%',
+    '; overhang_4_4_speed = 0%',
+    '; enable_overhang_bridge_fan = 1',
+    '; slow_down_for_layer_cooling = 0',
+    '; detect_overhang_wall = 1',
+    '; extra_perimeters_on_overhangs = 0',
+    '; CONFIG_BLOCK_END'].join('\n'));
+  const controls=report(src,overhang,'classic').serialized_overhang_controls;
+  assert.deepEqual(controls.enable_overhang_speed,[true,null]);
+  assert.deepEqual(controls.overhang_1_4_speed,[{value:0,unit:'mm/s'},{value:25,unit:'percent'},null]);
+  assert.notDeepEqual(controls.overhang_2_4_speed,controls.overhang_3_4_speed);
+  assert.deepEqual(controls.overhang_4_4_speed,[{value:0,unit:'percent'}]);
+  assert.equal(controls.extra_perimeters_on_overhangs,false);
+  assert.equal(report(src,body,'classic').serialized_overhang_controls.overhang_1_4_speed,null);
+  assert.equal(report(src,overhang,'classic').overhang_active_nozzle_or_filament_slot_verified,false);
+  for(const bad of [
+    overhang.replace('1,nil','2,nil'),
+    overhang.replace('25%,nil','25%%,nil'),
+    overhang.replace('25%,nil','-1%,nil'),
+    overhang.replace('25%,nil','1e999,nil'),
+    overhang.replace('25%,nil','25%,'),
+    overhang.replace('detect_overhang_wall = 1','detect_overhang_wall = 1,0'),
+    overhang.replace('bridge_fan = 1','bridge_fan = nil'),
+    overhang.replace('overhang_4_4_speed = 0%','overhang_4_4_speed = 0%\n; overhang_4_4_speed = 0'),
+  ])assert.throws(()=>serializedSnapshot(bad));
   console.log('PASS: shelf cap serialized config witness and fail-closed controls');
+  console.log('PASS: overhang serialized speed units, nullable vectors, cooling controls and refusal tests');
 }
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==='--self-test')selfTest();
 else if(args.length===3){
@@ -127,3 +197,4 @@ else if(args.length===3){
   assert.ok(statSync(profilePath).size<1_000_000&&statSync(gcodePath).size<20_000_000,'Input too large');
   console.log('NATIVE_SHELF_CAP_CONFIG '+JSON.stringify(report(JSON.parse(readFileSync(profilePath,'utf8')),readFileSync(gcodePath,'utf8'),generator)));
 }else throw Error('Expected --self-test or FILAMENT_JSON GCODE GENERATOR');
+}

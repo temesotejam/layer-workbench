@@ -15,6 +15,7 @@ on:
       - "scripts/verify_native_exported_stl.py"
       - "scripts/probe-native-overhang-shelf.mjs"
       - "scripts/audit-shelf-cap-config.mjs"
+      - "scripts/probe-native-shelf-speed-fan.mjs"
       - "scripts/gcode-preview-parser.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/prepare-native-v250-presets.mjs"
@@ -34,6 +35,7 @@ on:
       - "scripts/verify_native_exported_stl.py"
       - "scripts/probe-native-overhang-shelf.mjs"
       - "scripts/audit-shelf-cap-config.mjs"
+      - "scripts/probe-native-shelf-speed-fan.mjs"
       - "scripts/gcode-preview-parser.mjs"
       - "scripts/fetch-upstream-v250-fixture.py"
       - "scripts/prepare-native-v250-presets.mjs"
@@ -58,6 +60,7 @@ jobs:
           node scripts/test-overhang-shelf-fixture.mjs
           node scripts/probe-native-overhang-shelf.mjs --self-test
           node scripts/audit-shelf-cap-config.mjs --self-test
+          node scripts/probe-native-shelf-speed-fan.mjs --self-test
           node --input-type=module -e "import {makeOverhangShelfStl} from './scripts/overhang-shelf-fixture.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[1],makeOverhangShelfStl(),{flag:'wx'});" "${RUNNER_TEMP}/shelf.stl"
           python3 scripts/test_wrap_overhang_shelf_3mf.py "${RUNNER_TEMP}/shelf.stl"
 
@@ -151,5 +154,17 @@ jobs:
             done
             node scripts/probe-native-overhang-shelf.mjs --measure "${out}" "${generator}"
             node scripts/audit-shelf-cap-config.mjs "${profiles}/filament.json" "${out}/${generator}/joint-flow-on/plate_1.gcode" "${generator}"
+            node scripts/probe-native-shelf-speed-fan.mjs --prepare "${profiles}" "${generator}"
+            for label in s1-f1 s0-f1 s1-f0 s0-f0; do
+              mkdir "${out}/${generator}/${label}"
+              timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
+                --load-settings "${profiles}/${generator}-${label}-process.json;${profiles}/machine.json" \
+                --load-filaments "${profiles}/${generator}-${label}-filament.json" --arrange 0 --slice 0 \
+                --outputdir "${out}/${generator}/${label}" > "${RUNNER_TEMP}/shelf-${generator}-${label}.log" 2>&1 || {
+                  tail -n 100 "${RUNNER_TEMP}/shelf-${generator}-${label}.log"
+                  exit 1
+                }
+            done
+            node scripts/probe-native-shelf-speed-fan.mjs --measure "${out}" "${profiles}" "${generator}"
           done
           echo "Native-only role witness; no G-code or profiles redistributed."
