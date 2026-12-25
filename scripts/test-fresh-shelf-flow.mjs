@@ -166,6 +166,80 @@ function summarizeCapMatrix(results){
     causal_cap_verified:false,effective_config_identity_verified:false,
     native_desktop_parity:false,printer_ready:false};
 }
+// Offline interaction analysis of the four already measured pairwise edges.
+// Require common geometry-matched Z and ratio closure; no new slicing.
+function matrixInteraction(m){
+  const unavailable=new Set(['missing-or-added','geometry-or-order-changed','feedrate-unknown']);
+  const allowed=new Set(['extrusion-response-differs','aggregate-constant-e-rate-consistent',
+    'fixed-feedrate-consistent','other-timing-response','inconsistent-timing-witness',
+    'changed-feedrate-similar-aggregate-time','higher-cap-shorter-nominal-time',
+    'higher-cap-longer-nominal-time',...unavailable]);
+  const read=contrast=>{
+    assert.equal(contrast.causal_cap_verified,false);
+    assert.equal(contrast.physical_flow_verified,false);
+    assert.ok(Array.isArray(contrast.rows)&&contrast.rows.length<=10000);
+    const rows=new Map();
+    for(const row of contrast.rows){
+      assert.ok(Number.isFinite(row.z_mm)&&!rows.has(row.z_mm),'Invalid/duplicate matrix Z');
+      assert.ok(allowed.has(row.status),'Unknown matrix status');
+      if(!unavailable.has(row.status)){
+        assert.equal(typeof row.feedrate_sequence_changed,'boolean');
+        const {positive_e_ratio:e,nominal_xy_time_ratio:t,aggregate_e_per_nominal_second_ratio:q}=row;
+        assert.ok([e,t,q].every(v=>Number.isFinite(v)&&v>0),'Invalid matrix ratios');
+        assert.ok(Math.abs(Math.log(e)-Math.log(t)-Math.log(q))<=1e-8,'Inconsistent E/T');
+      }
+      rows.set(row.z_mm,row);
+    }
+    return rows;
+  };
+  return Object.fromEntries(roles.map(role=>{
+    const edges=[m.flow_response_by_cap.low[role],m.flow_response_by_cap.high[role],
+      m.cap_timing_at_fixed_flow['100'][role],m.cap_timing_at_fixed_flow['098'][role]].map(read);
+    const counts={comparable:0,incomplete:0,inconsistent:0};
+    const rows=[];
+    for(const z of [...new Set(edges.flatMap(e=>[...e.keys()]))].sort((a,b)=>a-b)){
+      const [low,high,cap100,cap098]=edges.map(e=>e.get(z));
+      if([low,high,cap100,cap098].some(row=>!row||unavailable.has(row.status))){
+        counts.incomplete++;continue;
+      }
+      if([low,high,cap100,cap098].some(row=>row.status==='inconsistent-timing-witness')){
+        counts.inconsistent++;continue;
+      }
+      const interaction=key=>{
+        const a=Math.log(high[key])-Math.log(low[key]);
+        const b=Math.log(cap098[key])-Math.log(cap100[key]);
+        if(Math.abs(a-b)>1e-8)return null;
+        const ratio=Math.exp(a);
+        return Number.isFinite(ratio)&&ratio>0?ratio:null;
+      };
+      const e=interaction('positive_e_ratio'),t=interaction('nominal_xy_time_ratio');
+      if(e===null||t===null){counts.inconsistent++;continue;}
+      counts.comparable++;
+      rows.push({z_mm:z,extrusion_interaction_ratio:e,nominal_time_interaction_ratio:t,
+        low_flow_status:low.status,high_flow_status:high.status,
+        cap100_status:cap100.status,cap098_status:cap098.status});
+    }
+    return [role,{...counts,rows}];
+  }));
+}
+function offlineMatrixReport(records){
+  assert.ok(Array.isArray(records)&&records.length===2,'Expected two generator records');
+  assert.deepEqual(records.map(r=>r.generator).sort(),['arachne','classic']);
+  for(const r of records){
+    assert.equal(r.source_stl_sha256,fixtureSha);assert.equal(r.upstream_commit,upstream);
+    assert.match(r.wasm_sha256,/^[a-f0-9]{64}$/);assert.match(r.js_sha256,/^[a-f0-9]{64}$/);
+    assert.deepEqual(r.cap_mm3_s,[2,20]);assert.deepEqual(r.flow_ratio,[1,0.98]);
+    assert.equal(r.adaptive_volumetric_speed,false);
+    for(const key of ['causal_cap_verified','effective_config_identity_verified','native_desktop_parity','printer_ready'])
+      assert.equal(r[key],false);
+    assert.equal(r.wasm_sha256,records[0].wasm_sha256);assert.equal(r.js_sha256,records[0].js_sha256);
+  }
+  return {source_stl_sha256:fixtureSha,upstream_commit:upstream,
+    wasm_sha256:records[0].wasm_sha256,js_sha256:records[0].js_sha256,
+    by_generator:Object.fromEntries(records.map(r=>[r.generator,matrixInteraction(r)])),
+    provenance_authenticated:false,causal_cap_verified:false,physical_flow_verified:false,
+    native_desktop_parity:false,printer_ready:false};
+}
 function selfTest(){
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
     ordered_feedrate_1e6_sha256:'b'.repeat(64)};
@@ -237,6 +311,26 @@ function selfTest(){
   console.log('PASS: fixed-flow cap timing contrasts preserve changed feedrates and contradictory controls');
   assert.throws(()=>summarizeCapMatrix({...matrix,'high-098':{...matrix['high-098'],'overhang wall':[]}}));
   assert.throws(()=>summarizeCapMatrix({...matrix,extra:matrix['low-100']}));
+  const interaction=matrixInteraction(m)['overhang wall'];
+  assert.equal(interaction.comparable,1);
+  assert.ok(Math.abs(interaction.rows[0].nominal_time_interaction_ratio-1/0.98)<1e-12);
+  assert.ok(Math.abs(interaction.rows[0].extrusion_interaction_ratio-1)<1e-12);
+  const missing=structuredClone(m);
+  missing.cap_timing_at_fixed_flow['100']['overhang wall'].rows=[];
+  assert.equal(matrixInteraction(missing)['overhang wall'].incomplete,1);
+  const contradictory=structuredClone(m);
+  const edge=contradictory.cap_timing_at_fixed_flow['100']['overhang wall'].rows[0];
+  edge.nominal_xy_time_ratio=0.6;edge.aggregate_e_per_nominal_second_ratio=1/0.6;
+  assert.equal(matrixInteraction(contradictory)['overhang wall'].inconsistent,1);
+  edge.aggregate_e_per_nominal_second_ratio=1;
+  assert.throws(()=>matrixInteraction(contradictory));
+  const records=['classic','arachne'].map(generator=>({...m,generator,
+    source_stl_sha256:fixtureSha,upstream_commit:upstream,wasm_sha256:'a'.repeat(64),
+    js_sha256:'b'.repeat(64),cap_mm3_s:[2,20],flow_ratio:[1,0.98],adaptive_volumetric_speed:false}));
+  assert.equal(offlineMatrixReport(records).provenance_authenticated,false);
+  assert.throws(()=>offlineMatrixReport([records[0],{...records[1],wasm_sha256:'c'.repeat(64)}]));
+  assert.throws(()=>offlineMatrixReport([records[0],records[0]]));
+  console.log('PASS: offline four-edge common-layer interaction, closure and provenance refusal controls');
   console.log('PASS: independent synthetic 2x2 cap/flow arms, timing contrasts and refusal controls');
   console.log('PASS: separate flow timing contrast; fixed, capped, mixed, unknown and malformed controls');
   console.log('PASS: shelf flow witness positive, negative, missing, unknown and malformed controls');
@@ -335,9 +429,14 @@ async function run(referenceDir,volumetricMatrix=false){
 }
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==='--self-test')selfTest();
+else if(args.length===2&&args[0]==='--offline-matrix-report'){
+  const input=await readFile(args[1],'utf8');
+  assert.ok(input.length<=4_000_000,'Matrix record input too large');
+  console.log(JSON.stringify(offlineMatrixReport(JSON.parse(input)),null,2));
+}
 else if(args.length===1)await run(args[0]);
 // Opt-in only on a fresh verified candidate, with the existing isolated
 // diagnostic server and native reference directory. No new build is triggered
 // just by adding this experiment.
 else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],true);
-else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR or --volumetric-matrix NATIVE_REFERENCE_DIR');
+else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
