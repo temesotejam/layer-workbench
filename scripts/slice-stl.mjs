@@ -401,6 +401,16 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         !/^(?:0|[1-9][0-9]{0,7})(?:\.\d{1,12})?$/.test(token)||Number(token)>max)
         throw new Error("Invalid single-slot material statistic: "+key);
       filament[key]=[token];
+    } else if (key==="filament_shrink"||key==="filament_shrinkage_compensation_z") {
+      // Local diagnostic wire only. Do not scale scene geometry here or
+      // assume post-compensation collision clearance.
+      const raw=value;
+      const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:[1-9][0-9]{1,2})(?:\.\d{1,6})?%$/.test(token)||
+        Number(token.slice(0,-1))<95||Number(token.slice(0,-1))>105)
+        throw new Error("Invalid single-slot shrinkage percentage: "+key);
+      filament[key]=[token];
     } else if (key==="overhang_fan_threshold") {
       // Independently guard the local init boundary: no slot selection or
       // coercion of scalar, numeric, nullable or unknown enum values.

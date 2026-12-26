@@ -337,3 +337,30 @@ for(const [key,typical,max,over] of [
   }
 }
 console.log("PASS: material density/cost inheritance, zero, exact single-slot tokens and init refusal; statistics wire only");
+
+// Independent percentage vectors: no implicit default or scalar coercion.
+for(const key of ["filament_shrink","filament_shrinkage_compensation_z"]){
+  const other=key==="filament_shrink"?"filament_shrinkage_compensation_z":"filament_shrink";
+  const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  for(const token of ["95%","99.25%","100%","100.000000%","105%"]){
+    const inherited=resolveOrcaProfileCollection(materialRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(materialRecords(["99%"],["100%"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["100%"]);
+  for(const bad of ["100%",100,[100],["100"],["0%"],["94.999999%"],["105.000001%"],
+      ["NaN%"],["100%\n"],[" 100%"],["100.0000001%"],[],["99%","100%"],[null]]){
+    assert.throws(()=>resolveOrcaProfileCollection(materialRecords(["100%"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: independent XY/Z shrinkage percentage inheritance and guarded init wire; geometry not verified");

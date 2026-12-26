@@ -95,6 +95,15 @@ for(const [key,expected] of [["filament_density","1.24"],["filament_cost","20"]]
   assert.deepEqual(coolingWire[key],[expected]);
 }
 console.log("PASS: pinned common zero -> PLA density 1.24 g/cm³ and cost 20 money/kg, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).filament_shrink),
+  [["100%"],undefined,undefined]);
+assert.deepEqual(resolved.settings.filament_shrink,["100%"]);
+assert.ok(!resolved.unsupported.includes("filament_shrink"));
+assert.deepEqual(coolingWire.filament_shrink,["100%"]);
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).filament_shrinkage_compensation_z),
+  [undefined,undefined,undefined]);
+assert.equal(coolingWire.filament_shrinkage_compensation_z,undefined);
+console.log("PASS: pinned XY 100% inherited, Z omitted; no geometry parity claim");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

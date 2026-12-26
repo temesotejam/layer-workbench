@@ -685,6 +685,20 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[token];
         unsupported.delete(key);
       }
+      // Pinned PrintConfig.cpp L3295–3318: coPercents, independent XY/Z,
+      // upstream 50–150%; restrict this local diagnostic to 95–105%.
+      for(const key of ["filament_shrink","filament_shrinkage_compensation_z"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+        if(typeof token!=="string"||token.trim()!==token||
+          !/^(?:[1-9][0-9]{1,2})(?:\.\d{1,6})?%$/.test(token)||
+          Number(token.slice(0,-1))<95||Number(token.slice(0,-1))>105)
+          throw new Error("Invalid single-slot shrinkage percentage: "+key);
+        settings[key]=[token];
+        unsupported.delete(key);
+      }
       const initialNozzle=[...chain].reverse().find(p=>Object.hasOwn(p,"nozzle_temperature_initial_layer"));
       if(initialNozzle){
         const temp=validateNum("nozzle_temperature",initialNozzle.nozzle_temperature_initial_layer,SPECS.filament.nozzle_temperature);
