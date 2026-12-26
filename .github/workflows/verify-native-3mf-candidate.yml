@@ -25,6 +25,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Preflight exact successful run artifact inventory (metadata only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_RUN_ID: ${{ github.event.workflow_run.id }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          metadata="$RUNNER_TEMP/candidate-artifact-inventory.json"
+          gh api "repos/temesotejam/layer-workbench/actions/runs/$EXPECTED_RUN_ID/artifacts?per_page=100" > "$metadata"
+          node scripts/preflight-candidate-artifact.mjs "$metadata" "$EXPECTED_RUN_ID" "$EXPECTED_HEAD_SHA"
       - name: Install Playwright controller
         run: npm install --no-save --no-package-lock playwright@1.56.1
       - name: Download the successful candidate artifact by exact run ID
