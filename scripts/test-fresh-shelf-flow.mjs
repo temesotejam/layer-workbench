@@ -244,7 +244,8 @@ function summarizeShelfEdges(results,labels,edges){
 }
 // Native threshold reference: run 51885232521 / job 160413804379.
 // Keep the speed/fan controls fixed and vary only the one-slot enum vector.
-// The omitted arm checks whether the serialized default is actually 50%.
+// Native reference is 50%; upstream PrintConfig.cpp defaults to Overhang_threshold_bridge (95%).
+// The omitted arm observes the serialized WASM value, rather than assuming native preset inheritance.
 const thresholdTokens=Object.freeze(['0%','10%','25%','50%','75%','95%']);
 const thresholdArms=Object.freeze(['omitted',...thresholdTokens]);
 function thresholdSettings(fixed,label){
@@ -253,12 +254,17 @@ function thresholdSettings(fixed,label){
   const base=speedFanSettings(fixed,'0','1');
   return label==='omitted'?base:{...base,overhang_fan_threshold:[label]};
 }
+function verifyThresholdVector(vector,label){
+  assert.ok(Array.isArray(vector)&&vector.length===1&&thresholdTokens.includes(vector[0]),
+    'Missing or invalid serialized one-slot threshold');
+  if(label!=='omitted')assert.deepEqual(vector,[label]);
+}
 function thresholdSnapshot(code,label){
   assert.ok(thresholdArms.includes(label));
   const witness=speedFanSnapshot(code,'0','1');
   assert.equal(witness.status,'serialized-controls-match','Speed/fan controls not verified');
   const snapshot=serializedSnapshot(code);
-  assert.deepEqual(snapshot.overhang_fan_threshold,[label==='omitted'?'50%':label]);
+  verifyThresholdVector(snapshot.overhang_fan_threshold,label);
   for(const [key,value] of Object.entries({filament_max_volumetric_speed:[12],
     filament_flow_ratio:[0.98],filament_adaptive_volumetric_speed:[0],filament_diameter:[1.75]}))
     assert.deepEqual(snapshot[key],value,'Unexpected serialized '+key);
@@ -268,12 +274,16 @@ function thresholdSnapshot(code,label){
 function summarizeThreshold(results,snapshots){
   assert.deepEqual(Object.keys(snapshots).sort(),[...thresholdArms].sort());
   for(const label of thresholdArms){
-    assert.deepEqual(snapshots[label].threshold,[label==='omitted'?'50%':label]);
+    verifyThresholdVector(snapshots[label].threshold,label);
     assert.deepEqual(snapshots[label].controls,snapshots['50%'].controls,'Other tracked serialized controls changed');
   }
-  const summary=summarizeShelfEdges(results,thresholdArms,[['omitted','50%'],
-    ...thresholdTokens.map(t=>['50%',t])]);
+  const omitted=snapshots.omitted.threshold[0];
+  const edges=[['omitted','50%'],...thresholdTokens.map(t=>['50%',t])];
+  if(omitted!=='50%')edges.push(['omitted',omitted]);
+  const summary=summarizeShelfEdges(results,thresholdArms,edges);
   return {...summary,reference_threshold:'50%',serialized_thresholds:thresholdTokens,
+    omitted_serialized_threshold:omitted,omitted_matches_native_reference:omitted==='50%',
+    upstream_config_default_threshold:'95%',
     tracked_serialized_controls_equal:true,serialized_witnesses:snapshots};
 }
 function thresholdSelfTest(){
@@ -290,7 +300,11 @@ function thresholdSelfTest(){
     '; filament_max_volumetric_speed = 12','; filament_flow_ratio = 0.98','; filament_adaptive_volumetric_speed = 0',
     '; filament_diameter = 1.75','; overhang_fan_threshold = '+t,'; CONFIG_BLOCK_END'].join('\n');
   const snapshots=Object.fromEntries(thresholdArms.map(t=>[t,thresholdSnapshot(block(t==='omitted'?'50%':t),t)]));
-  assert.throws(()=>thresholdSnapshot(block('25%'),'omitted'));
+  assert.deepEqual(thresholdSnapshot(block('95%'),'omitted').threshold,['95%']);
+  assert.throws(()=>thresholdSnapshot(block('25%'),'50%'));
+  assert.throws(()=>thresholdSnapshot(block('95%,95%'),'omitted'));
+  assert.throws(()=>thresholdSnapshot(block('15%'),'omitted'));
+  assert.throws(()=>thresholdSnapshot(block('50%').replace('; overhang_fan_threshold = 50%\n',''),'omitted'));
   assert.throws(()=>thresholdSnapshot(block('50%,50%'),'50%'));
   assert.throws(()=>thresholdSnapshot(block('50%').replace('1.75','2.85'),'50%'));
   assert.throws(()=>thresholdSnapshot(block('50%').replace('bridge_fan = 1','bridge_fan = 0'),'50%'));
@@ -303,6 +317,14 @@ function thresholdSelfTest(){
   assert.equal(report.comparisons['50%__0%']['inner wall'].focus_z_8_2.delta_nominal_xy_seconds,0);
   assert.equal(report.comparisons['omitted__50%']['inner wall'].focus_z_8_2.feed_equal,true);
   assert.equal(report.native_desktop_parity,false);
+  assert.equal(report.omitted_serialized_threshold,'50%');
+  assert.equal(report.omitted_matches_native_reference,true);
+  const actualDefault={...snapshots,omitted:thresholdSnapshot(block('95%'),'omitted')};
+  const differentDefault=summarizeThreshold(results,actualDefault);
+  assert.equal(differentDefault.omitted_serialized_threshold,'95%');
+  assert.equal(differentDefault.omitted_matches_native_reference,false);
+  assert.ok(differentDefault.comparisons['omitted__95%']);
+  assert.ok(differentDefault.comparisons['omitted__50%']);
   const bad=structuredClone(snapshots);bad['95%'].controls.filament_diameter=[2.85];
   assert.throws(()=>summarizeThreshold(results,bad));
   assert.throws(()=>summarizeThreshold({...results,extra:results.omitted},snapshots));

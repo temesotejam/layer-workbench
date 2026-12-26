@@ -6,6 +6,7 @@ on:
       - "scripts/test-fresh-shelf-flow.mjs"
       - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/fixtures/shelf-native-speed-fan-51830642304.json"
+      - "scripts/fixtures/shelf-native-threshold-51885232521.json"
       - "scripts/fixtures/shelf-wasm-speed-fan-51851812360.json"
       - ".github/workflows/verify-speed-fan-cross-response.yml"
   workflow_dispatch:
@@ -54,4 +55,43 @@ jobs:
           assert.ok(Math.abs(max-0.000172222)<1e-9);
           console.log(JSON.stringify({comparisons:rows.length,geometry_histograms_equal:rows.length-differing.length,focus_time_effect_max_abs_seconds:max,differences:differing.map(({generator,role,edge})=>({generator,role,edge})),native_desktop_parity:false}));
           console.log('PASS: measured speed/fan cross-response witness, with four known inner-wall partition differences');
+          JS
+      - name: Audit retained native six-threshold observations (not parity)
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const d=JSON.parse(readFileSync('scripts/fixtures/shelf-native-threshold-51885232521.json','utf8'));
+          assert.equal(d.run_id,51885232521);
+          assert.equal(d.job_id,160413804379);
+          assert.equal(d.commit,'c7cf51f6adc75276dd67496944a938ce64bd89df');
+          assert.equal(d.repeat_run_id,51891647655);
+          assert.equal(d.repeat_job_id,160434315412);
+          assert.equal(d.repeat_commit,'82a6d28090d6e883cf07d799a18ae3c551bca9f1');
+          const thresholds=['0%','10%','25%','50%','75%','95%'];
+          const roles=['outer wall','inner wall','overhang wall'];
+          const keys=(o,k)=>assert.deepEqual(Object.keys(o).sort(),[...k].sort());
+          assert.deepEqual(d.records.map(x=>x.generator).sort(),['arachne','classic']);
+          let checked=0,partitioned=0;
+          for(const r of d.records){
+            assert.equal(r.reference_threshold,'50%');
+            assert.deepEqual(r.serialized_thresholds,thresholds);
+            assert.equal(r.tracked_serialized_controls_equal,true);
+            for(const k of ['active_slot_verified','effective_config_identity_verified','native_desktop_parity','printer_ready'])assert.equal(r[k],false);
+            keys(r.comparisons,thresholds);
+            for(const [t,rows] of [...Object.entries(r.comparisons),['inherited',r.explicit_vs_inherited_50]]){
+              keys(rows,roles);
+              for(const role of roles){
+                const row=rows[role],n=role==='overhang wall'?1:47;
+                const changed=(t==='0%'&&role!=='overhang wall')||(t==='95%'&&role==='inner wall');
+                assert.deepEqual(row.counts,changed?{ordered:n-1,coverage:1}:{ordered:n});
+                assert.equal(row.ordered_feed_changed,0);
+                assert.equal(row.ordered_feed_comparable,n-Number(changed));
+                assert.deepEqual(row.focus_z_8_2,{z_mm:8.2,geometry:changed?'coverage':'ordered',feed_equal:changed?null:true,delta_nominal_xy_seconds:0});
+                checked++;partitioned+=Number(changed);
+              }
+            }
+          }
+          assert.equal(checked,42);assert.equal(partitioned,6);
+          console.log('PASS: retained native threshold witness: 42 role comparisons, six partition changes, no focus time change; not WASM parity');
           JS
