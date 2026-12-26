@@ -243,3 +243,33 @@ const independentTimes=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA
 assert.deepEqual(makeRestrictedInitConfig(independentTimes).fan_cooling_layer_time,["4"]);
 assert.deepEqual(makeRestrictedInitConfig(independentTimes).slow_down_layer_time,["100"]);
 console.log("PASS: single-slot cooling layer times, explicit zero, omission, native precedence and init refusal; not real slowdown output");
+
+// Non-nullable native cooling toggle and minimum speed; no inferred defaults.
+for(const [key,valid,invalid] of [
+  ["slow_down_for_layer_cooling",["0","1"],["1",1,true,["2"],["true"],[true],[1],["nil"],[],["0","1"],[null]]],
+  ["slow_down_min_speed",["0","0.25","10","999.125","1000","1000.0"],["10",10,["-1"],["1000.01"],["1001"],["10%"],["NaN"],["1e2"],["nil"],[],["4","8"],[null],[4],[" 4"],["01"],["0.1234567890123"]]],
+]){
+  const withValue=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  for(const token of valid){
+    const inherited=resolveOrcaProfileCollection(withValue([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    assert.deepEqual(makeRestrictedInitConfig(inherited)[key],[token]);
+  }
+  const override=resolveOrcaProfileCollection(withValue([valid[1]],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of invalid){
+    assert.throws(()=>resolveOrcaProfileCollection(withValue([valid[1]],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const disabledCooling=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,slow_down_for_layer_cooling:["0"],slow_down_min_speed:["10.5"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(disabledCooling).slow_down_for_layer_cooling,["0"]);
+assert.deepEqual(makeRestrictedInitConfig(disabledCooling).slow_down_min_speed,["10.5"]);
+console.log("PASS: cooling slowdown toggle and min speed inheritance, omission, zero, independent init refusal; not real slowdown output");

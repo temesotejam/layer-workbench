@@ -736,6 +736,27 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[raw[0]];
         unsupported.delete(key);
       }
+      // Pinned PrintConfig.cpp L2304–2307: non-nullable coBools.
+      // Keep explicit disabled distinct from an absent key.
+      const coolingToggle=[...chain].reverse().find(p=>Object.hasOwn(p,"slow_down_for_layer_cooling"));
+      if(coolingToggle){
+        const raw=coolingToggle.slow_down_for_layer_cooling;
+        if(!Array.isArray(raw)||raw.length!==1||!["0","1"].includes(raw[0]))
+          throw new Error("Invalid single-slot slow_down_for_layer_cooling boolean");
+        settings.slow_down_for_layer_cooling=[raw[0]];
+        unsupported.delete("slow_down_for_layer_cooling");
+      }
+      // Pinned L5732–5739: non-negative coFloats, mm/s. The lab's
+      // conservative 1000 mm/s ceiling is not an upstream maximum.
+      const minCoolingSpeed=[...chain].reverse().find(p=>Object.hasOwn(p,"slow_down_min_speed"));
+      if(minCoolingSpeed){
+        const raw=minCoolingSpeed.slow_down_min_speed;
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+          throw new Error("Invalid single-slot slow_down_min_speed mm/s");
+        settings.slow_down_min_speed=[raw[0]];
+        unsupported.delete("slow_down_min_speed");
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

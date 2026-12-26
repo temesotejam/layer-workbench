@@ -424,6 +424,16 @@ export function makeRestrictedInitConfig(profileCollection=null) {
           !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
         throw new Error("Invalid single-slot cooling layer time: "+key);
       filament[key]=[raw[0]];
+    } else if (key==="slow_down_for_layer_cooling") {
+      if(!Array.isArray(value)||value.length!==1||!["0","1"].includes(value[0]))
+        throw new Error("Invalid single-slot slow_down_for_layer_cooling boolean");
+      filament[key]=[value[0]];
+    } else if (key==="slow_down_min_speed") {
+      // Independent wire check: mm/s, with a lab-only safety ceiling.
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(value[0])||Number(value[0])>1000)
+        throw new Error("Invalid single-slot slow_down_min_speed mm/s");
+      filament[key]=[value[0]];
     } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];
