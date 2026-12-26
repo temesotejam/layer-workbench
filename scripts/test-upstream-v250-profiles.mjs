@@ -22,6 +22,12 @@ assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overh
 assert.deepEqual(resolved.settings.overhang_fan_threshold,["50%"]);
 assert.ok(!resolved.unsupported.includes("overhang_fan_threshold"));
 console.log("PASS: pinned common 95% overridden by PLA base 50%, retained by Generic PLA");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_speed),
+  [["100"],undefined,undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_speed,["100"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_speed"));
+assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved}).overhang_fan_speed,["100"]);
+console.log("PASS: pinned inherited overhang fan speed 100 percent, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

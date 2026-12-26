@@ -398,6 +398,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))
         throw new Error("Invalid single-slot overhang_fan_threshold enum");
       filament[key]=[value[0]];
+    } else if (key==="overhang_fan_speed") {
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+        !/^(?:0|[1-9][0-9]?|100)$/.test(value[0]))
+        throw new Error("Invalid single-slot overhang_fan_speed integer percent");
+      filament[key]=[value[0]];
     } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];

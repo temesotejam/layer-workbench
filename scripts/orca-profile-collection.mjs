@@ -687,6 +687,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings.overhang_fan_threshold=[raw[0]];
         unsupported.delete("overhang_fan_threshold");
       }
+      // Pinned PrintConfig.cpp: coInts, 0–100 percent, not a threshold enum.
+      // Only one canonical integer slot; an explicit zero is not omission.
+      const fanSpeedSource=[...chain].reverse().find(p=>Object.hasOwn(p,"overhang_fan_speed"));
+      if(fanSpeedSource){
+        const raw=fanSpeedSource.overhang_fan_speed;
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)$/.test(raw[0]))
+          throw new Error("Invalid single-slot overhang_fan_speed integer percent");
+        settings.overhang_fan_speed=[raw[0]];
+        unsupported.delete("overhang_fan_speed");
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

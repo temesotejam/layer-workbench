@@ -135,3 +135,24 @@ console.log("PASS: four pinned process speeds and explicit classic/everywhere mo
    assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_threshold/);
  }
  console.log("PASS: single-slot cooling threshold inheritance, override, omission and init boundary refusal; not WASM readback");
+
+ // Pinned coInts speed is independent of the six threshold enum values.
+ const fanRecords=(parent,child,hasChild=false)=>records.map(p=>
+   p.name==="PLA Base"?{...p,overhang_fan_speed:parent}:
+   p.name==="PLA Selected"&&hasChild?{...p,overhang_fan_speed:child}:p);
+ assert.equal(makeRestrictedInitConfig(baseWithoutThreshold).overhang_fan_speed,undefined);
+ for(const t of ["0","37","100"]){
+   const inherited=resolveOrcaProfileCollection(fanRecords([t]),selection);
+   assert.deepEqual(inherited.filament.settings.overhang_fan_speed,[t]);
+   assert.ok(!inherited.filament.unsupported.includes("overhang_fan_speed"));
+   assert.deepEqual(makeRestrictedInitConfig(inherited).overhang_fan_speed,[t]);
+ }
+ const fanOverride=resolveOrcaProfileCollection(fanRecords(["100"],["0"],true),selection);
+ assert.deepEqual(makeRestrictedInitConfig(fanOverride).overhang_fan_speed,["0"]);
+ for(const bad of ["50",50,["50%"],["-1"],["101"],["1.5"],["nil"],[],["50","100"],[null],[" 50"],[50]]){
+   assert.throws(()=>resolveOrcaProfileCollection(fanRecords(["100"],bad,true),selection),/overhang_fan_speed/);
+   const forged=structuredClone(fanOverride);
+   forged.filament.settings.overhang_fan_speed=bad;
+   assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_speed/);
+ }
+ console.log("PASS: single-slot overhang fan speed inheritance, explicit zero, omission and init refusal; not real fan output");
