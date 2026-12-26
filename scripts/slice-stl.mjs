@@ -403,6 +403,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         !/^(?:0|[1-9][0-9]?|100)$/.test(value[0]))
         throw new Error("Invalid single-slot overhang_fan_speed integer percent");
       filament[key]=[value[0]];
+    } else if (key==="fan_min_speed"||key==="fan_max_speed") {
+      // Independently validate the source-pinned coFloats at the init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
+        throw new Error("Invalid single-slot cooling percent: "+key);
+      filament[key]=[raw[0]];
     } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];

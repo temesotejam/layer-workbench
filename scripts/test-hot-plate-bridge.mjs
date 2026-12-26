@@ -156,3 +156,29 @@ console.log("PASS: four pinned process speeds and explicit classic/everywhere mo
    assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_speed/);
  }
  console.log("PASS: single-slot overhang fan speed inheritance, explicit zero, omission and init refusal; not real fan output");
+
+// Ordinary cooling bounds are coFloats, not coInts or enum percentages.
+for(const key of ["fan_min_speed","fan_max_speed"]){
+  const fanLimitRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="fan_min_speed"?"fan_max_speed":"fan_min_speed";
+  for(const token of ["0","35","37.5","100","100.0"]){
+    const inherited=resolveOrcaProfileCollection(fanLimitRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(fanLimitRecords(["100"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["50",50,["50%"],["-1"],["100.01"],["101"],["NaN"],["1e1"],["nil"],[],["50","100"],[null],[" 50"],[50],["0.1234567890123"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(fanLimitRecords(["100"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: single-slot float fan bounds inheritance, explicit zero, omission and init refusal; not real fan output");

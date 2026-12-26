@@ -28,6 +28,16 @@ assert.deepEqual(resolved.settings.overhang_fan_speed,["100"]);
 assert.ok(!resolved.unsupported.includes("overhang_fan_speed"));
 assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved}).overhang_fan_speed,["100"]);
 console.log("PASS: pinned inherited overhang fan speed 100 percent, init wire only");
+for(const [key,chainValues] of [
+  ["fan_min_speed",[["35"],["100"],undefined]],
+  ["fan_max_speed",[["100"],undefined,undefined]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],["100"]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],["100"]);
+}
+console.log("PASS: pinned inherited PLA min/max ordinary cooling fan speeds 100/100, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

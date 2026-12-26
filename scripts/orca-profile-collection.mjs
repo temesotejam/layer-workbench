@@ -698,6 +698,19 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings.overhang_fan_speed=[raw[0]];
         unsupported.delete("overhang_fan_speed");
       }
+      // Pinned PrintConfig.cpp uses coFloats for ordinary fan limits, unlike
+      // the integer overhang speed. Keep each explicit single-slot token;
+      // no inferred defaults or automatic adjustment of the other limit.
+      for(const key of ["fan_min_speed","fan_max_speed"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
+          throw new Error("Invalid single-slot cooling percent: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.
