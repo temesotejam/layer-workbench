@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/audit-speed-fan-cross-response.mjs"
+      - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/fixtures/shelf-native-speed-fan-51830642304.json"
       - "scripts/fixtures/shelf-wasm-speed-fan-51851812360.json"
       - ".github/workflows/verify-speed-fan-cross-response.yml"
@@ -18,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Verify serialized config threshold enum witness
+        run: node scripts/audit-shelf-cap-config.mjs --self-test
       - run: node scripts/audit-speed-fan-cross-response.mjs --self-test scripts/fixtures/shelf-native-speed-fan-51830642304.json
       - name: Audit measured eight-condition WASM response (not desktop parity)
         run: |
