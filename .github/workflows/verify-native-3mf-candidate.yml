@@ -36,16 +36,26 @@ jobs:
           metadata="$RUNNER_TEMP/candidate-artifact-inventory.json"
           gh api "repos/temesotejam/layer-workbench/actions/runs/$EXPECTED_RUN_ID/artifacts?per_page=100" > "$metadata"
           node scripts/preflight-candidate-artifact.mjs "$metadata" "$EXPECTED_RUN_ID" "$EXPECTED_HEAD_SHA"
+      - name: Stage exact candidate ZIP after independent byte and member validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_RUN_ID: ${{ github.event.workflow_run.id }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          metadata="$RUNNER_TEMP/candidate-artifact-inventory.json"
+          archive="$(mktemp "$RUNNER_TEMP/candidate.XXXXXX.zip")"
+          trap 'rm -f "$archive" "$metadata"' EXIT
+          receipt="$(node scripts/preflight-candidate-artifact.mjs "$metadata" "$EXPECTED_RUN_ID" "$EXPECTED_HEAD_SHA")"
+          artifact_id="$(printf '%s\n' "$receipt" | head -n 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["artifact_id"])')"
+          [[ "$artifact_id" =~ ^[1-9][0-9]*$ ]]
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 --max-filesize 12000000 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/$artifact_id/zip" -o "$archive"
+          python3 scripts/stage_fresh_candidate_archive.py "$metadata" "$EXPECTED_RUN_ID" "$EXPECTED_HEAD_SHA" "$archive" engine-test-artifacts
       - name: Install Playwright controller
         run: npm install --no-save --no-package-lock playwright@1.56.1
-      - name: Download the successful candidate artifact by exact run ID
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-          path: engine-test-artifacts
       - name: Verify candidate and test script
         run: |
           set -euo pipefail
