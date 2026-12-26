@@ -398,10 +398,10 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))
         throw new Error("Invalid single-slot overhang_fan_threshold enum");
       filament[key]=[value[0]];
-    } else if (key==="overhang_fan_speed") {
+    } else if (key==="overhang_fan_speed"||key==="additional_cooling_fan_speed") {
       if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
         !/^(?:0|[1-9][0-9]?|100)$/.test(value[0]))
-        throw new Error("Invalid single-slot overhang_fan_speed integer percent");
+        throw new Error("Invalid single-slot "+key+" integer percent");
       filament[key]=[value[0]];
     } else if (key==="fan_min_speed"||key==="fan_max_speed") {
       // Independently validate the source-pinned coFloats at the init boundary.

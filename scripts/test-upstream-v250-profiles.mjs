@@ -80,6 +80,13 @@ assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).dont_
 assert.equal(resolved.settings.dont_slow_down_outer_wall,undefined);
 assert.equal(coolingWire.dont_slow_down_outer_wall,undefined);
 console.log("PASS: pinned PLA fan keep-on 0 -> 1, outer-wall toggle omitted, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).additional_cooling_fan_speed),
+  [undefined,["70"],undefined]);
+assert.deepEqual(resolved.settings.additional_cooling_fan_speed,["70"]);
+assert.ok(!resolved.unsupported.includes("additional_cooling_fan_speed"));
+assert.deepEqual(coolingWire.additional_cooling_fan_speed,["70"]);
+assert.equal(coolingWire.auxiliary_fan,undefined);
+console.log("PASS: pinned PLA auxiliary cooling speed 70 percent, init wire only; machine capability not enabled");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

@@ -689,14 +689,17 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       }
       // Pinned PrintConfig.cpp: coInts, 0–100 percent, not a threshold enum.
       // Only one canonical integer slot; an explicit zero is not omission.
-      const fanSpeedSource=[...chain].reverse().find(p=>Object.hasOwn(p,"overhang_fan_speed"));
-      if(fanSpeedSource){
-        const raw=fanSpeedSource.overhang_fan_speed;
+      // Auxiliary fan speed (PrintConfig.cpp L5686–5694) is independent;
+      // forwarding a filament setting never enables the machine auxiliary_fan.
+      for(const key of ["overhang_fan_speed","additional_cooling_fan_speed"]){
+        const fanSpeedSource=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!fanSpeedSource)continue;
+        const raw=fanSpeedSource[key];
         if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
           !/^(?:0|[1-9][0-9]?|100)$/.test(raw[0]))
-          throw new Error("Invalid single-slot overhang_fan_speed integer percent");
-        settings.overhang_fan_speed=[raw[0]];
-        unsupported.delete("overhang_fan_speed");
+          throw new Error("Invalid single-slot "+key+" integer percent");
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
       }
       // Pinned PrintConfig.cpp uses coFloats for ordinary fan limits, unlike
       // the integer overhang speed. Keep each explicit single-slot token;

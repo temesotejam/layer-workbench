@@ -283,3 +283,30 @@ assert.deepEqual(coolingToggleWire.slow_down_for_layer_cooling,["0"]);
 assert.deepEqual(coolingToggleWire.reduce_fan_stop_start_freq,["1"]);
 assert.deepEqual(coolingToggleWire.dont_slow_down_outer_wall,["0"]);
 console.log("PASS: independent fan keep-on and outer-wall slowdown toggles; inheritance and init only");
+
+ // Auxiliary speed is a separate coInts vector, not a machine capability.
+ {
+   const key="additional_cooling_fan_speed";
+   const auxRecords=(parent,child,hasChild=false)=>records.map(p=>
+     p.name==="PLA Base"?{...p,[key]:parent,overhang_fan_speed:["37"]}:
+     p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+   assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+   for(const token of ["0","70","100"]){
+     const inherited=resolveOrcaProfileCollection(auxRecords([token]),selection);
+     assert.deepEqual(inherited.filament.settings[key],[token]);
+     assert.ok(!inherited.filament.unsupported.includes(key));
+     const wire=makeRestrictedInitConfig(inherited);
+     assert.deepEqual(wire[key],[token]);
+     assert.deepEqual(wire.overhang_fan_speed,["37"]);
+     assert.equal(wire.auxiliary_fan,makeRestrictedInitConfig(baseWithoutThreshold).auxiliary_fan);
+   }
+   const override=resolveOrcaProfileCollection(auxRecords(["70"],["0"],true),selection);
+   assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+   for(const bad of ["70",70,["70%"],["-1"],["101"],["1.5"],["nil"],[],["0","70"],[null],[" 70"],[70],["070"]]){
+     assert.throws(()=>resolveOrcaProfileCollection(auxRecords(["70"],bad,true),selection),/additional_cooling_fan_speed/);
+     const forged=structuredClone(override);
+     forged.filament.settings[key]=bad;
+     assert.throws(()=>makeRestrictedInitConfig(forged),/additional_cooling_fan_speed/);
+   }
+   console.log("PASS: independent auxiliary cooling speed inheritance and init refusal; no machine enablement or fan output claim");
+ }
