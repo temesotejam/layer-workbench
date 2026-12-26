@@ -671,6 +671,20 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings.filament_diameter=[diameter];
         unsupported.delete("filament_diameter");
       }
+      // Pinned PrintConfig.cpp L3499–3505, L3627–3633: nonnegative
+      // coFloats used for statistics only, not geometry. Local diagnostic
+      // ceilings (g/cm³ and money/kg) are not upstream limits.
+      for(const [key,max] of [["filament_density",30],["filament_cost",10000000]]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+        if(typeof token!=="string"||token.trim()!==token||
+          !/^(?:0|[1-9][0-9]{0,7})(?:\.\d{1,12})?$/.test(token)||Number(token)>max)
+          throw new Error("Invalid single-slot material statistic: "+key);
+        settings[key]=[token];
+        unsupported.delete(key);
+      }
       const initialNozzle=[...chain].reverse().find(p=>Object.hasOwn(p,"nozzle_temperature_initial_layer"));
       if(initialNozzle){
         const temp=validateNum("nozzle_temperature",initialNozzle.nozzle_temperature_initial_layer,SPECS.filament.nozzle_temperature);

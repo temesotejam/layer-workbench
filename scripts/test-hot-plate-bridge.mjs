@@ -310,3 +310,30 @@ console.log("PASS: independent fan keep-on and outer-wall slowdown toggles; inhe
    }
    console.log("PASS: independent auxiliary cooling speed inheritance and init refusal; no machine enablement or fan output claim");
  }
+
+// Pinned material statistics are independent, single-filament native vectors.
+for(const [key,typical,max,over] of [
+  ["filament_density","1.24","30","30.0001"],
+  ["filament_cost","20","10000000","10000001"],
+]){
+  const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  for(const token of ["0",typical,max,"1.2400"]){
+    const inherited=resolveOrcaProfileCollection(materialRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    assert.deepEqual(makeRestrictedInitConfig(inherited)[key],[token]);
+  }
+  const override=resolveOrcaProfileCollection(materialRecords([typical],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of [typical,1,[1],["-1"],[over],["nil"],[],["0",typical],
+      [null],[" 1"],["1\n"],["1e2"],["1%"],["01"],["1.0000000000001"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(materialRecords([typical],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: material density/cost inheritance, zero, exact single-slot tokens and init refusal; statistics wire only");

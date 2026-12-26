@@ -392,7 +392,16 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_SCALARS[key]);
     else if (Object.hasOwn(FILAMENT_INIT_VECTORS,key))
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_VECTORS[key],true);
-    else if (key==="overhang_fan_threshold") {
+    else if (key==="filament_density"||key==="filament_cost") {
+      // Independently guard single-slot statistics before native init.
+      // Zero is explicit, not an instruction to substitute a material default.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      const max=key==="filament_density"?30:10000000;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,7})(?:\.\d{1,12})?$/.test(token)||Number(token)>max)
+        throw new Error("Invalid single-slot material statistic: "+key);
+      filament[key]=[token];
+    } else if (key==="overhang_fan_threshold") {
       // Independently guard the local init boundary: no slot selection or
       // coercion of scalar, numeric, nullable or unknown enum values.
       if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))

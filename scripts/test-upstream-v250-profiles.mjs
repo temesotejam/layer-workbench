@@ -87,6 +87,14 @@ assert.ok(!resolved.unsupported.includes("additional_cooling_fan_speed"));
 assert.deepEqual(coolingWire.additional_cooling_fan_speed,["70"]);
 assert.equal(coolingWire.auxiliary_fan,undefined);
 console.log("PASS: pinned PLA auxiliary cooling speed 70 percent, init wire only; machine capability not enabled");
+for(const [key,expected] of [["filament_density","1.24"],["filament_cost","20"]]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [["0"],[expected],undefined]);
+  assert.deepEqual(resolved.settings[key],[expected]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],[expected]);
+}
+console.log("PASS: pinned common zero -> PLA density 1.24 g/cm³ and cost 20 money/kg, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));
