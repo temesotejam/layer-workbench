@@ -3,7 +3,7 @@
 // forwarding; this is NOT an actual slicer/print safety or parity test.
 import assert from "node:assert/strict";
 import {resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {sliceMultiStlWithEngine,GENERIC_PLA_TEST_CONFIG} from "./slice-stl.mjs";
+import {sliceMultiStlWithEngine,GENERIC_PLA_TEST_CONFIG,makeRestrictedInitConfig} from "./slice-stl.mjs";
 
 const records=[
   {name:"TestPrinter",type:"machine",nozzle_diameter:["0.4"],printable_height:"250"},
@@ -113,3 +113,25 @@ for(const [key,value] of Object.entries(speedSettings))
     key+" must reach session.applyProfile without being silently dropped");
 console.log("PASS: four pinned process speeds and explicit classic/everywhere modes reach session.applyProfile in isolated mock bridge");
 
+
+ // Source inheritance and init wire proof only, not actual WASM readback.
+ const thresholdRecords=(parent,child,hasChild=false)=>records.map(p=>
+   p.name==="PLA Base"?{...p,overhang_fan_threshold:parent}:
+   p.name==="PLA Selected"&&hasChild?{...p,overhang_fan_threshold:child}:p);
+ const baseWithoutThreshold=resolveOrcaProfileCollection(records,selection);
+ assert.equal(makeRestrictedInitConfig(baseWithoutThreshold).overhang_fan_threshold,undefined);
+ for(const t of ["0%","10%","25%","50%","75%","95%"]){
+   const inherited=resolveOrcaProfileCollection(thresholdRecords([t]),selection);
+   assert.deepEqual(inherited.filament.settings.overhang_fan_threshold,[t]);
+   assert.ok(!inherited.filament.unsupported.includes("overhang_fan_threshold"));
+   assert.deepEqual(makeRestrictedInitConfig(inherited).overhang_fan_threshold,[t]);
+ }
+ const overridden=resolveOrcaProfileCollection(thresholdRecords(["95%"],["50%"],true),selection);
+ assert.deepEqual(makeRestrictedInitConfig(overridden).overhang_fan_threshold,["50%"]);
+ for(const bad of ["50%",50,["15%"],["nil"],[],["50%","95%"],[null],[" 50%"],[50]]){
+   assert.throws(()=>resolveOrcaProfileCollection(thresholdRecords(["95%"],bad,true),selection),/overhang_fan_threshold/);
+   const forged=structuredClone(overridden);
+   forged.filament.settings.overhang_fan_threshold=bad;
+   assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_threshold/);
+ }
+ console.log("PASS: single-slot cooling threshold inheritance, override, omission and init boundary refusal; not WASM readback");

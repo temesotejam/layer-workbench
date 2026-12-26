@@ -392,7 +392,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_SCALARS[key]);
     else if (Object.hasOwn(FILAMENT_INIT_VECTORS,key))
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_VECTORS[key],true);
-    else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
+    else if (key==="overhang_fan_threshold") {
+      // Independently guard the local init boundary: no slot selection or
+      // coercion of scalar, numeric, nullable or unknown enum values.
+      if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))
+        throw new Error("Invalid single-slot overhang_fan_threshold enum");
+      filament[key]=[value[0]];
+    } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];
       else

@@ -677,6 +677,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings.nozzle_temperature_initial_layer=[temp];
         unsupported.delete("nozzle_temperature_initial_layer");
       }
+      // Pinned PrintConfig.cpp: coEnums, not an arbitrary percentage.
+      // Resolve the nearest definition; do not synthesize an engine default.
+      const thresholdSource=[...chain].reverse().find(p=>Object.hasOwn(p,"overhang_fan_threshold"));
+      if(thresholdSource){
+        const raw=thresholdSource.overhang_fan_threshold;
+        if(!Array.isArray(raw)||raw.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(raw[0]))
+          throw new Error("Invalid single-slot overhang_fan_threshold enum");
+        settings.overhang_fan_threshold=[raw[0]];
+        unsupported.delete("overhang_fan_threshold");
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

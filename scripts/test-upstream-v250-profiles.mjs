@@ -16,6 +16,12 @@ assert.equal(indexed.records.length,3);
 assert.equal(indexed.entryCount,3);
 const resolved=resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
 assert.deepEqual(resolved.chain,["fdm_filament_common","fdm_filament_pla","Generic PLA @System"]);
+// The PLA base, not the generic child or the engine default, supplies 50%.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_threshold),
+  [["95%"],["50%"],undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_threshold,["50%"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_threshold"));
+console.log("PASS: pinned common 95% overridden by PLA base 50%, retained by Generic PLA");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));
