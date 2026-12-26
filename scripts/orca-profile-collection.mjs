@@ -677,6 +677,87 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings.nozzle_temperature_initial_layer=[temp];
         unsupported.delete("nozzle_temperature_initial_layer");
       }
+      // Pinned PrintConfig.cpp: coEnums, not an arbitrary percentage.
+      // Resolve the nearest definition; do not synthesize an engine default.
+      const thresholdSource=[...chain].reverse().find(p=>Object.hasOwn(p,"overhang_fan_threshold"));
+      if(thresholdSource){
+        const raw=thresholdSource.overhang_fan_threshold;
+        if(!Array.isArray(raw)||raw.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(raw[0]))
+          throw new Error("Invalid single-slot overhang_fan_threshold enum");
+        settings.overhang_fan_threshold=[raw[0]];
+        unsupported.delete("overhang_fan_threshold");
+      }
+      // Pinned PrintConfig.cpp: coInts, 0–100 percent, not a threshold enum.
+      // Only one canonical integer slot; an explicit zero is not omission.
+      const fanSpeedSource=[...chain].reverse().find(p=>Object.hasOwn(p,"overhang_fan_speed"));
+      if(fanSpeedSource){
+        const raw=fanSpeedSource.overhang_fan_speed;
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)$/.test(raw[0]))
+          throw new Error("Invalid single-slot overhang_fan_speed integer percent");
+        settings.overhang_fan_speed=[raw[0]];
+        unsupported.delete("overhang_fan_speed");
+      }
+      // Pinned PrintConfig.cpp uses coFloats for ordinary fan limits, unlike
+      // the integer overhang speed. Keep each explicit single-slot token;
+      // no inferred defaults or automatic adjustment of the other limit.
+      for(const key of ["fan_min_speed","fan_max_speed"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
+          throw new Error("Invalid single-slot cooling percent: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
+      // Source-pinned coInts layer counts (0..1000), single filament only.
+      // Keep both values independent: native cooling decides how they interact.
+      for(const key of ["close_fan_the_first_x_layers","full_fan_speed_layer"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
+          throw new Error("Invalid single-slot cooling layer count: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
+      // Pinned PrintConfig.cpp L3044–3051 and L6812–6820:
+      // coFloats layer-time thresholds in seconds, 0..1000. Preserve each
+      // explicit slot independently; native cooling owns their interaction.
+      for(const key of ["fan_cooling_layer_time","slow_down_layer_time"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+          throw new Error("Invalid single-slot cooling layer time: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
+      // Pinned PrintConfig.cpp L2304–2307, L3030–3042: non-nullable coBools.
+      // Keep explicit disabled distinct from an absent key; never infer defaults.
+      for(const key of ["slow_down_for_layer_cooling","reduce_fan_stop_start_freq","dont_slow_down_outer_wall"]){
+        const coolingToggle=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!coolingToggle) continue;
+        const raw=coolingToggle[key];
+        if(!Array.isArray(raw)||raw.length!==1||!["0","1"].includes(raw[0]))
+          throw new Error("Invalid single-slot "+key+" boolean");
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
+      // Pinned L5732–5739: non-negative coFloats, mm/s. The lab's
+      // conservative 1000 mm/s ceiling is not an upstream maximum.
+      const minCoolingSpeed=[...chain].reverse().find(p=>Object.hasOwn(p,"slow_down_min_speed"));
+      if(minCoolingSpeed){
+        const raw=minCoolingSpeed.slow_down_min_speed;
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+          throw new Error("Invalid single-slot slow_down_min_speed mm/s");
+        settings.slow_down_min_speed=[raw[0]];
+        unsupported.delete("slow_down_min_speed");
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

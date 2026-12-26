@@ -3,7 +3,7 @@
 // forwarding; this is NOT an actual slicer/print safety or parity test.
 import assert from "node:assert/strict";
 import {resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {sliceMultiStlWithEngine,GENERIC_PLA_TEST_CONFIG} from "./slice-stl.mjs";
+import {sliceMultiStlWithEngine,GENERIC_PLA_TEST_CONFIG,makeRestrictedInitConfig} from "./slice-stl.mjs";
 
 const records=[
   {name:"TestPrinter",type:"machine",nozzle_diameter:["0.4"],printable_height:"250"},
@@ -113,3 +113,173 @@ for(const [key,value] of Object.entries(speedSettings))
     key+" must reach session.applyProfile without being silently dropped");
 console.log("PASS: four pinned process speeds and explicit classic/everywhere modes reach session.applyProfile in isolated mock bridge");
 
+
+ // Source inheritance and init wire proof only, not actual WASM readback.
+ const thresholdRecords=(parent,child,hasChild=false)=>records.map(p=>
+   p.name==="PLA Base"?{...p,overhang_fan_threshold:parent}:
+   p.name==="PLA Selected"&&hasChild?{...p,overhang_fan_threshold:child}:p);
+ const baseWithoutThreshold=resolveOrcaProfileCollection(records,selection);
+ assert.equal(makeRestrictedInitConfig(baseWithoutThreshold).overhang_fan_threshold,undefined);
+ for(const t of ["0%","10%","25%","50%","75%","95%"]){
+   const inherited=resolveOrcaProfileCollection(thresholdRecords([t]),selection);
+   assert.deepEqual(inherited.filament.settings.overhang_fan_threshold,[t]);
+   assert.ok(!inherited.filament.unsupported.includes("overhang_fan_threshold"));
+   assert.deepEqual(makeRestrictedInitConfig(inherited).overhang_fan_threshold,[t]);
+ }
+ const overridden=resolveOrcaProfileCollection(thresholdRecords(["95%"],["50%"],true),selection);
+ assert.deepEqual(makeRestrictedInitConfig(overridden).overhang_fan_threshold,["50%"]);
+ for(const bad of ["50%",50,["15%"],["nil"],[],["50%","95%"],[null],[" 50%"],[50]]){
+   assert.throws(()=>resolveOrcaProfileCollection(thresholdRecords(["95%"],bad,true),selection),/overhang_fan_threshold/);
+   const forged=structuredClone(overridden);
+   forged.filament.settings.overhang_fan_threshold=bad;
+   assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_threshold/);
+ }
+ console.log("PASS: single-slot cooling threshold inheritance, override, omission and init boundary refusal; not WASM readback");
+
+ // Pinned coInts speed is independent of the six threshold enum values.
+ const fanRecords=(parent,child,hasChild=false)=>records.map(p=>
+   p.name==="PLA Base"?{...p,overhang_fan_speed:parent}:
+   p.name==="PLA Selected"&&hasChild?{...p,overhang_fan_speed:child}:p);
+ assert.equal(makeRestrictedInitConfig(baseWithoutThreshold).overhang_fan_speed,undefined);
+ for(const t of ["0","37","100"]){
+   const inherited=resolveOrcaProfileCollection(fanRecords([t]),selection);
+   assert.deepEqual(inherited.filament.settings.overhang_fan_speed,[t]);
+   assert.ok(!inherited.filament.unsupported.includes("overhang_fan_speed"));
+   assert.deepEqual(makeRestrictedInitConfig(inherited).overhang_fan_speed,[t]);
+ }
+ const fanOverride=resolveOrcaProfileCollection(fanRecords(["100"],["0"],true),selection);
+ assert.deepEqual(makeRestrictedInitConfig(fanOverride).overhang_fan_speed,["0"]);
+ for(const bad of ["50",50,["50%"],["-1"],["101"],["1.5"],["nil"],[],["50","100"],[null],[" 50"],[50]]){
+   assert.throws(()=>resolveOrcaProfileCollection(fanRecords(["100"],bad,true),selection),/overhang_fan_speed/);
+   const forged=structuredClone(fanOverride);
+   forged.filament.settings.overhang_fan_speed=bad;
+   assert.throws(()=>makeRestrictedInitConfig(forged),/overhang_fan_speed/);
+ }
+ console.log("PASS: single-slot overhang fan speed inheritance, explicit zero, omission and init refusal; not real fan output");
+
+// Ordinary cooling bounds are coFloats, not coInts or enum percentages.
+for(const key of ["fan_min_speed","fan_max_speed"]){
+  const fanLimitRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="fan_min_speed"?"fan_max_speed":"fan_min_speed";
+  for(const token of ["0","35","37.5","100","100.0"]){
+    const inherited=resolveOrcaProfileCollection(fanLimitRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(fanLimitRecords(["100"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["50",50,["50%"],["-1"],["100.01"],["101"],["NaN"],["1e1"],["nil"],[],["50","100"],[null],[" 50"],[50],["0.1234567890123"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(fanLimitRecords(["100"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: single-slot float fan bounds inheritance, explicit zero, omission and init refusal; not real fan output");
+
+// Pinned coInts layer controls: preserve native tokens, including zero,
+// and do not invent a ramp when one key is missing.
+for(const key of ["close_fan_the_first_x_layers","full_fan_speed_layer"]){
+  const layerRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="close_fan_the_first_x_layers"?"full_fan_speed_layer":"close_fan_the_first_x_layers";
+  for(const token of ["0","1","3","999","1000"]){
+    const inherited=resolveOrcaProfileCollection(layerRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(layerRecords(["3"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["1",1,["-1"],["1001"],["1.0"],["1.5"],["01"],["1e2"],["nil"],["1%"],[],["1","2"],[null],[1],[" 1"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(layerRecords(["3"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const independentLayers=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,close_fan_the_first_x_layers:["3"],full_fan_speed_layer:["1"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(independentLayers).close_fan_the_first_x_layers,["3"]);
+assert.deepEqual(makeRestrictedInitConfig(independentLayers).full_fan_speed_layer,["1"]);
+console.log("PASS: single-slot cooling layer counts, explicit zero, omission, independent native precedence and init refusal; not real fan output");
+
+// Pinned coFloats layer-time controls: no fabricated defaults or ordering.
+for(const key of ["fan_cooling_layer_time","slow_down_layer_time"]){
+  const timeRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="fan_cooling_layer_time"?"slow_down_layer_time":"fan_cooling_layer_time";
+  for(const token of ["0","0.25","4","100","999.125","1000","1000.0"]){
+    const inherited=resolveOrcaProfileCollection(timeRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(timeRecords(["60"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["4",4,["-1"],["1000.01"],["1001"],["4%"],["NaN"],["1e2"],["nil"],[],["4","8"],[null],[4],[" 4"],["01"],["0.1234567890123"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(timeRecords(["60"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const independentTimes=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,fan_cooling_layer_time:["4"],slow_down_layer_time:["100"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(independentTimes).fan_cooling_layer_time,["4"]);
+assert.deepEqual(makeRestrictedInitConfig(independentTimes).slow_down_layer_time,["100"]);
+console.log("PASS: single-slot cooling layer times, explicit zero, omission, native precedence and init refusal; not real slowdown output");
+
+// Non-nullable native cooling toggle and minimum speed; no inferred defaults.
+for(const [key,valid,invalid] of [
+  ...["slow_down_for_layer_cooling","reduce_fan_stop_start_freq","dont_slow_down_outer_wall"].map(key=>
+    [key,["0","1"],["1",1,true,["2"],["true"],[true],[1],["nil"],[],["0","1"],[null]]]),
+  ["slow_down_min_speed",["0","0.25","10","999.125","1000","1000.0"],["10",10,["-1"],["1000.01"],["1001"],["10%"],["NaN"],["1e2"],["nil"],[],["4","8"],[null],[4],[" 4"],["01"],["0.1234567890123"]]],
+]){
+  const withValue=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  for(const token of valid){
+    const inherited=resolveOrcaProfileCollection(withValue([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    assert.deepEqual(makeRestrictedInitConfig(inherited)[key],[token]);
+  }
+  const override=resolveOrcaProfileCollection(withValue([valid[1]],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of invalid){
+    assert.throws(()=>resolveOrcaProfileCollection(withValue([valid[1]],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const disabledCooling=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,slow_down_for_layer_cooling:["0"],slow_down_min_speed:["10.5"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(disabledCooling).slow_down_for_layer_cooling,["0"]);
+assert.deepEqual(makeRestrictedInitConfig(disabledCooling).slow_down_min_speed,["10.5"]);
+console.log("PASS: cooling slowdown toggle and min speed inheritance, omission, zero, independent init refusal; not real slowdown output");
+
+const independentCoolingToggles=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,slow_down_for_layer_cooling:["0"],reduce_fan_stop_start_freq:["1"],dont_slow_down_outer_wall:["1"]}:
+  p.name==="PLA Selected"?{...p,dont_slow_down_outer_wall:["0"]}:p),selection);
+const coolingToggleWire=makeRestrictedInitConfig(independentCoolingToggles);
+assert.deepEqual(coolingToggleWire.slow_down_for_layer_cooling,["0"]);
+assert.deepEqual(coolingToggleWire.reduce_fan_stop_start_freq,["1"]);
+assert.deepEqual(coolingToggleWire.dont_slow_down_outer_wall,["0"]);
+console.log("PASS: independent fan keep-on and outer-wall slowdown toggles; inheritance and init only");

@@ -392,7 +392,49 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_SCALARS[key]);
     else if (Object.hasOwn(FILAMENT_INIT_VECTORS,key))
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_VECTORS[key],true);
-    else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
+    else if (key==="overhang_fan_threshold") {
+      // Independently guard the local init boundary: no slot selection or
+      // coercion of scalar, numeric, nullable or unknown enum values.
+      if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))
+        throw new Error("Invalid single-slot overhang_fan_threshold enum");
+      filament[key]=[value[0]];
+    } else if (key==="overhang_fan_speed") {
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+        !/^(?:0|[1-9][0-9]?|100)$/.test(value[0]))
+        throw new Error("Invalid single-slot overhang_fan_speed integer percent");
+      filament[key]=[value[0]];
+    } else if (key==="fan_min_speed"||key==="fan_max_speed") {
+      // Independently validate the source-pinned coFloats at the init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
+        throw new Error("Invalid single-slot cooling percent: "+key);
+      filament[key]=[raw[0]];
+    } else if (key==="close_fan_the_first_x_layers"||key==="full_fan_speed_layer") {
+      // Independently guard the restricted native init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
+        throw new Error("Invalid single-slot cooling layer count: "+key);
+      filament[key]=[raw[0]];
+    } else if (key==="fan_cooling_layer_time"||key==="slow_down_layer_time") {
+      // Independent restricted wire check, in seconds (not percentages).
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+        throw new Error("Invalid single-slot cooling layer time: "+key);
+      filament[key]=[raw[0]];
+    } else if (["slow_down_for_layer_cooling","reduce_fan_stop_start_freq","dont_slow_down_outer_wall"].includes(key)) {
+      if(!Array.isArray(value)||value.length!==1||!["0","1"].includes(value[0]))
+        throw new Error("Invalid single-slot "+key+" boolean");
+      filament[key]=[value[0]];
+    } else if (key==="slow_down_min_speed") {
+      // Independent wire check: mm/s, with a lab-only safety ceiling.
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(value[0])||Number(value[0])>1000)
+        throw new Error("Invalid single-slot slow_down_min_speed mm/s");
+      filament[key]=[value[0]];
+    } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];
       else

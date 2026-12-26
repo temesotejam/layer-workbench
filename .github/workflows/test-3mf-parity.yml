@@ -64,6 +64,11 @@ on:
       - "scripts/test-preflight-3mf-zip.mjs"
       - "scripts/prepare-engine-lab.mjs"
       - "docs/BROWSER_WASM_INTEGRATION.md"
+      - "scripts/preflight-candidate-artifact.mjs"
+      - "scripts/stage_fresh_candidate_archive.py"
+      - "scripts/test_stage_fresh_candidate_archive.py"
+      - "scripts/verify_accepted_wasm_archive.py"
+      - ".github/workflows/verify-native-3mf-candidate.yml"
       - ".github/workflows/test-3mf-parity.yml"
 
   pull_request:
@@ -110,6 +115,11 @@ on:
       - "scripts/test-inspect-native-3mf.mjs"
       - "scripts/prepare-engine-lab.mjs"
       - "docs/BROWSER_WASM_INTEGRATION.md"
+      - "scripts/preflight-candidate-artifact.mjs"
+      - "scripts/stage_fresh_candidate_archive.py"
+      - "scripts/test_stage_fresh_candidate_archive.py"
+      - "scripts/verify_accepted_wasm_archive.py"
+      - ".github/workflows/verify-native-3mf-candidate.yml"
       - ".github/workflows/test-3mf-parity.yml"
 
 permissions:
@@ -124,6 +134,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test candidate artifact inventory fail-closed preflight (offline)
+        run: |
+          node scripts/preflight-candidate-artifact.mjs --self-test
+          python3 -m unittest discover -s scripts -p test_stage_fresh_candidate_archive.py -v
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
       - name: Test read-only native 3MF inspector
         run: |
           node --check scripts/inspect-native-3mf.mjs

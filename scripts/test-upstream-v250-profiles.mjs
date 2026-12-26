@@ -16,6 +16,70 @@ assert.equal(indexed.records.length,3);
 assert.equal(indexed.entryCount,3);
 const resolved=resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
 assert.deepEqual(resolved.chain,["fdm_filament_common","fdm_filament_pla","Generic PLA @System"]);
+// The PLA base, not the generic child or the engine default, supplies 50%.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_threshold),
+  [["95%"],["50%"],undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_threshold,["50%"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_threshold"));
+console.log("PASS: pinned common 95% overridden by PLA base 50%, retained by Generic PLA");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_speed),
+  [["100"],undefined,undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_speed,["100"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_speed"));
+assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved}).overhang_fan_speed,["100"]);
+console.log("PASS: pinned inherited overhang fan speed 100 percent, init wire only");
+for(const [key,chainValues] of [
+  ["fan_min_speed",[["35"],["100"],undefined]],
+  ["fan_max_speed",[["100"],undefined,undefined]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],["100"]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],["100"]);
+}
+console.log("PASS: pinned inherited PLA min/max ordinary cooling fan speeds 100/100, init wire only");
+for(const [key,chainValues,expected] of [
+  ["close_fan_the_first_x_layers",[["3"],["1"],undefined],["1"]],
+  ["full_fan_speed_layer",[["0"],undefined,undefined],["0"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA cooling layer counts 1/0, init wire only");
+for(const [key,chainValues,expected] of [
+  ["fan_cooling_layer_time",[["60"],["100"],undefined],["100"]],
+  ["slow_down_layer_time",[["8"],["4"],undefined],["4"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA fan/slowdown layer-time thresholds 100/4 seconds, init wire only");
+for(const [key,chainValues,expected] of [
+  ["slow_down_for_layer_cooling",[["1"],undefined,undefined],["1"]],
+  ["slow_down_min_speed",[["10"],["10"],undefined],["10"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA cooling slowdown enabled and 10 mm/s floor, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).reduce_fan_stop_start_freq),
+  [["0"],["1"],undefined]);
+assert.deepEqual(resolved.settings.reduce_fan_stop_start_freq,["1"]);
+assert.ok(!resolved.unsupported.includes("reduce_fan_stop_start_freq"));
+const coolingWire=makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved});
+assert.deepEqual(coolingWire.reduce_fan_stop_start_freq,["1"]);
+// The selected upstream chain omits this key; do not inject its native default.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).dont_slow_down_outer_wall),
+  [undefined,undefined,undefined]);
+assert.equal(resolved.settings.dont_slow_down_outer_wall,undefined);
+assert.equal(coolingWire.dont_slow_down_outer_wall,undefined);
+console.log("PASS: pinned PLA fan keep-on 0 -> 1, outer-wall toggle omitted, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));
