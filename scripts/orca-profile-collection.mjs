@@ -723,6 +723,19 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[raw[0]];
         unsupported.delete(key);
       }
+      // Pinned PrintConfig.cpp L3044–3051 and L6812–6820:
+      // coFloats layer-time thresholds in seconds, 0..1000. Preserve each
+      // explicit slot independently; native cooling owns their interaction.
+      for(const key of ["fan_cooling_layer_time","slow_down_layer_time"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+          throw new Error("Invalid single-slot cooling layer time: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

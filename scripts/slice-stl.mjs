@@ -417,6 +417,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
           !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
         throw new Error("Invalid single-slot cooling layer count: "+key);
       filament[key]=[raw[0]];
+    } else if (key==="fan_cooling_layer_time"||key==="slow_down_layer_time") {
+      // Independent restricted wire check, in seconds (not percentages).
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+        throw new Error("Invalid single-slot cooling layer time: "+key);
+      filament[key]=[raw[0]];
     } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];

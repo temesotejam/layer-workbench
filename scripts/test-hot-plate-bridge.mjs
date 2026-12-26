@@ -213,3 +213,33 @@ const independentLayers=resolveOrcaProfileCollection(records.map(p=>p.name==="PL
 assert.deepEqual(makeRestrictedInitConfig(independentLayers).close_fan_the_first_x_layers,["3"]);
 assert.deepEqual(makeRestrictedInitConfig(independentLayers).full_fan_speed_layer,["1"]);
 console.log("PASS: single-slot cooling layer counts, explicit zero, omission, independent native precedence and init refusal; not real fan output");
+
+// Pinned coFloats layer-time controls: no fabricated defaults or ordering.
+for(const key of ["fan_cooling_layer_time","slow_down_layer_time"]){
+  const timeRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="fan_cooling_layer_time"?"slow_down_layer_time":"fan_cooling_layer_time";
+  for(const token of ["0","0.25","4","100","999.125","1000","1000.0"]){
+    const inherited=resolveOrcaProfileCollection(timeRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(timeRecords(["60"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["4",4,["-1"],["1000.01"],["1001"],["4%"],["NaN"],["1e2"],["nil"],[],["4","8"],[null],[4],[" 4"],["01"],["0.1234567890123"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(timeRecords(["60"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const independentTimes=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,fan_cooling_layer_time:["4"],slow_down_layer_time:["100"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(independentTimes).fan_cooling_layer_time,["4"]);
+assert.deepEqual(makeRestrictedInitConfig(independentTimes).slow_down_layer_time,["100"]);
+console.log("PASS: single-slot cooling layer times, explicit zero, omission, native precedence and init refusal; not real slowdown output");
