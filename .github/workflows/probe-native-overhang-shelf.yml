@@ -155,7 +155,7 @@ jobs:
             node scripts/probe-native-overhang-shelf.mjs --measure "${out}" "${generator}"
             node scripts/audit-shelf-cap-config.mjs "${profiles}/filament.json" "${out}/${generator}/joint-flow-on/plate_1.gcode" "${generator}"
             node scripts/probe-native-shelf-speed-fan.mjs --prepare "${profiles}" "${generator}"
-            for label in s1-f1 s0-f1 s1-f0 s0-f0; do
+            for label in s1-f1 s0-f1 s1-f0 s0-f0 threshold-0 threshold-10 threshold-25 threshold-50 threshold-75 threshold-95; do
               mkdir "${out}/${generator}/${label}"
               timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 "${app}" "${RUNNER_TEMP}/shelf.3mf" \
                 --load-settings "${profiles}/${generator}-${label}-process.json;${profiles}/machine.json" \
@@ -166,5 +166,6 @@ jobs:
                 }
             done
             node scripts/probe-native-shelf-speed-fan.mjs --measure "${out}" "${profiles}" "${generator}"
+            node scripts/probe-native-shelf-speed-fan.mjs --measure-threshold "${out}" "${generator}"
           done
           echo "Native-only role witness; no G-code or profiles redistributed."
