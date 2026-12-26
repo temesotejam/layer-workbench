@@ -203,7 +203,7 @@ function speedFanSnapshot(code,speed,fan){
   // Some adapters omit CONFIG_BLOCK entirely. Preserve that uncertainty,
   // but a present malformed/duplicate block is not accepted.
   if(!code.includes('; CONFIG_BLOCK_START')&&!code.includes('; CONFIG_BLOCK_END'))
-    return {status:'missing-config-block',controls:null};
+    return {status:'missing-config-block',controls:null,serialized_overhang_fan_threshold:null};
   const p=serializedSnapshot(code);
   const expected={enable_overhang_speed:[speed==='1'],enable_overhang_bridge_fan:[fan==='1'],
     overhang_1_4_speed:[{value:0,unit:'mm/s'}],overhang_2_4_speed:[{value:50,unit:'percent'}],
@@ -212,7 +212,10 @@ function speedFanSnapshot(code,speed,fan){
     detect_overhang_wall:true,extra_perimeters_on_overhangs:true};
   const controls=Object.fromEntries(Object.keys(expected).map(k=>[k,
     p[k]===null?'missing':JSON.stringify(p[k])===JSON.stringify(expected[k])?'matches-request':'differs-from-request']));
-  return {status:Object.values(controls).every(v=>v==='matches-request')?'serialized-controls-match':'serialized-controls-not-verified',controls};
+  // Record the unrequested threshold separately: do not change the ten-control
+  // acceptance gate or infer the effective filament slot from this snapshot.
+  return {status:Object.values(controls).every(v=>v==='matches-request')?'serialized-controls-match':'serialized-controls-not-verified',controls,
+    serialized_overhang_fan_threshold:p.overhang_fan_threshold};
 }
 function summarizeSpeedFan(results){
   assert.deepEqual(Object.keys(results).sort(),speedFanCases.map(([label])=>label).sort());
@@ -250,12 +253,19 @@ function speedFanSelfTest(){
   assert.throws(()=>speedFanSettings({...fixed,enable_overhang_speed:'1'},'0','1'));
   assert.throws(()=>speedFanSettings({...fixed,detect_overhang_wall:'0'},'0','1'));
   assert.equal(speedFanSnapshot('G90','1','1').status,'missing-config-block');
+  assert.equal(speedFanSnapshot('G90','1','1').serialized_overhang_fan_threshold,null);
   const block='; CONFIG_BLOCK_START\n; enable_overhang_speed = 0\n; enable_overhang_bridge_fan = 1\n; CONFIG_BLOCK_END';
   const snapshot=speedFanSnapshot(block,'1','1');
   assert.equal(snapshot.status,'serialized-controls-not-verified');
   assert.equal(snapshot.controls.enable_overhang_speed,'differs-from-request');
   assert.equal(snapshot.controls.enable_overhang_bridge_fan,'matches-request');
   assert.equal(snapshot.controls.overhang_1_4_speed,'missing');
+  assert.equal(snapshot.serialized_overhang_fan_threshold,null);
+  const withThreshold=token=>block.replace('; CONFIG_BLOCK_END','; overhang_fan_threshold = '+token+'\n; CONFIG_BLOCK_END');
+  assert.deepEqual(speedFanSnapshot(withThreshold('50%'),'1','1').serialized_overhang_fan_threshold,['50%']);
+  assert.deepEqual(speedFanSnapshot(withThreshold('25%,95%'),'1','1').serialized_overhang_fan_threshold,['25%','95%']);
+  assert.equal(speedFanSnapshot(withThreshold('50%'),'1','1').status,snapshot.status);
+  assert.throws(()=>speedFanSnapshot(withThreshold('15%'),'1','1'));
   assert.throws(()=>speedFanSnapshot(block+'\n'+block,'1','1'));
   const make=moves=>layerWitness('G90\nM83\nG1 X0 Y0 Z8.2 F1200\n;TYPE:Overhang wall\n'+moves+'\n')['overhang wall'];
   const a=make('G1 X10 E1'),b=make('G1 X5 E0.5\nG1 X10 E0.5');
