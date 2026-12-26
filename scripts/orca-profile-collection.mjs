@@ -711,6 +711,18 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[raw[0]];
         unsupported.delete(key);
       }
+      // Source-pinned coInts layer counts (0..1000), single filament only.
+      // Keep both values independent: native cooling decides how they interact.
+      for(const key of ["close_fan_the_first_x_layers","full_fan_speed_layer"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
+          throw new Error("Invalid single-slot cooling layer count: "+key);
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
+      }
       // Native OrcaSlicer stores flow ratio per filament/extruder, not as a
       // generic scalar percentage. A missing ratio is left unspecified;
       // never infer it from the nozzle, extrusion width or temperature.

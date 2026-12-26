@@ -182,3 +182,34 @@ for(const key of ["fan_min_speed","fan_max_speed"]){
   }
 }
 console.log("PASS: single-slot float fan bounds inheritance, explicit zero, omission and init refusal; not real fan output");
+
+// Pinned coInts layer controls: preserve native tokens, including zero,
+// and do not invent a ramp when one key is missing.
+for(const key of ["close_fan_the_first_x_layers","full_fan_speed_layer"]){
+  const layerRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  assert.equal(makeRestrictedInitConfig(baseWithoutThreshold)[key],undefined);
+  const other=key==="close_fan_the_first_x_layers"?"full_fan_speed_layer":"close_fan_the_first_x_layers";
+  for(const token of ["0","1","3","999","1000"]){
+    const inherited=resolveOrcaProfileCollection(layerRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    assert.equal(wire[other],undefined);
+  }
+  const override=resolveOrcaProfileCollection(layerRecords(["3"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["1",1,["-1"],["1001"],["1.0"],["1.5"],["01"],["1e2"],["nil"],["1%"],[],["1","2"],[null],[1],[" 1"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(layerRecords(["3"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const independentLayers=resolveOrcaProfileCollection(records.map(p=>p.name==="PLA Base"?
+  {...p,close_fan_the_first_x_layers:["3"],full_fan_speed_layer:["1"]}:p),selection);
+assert.deepEqual(makeRestrictedInitConfig(independentLayers).close_fan_the_first_x_layers,["3"]);
+assert.deepEqual(makeRestrictedInitConfig(independentLayers).full_fan_speed_layer,["1"]);
+console.log("PASS: single-slot cooling layer counts, explicit zero, omission, independent native precedence and init refusal; not real fan output");

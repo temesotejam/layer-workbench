@@ -410,6 +410,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
           !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
         throw new Error("Invalid single-slot cooling percent: "+key);
       filament[key]=[raw[0]];
+    } else if (key==="close_fan_the_first_x_layers"||key==="full_fan_speed_layer") {
+      // Independently guard the restricted native init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
+        throw new Error("Invalid single-slot cooling layer count: "+key);
+      filament[key]=[raw[0]];
     } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];

@@ -38,6 +38,16 @@ for(const [key,chainValues] of [
   assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],["100"]);
 }
 console.log("PASS: pinned inherited PLA min/max ordinary cooling fan speeds 100/100, init wire only");
+for(const [key,chainValues,expected] of [
+  ["close_fan_the_first_x_layers",[["3"],["1"],undefined],["1"]],
+  ["full_fan_speed_layer",[["0"],undefined,undefined],["0"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA cooling layer counts 1/0, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));
