@@ -68,6 +68,18 @@ for(const [key,chainValues,expected] of [
   assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
 }
 console.log("PASS: pinned inherited PLA cooling slowdown enabled and 10 mm/s floor, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).reduce_fan_stop_start_freq),
+  [["0"],["1"],undefined]);
+assert.deepEqual(resolved.settings.reduce_fan_stop_start_freq,["1"]);
+assert.ok(!resolved.unsupported.includes("reduce_fan_stop_start_freq"));
+const coolingWire=makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved});
+assert.deepEqual(coolingWire.reduce_fan_stop_start_freq,["1"]);
+// The selected upstream chain omits this key; do not inject its native default.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).dont_slow_down_outer_wall),
+  [undefined,undefined,undefined]);
+assert.equal(resolved.settings.dont_slow_down_outer_wall,undefined);
+assert.equal(coolingWire.dont_slow_down_outer_wall,undefined);
+console.log("PASS: pinned PLA fan keep-on 0 -> 1, outer-wall toggle omitted, init wire only");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

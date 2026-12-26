@@ -736,15 +736,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[raw[0]];
         unsupported.delete(key);
       }
-      // Pinned PrintConfig.cpp L2304–2307: non-nullable coBools.
-      // Keep explicit disabled distinct from an absent key.
-      const coolingToggle=[...chain].reverse().find(p=>Object.hasOwn(p,"slow_down_for_layer_cooling"));
-      if(coolingToggle){
-        const raw=coolingToggle.slow_down_for_layer_cooling;
+      // Pinned PrintConfig.cpp L2304–2307, L3030–3042: non-nullable coBools.
+      // Keep explicit disabled distinct from an absent key; never infer defaults.
+      for(const key of ["slow_down_for_layer_cooling","reduce_fan_stop_start_freq","dont_slow_down_outer_wall"]){
+        const coolingToggle=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!coolingToggle) continue;
+        const raw=coolingToggle[key];
         if(!Array.isArray(raw)||raw.length!==1||!["0","1"].includes(raw[0]))
-          throw new Error("Invalid single-slot slow_down_for_layer_cooling boolean");
-        settings.slow_down_for_layer_cooling=[raw[0]];
-        unsupported.delete("slow_down_for_layer_cooling");
+          throw new Error("Invalid single-slot "+key+" boolean");
+        settings[key]=[raw[0]];
+        unsupported.delete(key);
       }
       // Pinned L5732–5739: non-negative coFloats, mm/s. The lab's
       // conservative 1000 mm/s ceiling is not an upstream maximum.
