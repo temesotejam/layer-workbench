@@ -218,9 +218,12 @@ function speedFanSnapshot(code,speed,fan){
     serialized_overhang_fan_threshold:p.overhang_fan_threshold};
 }
 function summarizeSpeedFan(results){
-  assert.deepEqual(Object.keys(results).sort(),speedFanCases.map(([label])=>label).sort());
+  return summarizeShelfEdges(results,speedFanCases.map(([label])=>label),speedFanEdges);
+}
+function summarizeShelfEdges(results,labels,edges){
+  assert.deepEqual(Object.keys(results).sort(),[...labels].sort());
   const comparisons={};
-  for(const [a,b] of speedFanEdges){
+  for(const [a,b] of edges){
     comparisons[a+'__'+b]=Object.fromEntries(roles.map(role=>{
       const x=index(results[a][role]),y=index(results[b][role]);
       assert.ok(x.size&&y.size,'Missing role '+role);
@@ -238,6 +241,72 @@ function summarizeSpeedFan(results){
     }));
   }
   return {comparisons,active_slot_verified:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false};
+}
+// Native threshold reference: run 51885232521 / job 160413804379.
+// Keep the speed/fan controls fixed and vary only the one-slot enum vector.
+// The omitted arm checks whether the serialized default is actually 50%.
+const thresholdTokens=Object.freeze(['0%','10%','25%','50%','75%','95%']);
+const thresholdArms=Object.freeze(['omitted',...thresholdTokens]);
+function thresholdSettings(fixed,label){
+  assert.ok(thresholdArms.includes(label),'Unknown threshold arm');
+  assert.ok(!Object.hasOwn(fixed,'overhang_fan_threshold'),'Unexpected fixed threshold');
+  const base=speedFanSettings(fixed,'0','1');
+  return label==='omitted'?base:{...base,overhang_fan_threshold:[label]};
+}
+function thresholdSnapshot(code,label){
+  assert.ok(thresholdArms.includes(label));
+  const witness=speedFanSnapshot(code,'0','1');
+  assert.equal(witness.status,'serialized-controls-match','Speed/fan controls not verified');
+  const snapshot=serializedSnapshot(code);
+  assert.deepEqual(snapshot.overhang_fan_threshold,[label==='omitted'?'50%':label]);
+  for(const [key,value] of Object.entries({filament_max_volumetric_speed:[12],
+    filament_flow_ratio:[0.98],filament_adaptive_volumetric_speed:[0],filament_diameter:[1.75]}))
+    assert.deepEqual(snapshot[key],value,'Unexpected serialized '+key);
+  const {overhang_fan_threshold:ignored,...controls}=snapshot;
+  return {threshold:snapshot.overhang_fan_threshold,controls};
+}
+function summarizeThreshold(results,snapshots){
+  assert.deepEqual(Object.keys(snapshots).sort(),[...thresholdArms].sort());
+  for(const label of thresholdArms){
+    assert.deepEqual(snapshots[label].threshold,[label==='omitted'?'50%':label]);
+    assert.deepEqual(snapshots[label].controls,snapshots['50%'].controls,'Other tracked serialized controls changed');
+  }
+  const summary=summarizeShelfEdges(results,thresholdArms,[['omitted','50%'],
+    ...thresholdTokens.map(t=>['50%',t])]);
+  return {...summary,reference_threshold:'50%',serialized_thresholds:thresholdTokens,
+    tracked_serialized_controls_equal:true,serialized_witnesses:snapshots};
+}
+function thresholdSelfTest(){
+  const fixed={detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
+  const base=thresholdSettings(fixed,'omitted');
+  for(const t of thresholdTokens)assert.deepEqual(thresholdSettings(fixed,t),{...base,overhang_fan_threshold:[t]});
+  assert.ok(!Object.hasOwn(base,'overhang_fan_threshold'));
+  assert.throws(()=>thresholdSettings(fixed,'15%'));
+  assert.throws(()=>thresholdSettings({...fixed,overhang_fan_threshold:['50%']},'0%'));
+  const block=t=>['; CONFIG_BLOCK_START','; enable_overhang_speed = 0','; enable_overhang_bridge_fan = 1',
+    '; overhang_1_4_speed = 0','; overhang_2_4_speed = 50%','; overhang_3_4_speed = 30%',
+    '; overhang_4_4_speed = 10%','; slowdown_for_curled_perimeters = 0','; slow_down_for_layer_cooling = 1',
+    '; detect_overhang_wall = 1','; extra_perimeters_on_overhangs = 1',
+    '; filament_max_volumetric_speed = 12','; filament_flow_ratio = 0.98','; filament_adaptive_volumetric_speed = 0',
+    '; filament_diameter = 1.75','; overhang_fan_threshold = '+t,'; CONFIG_BLOCK_END'].join('\n');
+  const snapshots=Object.fromEntries(thresholdArms.map(t=>[t,thresholdSnapshot(block(t==='omitted'?'50%':t),t)]));
+  assert.throws(()=>thresholdSnapshot(block('25%'),'omitted'));
+  assert.throws(()=>thresholdSnapshot(block('50%,50%'),'50%'));
+  assert.throws(()=>thresholdSnapshot(block('50%').replace('1.75','2.85'),'50%'));
+  assert.throws(()=>thresholdSnapshot(block('50%').replace('bridge_fan = 1','bridge_fan = 0'),'50%'));
+  assert.throws(()=>thresholdSnapshot('G90','50%'));
+  const witness=moves=>layerWitness('G90\nM83\nG1 X0 Y0 Z8.2 F1200\n;TYPE:Overhang wall\n'+moves+'\n')['overhang wall'];
+  const a=witness('G1 X10 E1'),b=witness('G1 X5 E0.5\nG1 X10 E0.5');
+  const results=Object.fromEntries(thresholdArms.map(t=>[t,Object.fromEntries(roles.map(role=>[role,t==='0%'?b:a]))]));
+  const report=summarizeThreshold(results,snapshots);
+  assert.equal(report.comparisons['50%__0%']['inner wall'].focus_z_8_2.geometry,'segment-partition-differs-coverage-matches');
+  assert.equal(report.comparisons['50%__0%']['inner wall'].focus_z_8_2.delta_nominal_xy_seconds,0);
+  assert.equal(report.comparisons['omitted__50%']['inner wall'].focus_z_8_2.feed_equal,true);
+  assert.equal(report.native_desktop_parity,false);
+  const bad=structuredClone(snapshots);bad['95%'].controls.filament_diameter=[2.85];
+  assert.throws(()=>summarizeThreshold(results,bad));
+  assert.throws(()=>summarizeThreshold({...results,extra:results.omitted},snapshots));
+  console.log('PASS: isolated WASM six-threshold arms, omitted-default witness and fail-closed comparison');
 }
 function speedFanSelfTest(){
   const fixed={detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
@@ -396,6 +465,7 @@ function offlineMatrixReport(records){
 }
 function selfTest(){
   speedFanSelfTest();
+  thresholdSelfTest();
   const row={z_mm:1,strokes:2,positive_e_axis_sum:2,ordered_xyz_001mm_sha256:'a'.repeat(64),
     ordered_feedrate_1e6_sha256:'b'.repeat(64),
     undirected_segment_multiset_001mm_sha256:'c'.repeat(64),
@@ -576,7 +646,8 @@ async function run(referenceDir,mode='flow'){
         top_bottom_infill_wall_overlap:'30%',layer_height:'0.25',outer_wall_speed:'12',inner_wall_speed:'16',
         travel_speed:'50',bridge_speed:'40',enable_support:'0',brim_type:'no_brim',skirt_loops:'0',
         detect_overhang_wall:'1',extra_perimeters_on_overhangs:'1'};
-      const conditions=mode==='speed-fan'?speedFanCases.map(([label,s,f])=>[label,speedFanSettings(fixed,s,f)]):
+      const conditions=mode==='threshold'?thresholdArms.map(label=>[label,thresholdSettings(fixed,label)]):
+        mode==='speed-fan'?speedFanCases.map(([label,s,f])=>[label,speedFanSettings(fixed,s,f)]):
         mode==='native-cap'?['12','20'].map(cap=>[cap,nativeCapSettings(fixed,cap)]):
         mode==='matrix'?capCases.map(([label,cap,ratio])=>[label,capSettings(fixed,cap,ratio)]):
         ['omitted','1','0.98'].map(ratio=>[ratio,{...fixed,...(ratio==='omitted'?{}:{filament_flow_ratio:[ratio]})}]);
@@ -599,11 +670,18 @@ async function run(referenceDir,mode='flow'){
         },{bytes:Array.from(stl),settings});
         assert.ok(code.length>1000&&code.length<20_000_000);
         results[ratio]=layerWitness(code);
+        if(mode==='threshold')snapshots[ratio]=thresholdSnapshot(code,ratio);
         if(mode==='speed-fan'){
           const [,speed,fan]=speedFanCases.find(([label])=>label===ratio);
           snapshots[ratio]=speedFanSnapshot(code,speed,fan);
         }
         for(const role of roles)assert.ok(results[ratio][role].length>0,'Missing shelf role '+role);
+      }
+      if(mode==='threshold'){
+        console.log('FRESH_SHELF_THRESHOLD '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
+          upstream_commit:upstream,wasm_sha256:sha(wasm),js_sha256:sha(js),
+          native_reference_run:51885232521,native_reference_job:160413804379,...summarizeThreshold(results,snapshots)}));
+        continue;
       }
       if(mode==='speed-fan'){
         console.log('FRESH_SHELF_SPEED_FAN '+JSON.stringify({generator,source_stl_sha256:fixtureSha,
@@ -655,4 +733,5 @@ else if(args.length===1)await run(args[0]);
 else if(args.length===2&&args[0]==='--volumetric-matrix')await run(args[1],'matrix');
 else if(args.length===2&&args[0]==='--native-cap')await run(args[1],'native-cap');
 else if(args.length===2&&args[0]==='--speed-fan')await run(args[1],'speed-fan');
-else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR, --native-cap NATIVE_REFERENCE_DIR, --speed-fan NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
+else if(args.length===2&&args[0]==='--threshold')await run(args[1],'threshold');
+else throw Error('Expected --self-test, NATIVE_REFERENCE_DIR, --volumetric-matrix NATIVE_REFERENCE_DIR, --native-cap NATIVE_REFERENCE_DIR, --speed-fan NATIVE_REFERENCE_DIR --threshold NATIVE_REFERENCE_DIR or --offline-matrix-report RECORDS_JSON');
