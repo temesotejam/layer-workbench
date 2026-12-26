@@ -1,5 +1,8 @@
-// Read-only metadata preflight; never downloads, executes, or authenticates engine bytes.
-import { readFileSync, statSync } from "node:fs";
+// Read-only preflight and raw archive integrity check; never downloads, extracts or executes engine bytes.
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Stable GitHub repository ID; the consumer is deliberately limited to this repository.
 const REPOSITORY_ID = 1453622619;
@@ -22,6 +25,61 @@ function requireCandidateArtifact(payload, runId, headSha, now = Date.now()) {
   if (!Number.isFinite(expiry) || new Date(expiry).toISOString() !== a.expires_at.replace(/Z$/, ".000Z")) throw new Error("candidate artifact expiry malformed");
   if (!Number.isFinite(now) || expiry <= now) throw new Error("candidate artifact expiry reached");
   return {artifact_id:a.id,run_id:runId,head_sha:headSha,size_in_bytes:a.size_in_bytes,digest:a.digest,expires_at:a.expires_at};
+}
+
+// Bound the raw ZIP check to the historical archive guard's 12 MB ceiling.
+const MAX_ARCHIVE = 12_000_000;
+function verifyArchiveBytes(path, candidate) {
+  const {size_in_bytes:size, digest} = candidate;
+  if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_ARCHIVE ||
+      typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error("archive identity or size outside local guard");
+  // Nonblocking + no-follow on Linux: refuse FIFOs and final-component symlinks.
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = fstatSync(fd);
+    if (!before.isFile() || before.size !== size) throw new Error("archive size or type mismatch");
+    const hash = createHash("sha256"), buffer = Buffer.alloc(65536);
+    let total = 0;
+    for (;;) {
+      const n = readSync(fd, buffer, 0, Math.min(buffer.length, size - total + 1), null);
+      if (n === 0) break;
+      total += n;
+      if (total > size) throw new Error("archive grew during verification");
+      hash.update(buffer.subarray(0, n));
+    }
+    const after = fstatSync(fd);
+    if (total !== size || after.size !== size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new Error("archive changed during verification");
+    if ("sha256:" + hash.digest("hex") !== digest) throw new Error("archive digest mismatch");
+    return { ...candidate, archive_bytes_verified:true, members_verified:false, browser_execution_verified:false };
+  } finally { closeSync(fd); }
+}
+
+function archiveSelfTest() {
+  const directory = mkdtempSync(join(tmpdir(), "candidate-archive-test-"));
+  try {
+    const path = join(directory, "fixture.zip");
+    // Opaque synthetic bytes, deliberately NOT a valid engine or ZIP.
+    const bytes = Buffer.alloc(70000, 23);
+    writeFileSync(path, bytes);
+    const candidate = {size_in_bytes:bytes.length,digest:"sha256:"+createHash("sha256").update(bytes).digest("hex")};
+    const receipt = verifyArchiveBytes(path,candidate);
+    if (!receipt.archive_bytes_verified || receipt.members_verified !== false || receipt.browser_execution_verified !== false) throw new Error("archive receipt scope");
+    const reject = (file, metadata, expected) => {
+      let caught; try { verifyArchiveBytes(file,metadata); } catch(e) { caught=e; }
+      if (!caught || !expected.test(caught.message)) throw new Error("expected archive failure: "+expected);
+    };
+    reject(path,{...candidate,size_in_bytes:bytes.length-1},/size/);
+    reject(path,{...candidate,size_in_bytes:MAX_ARCHIVE+1},/guard/);
+    reject(path,{...candidate,digest:"sha256:bad"},/guard/);
+    reject(directory,candidate,/size or type/);
+    reject(join(directory,"absent.zip"),candidate,/ENOENT/);
+    bytes[65536] ^= 1;
+    writeFileSync(path,bytes);
+    reject(path,candidate,/digest mismatch/);
+    writeFileSync(path,bytes.subarray(0,100));
+    reject(path,candidate,/size/);
+    return 8;
+  } finally { rmSync(directory,{recursive:true,force:true}); }
 }
 
 function selfTest() {
@@ -66,11 +124,19 @@ function selfTest() {
 try {
   if (process.argv.length === 3 && process.argv[2] === "--self-test") {
     console.log("PASS: "+selfTest()+" candidate artifact inventory checks (metadata only)");
+    console.log("PASS: "+archiveSelfTest()+" raw archive integrity checks (synthetic bytes only)");
   } else {
-    const [path, id, sha] = process.argv.slice(2);
-    if (process.argv.length !== 5 || !/^[1-9][0-9]*$/.test(id) || !statSync(path).isFile() || statSync(path).size > 1024*1024) throw new Error("invalid preflight arguments or oversized metadata");
-    console.log(JSON.stringify(requireCandidateArtifact(JSON.parse(readFileSync(path,"utf8")),Number(id),sha)));
-    console.log("Candidate metadata available; archive bytes and browser execution remain unverified");
+    const [path, id, sha, mode, archive] = process.argv.slice(2);
+    const verify = process.argv.length === 7 && mode === "--verify-archive";
+    if ((!verify && process.argv.length !== 5) || !/^[1-9][0-9]*$/.test(id) || !statSync(path).isFile() || statSync(path).size > 1024*1024) throw new Error("invalid preflight arguments or oversized metadata");
+    const candidate = requireCandidateArtifact(JSON.parse(readFileSync(path,"utf8")),Number(id),sha);
+    if (verify) {
+      console.log(JSON.stringify(verifyArchiveBytes(archive,candidate)));
+      console.log("Raw archive bytes match live metadata; ZIP members, license clearance and browser execution remain unverified");
+    } else {
+      console.log(JSON.stringify(candidate));
+      console.log("Candidate metadata available; archive bytes and browser execution remain unverified");
+    }
   }
 } catch(e) {
   console.error("Candidate artifact preflight failed: "+e.message);
