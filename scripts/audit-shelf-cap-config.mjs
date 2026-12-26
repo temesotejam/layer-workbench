@@ -59,6 +59,16 @@ function sourceSnapshot(profile){
 // coFloatsOrPercents; filament-indexed cooling bool. GCode.cpp L9693-L9780
 // uses both speed and fan transitions to split emitted paths. Retain units,
 // nil and vector cardinality; a serialized vector is not an active slot.
+// Pinned PrintConfig.cpp: overhang_fan_threshold is a non-nullable coEnums
+// filament vector; Config.hpp serializes enum wire tokens separated by commas.
+const fanThresholdTokens=new Set(['0%','10%','25%','50%','75%','95%']);
+const thresholdKey='overhang_fan_threshold';
+function fanThresholdVector(value){
+  const tokens=value.split(',');
+  assert.ok(tokens.length>=1&&tokens.length<=64,'Invalid fan threshold vector length');
+  assert.ok(tokens.every(v=>fanThresholdTokens.has(v)),'Invalid fan threshold enum token');
+  return tokens;
+}
 const overhangTypes=Object.freeze({
   enable_overhang_speed:'nullable-bool-vector',
   slowdown_for_curled_perimeters:'bool-vector',
@@ -98,12 +108,12 @@ export function serializedSnapshot(code){
     if(line==='; CONFIG_BLOCK_END'){assert.equal(phase,1,'Unexpected config end');phase=2;continue;}
     if(phase!==1)continue;
     const m=/^; ([a-z][a-z0-9_]*) = (.*)$/.exec(line);
-    if(!m||(!keys.includes(m[1])&&m[1]!==variantKey&&!Object.hasOwn(overhangTypes,m[1])))continue;
+    if(!m||(!keys.includes(m[1])&&m[1]!==variantKey&&m[1]!==thresholdKey&&!Object.hasOwn(overhangTypes,m[1])))continue;
     assert.ok(!Object.hasOwn(values,m[1]),'Duplicate config key: '+m[1]);
-    values[m[1]]=Object.hasOwn(overhangTypes,m[1])?overhangValue(m[1],m[2]):m[1]===variantKey?serializedVariants(m[2]):vector(m[1],m[2].split(','));
+    values[m[1]]=Object.hasOwn(overhangTypes,m[1])?overhangValue(m[1],m[2]):m[1]===variantKey?serializedVariants(m[2]):m[1]===thresholdKey?fanThresholdVector(m[2]):vector(m[1],m[2].split(','));
   }
   assert.equal(phase,2,'Missing or unterminated config block');
-  return Object.fromEntries([...keys,variantKey,...Object.keys(overhangTypes)].map(k=>[k,values[k]??null]));
+  return Object.fromEntries([...keys,variantKey,thresholdKey,...Object.keys(overhangTypes)].map(k=>[k,values[k]??null]));
 }
 function report(source,serialized,generator){
   assert.ok(['classic','arachne'].includes(generator));
@@ -115,6 +125,7 @@ function report(source,serialized,generator){
   return {generator,source_profile_vectors:input,serialized_config_vectors:snapshot,comparison,
     cap_projection:projection,
     serialized_overhang_controls:Object.fromEntries(Object.keys(overhangTypes).map(k=>[k,parsed[k]])),
+    serialized_overhang_fan_threshold:parsed[thresholdKey],
     overhang_active_nozzle_or_filament_slot_verified:false,
     source_sha256:createHash('sha256').update(JSON.stringify(source)).digest('hex'),
     gcode_sha256:createHash('sha256').update(serialized).digest('hex'),
@@ -186,6 +197,19 @@ function selfTest(){
     overhang.replace('bridge_fan = 1','bridge_fan = nil'),
     overhang.replace('overhang_4_4_speed = 0%','overhang_4_4_speed = 0%\n; overhang_4_4_speed = 0'),
   ])assert.throws(()=>serializedSnapshot(bad));
+  // Preserve the six enum labels and order. Never project a vector onto an active slot.
+  const thresholdBlock=value=>body.replace('; CONFIG_BLOCK_END','; overhang_fan_threshold = '+value+'\n; CONFIG_BLOCK_END');
+  for(const token of fanThresholdTokens)assert.deepEqual(serializedSnapshot(thresholdBlock(token))[thresholdKey],[token]);
+  const mixed='95%,0%,25%,25%';
+  const mixedReport=report(src,thresholdBlock(mixed),'classic');
+  assert.deepEqual(mixedReport.serialized_overhang_fan_threshold,mixed.split(','));
+  assert.equal(mixedReport.overhang_active_nozzle_or_filament_slot_verified,false);
+  assert.equal(report(src,body,'classic').serialized_overhang_fan_threshold,null);
+  assert.equal(serializedSnapshot('; overhang_fan_threshold = 50%\n'+body)[thresholdKey],null);
+  for(const invalid of ['','nil','0','15%','25.0%','100%','-1%','25%,','25%,nil','25%, 50%',Array(65).fill('25%').join(',')])
+    assert.throws(()=>serializedSnapshot(thresholdBlock(invalid)));
+  assert.throws(()=>serializedSnapshot(thresholdBlock('25%\n; overhang_fan_threshold = 50%')));
+  console.log('PASS: source-pinned overhang fan threshold enum vector and refusal tests');
   console.log('PASS: shelf cap serialized config witness and fail-closed controls');
   console.log('PASS: overhang serialized speed units, nullable vectors, cooling controls and refusal tests');
 }
