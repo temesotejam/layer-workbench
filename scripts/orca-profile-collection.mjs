@@ -734,9 +734,11 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         unsupported.delete(hardnessKey);
       }
       // Pinned PrintConfig.cpp L3521–3525 and L3535–3539: coBools.
-      // Restricted single-material PLA path accepts only explicit OFF.
+      // PrintConfig.cpp L2362–2366 also defines air filtration as coBools.
+      // Restricted single-material PLA path accepts only explicit OFF;
+      // exhaust fan speeds remain unsupported and no hardware claim is made.
       // Never silently fall back to a parent OFF when a child requests ON.
-      for(const key of ["filament_soluble","filament_is_support"]){
+      for(const key of ["filament_soluble","filament_is_support","activate_air_filtration"]){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
         if(!source)continue;
         const raw=source[key];

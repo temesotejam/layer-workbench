@@ -427,8 +427,8 @@ console.log("PASS: material temperature recommendations preserved without changi
 }
 console.log("PASS: material nozzle HRC requirement inheritance, explicit zero and guarded init wire; compatibility not verified");
 
-// Explicit OFF support-material classification only, independently guarded at init.
-for(const key of ["filament_soluble","filament_is_support"]){
+// Explicit OFF material routing and air filtration, independently guarded at init.
+for(const key of ["filament_soluble","filament_is_support","activate_air_filtration"]){
   const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
     p.name==="PLA Base"?{...p,[key]:parent}:
     p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
@@ -451,4 +451,4 @@ for(const key of ["filament_soluble","filament_is_support"]){
     assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
   }
 }
-console.log("PASS: explicit OFF soluble/support material flags inherited and serialized; enabled and malformed values rejected");
+console.log("PASS: explicit OFF soluble/support material and air-filtration flags inherited and serialized; enabled and malformed values rejected");
