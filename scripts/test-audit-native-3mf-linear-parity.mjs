@@ -46,3 +46,19 @@ assert.ok(Object.isFrozen(report));
 assert.ok(!JSON.stringify(report).includes('128'));
 assert.ok(!JSON.stringify(report).includes('150'));
 console.log('PASS: native/Three.js linear 3MF transform parity: rotation, scale, permutation, tolerance, invalidity and privacy');
+
+// Reflection is a different orientation even when a small nonzero scale
+// fits the per-coefficient tolerance. The determinant magnitude is 1e-6,
+// above the existing singularity cutoff, so this must be a mismatch.
+const thin=[1e-6,0,0,0,1,0,0,0,1];
+const reflected=[-1e-6,0,0,0,1,0,0,0,1];
+assert.equal(audit([instance(row(thin))],[column(row(reflected))]).linear,'mismatch');
+assert.equal(audit([instance(row(reflected))],[column(row(reflected))]).linear,'consistent');
+assert.equal(audit([instance(row(reflected))],[column(row(thin))]).linear,'mismatch');
+// Translation is ignored for matching but must still be a real finite number
+// in the input affine. Array.every would skip a hole at that position.
+const holeNative=row(id); delete holeNative[3];
+const holeViewer=column(row(id)); delete holeViewer[12];
+assert.equal(audit([instance(holeNative)],[column(row(id))]).linear,'unavailable');
+assert.equal(audit([instance(row(id))],[holeViewer]).linear,'unavailable');
+console.log('PASS: linear 3MF audit rejects opposite handedness within tolerance and sparse affine inputs');

@@ -7,10 +7,10 @@
 const unavailable=Object.freeze({linear:'unavailable',comparedInstances:0});
 const finite=value=>typeof value==='number' && Number.isFinite(value) &&
   Math.abs(value)<=1e7;
-const rowAffine=m=>Array.isArray(m) && m.length===16 && m.every(finite) &&
+const rowAffine=m=>Array.isArray(m) && m.length===16 && Array.from(m).every(finite) &&
   Math.abs(m[12])<=1e-8 && Math.abs(m[13])<=1e-8 &&
   Math.abs(m[14])<=1e-8 && Math.abs(m[15]-1)<=1e-8;
-const columnAffine=m=>Array.isArray(m) && m.length===16 && m.every(finite) &&
+const columnAffine=m=>Array.isArray(m) && m.length===16 && Array.from(m).every(finite) &&
   Math.abs(m[3])<=1e-8 && Math.abs(m[7])<=1e-8 &&
   Math.abs(m[11])<=1e-8 && Math.abs(m[15]-1)<=1e-8;
 const determinant=a=>a[0]*(a[4]*a[8]-a[5]*a[7])-
@@ -27,7 +27,10 @@ function viewerLinear(elements) {
     elements[2],elements[6],elements[10],
   ] : null;
 }
-const similar=(a,b,tol)=>a.every((value,k)=>Math.abs(value-b[k])<=tol);
+// A coefficient tolerance must never equate opposite handedness. Near-zero
+// but accepted nonzero scales can otherwise hide a reflection.
+const similar=(a,b,tol)=>Math.sign(determinant(a))===Math.sign(determinant(b)) &&
+  a.every((value,k)=>Math.abs(value-b[k])<=tol);
 
 export function auditNative3mfLinearParity(nativeInstances, viewerMatrices, tolerance=1e-5) {
   if(!Array.isArray(nativeInstances) || !Array.isArray(viewerMatrices) ||
