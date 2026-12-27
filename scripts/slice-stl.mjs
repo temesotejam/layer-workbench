@@ -418,6 +418,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>300)
         throw new Error("Invalid single-slot material temperature: "+key);
       filament[key]=[token];
+    } else if (key==="required_nozzle_HRC") {
+      // Material requirement only, not evidence of actual nozzle hardness.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>500)
+        throw new Error("Invalid single-slot "+key);
+      filament[key]=[token];
     } else if (key==="overhang_fan_threshold") {
       // Independently guard the local init boundary: no slot selection or
       // coercion of scalar, numeric, nullable or unknown enum values.

@@ -716,6 +716,20 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       if(settings.nozzle_temperature_range_low&&settings.nozzle_temperature_range_high&&
         Number(settings.nozzle_temperature_range_low[0])>Number(settings.nozzle_temperature_range_high[0]))
         throw new Error("Inverted nozzle_temperature_range_low/high");
+      // Pinned PrintConfig.cpp L3087–3093: coInts, 0–500.
+      // Preserve the material requirement only; zero means no native HRC
+      // check. Do not infer actual nozzle hardness or compatibility.
+      const hardnessKey="required_nozzle_HRC";
+      const hardnessSource=[...chain].reverse().find(p=>Object.hasOwn(p,hardnessKey));
+      if(hardnessSource){
+        const raw=hardnessSource[hardnessKey];
+        const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+        if(typeof token!=="string"||token.trim()!==token||
+          !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>500)
+          throw new Error("Invalid single-slot "+hardnessKey);
+        settings[hardnessKey]=[token];
+        unsupported.delete(hardnessKey);
+      }
       const initialNozzle=[...chain].reverse().find(p=>Object.hasOwn(p,"nozzle_temperature_initial_layer"));
       if(initialNozzle){
         const temp=validateNum("nozzle_temperature",initialNozzle.nozzle_temperature_initial_layer,SPECS.filament.nozzle_temperature);

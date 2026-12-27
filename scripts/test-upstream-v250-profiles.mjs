@@ -116,6 +116,12 @@ for(const [key,chainValues,expected] of [
 }
 assert.equal(coolingWire.nozzle_temperature,"220");
 console.log("PASS: pinned PLA softening 45 C and recommended nozzle range 190–240 C; actual nozzle setpoint preserved");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).required_nozzle_HRC),
+  [["3"],undefined,undefined]);
+assert.deepEqual(resolved.settings.required_nozzle_HRC,["3"]);
+assert.ok(!resolved.unsupported.includes("required_nozzle_HRC"));
+assert.deepEqual(coolingWire.required_nozzle_HRC,["3"]);
+console.log("PASS: pinned Generic PLA inherits required nozzle HRC 3; requirement wire only, no compatibility claim");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

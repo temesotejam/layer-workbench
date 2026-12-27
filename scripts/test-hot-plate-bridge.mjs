@@ -398,3 +398,31 @@ const forgedRange=structuredClone(tempRange);
 forgedRange.filament.settings.nozzle_temperature_range_high=["180"];
 assert.throws(()=>makeRestrictedInitConfig(forgedRange),/Inverted nozzle_temperature_range/);
 console.log("PASS: material temperature recommendations preserved without changing heater setpoints; invalid and inverted vectors refused");
+
+// Required nozzle hardness is a material requirement, never a machine capability.
+{
+  const key="required_nozzle_HRC";
+  const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  const baseline=makeRestrictedInitConfig(baseWithoutThreshold);
+  assert.equal(baseline[key],undefined);
+  for(const token of ["0","3","60","500"]){
+    const inherited=resolveOrcaProfileCollection(materialRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    const {[key]:requirement,...rest}=wire;
+    assert.deepEqual(rest,baseline,"Hardness requirement must not change other init settings");
+  }
+  const override=resolveOrcaProfileCollection(materialRecords(["3"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of ["3",3,[3],["-1"],["501"],["3.5"],["nil"],[],["0","3"],[null],[" 3"],["3\n"],["03"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(materialRecords(["3"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: material nozzle HRC requirement inheritance, explicit zero and guarded init wire; compatibility not verified");
