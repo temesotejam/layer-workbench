@@ -11,8 +11,14 @@ const validId=value=>typeof value==='string' && value.length>0 && value.length<=
 // line. Native editing/round-trip must not label a singular basis as valid.
 // Normalize each basis row first: tiny but invertible unit/scaling matrices
 // must not fail an arbitrary absolute determinant threshold.
+const denseArray=values=>{
+  if(!Array.isArray(values))return false;
+  for(let index=0;index<values.length;index++)
+    if(!Object.hasOwn(values,index))return false;
+  return true;
+};
 const affine=matrix=>{
-  if(!Array.isArray(matrix)||matrix.length!==16||
+  if(!Array.isArray(matrix)||matrix.length!==16||!denseArray(matrix)||
      !matrix.every(Number.isFinite)||
      Math.abs(matrix[12])>1e-8||Math.abs(matrix[13])>1e-8||
      Math.abs(matrix[14])>1e-8||Math.abs(matrix[15]-1)>1e-8)
@@ -34,8 +40,9 @@ export function auditNative3mfRelations(manifest) {
   if(!manifest || !['plates','meshes','objects','instances'].every(k=>Array.isArray(manifest[k])))
     return unavailable;
   // Empty domains cannot establish valid references or instance transforms.
-  // Do not let Array.every([]) turn an incomplete export into a false PASS.
-  if(['plates','meshes','objects','instances'].some(k=>manifest[k].length===0))
+  // Do not let Array.every skip empty or missing slots in a partial export.
+  if(['plates','meshes','objects','instances'].some(k=>
+    manifest[k].length===0||!denseArray(manifest[k])))
     return unavailable;
   const sets={};
   let idStatus='unique';

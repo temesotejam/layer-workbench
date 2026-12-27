@@ -53,4 +53,25 @@ assert.deepEqual(auditNative3mfRelations(absentId),{
   ids:'unavailable',references:'unverified',affineMatrices:'valid'});
 assert.deepEqual(auditNative3mfRelations(null),{
   ids:'unavailable',references:'unavailable',affineMatrices:'unavailable'});
+// Sparse arrays retain length but every()/map() skip holes. Neither an
+// entirely missing domain nor a partly populated one is usable evidence.
+for(const domain of ['plates','meshes','objects','instances']) {
+  for(const partial of [false,true]) {
+    const sparse=fixture();
+    if(partial)sparse[domain].length=2;
+    else delete sparse[domain][0];
+    assert.deepEqual(auditNative3mfRelations(sparse),{
+      ids:'unavailable',references:'unavailable',affineMatrices:'unavailable'},
+      domain+' sparse '+partial);
+  }
+}
+// Test all 16 entries, including translation and homogeneous row elements
+// that the determinant alone cannot detect. Preserve valid IDs/references.
+for(let index=0;index<16;index++) {
+  const sparse=fixture();
+  delete sparse.instances[0].transform.matrix[index];
+  assert.deepEqual(auditNative3mfRelations(sparse),{
+    ids:'unique',references:'valid',affineMatrices:'invalid'},'matrix hole '+index);
+}
+console.log('PASS: 24 sparse manifest domain and matrix regressions');
 console.log('PASS: native manifest IDs, nonempty references, invertible affine transforms, malformed data and privacy');
