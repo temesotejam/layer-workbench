@@ -699,6 +699,23 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[key]=[token];
         unsupported.delete(key);
       }
+      // Pinned PrintConfig.cpp L3620–3625, L8073–8087: coInts, degrees C.
+      // These describe the material, not commanded nozzle/bed setpoints.
+      // Local diagnostic ceiling 300 C, no default or range inference.
+      for(const key of ["temperature_vitrification","nozzle_temperature_range_low","nozzle_temperature_range_high"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+        if(typeof token!=="string"||token.trim()!==token||
+          !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>300)
+          throw new Error("Invalid single-slot material temperature: "+key);
+        settings[key]=[token];
+        unsupported.delete(key);
+      }
+      if(settings.nozzle_temperature_range_low&&settings.nozzle_temperature_range_high&&
+        Number(settings.nozzle_temperature_range_low[0])>Number(settings.nozzle_temperature_range_high[0]))
+        throw new Error("Inverted nozzle_temperature_range_low/high");
       const initialNozzle=[...chain].reverse().find(p=>Object.hasOwn(p,"nozzle_temperature_initial_layer"));
       if(initialNozzle){
         const temp=validateNum("nozzle_temperature",initialNozzle.nozzle_temperature_initial_layer,SPECS.filament.nozzle_temperature);

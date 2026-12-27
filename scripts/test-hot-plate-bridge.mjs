@@ -364,3 +364,37 @@ for(const key of ["filament_shrink","filament_shrinkage_compensation_z"]){
   }
 }
 console.log("PASS: independent XY/Z shrinkage percentage inheritance and guarded init wire; geometry not verified");
+
+// Material temperature recommendations are independent of heater setpoints.
+for(const [key,typical] of [["temperature_vitrification","45"],["nozzle_temperature_range_low","190"],["nozzle_temperature_range_high","240"]]){
+  const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  const baseline=makeRestrictedInitConfig(baseWithoutThreshold);
+  assert.equal(baseline[key],undefined);
+  for(const token of ["0",typical,"300"]){
+    const inherited=resolveOrcaProfileCollection(materialRecords([token]),selection);
+    assert.deepEqual(inherited.filament.settings[key],[token]);
+    assert.ok(!inherited.filament.unsupported.includes(key));
+    const wire=makeRestrictedInitConfig(inherited);
+    assert.deepEqual(wire[key],[token]);
+    for(const setpoint of ["nozzle_temperature","nozzle_temperature_initial_layer","bed_temperature"])
+      assert.deepEqual(wire[setpoint],baseline[setpoint]);
+  }
+  const override=resolveOrcaProfileCollection(materialRecords([typical],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(override)[key],["0"]);
+  for(const bad of [typical,45,[45],["-1"],["301"],["1.5"],["nil"],[],["0",typical],[null],[" 45"],["45\n"],["045"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(materialRecords([typical],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(override);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+const tempRangeRecords=records.map(p=>p.name==="PLA Base"?{...p,nozzle_temperature_range_low:["190"],nozzle_temperature_range_high:["240"]}:p);
+const tempRange=resolveOrcaProfileCollection(tempRangeRecords,selection);
+assert.deepEqual(makeRestrictedInitConfig(tempRange).nozzle_temperature_range_low,["190"]);
+assert.throws(()=>resolveOrcaProfileCollection(tempRangeRecords.map(p=>p.name==="PLA Selected"?{...p,nozzle_temperature_range_high:["180"]}:p),selection),/Inverted nozzle_temperature_range/);
+const forgedRange=structuredClone(tempRange);
+forgedRange.filament.settings.nozzle_temperature_range_high=["180"];
+assert.throws(()=>makeRestrictedInitConfig(forgedRange),/Inverted nozzle_temperature_range/);
+console.log("PASS: material temperature recommendations preserved without changing heater setpoints; invalid and inverted vectors refused");

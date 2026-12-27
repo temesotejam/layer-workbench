@@ -104,6 +104,18 @@ assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).filam
   [undefined,undefined,undefined]);
 assert.equal(coolingWire.filament_shrinkage_compensation_z,undefined);
 console.log("PASS: pinned XY 100% inherited, Z omitted; no geometry parity claim");
+for(const [key,chainValues,expected] of [
+  ["temperature_vitrification",[["100"],["45"],undefined],"45"],
+  ["nozzle_temperature_range_low",[undefined,["190"],undefined],"190"],
+  ["nozzle_temperature_range_high",[undefined,["240"],undefined],"240"],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],[expected]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],[expected]);
+}
+assert.equal(coolingWire.nozzle_temperature,"220");
+console.log("PASS: pinned PLA softening 45 C and recommended nozzle range 190–240 C; actual nozzle setpoint preserved");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

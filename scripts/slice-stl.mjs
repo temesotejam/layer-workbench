@@ -411,6 +411,13 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         Number(token.slice(0,-1))<95||Number(token.slice(0,-1))>105)
         throw new Error("Invalid single-slot shrinkage percentage: "+key);
       filament[key]=[token];
+    } else if (["temperature_vitrification","nozzle_temperature_range_low","nozzle_temperature_range_high"].includes(key)) {
+      // Metadata only; never turn recommendations into heater setpoints.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>300)
+        throw new Error("Invalid single-slot material temperature: "+key);
+      filament[key]=[token];
     } else if (key==="overhang_fan_threshold") {
       // Independently guard the local init boundary: no slot selection or
       // coercion of scalar, numeric, nullable or unknown enum values.
@@ -482,6 +489,9 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,PLATE_TEMPERATURE_BOUNDS,true);
     else throw new Error("Unsupported restricted filament init key: " + key);
   }
+  if(filament.nozzle_temperature_range_low&&filament.nozzle_temperature_range_high&&
+    Number(filament.nozzle_temperature_range_low[0])>Number(filament.nozzle_temperature_range_high[0]))
+    throw new Error("Inverted nozzle_temperature_range_low/high");
   if (!Object.hasOwn(filament,"nozzle_temperature"))
     throw new Error("Restricted filament requires a nozzle temperature.");
   const plate=filament.curr_bed_type;
