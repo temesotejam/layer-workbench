@@ -61,6 +61,36 @@ assert.ok(!explicit.resolved.filament.unsupported.includes("hot_plate_temp_initi
 console.log("PASS: explicitly selected volumetric flow cap forwarded into session.init; implicit multi-limit excluded");
 console.log("PASS: native inherited first-layer nozzle and flow-ratio vectors reach actual session.init payload");
 console.log("PASS: native first-layer hot_plate_temp_initial_layer vector and steady hot bed reach session.init only after opt-in");
+// Explicit machine capability OFF is scalar, not a material vector.
+// A nearer ON or malformed token stays unsupported, not a parent OFF.
+// This is a wire test only; no claim about fan commands or hardware.
+{
+  const key="support_air_filtration";
+  const variant=(parent,child,hasChild=false)=>[
+    ...records.map(p=>p.name==="TestPrinter"?{...p,inherits:"Printer Base",...(hasChild?{[key]:child}:{})}:p),
+    {name:"Printer Base",type:"machine",[key]:parent},
+  ];
+  const baseline=makeRestrictedInitConfig(resolveOrcaProfileCollection(records,selection));
+  assert.equal(Object.hasOwn(baseline,key),false);
+  const inherited=resolveOrcaProfileCollection(variant("0"),selection);
+  assert.equal(inherited.machine.settings[key],"0");
+  assert.ok(!inherited.machine.unsupported.includes(key));
+  assert.deepEqual({...makeRestrictedInitConfig(inherited)},{...baseline,[key]:"0"});
+  const childOff=resolveOrcaProfileCollection(variant("1","0",true),selection);
+  assert.equal(makeRestrictedInitConfig(childOff)[key],"0");
+  for(const bad of ["1","false",false,0,["0"]," 0"]){
+    const child=resolveOrcaProfileCollection(variant("0",bad,true),selection);
+    assert.ok(child.machine.unsupported.includes(key));
+    assert.equal(Object.hasOwn(child.machine.settings,key),false);
+    assert.equal(Object.hasOwn(makeRestrictedInitConfig(child),key),false);
+    assert.throws(()=>makeRestrictedInitConfig({...inherited,machine:{...inherited.machine,
+      settings:{...inherited.machine.settings,[key]:bad}}}),/air filtration capability/);
+  }
+  assert.throws(()=>makeRestrictedInitConfig({...inherited,machine:{...inherited.machine,
+    unsupported:[...inherited.machine.unsupported,key]}}),/air filtration capability/);
+}
+console.log("PASS: explicit scalar machine air filtration OFF; no default injection or unsupported child fallback");
+
 // The actual session.init payload must retain the selected native enum and
 // per-filament vector for a non-hot plate; this uses a fake engine only.
 const texturedRecords=records.map(p=>p.name==="PLA Base"

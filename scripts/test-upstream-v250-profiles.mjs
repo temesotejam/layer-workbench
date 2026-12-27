@@ -427,6 +427,18 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.equal(actual.sources.process.vendor,"Creality");
   assert.deepEqual(actual.filament.compatible,[]);
   assert.ok(actual.process.compatible.includes(selection.machine));
+  const airKey="support_air_filtration";
+  const machineRecords=Object.values(sources.machine.files);
+  assert.deepEqual(actual.machine.chain.map(n=>machineRecords.find(p=>p.name===n)[airKey]),
+    ["0",undefined,"0"]);
+  assert.equal(actual.machine.settings[airKey],"0");
+  assert.ok(!actual.machine.unsupported.includes(airKey));
+  const airWire=makeRestrictedInitConfig(actual);
+  assert.equal(airWire[airKey],"0");
+  assert.deepEqual(airWire.activate_air_filtration,["0"]);
+  for(const key of ["during_print_exhaust_fan_speed","complete_print_exhaust_fan_speed"])
+    assert.equal(Object.hasOwn(airWire,key),false);
+  console.log("PASS: pinned CR-10 scalar machine air filtration OFF and PLA vector OFF; exhaust speed wire still excluded");
   console.log("PASS: source-pinned CR-10 plus global PLA sparse selection (nine records; restricted compatibility only)");
 }
 

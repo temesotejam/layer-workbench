@@ -572,6 +572,13 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
       if(source && source[key]==="0"){settings[key]="0";unsupported.delete(key);}
     }
+    // PrintConfig.cpp L4621–4625: scalar coBool, native default true.
+    // Only preserve explicit OFF; do not infer capability or fall back past ON.
+    if(type==="machine"){
+      const key="support_air_filtration";
+      const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+      if(source && source[key]==="0"){settings[key]="0";unsupported.delete(key);}
+    }
     if(type==="machine"){
       for(const key of PINNED_ZERO_MIN_FEED_KEYS){
         const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
