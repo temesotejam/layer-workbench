@@ -419,6 +419,12 @@ for(const bad of ["Aligned","aligned back","back ","",0,true,null,["aligned"]])
   assert.throws(()=>parseTestProcessOverrides({seam_position:bad}),/native enum/);
 console.log("PASS: exact pinned seam-position enum tokens only");
 
+assert.deepEqual(parseTestProcessOverrides({seam_slope_type:"none"}),{seam_slope_type:"none"});
+assert.equal(Object.hasOwn(parseTestProcessOverrides({wall_loops:2}),"seam_slope_type"),false);
+for(const bad of ["external","all","None","none ","",0,true,null,["none"]])
+  assert.throws(()=>parseTestProcessOverrides({seam_slope_type:bad}),/native enum/);
+console.log("PASS: explicit scarf OFF only; omission and enabled/invalid values are distinct");
+
 // Canonical direct overrides only; source legacy normalization is separate.
 for(const value of ["disabled","enabled","sparse_infill"])
   assert.deepEqual(parseTestProcessOverrides({enable_arc_fitting:value}),{enable_arc_fitting:value});

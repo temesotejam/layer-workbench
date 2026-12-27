@@ -265,6 +265,9 @@ const ENUMS = Object.freeze({
   wall_generator: new Set(["classic","arachne"]),
   // Exact pinned v2.5.0 seam enum; localhost only, no placement parity claim.
   seam_position: new Set(["nearest","aligned","aligned_back","back","random"]),
+  // Pinned PrintConfig.cpp L6545–6556: explicit OFF only; enabled scarf
+  // needs a native/WASM toolpath witness. Never inject an omitted default.
+  seam_slope_type: new Set(["none"]),
   // Exact canonical coEnum tokens; legacy booleans are normalized only on profile import.
   enable_arc_fitting: new Set(["disabled","enabled","sparse_infill"]),
   // Exact v2.5.0 wall-order enum tokens, not translated display labels.

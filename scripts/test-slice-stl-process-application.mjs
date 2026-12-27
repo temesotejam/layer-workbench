@@ -434,6 +434,25 @@ console.log("PASS: single-wall surface toggle native transfer and independent ov
 console.log("PASS: seam-position native transfer and explicit override");
 
 {
+  const preset={...selected,process:{settings:{...selected.process.settings,seam_slope_type:"none"}}};
+  const inherited=mockedEngine();
+  await sliceMultiStlWithEngine(inherited.engine,items,null,null,preset);
+  assert.equal(inherited.calls.find(c=>c.name==="applyProfile").value.seam_slope_type,"none");
+  const direct=mockedEngine();
+  await sliceMultiStlWithEngine(direct.engine,items,null,{seam_slope_type:"none"},selected);
+  assert.equal(direct.calls.find(c=>c.name==="applyProfile").value.seam_slope_type,"none");
+  const omitted=mockedEngine();
+  await sliceMultiStlWithEngine(omitted.engine,items,null,null,selected);
+  assert.equal(Object.hasOwn(omitted.calls.find(c=>c.name==="applyProfile").value,"seam_slope_type"),false);
+  for(const bad of ["external","all",["none"],null]){
+    const invalid=mockedEngine();
+    await assert.rejects(()=>sliceMultiStlWithEngine(invalid.engine,items,null,{seam_slope_type:bad},preset),/native enum/);
+    assert.equal(invalid.calls.length,0);
+  }
+}
+console.log("PASS: explicit scarf OFF reaches mocked native-json; omitted and enabled arms remain distinct");
+
+{
   const vectors={retraction_length:["0.8"],retraction_speed:["40"],deretraction_speed:["0"],retraction_minimum_travel:["0"],z_hop:["0.4"],travel_slope:["3"]};
   const preset={...selected,machine:{settings:{...selected.machine.settings,...vectors}}};
   const {engine,calls}=mockedEngine();

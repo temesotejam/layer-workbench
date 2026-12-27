@@ -172,6 +172,9 @@ const PROCESS_ENUMS=Object.freeze({
   wall_generator:new Set(["classic","arachne"]),
   // CR-10 inherits aligned from Creality; preserve exact native enum tokens.
   seam_position:new Set(["nearest","aligned","aligned_back","back","random"]),
+  // Source-declared scalar enum. Only explicit OFF in the isolated bridge.
+  // Keep the similarly named filament fields unsupported.
+  seam_slope_type:new Set(["none"]),
   enable_arc_fitting:new Set(["disabled","enabled","sparse_infill"]),
   role_based_wipe_speed:new Set(["0","1"]),
   // Source-pinned CR-10 inherits 0 -> 1 -> 1; exact scalar bool only.

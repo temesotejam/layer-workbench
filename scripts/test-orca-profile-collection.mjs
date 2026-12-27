@@ -1110,6 +1110,18 @@ for(const bad of ["Aligned",0,true,null,["aligned"]])
     ? {...p,seam_position:bad}:p),selection),/Invalid native process enum/);
 console.log("PASS: seam-position inheritance, override and absence");
 
+const scarfOffProfiles=profiles.map(p=>p.name==="fdm_process_common"
+  ? {...p,seam_slope_type:"none"}:p);
+const scarfOff=resolve(scarfOffProfiles,selection).process;
+assert.equal(scarfOff.settings.seam_slope_type,"none");
+assert.ok(!scarfOff.unsupported.includes("seam_slope_type"));
+assert.equal(Object.hasOwn(result.process.settings,"seam_slope_type"),false);
+for(const bad of ["external","all","None",["none"],null,true,0]){
+  assert.throws(()=>resolve(scarfOffProfiles.map(p=>p.name===selection.process
+    ? {...p,seam_slope_type:bad}:p),selection),/Invalid native process enum/);
+}
+console.log("PASS: explicit scarf OFF inheritance, absence and invalid child rejection");
+
 {
   const parent={retraction_length:["5"],retraction_speed:["60"],deretraction_speed:["40"],retraction_minimum_travel:["2"],z_hop:["0.4"],travel_slope:["3"]};
   const child={retraction_length:"0.8",retraction_speed:"40",deretraction_speed:"0",retraction_minimum_travel:"0",z_hop:"0",travel_slope:"90"};
