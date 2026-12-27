@@ -5,6 +5,8 @@ Keep official JSON confined to the runner; never commit or upload it.
 """
 import hashlib
 import json
+import time
+from urllib.error import HTTPError
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -33,9 +35,20 @@ def fetch(relative):
             or "\\" in relative or relative.startswith("/")):
         raise ValueError(f"unsafe upstream relative path: {relative!r}")
     url = ROOT + quote(relative, safe="/")
-    with urlopen(Request(url, headers={"User-Agent": "layer-workbench-v250-multi-vendor-test"}),
-                 timeout=35) as response:
-        data = response.read(1_000_001)
+    request = Request(url, headers={"User-Agent": "layer-workbench-v250-multi-vendor-test"})
+    # Match the pinned single-vendor fetcher: bounded retries only for transient HTTP errors.
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=35) as response:
+                data = response.read(1_000_001)
+            break
+        except HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+            exc.close()
+            delay = 2 ** (attempt + 1)
+            print(f"Transient upstream HTTP {exc.code}; retry {attempt + 1}/2 in {delay}s", flush=True)
+            time.sleep(delay)
     if len(data) > 1_000_000:
         raise ValueError("upstream source exceeds test fixture size limit")
     print(f"UPSTREAM {relative}: SHA256 {hashlib.sha256(data).hexdigest()}")
