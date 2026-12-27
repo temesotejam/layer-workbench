@@ -8,8 +8,9 @@
 export const MAX_WORLD_FACETS = 256;
 const unavailable = Object.freeze({facets:'unavailable',comparedTriangles:0});
 const valid = x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e7;
-const validPoint = p => Array.isArray(p) && p.length === 3 && p.every(valid);
-const validFacet = f => Array.isArray(f) && f.length === 3 && f.every(validPoint);
+// Array.every skips holes; validate dense evidence before matching or flattening.
+const validPoint = p => Array.isArray(p) && p.length === 3 && Array.from(p).every(valid);
+const validFacet = f => Array.isArray(f) && f.length === 3 && Array.from(f).every(validPoint);
 const permutations = [
   [0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]
 ];
@@ -41,7 +42,7 @@ const equalFacet = (a,b,tolerance) => permutations.some(order =>
 export function auditNative3mfWorldFacets(nativeStl, viewerFacets, toleranceMm=0.05) {
   if (!Array.isArray(viewerFacets) || viewerFacets.length < 1 ||
       viewerFacets.length > MAX_WORLD_FACETS ||
-      !viewerFacets.every(validFacet) || !Number.isFinite(toleranceMm) ||
+      !Array.from(viewerFacets).every(validFacet) || !Number.isFinite(toleranceMm) ||
       toleranceMm <= 0 || toleranceMm > 0.1) return unavailable;
   const native = parseBinaryStl(nativeStl);
   if (!native) return unavailable;
@@ -145,8 +146,8 @@ export function auditNative3mfWorldFacetGroups(nativeStl, viewerFacetGroups, tol
   if (!Array.isArray(viewerFacetGroups) || viewerFacetGroups.length < 2 ||
       viewerFacetGroups.length > 64 || !Number.isFinite(toleranceMm) ||
       toleranceMm <= 0 || toleranceMm > 0.1 ||
-      viewerFacetGroups.some(group => !Array.isArray(group) || group.length < 1 ||
-        !group.every(validFacet))) return unavailableGroups();
+      Array.from(viewerFacetGroups).some(group => !Array.isArray(group) || group.length < 1 ||
+        group.length > MAX_WORLD_FACETS || !Array.from(group).every(validFacet))) return unavailableGroups();
   const count=viewerFacetGroups.reduce((sum,group)=>sum+group.length,0);
   if (count > MAX_WORLD_FACETS) return unavailableGroups();
   const flattened=viewerFacetGroups.flat();

@@ -7,6 +7,7 @@ on:
       - "scripts/audit-shelf-cap-config.mjs"
       - "scripts/fixtures/shelf-native-speed-fan-51830642304.json"
       - "scripts/fixtures/shelf-native-threshold-51885232521.json"
+      - "scripts/fixtures/shelf-wasm-threshold-51897965747.json"
       - "scripts/fixtures/shelf-wasm-speed-fan-51851812360.json"
       - ".github/workflows/verify-speed-fan-cross-response.yml"
   workflow_dispatch:
@@ -94,4 +95,52 @@ jobs:
           }
           assert.equal(checked,42);assert.equal(partitioned,6);
           console.log('PASS: retained native threshold witness: 42 role comparisons, six partition changes, no focus time change; not WASM parity');
+          JS
+      - name: Audit actual fourteen-slice threshold response (not absolute parity)
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const d=JSON.parse(readFileSync('scripts/fixtures/shelf-wasm-threshold-51897965747.json','utf8'));
+          assert.equal(d.run_id,51897965747);
+          assert.equal(d.job_id,160454479086);
+          assert.equal(d.commit,'493c5f4460644df3ee63350c8fcd974fc7a33ee4');
+          assert.equal(d.source,'FRESH_SHELF_THRESHOLD JSON stdout; no G-code or WASM bytes');
+          assert.equal(d.records.length,2);
+          for(const r of d.records){
+            assert.equal(r.wasm_sha256,'977f2e0b6a5794dc3b910ac2deb5b28b5c8fdeef74f66643e46d20680b4ec73b');
+            assert.equal(r.js_sha256,'b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af');
+          }
+          writeFileSync(process.env.RUNNER_TEMP+'/threshold-records.json',JSON.stringify(d.records));
+          JS
+          node scripts/audit-speed-fan-cross-response.mjs --threshold scripts/fixtures/shelf-native-threshold-51885232521.json "$RUNNER_TEMP/threshold-records.json" > "$RUNNER_TEMP/threshold-cross-response.json"
+          node --input-type=module - "$RUNNER_TEMP/threshold-cross-response.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const r=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          for(const k of ['provenance_authenticated','effective_config_identity_verified','native_desktop_parity','printer_ready'])assert.equal(r[k],false);
+          assert.deepEqual(Object.keys(r.by_generator).sort(),['arachne','classic']);
+          let explicit=0,omittedSame=0,omittedDifferences=0;
+          for(const g of Object.values(r.by_generator)){
+            assert.equal(g.omitted_serialized_threshold,'95%');
+            assert.deepEqual(Object.keys(g.by_role).sort(),['inner wall','outer wall','overhang wall']);
+            for(const [role,v] of Object.entries(g.by_role)){
+              for(const e of Object.values(v.explicit)){
+                assert.equal(e.geometry_histogram_equal,true);
+                assert.equal(e.focus_geometry_class_equal,true);
+                assert.equal(e.focus_time_effect_difference_seconds,0);
+                explicit++;
+              }
+              assert.equal(v.omitted_to_same_serialized_threshold.counts.ordered,v.omitted_to_same_serialized_threshold.total);
+              assert.equal(v.omitted_same_threshold_ordered_and_feed_equal,true);
+              assert.equal(v.omitted_to_50_geometry_matches_native_50_to_omitted,true);
+              assert.equal(v.omitted_to_explicit_50.geometry_histogram_equal,role!=='inner wall');
+              assert.equal(v.omitted_to_explicit_50.focus_time_effect_difference_seconds,0);
+              omittedSame++;
+              omittedDifferences+=Number(!v.omitted_to_explicit_50.geometry_histogram_equal);
+            }
+          }
+          assert.equal(explicit,36);assert.equal(omittedSame,6);assert.equal(omittedDifferences,2);
+          console.log(JSON.stringify({explicit_response_histograms_equal:explicit,omitted_95_ordered_feed_equal:omittedSame,omitted_to_50_inner_wall_partition_differences:omittedDifferences,native_desktop_parity:false}));
+          console.log('PASS: measured threshold cross-response; omitted 95% behaves like explicit 95%, not absolute native path equality');
           JS

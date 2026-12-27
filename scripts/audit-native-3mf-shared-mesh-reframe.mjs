@@ -74,7 +74,11 @@ export function auditNative3mfSharedMeshReframe(manifest,viewerMatrices,toleranc
   // Require a unique GLOBAL bijection, not a singleton candidate per row.
   // A row can have two nearby matrices while another row forces one of
   // those choices. Conversely, nonempty rows need not admit any bijection.
-  const pairs=a.map(x=>b.flatMap((y,j)=>near(x.linear,y.linear,linearTolerance)?[j]:[]));
+  // A translation/local-origin reframe cannot account for a reflection.
+  // Coefficient proximity alone can equate opposite nonzero determinants.
+  const pairs=a.map(x=>b.flatMap((y,j)=>
+    Math.sign(determinant(x.linear))===Math.sign(determinant(y.linear)) &&
+    near(x.linear,y.linear,linearTolerance)?[j]:[]));
   const n=a.length;
   function findMatching(forbiddenI=-1,forbiddenJ=-1){
     const owner=Array(n).fill(-1);

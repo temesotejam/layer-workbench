@@ -93,3 +93,24 @@ const stable=[[0,0,0],[100,0,0],[50,2,0]];
 assert.equal(auditWinding(makeStl([stable]),[stable]).winding,'consistent');
 assert.equal(auditWinding(makeStl([stable]),[[stable[0],stable[2],stable[1]]]).winding,'reversed');
 console.log('PASS: winding uncertainty scales with edge length, not only triangle area');
+
+ 
+// Sparse arrays are not geometric evidence. In particular, .flat() would
+// discard missing faces and .every()/.some() skip missing corners or groups.
+const missingAxis=structuredClone(a); delete missingAxis[0][2];
+const missingCorner=structuredClone(a); delete missingCorner[1];
+const missingFace=[a,b]; delete missingFace[1];
+for (const malformed of [[missingAxis,b],[missingCorner,b],missingFace]) {
+  assert.deepEqual(audit(input,malformed),{facets:'unavailable',comparedTriangles:0});
+  assert.deepEqual(auditWinding(input,malformed),{winding:'unavailable',comparedTriangles:0});
+}
+const missingGroup=[[a],[b]]; delete missingGroup[1];
+const sparseGroup=[a,b]; delete sparseGroup[1];
+for (const malformed of [missingGroup,[[missingAxis],[b]],[[missingCorner],[b]],
+  [sparseGroup,[b]],[new Array(MAX_WORLD_FACETS+1),[b]]]) {
+  assert.deepEqual(auditGroups(input,malformed),
+    {partition:'unavailable',comparedBuilds:0,comparedTriangles:0});
+}
+// Individually bounded groups can still exceed the total triangle budget.
+assert.equal(auditGroups(input,[Array(MAX_WORLD_FACETS).fill(a),[b]]).partition,'unavailable');
+console.log('PASS: world-facet, winding and group audits reject sparse and over-budget evidence');

@@ -280,16 +280,16 @@ const classified=auditProfileCoverage(withRoles,restricted);
 assert.deepEqual(classified.families.machine.not_forwarded_keys_by_role,{
   "preset-record-metadata":["from","version"],"printer-compatibility":[],
   "custom-gcode-hook":["machine_start_gcode"],
-  unclassified:["compatible_printers","default_print_profile","unknown_motion_key"]
+  "scarf-process-option":[],"unverified-filament-scarf-option":[],unclassified:["compatible_printers","default_print_profile","unknown_motion_key"]
 });
 assert.deepEqual(classified.families.process.not_forwarded_keys_by_role,{
   "preset-record-metadata":["description","instantiation","setting_id"],
   "printer-compatibility":["compatible_printers","compatible_printers_condition"],
-  "custom-gcode-hook":[],unclassified:["bridge_speed","machine_start_gcode"]
+  "custom-gcode-hook":[],"scarf-process-option":[],"unverified-filament-scarf-option":[],unclassified:["bridge_speed","machine_start_gcode"]
 });
 assert.deepEqual(classified.families.filament.not_forwarded_keys_by_role,{
   "preset-record-metadata":["filament_id"],
-  "printer-compatibility":["compatible_printers"],"custom-gcode-hook":[],unclassified:["filament_max_volumetric_speed"]
+  "printer-compatibility":["compatible_printers"],"custom-gcode-hook":[],"scarf-process-option":[],"unverified-filament-scarf-option":[],unclassified:["filament_max_volumetric_speed"]
 });
 for(const row of Object.values(classified.families)) {
   const partition=Object.values(row.not_forwarded_keys_by_role).flat().sort();
@@ -663,4 +663,43 @@ console.log("PASS: exact pinned zero Z offset independently audited");
   assert.equal(unrelated.families.process.recognized_syntax_only_count,5);
   assert.equal(unrelated.families.process.unexplained_raw_value_difference_count,1);
   console.log("PASS: complete pinned overhang scalar/vector tuple syntax only; partial, changed and malformed tuples remain unexplained");
+}
+
+// Exact source-declared process names are not aliases for the unverified
+// filament keys. Classification neither forwards values nor reduces gaps.
+{
+  const processKeys=["seam_slope_type","seam_slope_conditional","scarf_angle_threshold",
+    "scarf_overhang_threshold","scarf_joint_speed","scarf_joint_flow_ratio",
+    "seam_slope_start_height","seam_slope_entire_loop","seam_slope_min_length",
+    "seam_slope_steps","seam_slope_inner_walls"];
+  const filamentKeys=["filament_scarf_seam_type","filament_scarf_height",
+    "filament_scarf_gap","filament_scarf_length"];
+  const makeKeys=keys=>Object.fromEntries(keys.map(k=>[k,"PRIVATE_SCARF_SENTINEL"]));
+  const input={...full,
+    process:{...full.process,...makeKeys(processKeys),filament_scarf_gap:"15%",seam_slope_unknown:"0"},
+    filament:{...full.filament,...makeKeys(filamentKeys),seam_slope_type:"none",filament_scarf_unknown:"0"},
+    machine:{...full.machine,seam_slope_type:"none"}};
+  const a=auditProfileCoverage(input,restricted);
+  const pg=a.families.process.not_forwarded_keys_by_role;
+  const fg=a.families.filament.not_forwarded_keys_by_role;
+  assert.deepEqual(pg["scarf-process-option"],[...processKeys].sort());
+  assert.deepEqual(fg["unverified-filament-scarf-option"],[...filamentKeys].sort());
+  assert.deepEqual(pg["unverified-filament-scarf-option"],[]);
+  assert.deepEqual(fg["scarf-process-option"],[]);
+  assert.ok(pg.unclassified.includes("filament_scarf_gap")&&pg.unclassified.includes("seam_slope_unknown"));
+  assert.ok(fg.unclassified.includes("seam_slope_type")&&fg.unclassified.includes("filament_scarf_unknown"));
+  assert.ok(a.families.machine.not_forwarded_keys_by_role.unclassified.includes("seam_slope_type"));
+  assert.equal(a.total_not_forwarded_count,report.total_not_forwarded_count+20);
+  for(const row of Object.values(a.families))
+    assert.deepEqual(Object.values(row.not_forwarded_keys_by_role).flat().sort(),row.not_forwarded_keys);
+  assert.equal(a.full_profile_parity_established,false);
+  assert.equal(a.native_vs_wasm_gcode_compared,false);
+  assert.equal(a.print_ready,false);
+  assert.ok(!JSON.stringify(a).includes("PRIVATE_SCARF_SENTINEL"));
+  const forwarded=auditProfileCoverage(input,{...restricted,
+    process:{settings:{...restricted.process.settings,seam_slope_type:"none"}}});
+  assert.ok(!forwarded.families.process.not_forwarded_keys_by_role["scarf-process-option"].includes("seam_slope_type"));
+  assert.equal(forwarded.full_profile_parity_established,false);
+  assert.deepEqual(report.families.process.not_forwarded_keys_by_role["scarf-process-option"],[]);
+  console.log("PASS: scarf process and unresolved filament keys classified separately; no defaults, alias mapping or parity promotion");
 }

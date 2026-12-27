@@ -336,6 +336,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         throw new Error("Invalid restricted firmware retraction OFF token");
       machine[key]="0";
     }
+    else if (key==="support_air_filtration") {
+      if(value!=="0" || (profileCollection.machine.unsupported??[]).includes(key))
+        throw new Error("Invalid restricted air filtration capability OFF token");
+      machine[key]="0";
+    }
     else if (PINNED_ZERO_MIN_FEED_KEYS.includes(key)) {
       if(!isPinnedZeroMinFeedWire(key,value))throw new Error("Invalid pinned zero minimum feedrate: "+key);
       machine[key]=value;
@@ -392,7 +397,87 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_SCALARS[key]);
     else if (Object.hasOwn(FILAMENT_INIT_VECTORS,key))
       filament[key]=boundedNativeNumber(value,key,FILAMENT_INIT_VECTORS[key],true);
-    else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
+    else if (key==="filament_density"||key==="filament_cost") {
+      // Independently guard single-slot statistics before native init.
+      // Zero is explicit, not an instruction to substitute a material default.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      const max=key==="filament_density"?30:10000000;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,7})(?:\.\d{1,12})?$/.test(token)||Number(token)>max)
+        throw new Error("Invalid single-slot material statistic: "+key);
+      filament[key]=[token];
+    } else if (key==="filament_shrink"||key==="filament_shrinkage_compensation_z") {
+      // Local diagnostic wire only. Do not scale scene geometry here or
+      // assume post-compensation collision clearance.
+      const raw=value;
+      const token=Array.isArray(raw)&&raw.length===1?raw[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:[1-9][0-9]{1,2})(?:\.\d{1,6})?%$/.test(token)||
+        Number(token.slice(0,-1))<95||Number(token.slice(0,-1))>105)
+        throw new Error("Invalid single-slot shrinkage percentage: "+key);
+      filament[key]=[token];
+    } else if (["temperature_vitrification","nozzle_temperature_range_low","nozzle_temperature_range_high"].includes(key)) {
+      // Metadata only; never turn recommendations into heater setpoints.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>300)
+        throw new Error("Invalid single-slot material temperature: "+key);
+      filament[key]=[token];
+    } else if (key==="required_nozzle_HRC") {
+      // Material requirement only, not evidence of actual nozzle hardness.
+      const token=Array.isArray(value)&&value.length===1?value[0]:null;
+      if(typeof token!=="string"||token.trim()!==token||
+        !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>500)
+        throw new Error("Invalid single-slot "+key);
+      filament[key]=[token];
+    } else if (key==="filament_soluble"||key==="filament_is_support"||key==="activate_air_filtration") {
+      // Do not enable soluble/support material routing or exhaust fan control in this lab path.
+      if(!Array.isArray(value)||value.length!==1||value[0]!=="0")
+        throw new Error("Only explicit single-slot OFF is verified for "+key);
+      filament[key]=["0"];
+    } else if (key==="overhang_fan_threshold") {
+      // Independently guard the local init boundary: no slot selection or
+      // coercion of scalar, numeric, nullable or unknown enum values.
+      if(!Array.isArray(value)||value.length!==1||!["0%","10%","25%","50%","75%","95%"].includes(value[0]))
+        throw new Error("Invalid single-slot overhang_fan_threshold enum");
+      filament[key]=[value[0]];
+    } else if (key==="overhang_fan_speed"||key==="additional_cooling_fan_speed") {
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+        !/^(?:0|[1-9][0-9]?|100)$/.test(value[0]))
+        throw new Error("Invalid single-slot "+key+" integer percent");
+      filament[key]=[value[0]];
+    } else if (key==="fan_min_speed"||key==="fan_max_speed") {
+      // Independently validate the source-pinned coFloats at the init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>100)
+        throw new Error("Invalid single-slot cooling percent: "+key);
+      filament[key]=[raw[0]];
+    } else if (key==="close_fan_the_first_x_layers"||key==="full_fan_speed_layer") {
+      // Independently guard the restricted native init boundary.
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)$/.test(raw[0]))
+        throw new Error("Invalid single-slot cooling layer count: "+key);
+      filament[key]=[raw[0]];
+    } else if (key==="fan_cooling_layer_time"||key==="slow_down_layer_time") {
+      // Independent restricted wire check, in seconds (not percentages).
+      const raw=value;
+      if(!Array.isArray(raw)||raw.length!==1||typeof raw[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(raw[0])||Number(raw[0])>1000)
+        throw new Error("Invalid single-slot cooling layer time: "+key);
+      filament[key]=[raw[0]];
+    } else if (["slow_down_for_layer_cooling","reduce_fan_stop_start_freq","dont_slow_down_outer_wall"].includes(key)) {
+      if(!Array.isArray(value)||value.length!==1||!["0","1"].includes(value[0]))
+        throw new Error("Invalid single-slot "+key+" boolean");
+      filament[key]=[value[0]];
+    } else if (key==="slow_down_min_speed") {
+      // Independent wire check: mm/s, with a lab-only safety ceiling.
+      if(!Array.isArray(value)||value.length!==1||typeof value[0]!=="string"||
+          !/^(?:0|[1-9][0-9]{0,2}|1000)(?:\.\d{1,12})?$/.test(value[0])||Number(value[0])>1000)
+        throw new Error("Invalid single-slot slow_down_min_speed mm/s");
+      filament[key]=[value[0]];
+    } else if (Object.hasOwn(FILAMENT_RETRACTION_INIT_VECTORS,key)) {
       if(Array.isArray(value)&&value.length===1&&value[0]==="nil")
         filament[key]=["nil"];
       else
@@ -421,6 +506,9 @@ export function makeRestrictedInitConfig(profileCollection=null) {
       filament[key]=boundedNativeNumber(value,key,PLATE_TEMPERATURE_BOUNDS,true);
     else throw new Error("Unsupported restricted filament init key: " + key);
   }
+  if(filament.nozzle_temperature_range_low&&filament.nozzle_temperature_range_high&&
+    Number(filament.nozzle_temperature_range_low[0])>Number(filament.nozzle_temperature_range_high[0]))
+    throw new Error("Inverted nozzle_temperature_range_low/high");
   if (!Object.hasOwn(filament,"nozzle_temperature"))
     throw new Error("Restricted filament requires a nozzle temperature.");
   const plate=filament.curr_bed_type;

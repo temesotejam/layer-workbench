@@ -212,3 +212,17 @@ almostYawViewer[1][10]+=1e-7;
 almostYaw.instances[1].transform.matrix[11]+=0.2;
 assert.deepEqual(audit(almostYaw,almostYawViewer),{reframe:'underdetermined',comparedInstances:0});
 console.log('PASS: rank-deficient shared reframe can reject exact invariant-axis contradictions without claiming a unique solution');
+
+// These nonsingular scales pass the existing condition guard, but the two
+// signs differ despite being within the default coefficient tolerance.
+const [tinyScale,tinyScaleViewer]=rotationFixture(
+  [lin[0],diagonal(1e-6,2,3),diagonal(2,3,4)]);
+const oppositeHanded=structuredClone(tinyScaleViewer);
+oppositeHanded[1][0]=-1e-6;
+assert.deepEqual(audit(tinyScale,oppositeHanded),
+  {reframe:'linear-mismatch',comparedInstances:0});
+const [tinyMirror,tinyMirrorViewer]=rotationFixture(
+  [lin[0],diagonal(-1e-6,2,3),diagonal(2,3,4)]);
+assert.deepEqual(audit(tinyMirror,[tinyMirrorViewer[2],tinyMirrorViewer[0],tinyMirrorViewer[1]]),
+  {reframe:'hypothesis-consistent',comparedInstances:3});
+console.log('PASS: shared-mesh reframe rejects opposite handedness but preserves matched reflections');

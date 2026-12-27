@@ -160,7 +160,144 @@ function selfTest(native){
   console.log('PASS: speed/fan response normalization, timing closure, uncertainty and fail-closed controls (synthetic WASM record)');
 }
 const read=p=>{assert.ok(statSync(p).size<=4_000_000,'Input exceeds diagnostic budget');return JSON.parse(readFileSync(p,'utf8'));};
+
+ // Compare threshold response, not absolute toolpaths or active engine slots.
+const thresholds=['0%','10%','25%','50%','75%','95%'];
+const thresholdControls=[...fields,'filament_max_volumetric_speed','filament_flow_ratio','filament_adaptive_volumetric_speed','filament_diameter','filament_extruder_variant'];
+function auditThreshold(native,wasm){
+  assert.equal(native.run_id,51885232521);
+  assert.equal(native.job_id,160413804379);
+  assert.equal(native.commit,'c7cf51f6adc75276dd67496944a938ce64bd89df');
+  assert.equal(native.repeat_run_id,51891647655);
+  for(const records of [native.records,wasm]){
+    assert.ok(Array.isArray(records)&&records.length===2);
+    assert.deepEqual(records.map(r=>r.generator).sort(),generators);
+  }
+  const by_generator={};
+  for(const generator of generators){
+    const n=native.records.find(r=>r.generator===generator),w=wasm.find(r=>r.generator===generator);
+    for(const v of [n,w]){
+      assert.equal(v.reference_threshold,'50%');
+      assert.deepEqual(v.serialized_thresholds,thresholds);
+      assert.equal(v.tracked_serialized_controls_equal,true);
+      for(const k of ['active_slot_verified','effective_config_identity_verified','native_desktop_parity','printer_ready'])assert.equal(v[k],false);
+    }
+    assert.equal(w.source_stl_sha256,fixture);
+    assert.equal(w.upstream_commit,upstream);
+    assert.equal(w.native_reference_run,native.run_id);
+    assert.equal(w.native_reference_job,native.job_id);
+    for(const k of ['wasm_sha256','js_sha256']){
+      assert.match(w[k],/^[a-f0-9]{64}$/);assert.equal(w[k],wasm[0][k]);
+    }
+    assert.equal(w.upstream_config_default_threshold,'95%');
+    const omitted=w.omitted_serialized_threshold;
+    assert.ok(thresholds.includes(omitted));
+    assert.equal(w.omitted_matches_native_reference,omitted==='50%');
+    const arms=['omitted',...thresholds];
+    keys(w.serialized_witnesses,arms);
+    for(const arm of arms){
+      const s=w.serialized_witnesses[arm];
+      assert.deepEqual(s.threshold,[arm==='omitted'?omitted:arm]);
+      keys(s.controls,thresholdControls);
+      assert.deepEqual(s.controls,w.serialized_witnesses['50%'].controls);
+      for(const [k,v] of Object.entries({filament_max_volumetric_speed:[12],filament_flow_ratio:[0.98],
+        filament_adaptive_volumetric_speed:[0],filament_diameter:[1.75],enable_overhang_speed:[false],
+        enable_overhang_bridge_fan:[true],detect_overhang_wall:true,extra_perimeters_on_overhangs:true}))
+        assert.deepEqual(s.controls[k],v,'Unexpected serialized control '+k);
+    }
+    keys(n.comparisons,thresholds);
+    const edgeNames=['omitted__50%',...thresholds.map(t=>'50%__'+t)];
+    if(omitted!=='50%')edgeNames.push('omitted__'+omitted);
+    keys(w.comparisons,edgeNames);
+    keys(n.explicit_vs_inherited_50,roles);
+    for(const rows of [...Object.values(n.comparisons),...Object.values(w.comparisons)])keys(rows,roles);
+    const by_role={};
+    for(const role of roles){
+      const compareRows=(nr,wr)=>{
+        const a=normalize(nr,nativeNames,false),b=normalize(wr,wasmNames,true);
+        const af=a.focus,bf=b.focus;
+        return {native:a,wasm:b,
+          geometry_histogram_equal:categories.every(k=>a.counts[k]===b.counts[k]),
+          focus_geometry_class_equal:af&&bf?af.geometry===bf.geometry:null,
+          focus_feed_equality_agrees:af?.feed_equal!=null&&bf?.feed_equal!=null?af.feed_equal===bf.feed_equal:null,
+          focus_time_effect_difference_seconds:Number.isFinite(af?.delta_nominal_xy_seconds)&&Number.isFinite(bf?.delta_nominal_xy_seconds)?bf.delta_nominal_xy_seconds-af.delta_nominal_xy_seconds:null};
+      };
+      const explicit=Object.fromEntries(thresholds.map(t=>[t,compareRows(n.comparisons[t][role],w.comparisons['50%__'+t][role])]));
+      const omittedTo50=compareRows(n.explicit_vs_inherited_50[role],w.comparisons['omitted__50%'][role]);
+      const same=normalize(w.comparisons['omitted__'+omitted][role],wasmNames,true);
+      // Reversing a comparison preserves its geometry histogram, not signed time.
+      const reference=normalize(n.comparisons[omitted][role],nativeNames,false);
+      by_role[role]={explicit,omitted_to_explicit_50:omittedTo50,omitted_to_same_serialized_threshold:same,
+        omitted_to_50_geometry_matches_native_50_to_omitted:categories.every(k=>omittedTo50.wasm.counts[k]===reference.counts[k]),
+        omitted_same_threshold_ordered_and_feed_equal:same.total===same.counts.ordered&&same.comparable===same.total&&same.changed===0};
+    }
+    by_generator[generator]={omitted_serialized_threshold:omitted,by_role};
+  }
+  return {by_generator,comparison_scope:'threshold response histograms and focus timing only; no cross-engine absolute path comparison',
+    provenance_authenticated:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false};
+}
+function thresholdSelfTest(native){
+  const reverse={ordered:'ordered-match',coverage:'segment-partition-differs-coverage-matches'};
+  const convert=a=>{
+    const total=Object.values(a.counts).reduce((x,y)=>x+y,0),ordered=a.counts.ordered??0;
+    return {counts:Object.fromEntries(Object.entries(a.counts).map(([k,v])=>[reverse[k],v])),
+      strict:{baseline_layers:total,candidate_layers:total,missing_or_added:0,geometry_or_order_changed:total-ordered,
+        feedrate_unknown:ordered-a.ordered_feed_comparable,feedrate_changed:a.ordered_feed_changed,
+        comparable:a.ordered_feed_comparable-a.ordered_feed_changed,within_0005:a.ordered_feed_comparable-a.ordered_feed_changed},
+      focus_z_8_2:{...a.focus_z_8_2,geometry:reverse[a.focus_z_8_2.geometry]}};
+  };
+  const wasm=native.records.map(n=>{
+    const controls=Object.fromEntries(thresholdControls.map(k=>[k,null]));
+    Object.assign(controls,{filament_max_volumetric_speed:[12],filament_flow_ratio:[0.98],
+      filament_adaptive_volumetric_speed:[0],filament_diameter:[1.75],enable_overhang_speed:[false],
+      enable_overhang_bridge_fan:[true],detect_overhang_wall:true,extra_perimeters_on_overhangs:true});
+    const rows=o=>Object.fromEntries(roles.map(role=>[role,convert(o[role])]));
+    return {generator:n.generator,source_stl_sha256:fixture,upstream_commit:upstream,
+      wasm_sha256:'a'.repeat(64),js_sha256:'b'.repeat(64),native_reference_run:native.run_id,native_reference_job:native.job_id,
+      reference_threshold:'50%',serialized_thresholds:thresholds,omitted_serialized_threshold:'95%',omitted_matches_native_reference:false,
+      upstream_config_default_threshold:'95%',tracked_serialized_controls_equal:true,
+      serialized_witnesses:Object.fromEntries(['omitted',...thresholds].map(t=>[t,{threshold:[t==='omitted'?'95%':t],controls}])),
+      comparisons:{...Object.fromEntries(thresholds.map(t=>['50%__'+t,rows(n.comparisons[t])])),
+        'omitted__50%':rows(n.comparisons['95%']),'omitted__95%':rows(n.comparisons['50%'])},
+      active_slot_verified:false,effective_config_identity_verified:false,native_desktop_parity:false,printer_ready:false};
+  });
+  const out=auditThreshold(native,wasm);
+  for(const g of generators)for(const role of roles){
+    const row=out.by_generator[g].by_role[role];
+    assert.ok(Object.values(row.explicit).every(v=>v.geometry_histogram_equal&&v.focus_time_effect_difference_seconds===0));
+    assert.equal(row.omitted_to_50_geometry_matches_native_50_to_omitted,true);
+    assert.equal(row.omitted_same_threshold_ordered_and_feed_equal,true);
+    assert.equal(row.omitted_to_explicit_50.geometry_histogram_equal,role!=='inner wall');
+  }
+  assert.equal(out.native_desktop_parity,false);
+  const bad=fn=>{const x=structuredClone(wasm);fn(x);assert.throws(()=>auditThreshold(native,x));};
+  bad(x=>x[0].serialized_witnesses.omitted.threshold=['50%']);
+  bad(x=>delete x[0].comparisons['omitted__95%']);
+  bad(x=>x[0].wasm_sha256='c'.repeat(64));
+  bad(x=>x[0].native_reference_job++);
+  bad(x=>x[0].serialized_witnesses['0%'].controls={...x[0].serialized_witnesses['0%'].controls,filament_diameter:[2.85]});
+  bad(x=>x[0].printer_ready=true);
+  const equal=structuredClone(wasm);
+  for(const w of equal){
+    w.omitted_serialized_threshold='50%';w.omitted_matches_native_reference=true;
+    w.serialized_witnesses.omitted.threshold=['50%'];
+    w.comparisons['omitted__50%']=w.comparisons['50%__50%'];delete w.comparisons['omitted__95%'];
+  }
+  for(const g of Object.values(auditThreshold(native,equal).by_generator))for(const role of Object.values(g.by_role))
+    assert.equal(role.omitted_to_explicit_50.geometry_histogram_equal,true);
+  console.log('PASS: six-threshold cross-response audit with synthetic WASM records, omitted 50/95 branches and refusal cases');
+}
+
 const [a,b,...rest]=process.argv.slice(2);
-assert.ok(a&&b&&rest.length===0,'Expected --self-test NATIVE_JSON or NATIVE_JSON WASM_RECORDS_JSON');
-if(a==='--self-test')selfTest(read(b));
-else console.log(JSON.stringify(audit(read(a),read(b)),null,2));
+assert.ok(a&&b,'Expected --self-test NATIVE_JSON, NATIVE_JSON WASM_RECORDS_JSON, or --threshold NATIVE_JSON WASM_RECORDS_JSON');
+if(a==='--threshold'){
+  assert.equal(rest.length,1);
+  console.log(JSON.stringify(auditThreshold(read(b),read(rest[0])),null,2));
+}else{
+  assert.equal(rest.length,0);
+  if(a==='--self-test'){
+    selfTest(read(b));
+    thresholdSelfTest(read(new URL('./fixtures/shelf-native-threshold-51885232521.json',import.meta.url)));
+  }else console.log(JSON.stringify(audit(read(a),read(b)),null,2));
+}
+

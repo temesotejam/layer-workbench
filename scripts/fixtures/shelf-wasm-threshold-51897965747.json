@@ -1,0 +1,2052 @@
+{
+  "run_id": 51897965747,
+  "job_id": 160454479086,
+  "commit": "493c5f4460644df3ee63350c8fcd974fc7a33ee4",
+  "source": "FRESH_SHELF_THRESHOLD JSON stdout; no G-code or WASM bytes",
+  "records": [
+    {
+      "generator": "classic",
+      "source_stl_sha256": "fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402",
+      "upstream_commit": "40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19",
+      "wasm_sha256": "977f2e0b6a5794dc3b910ac2deb5b28b5c8fdeef74f66643e46d20680b4ec73b",
+      "js_sha256": "b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af",
+      "native_reference_run": 51885232521,
+      "native_reference_job": 160413804379,
+      "comparisons": {
+        "omitted__50%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__0%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__10%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__25%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__50%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__75%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__95%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "omitted__95%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        }
+      },
+      "active_slot_verified": false,
+      "effective_config_identity_verified": false,
+      "native_desktop_parity": false,
+      "printer_ready": false,
+      "reference_threshold": "50%",
+      "serialized_thresholds": [
+        "0%",
+        "10%",
+        "25%",
+        "50%",
+        "75%",
+        "95%"
+      ],
+      "omitted_serialized_threshold": "95%",
+      "omitted_matches_native_reference": false,
+      "upstream_config_default_threshold": "95%",
+      "tracked_serialized_controls_equal": true,
+      "serialized_witnesses": {
+        "omitted": {
+          "threshold": [
+            "95%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "0%": {
+          "threshold": [
+            "0%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "10%": {
+          "threshold": [
+            "10%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "25%": {
+          "threshold": [
+            "25%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "50%": {
+          "threshold": [
+            "50%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "75%": {
+          "threshold": [
+            "75%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "95%": {
+          "threshold": [
+            "95%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        }
+      }
+    },
+    {
+      "generator": "arachne",
+      "source_stl_sha256": "fa7ab876055fde982345885a608853f0d90bd446ab8b98c93e9c7366812ea402",
+      "upstream_commit": "40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19",
+      "wasm_sha256": "977f2e0b6a5794dc3b910ac2deb5b28b5c8fdeef74f66643e46d20680b4ec73b",
+      "js_sha256": "b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af",
+      "native_reference_run": 51885232521,
+      "native_reference_job": 160413804379,
+      "comparisons": {
+        "omitted__50%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1.0000071347541009
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__0%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__10%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__25%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__50%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__75%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "50%__95%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 0.9999928652968036,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 46,
+              "segment-partition-differs-coverage-matches": 1
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 1,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 46,
+              "within_0005": 46,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "segment-partition-differs-coverage-matches",
+              "feed_equal": null,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        },
+        "omitted__95%": {
+          "outer wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "inner wall": {
+            "counts": {
+              "ordered-match": 47
+            },
+            "strict": {
+              "baseline_layers": 47,
+              "candidate_layers": 47,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 47,
+              "within_0005": 47,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          },
+          "overhang wall": {
+            "counts": {
+              "ordered-match": 1
+            },
+            "strict": {
+              "baseline_layers": 1,
+              "candidate_layers": 1,
+              "missing_or_added": 0,
+              "geometry_or_order_changed": 0,
+              "feedrate_unknown": 0,
+              "feedrate_changed": 0,
+              "comparable": 1,
+              "within_0005": 1,
+              "ratio_min": 1,
+              "ratio_median": 1,
+              "ratio_max": 1
+            },
+            "focus_z_8_2": {
+              "geometry": "ordered-match",
+              "feed_equal": true,
+              "delta_nominal_xy_seconds": 0
+            }
+          }
+        }
+      },
+      "active_slot_verified": false,
+      "effective_config_identity_verified": false,
+      "native_desktop_parity": false,
+      "printer_ready": false,
+      "reference_threshold": "50%",
+      "serialized_thresholds": [
+        "0%",
+        "10%",
+        "25%",
+        "50%",
+        "75%",
+        "95%"
+      ],
+      "omitted_serialized_threshold": "95%",
+      "omitted_matches_native_reference": false,
+      "upstream_config_default_threshold": "95%",
+      "tracked_serialized_controls_equal": true,
+      "serialized_witnesses": {
+        "omitted": {
+          "threshold": [
+            "95%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "0%": {
+          "threshold": [
+            "0%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "10%": {
+          "threshold": [
+            "10%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "25%": {
+          "threshold": [
+            "25%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "50%": {
+          "threshold": [
+            "50%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "75%": {
+          "threshold": [
+            "75%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        },
+        "95%": {
+          "threshold": [
+            "95%"
+          ],
+          "controls": {
+            "filament_max_volumetric_speed": [
+              12
+            ],
+            "filament_flow_ratio": [
+              0.98
+            ],
+            "filament_adaptive_volumetric_speed": [
+              0
+            ],
+            "filament_diameter": [
+              1.75
+            ],
+            "filament_extruder_variant": [
+              "Direct Drive Standard"
+            ],
+            "enable_overhang_speed": [
+              false
+            ],
+            "slowdown_for_curled_perimeters": [
+              false
+            ],
+            "overhang_1_4_speed": [
+              {
+                "value": 0,
+                "unit": "mm/s"
+              }
+            ],
+            "overhang_2_4_speed": [
+              {
+                "value": 50,
+                "unit": "percent"
+              }
+            ],
+            "overhang_3_4_speed": [
+              {
+                "value": 30,
+                "unit": "percent"
+              }
+            ],
+            "overhang_4_4_speed": [
+              {
+                "value": 10,
+                "unit": "percent"
+              }
+            ],
+            "enable_overhang_bridge_fan": [
+              true
+            ],
+            "slow_down_for_layer_cooling": [
+              true
+            ],
+            "detect_overhang_wall": true,
+            "extra_perimeters_on_overhangs": true
+          }
+        }
+      }
+    }
+  ]
+}

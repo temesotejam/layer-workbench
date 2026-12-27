@@ -16,6 +16,124 @@ assert.equal(indexed.records.length,3);
 assert.equal(indexed.entryCount,3);
 const resolved=resolveOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
 assert.deepEqual(resolved.chain,["fdm_filament_common","fdm_filament_pla","Generic PLA @System"]);
+// The PLA base, not the generic child or the engine default, supplies 50%.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_threshold),
+  [["95%"],["50%"],undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_threshold,["50%"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_threshold"));
+console.log("PASS: pinned common 95% overridden by PLA base 50%, retained by Generic PLA");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).overhang_fan_speed),
+  [["100"],undefined,undefined]);
+assert.deepEqual(resolved.settings.overhang_fan_speed,["100"]);
+assert.ok(!resolved.unsupported.includes("overhang_fan_speed"));
+assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved}).overhang_fan_speed,["100"]);
+console.log("PASS: pinned inherited overhang fan speed 100 percent, init wire only");
+for(const [key,chainValues] of [
+  ["fan_min_speed",[["35"],["100"],undefined]],
+  ["fan_max_speed",[["100"],undefined,undefined]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],["100"]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],["100"]);
+}
+console.log("PASS: pinned inherited PLA min/max ordinary cooling fan speeds 100/100, init wire only");
+for(const [key,chainValues,expected] of [
+  ["close_fan_the_first_x_layers",[["3"],["1"],undefined],["1"]],
+  ["full_fan_speed_layer",[["0"],undefined,undefined],["0"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA cooling layer counts 1/0, init wire only");
+for(const [key,chainValues,expected] of [
+  ["fan_cooling_layer_time",[["60"],["100"],undefined],["100"]],
+  ["slow_down_layer_time",[["8"],["4"],undefined],["4"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA fan/slowdown layer-time thresholds 100/4 seconds, init wire only");
+for(const [key,chainValues,expected] of [
+  ["slow_down_for_layer_cooling",[["1"],undefined,undefined],["1"]],
+  ["slow_down_min_speed",[["10"],["10"],undefined],["10"]],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],expected);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved})[key],expected);
+}
+console.log("PASS: pinned inherited PLA cooling slowdown enabled and 10 mm/s floor, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).reduce_fan_stop_start_freq),
+  [["0"],["1"],undefined]);
+assert.deepEqual(resolved.settings.reduce_fan_stop_start_freq,["1"]);
+assert.ok(!resolved.unsupported.includes("reduce_fan_stop_start_freq"));
+const coolingWire=makeRestrictedInitConfig({machine:{settings:{nozzle_diameter:"0.4",printable_height:"250"}},filament:resolved});
+assert.deepEqual(coolingWire.reduce_fan_stop_start_freq,["1"]);
+// The selected upstream chain omits this key; do not inject its native default.
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).dont_slow_down_outer_wall),
+  [undefined,undefined,undefined]);
+assert.equal(resolved.settings.dont_slow_down_outer_wall,undefined);
+assert.equal(coolingWire.dont_slow_down_outer_wall,undefined);
+console.log("PASS: pinned PLA fan keep-on 0 -> 1, outer-wall toggle omitted, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).additional_cooling_fan_speed),
+  [undefined,["70"],undefined]);
+assert.deepEqual(resolved.settings.additional_cooling_fan_speed,["70"]);
+assert.ok(!resolved.unsupported.includes("additional_cooling_fan_speed"));
+assert.deepEqual(coolingWire.additional_cooling_fan_speed,["70"]);
+assert.equal(coolingWire.auxiliary_fan,undefined);
+console.log("PASS: pinned PLA auxiliary cooling speed 70 percent, init wire only; machine capability not enabled");
+for(const [key,expected] of [["filament_density","1.24"],["filament_cost","20"]]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [["0"],[expected],undefined]);
+  assert.deepEqual(resolved.settings[key],[expected]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],[expected]);
+}
+console.log("PASS: pinned common zero -> PLA density 1.24 g/cm³ and cost 20 money/kg, init wire only");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).filament_shrink),
+  [["100%"],undefined,undefined]);
+assert.deepEqual(resolved.settings.filament_shrink,["100%"]);
+assert.ok(!resolved.unsupported.includes("filament_shrink"));
+assert.deepEqual(coolingWire.filament_shrink,["100%"]);
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).filament_shrinkage_compensation_z),
+  [undefined,undefined,undefined]);
+assert.equal(coolingWire.filament_shrinkage_compensation_z,undefined);
+console.log("PASS: pinned XY 100% inherited, Z omitted; no geometry parity claim");
+for(const [key,chainValues,expected] of [
+  ["temperature_vitrification",[["100"],["45"],undefined],"45"],
+  ["nozzle_temperature_range_low",[undefined,["190"],undefined],"190"],
+  ["nozzle_temperature_range_high",[undefined,["240"],undefined],"240"],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),chainValues);
+  assert.deepEqual(resolved.settings[key],[expected]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],[expected]);
+}
+assert.equal(coolingWire.nozzle_temperature,"220");
+console.log("PASS: pinned PLA softening 45 C and recommended nozzle range 190–240 C; actual nozzle setpoint preserved");
+assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n).required_nozzle_HRC),
+  [["3"],undefined,undefined]);
+assert.deepEqual(resolved.settings.required_nozzle_HRC,["3"]);
+assert.ok(!resolved.unsupported.includes("required_nozzle_HRC"));
+assert.deepEqual(coolingWire.required_nozzle_HRC,["3"]);
+console.log("PASS: pinned Generic PLA inherits required nozzle HRC 3; requirement wire only, no compatibility claim");
+for(const key of ["filament_soluble","filament_is_support","activate_air_filtration"]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [["0"],undefined,undefined]);
+  assert.deepEqual(resolved.settings[key],["0"]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],["0"]);
+}
+for(const key of ["during_print_exhaust_fan_speed","complete_print_exhaust_fan_speed"]){
+  assert.ok(resolved.unsupported.includes(key));
+  assert.equal(Object.hasOwn(coolingWire,key),false);
+}
+console.log("PASS: pinned PLA inherits explicit OFF soluble/support and air-filtration flags; exhaust speeds remain unsupported");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));
@@ -129,6 +247,33 @@ for(const key of ["filament_retract_lift_above","filament_retract_lift_below"]){
 console.log("PASS: pinned Generic PLA omits both filament lift gates");
 
 const fullBedProfile=resolveFullOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
+// Source audit at 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19:
+// The library still ships four filament_scarf_* keys, but PrintConfig.cpp
+// registers process seam_slope_* settings (L6545–6651), not these names.
+// PrintConfig.hpp and GCode.cpp also lack those filament identifiers.
+// Preserve raw source evidence, do not invent a mapping or claim native support.
+for(const [key,parent,pla,value,source] of [
+  ["filament_scarf_seam_type","none","none","none","fdm_filament_pla"],
+  ["filament_scarf_height","10%",undefined,"10%","fdm_filament_common"],
+  ["filament_scarf_gap","0%","15%","15%","fdm_filament_pla"],
+  ["filament_scarf_length","10",undefined,"10","fdm_filament_common"],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [[parent],pla===undefined?undefined:[pla],undefined]);
+  assert.deepEqual(fullBedProfile.settings[key],[value]);
+  assert.equal(fullBedProfile.sourceByKey[key],source);
+  for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+    assert.ok(profile.unsupported.includes(key),"Keep unverified scarf field unsupported: "+key);
+    assert.equal(Object.hasOwn(profile.settings,key),false);
+    const machine={settings:{nozzle_diameter:"0.4",printable_height:"250"}};
+    assert.equal(Object.hasOwn(makeRestrictedInitConfig({machine,filament:profile}),key),false);
+    const forged={...profile,settings:{...profile.settings,[key]:[value]}};
+    assert.throws(()=>makeRestrictedInitConfig({machine,filament:forged}),
+      new RegExp("Unsupported restricted filament init key: "+key));
+  }
+}
+assert.equal(fullBedProfile.usableForPrinting,false);
+console.log("PASS: four pinned filament scarf fields preserved with provenance, excluded from init and explicitly unsupported; no inferred process mapping");
 const bedVectors=inspectOrcaFilamentBedVectors(fullBedProfile);
 assert.equal(bedVectors.plates.length,6);
 assert.equal(bedVectors.usableForPrinting,false);
@@ -282,6 +427,18 @@ console.log("PASS: pinned H2S exclusion label mismatch and independent Generic P
   assert.equal(actual.sources.process.vendor,"Creality");
   assert.deepEqual(actual.filament.compatible,[]);
   assert.ok(actual.process.compatible.includes(selection.machine));
+  const airKey="support_air_filtration";
+  const machineRecords=Object.values(sources.machine.files);
+  assert.deepEqual(actual.machine.chain.map(n=>machineRecords.find(p=>p.name===n)[airKey]),
+    ["0",undefined,"0"]);
+  assert.equal(actual.machine.settings[airKey],"0");
+  assert.ok(!actual.machine.unsupported.includes(airKey));
+  const airWire=makeRestrictedInitConfig(actual);
+  assert.equal(airWire[airKey],"0");
+  assert.deepEqual(airWire.activate_air_filtration,["0"]);
+  for(const key of ["during_print_exhaust_fan_speed","complete_print_exhaust_fan_speed"])
+    assert.equal(Object.hasOwn(airWire,key),false);
+  console.log("PASS: pinned CR-10 scalar machine air filtration OFF and PLA vector OFF; exhaust speed wire still excluded");
   console.log("PASS: source-pinned CR-10 plus global PLA sparse selection (nine records; restricted compatibility only)");
 }
 
