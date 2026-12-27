@@ -243,6 +243,33 @@ for(const key of ["filament_retract_lift_above","filament_retract_lift_below"]){
 console.log("PASS: pinned Generic PLA omits both filament lift gates");
 
 const fullBedProfile=resolveFullOrcaProfileFamily(indexed.records,"filament","Generic PLA @System");
+// Source audit at 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19:
+// The library still ships four filament_scarf_* keys, but PrintConfig.cpp
+// registers process seam_slope_* settings (L6545–6651), not these names.
+// PrintConfig.hpp and GCode.cpp also lack those filament identifiers.
+// Preserve raw source evidence, do not invent a mapping or claim native support.
+for(const [key,parent,pla,value,source] of [
+  ["filament_scarf_seam_type","none","none","none","fdm_filament_pla"],
+  ["filament_scarf_height","10%",undefined,"10%","fdm_filament_common"],
+  ["filament_scarf_gap","0%","15%","15%","fdm_filament_pla"],
+  ["filament_scarf_length","10",undefined,"10","fdm_filament_common"],
+]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [[parent],pla===undefined?undefined:[pla],undefined]);
+  assert.deepEqual(fullBedProfile.settings[key],[value]);
+  assert.equal(fullBedProfile.sourceByKey[key],source);
+  for(const profile of [resolved,ddHighFlow,bowdenExtra,hotBed]){
+    assert.ok(profile.unsupported.includes(key),"Keep unverified scarf field unsupported: "+key);
+    assert.equal(Object.hasOwn(profile.settings,key),false);
+    const machine={settings:{nozzle_diameter:"0.4",printable_height:"250"}};
+    assert.equal(Object.hasOwn(makeRestrictedInitConfig({machine,filament:profile}),key),false);
+    const forged={...profile,settings:{...profile.settings,[key]:[value]}};
+    assert.throws(()=>makeRestrictedInitConfig({machine,filament:forged}),
+      new RegExp("Unsupported restricted filament init key: "+key));
+  }
+}
+assert.equal(fullBedProfile.usableForPrinting,false);
+console.log("PASS: four pinned filament scarf fields preserved with provenance, excluded from init and explicitly unsupported; no inferred process mapping");
 const bedVectors=inspectOrcaFilamentBedVectors(fullBedProfile);
 assert.equal(bedVectors.plates.length,6);
 assert.equal(bedVectors.usableForPrinting,false);
