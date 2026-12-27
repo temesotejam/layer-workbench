@@ -14,6 +14,16 @@ const FAMILIES=Object.freeze(["machine","process","filament"]);
 const RECORD_METADATA=new Set(["version","from","setting_id","filament_id",
   "instantiation","description"]);
 const PRINTER_SELECTION=new Set(["compatible_printers","compatible_printers_condition"]);
+// Pinned v2.5.0 PrintConfig.cpp L6545–6654 declares the process options.
+// Four similarly named keys occur in the shipped filament library but their
+// engine mapping is not established. Keep both families as unresolved gaps;
+// absence from a preset is NOT evidence of the engine default being applied.
+const SCARF_PROCESS_OPTIONS=new Set(["seam_slope_type","seam_slope_conditional",
+  "scarf_angle_threshold","scarf_overhang_threshold","scarf_joint_speed",
+  "scarf_joint_flow_ratio","seam_slope_start_height","seam_slope_entire_loop",
+  "seam_slope_min_length","seam_slope_steps","seam_slope_inner_walls"]);
+const UNVERIFIED_FILAMENT_SCARF_OPTIONS=new Set(["filament_scarf_seam_type",
+  "filament_scarf_height","filament_scarf_gap","filament_scarf_length"]);
 // Pinned Preset.cpp machine/filament option lists and PrintConfig.cpp
 // declarations. Exact names and families only; never classify arbitrary *_gcode.
 const CUSTOM_GCODE_HOOKS={
@@ -39,10 +49,14 @@ function missingKeyRole(kind,key) {
   // process/filament selection; they remain important compatibility gates.
   if(kind!=="machine" && PRINTER_SELECTION.has(key)) return "printer-compatibility";
   if(CUSTOM_GCODE_HOOKS[kind].has(key)) return "custom-gcode-hook";
+  if(kind==="process" && SCARF_PROCESS_OPTIONS.has(key)) return "scarf-process-option";
+  if(kind==="filament" && UNVERIFIED_FILAMENT_SCARF_OPTIONS.has(key))
+    return "unverified-filament-scarf-option";
   return "unclassified";
 }
 function partitionMissingKeys(kind,keys) {
-  const groups={"preset-record-metadata":[],"printer-compatibility":[],"custom-gcode-hook":[],"unclassified":[]};
+  const groups={"preset-record-metadata":[],"printer-compatibility":[],"custom-gcode-hook":[],
+    "scarf-process-option":[],"unverified-filament-scarf-option":[],"unclassified":[]};
   for(const key of keys) groups[missingKeyRole(kind,key)].push(key);
   return groups;
 }
@@ -394,6 +408,16 @@ async function main() {
   if(limitShapes.length!==15||limitShapes.some(({key,shape})=>
       shape!==(expectedDistinct.has(key)?"repeated-pairs-distinct-slots":"repeated-pairs-equal-slots")))
     throw new Error("Pinned CR-10 machine-limit shape changed; review native variant handling");
+  // The three pinned CR-10 process records omit all 11 defined scarf options;
+  // the three pinned Generic PLA records resolve four similarly named fields.
+  // Preserve the distinction: do not fabricate default values or map names.
+  if([...SCARF_PROCESS_OPTIONS].some(key=>Object.hasOwn(native.output.process,key)||
+      Object.hasOwn(restricted.process.settings,key)) ||
+      [...UNVERIFIED_FILAMENT_SCARF_OPTIONS].some(key=>!Object.hasOwn(native.output.filament,key)||
+        Object.hasOwn(restricted.filament.settings,key)) ||
+      report.families.filament.not_forwarded_keys_by_role["unverified-filament-scarf-option"].length!==4)
+    throw new Error("Pinned scarf option omission/forwarding boundary changed");
+  console.log("PASS: pinned CR-10 process scarf options absent; four PLA scarf keys remain unforwarded, mapping unverified");
   // Independently gate the current pinned CR-10 source-to-restricted boundary.
   // All 15 present limits must retain both normal/silent slots and both rows;
   // missing junction deviation remains absent, never an invented default.
