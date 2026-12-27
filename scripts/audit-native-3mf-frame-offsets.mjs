@@ -38,7 +38,10 @@ export function auditNative3mfFrameOffsets(nativeInstances, viewerMatrices,
   if ([...a,...b].some(x=>!x || !Number.isFinite(determinant(x.linear)) ||
       Math.abs(determinant(x.linear))<1e-8)) return unavailable;
   const n=a.length;
+  // A near-zero nonzero scale can change handedness within the coefficient
+  // tolerance. A reflection cannot be explained by a translation offset.
   const candidates=a.map(x=>b.flatMap((y,j)=>
+    Math.sign(determinant(x.linear))===Math.sign(determinant(y.linear)) &&
     similar(x.linear,y.linear,linearTolerance)?[j]:[]));
   if(candidates.some(matches=>matches.length===0))
     return Object.freeze({frame:'linear-mismatch',comparedInstances:0});

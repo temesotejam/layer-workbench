@@ -127,3 +127,17 @@ const missingViewer=vA.slice();delete missingViewer[12];
 assert.deepEqual(audit(n([missingNative,b]),[vA,vB]),{frame:'unavailable',comparedInstances:0});
 assert.deepEqual(audit(n([a,b]),[missingViewer,vB]),{frame:'unavailable',comparedInstances:0});
 console.log('PASS: frame offset span is order-independent for distinct/repeated transforms; reject sparse matrices');
+
+// Opposite handedness is never a candidate match, even if every coefficient
+// differs by less than the linear tolerance. A matching mirrored control is valid.
+const tinyPositive=row(90,90,0,0,1e-6,1);
+const tinyNegative=row(90,90,0,0,-1e-6,1);
+const tinyView=col(row(-38,-38,0,0,-1e-6,1));
+assert.deepEqual(audit(n([tinyPositive,b]),[tinyView,vB]),
+  {frame:'linear-mismatch',comparedInstances:0});
+assert.deepEqual(audit(n([tinyNegative,b]),[vB,tinyView]),
+  {frame:'common-offset',comparedInstances:2});
+const tinyBounds={matrix:tinyView,bounds:bounds([0,0,0],[20,20,20])};
+assert.deepEqual(auditBounds(n([tinyPositive,b]),[tinyBounds,buildB]),
+  {frame:'linear-mismatch',comparedInstances:0});
+console.log('PASS: frame and bounds-center hypotheses cannot pair opposite handedness within tolerance');
