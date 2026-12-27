@@ -426,3 +426,29 @@ console.log("PASS: material temperature recommendations preserved without changi
   }
 }
 console.log("PASS: material nozzle HRC requirement inheritance, explicit zero and guarded init wire; compatibility not verified");
+
+// Explicit OFF support-material classification only, independently guarded at init.
+for(const key of ["filament_soluble","filament_is_support"]){
+  const materialRecords=(parent,child,hasChild=false)=>records.map(p=>
+    p.name==="PLA Base"?{...p,[key]:parent}:
+    p.name==="PLA Selected"&&hasChild?{...p,[key]:child}:p);
+  const baseline=makeRestrictedInitConfig(baseWithoutThreshold);
+  assert.equal(baseline[key],undefined);
+  const inherited=resolveOrcaProfileCollection(materialRecords(["0"]),selection);
+  assert.deepEqual(inherited.filament.settings[key],["0"]);
+  assert.ok(!inherited.filament.unsupported.includes(key));
+  const wire=makeRestrictedInitConfig(inherited);
+  assert.deepEqual(wire[key],["0"]);
+  const {[key]:flag,...rest}=wire;
+  assert.deepEqual(rest,baseline);
+  // The nearest definition wins even when the parent has an unverified value.
+  const childOff=resolveOrcaProfileCollection(materialRecords(["1"],["0"],true),selection);
+  assert.deepEqual(makeRestrictedInitConfig(childOff)[key],["0"]);
+  for(const bad of ["0",0,false,[0],[false],["1"],["true"],[],["0","0"],[null],["nil"],[" 0"],["0\n"]]){
+    assert.throws(()=>resolveOrcaProfileCollection(materialRecords(["0"],bad,true),selection),new RegExp(key));
+    const forged=structuredClone(inherited);
+    forged.filament.settings[key]=bad;
+    assert.throws(()=>makeRestrictedInitConfig(forged),new RegExp(key));
+  }
+}
+console.log("PASS: explicit OFF soluble/support material flags inherited and serialized; enabled and malformed values rejected");

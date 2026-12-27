@@ -730,6 +730,18 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
         settings[hardnessKey]=[token];
         unsupported.delete(hardnessKey);
       }
+      // Pinned PrintConfig.cpp L3521–3525 and L3535–3539: coBools.
+      // Restricted single-material PLA path accepts only explicit OFF.
+      // Never silently fall back to a parent OFF when a child requests ON.
+      for(const key of ["filament_soluble","filament_is_support"]){
+        const source=[...chain].reverse().find(p=>Object.hasOwn(p,key));
+        if(!source)continue;
+        const raw=source[key];
+        if(!Array.isArray(raw)||raw.length!==1||raw[0]!=="0")
+          throw new Error("Only explicit single-slot OFF is verified for "+key);
+        settings[key]=["0"];
+        unsupported.delete(key);
+      }
       const initialNozzle=[...chain].reverse().find(p=>Object.hasOwn(p,"nozzle_temperature_initial_layer"));
       if(initialNozzle){
         const temp=validateNum("nozzle_temperature",initialNozzle.nozzle_temperature_initial_layer,SPECS.filament.nozzle_temperature);

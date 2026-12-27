@@ -122,6 +122,14 @@ assert.deepEqual(resolved.settings.required_nozzle_HRC,["3"]);
 assert.ok(!resolved.unsupported.includes("required_nozzle_HRC"));
 assert.deepEqual(coolingWire.required_nozzle_HRC,["3"]);
 console.log("PASS: pinned Generic PLA inherits required nozzle HRC 3; requirement wire only, no compatibility claim");
+for(const key of ["filament_soluble","filament_is_support"]){
+  assert.deepEqual(resolved.chain.map(n=>indexed.records.find(p=>p.name===n)[key]),
+    [["0"],undefined,undefined]);
+  assert.deepEqual(resolved.settings[key],["0"]);
+  assert.ok(!resolved.unsupported.includes(key));
+  assert.deepEqual(coolingWire[key],["0"]);
+}
+console.log("PASS: pinned PLA inherits explicit OFF soluble/support material flags; no enabled routing claim");
 assert.equal(resolved.settings.nozzle_temperature,"220");
 assert.deepEqual(resolved.settings.nozzle_temperature_initial_layer,["220"]);
 assert.ok(!resolved.unsupported.includes("nozzle_temperature_initial_layer"));

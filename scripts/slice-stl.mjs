@@ -425,6 +425,11 @@ export function makeRestrictedInitConfig(profileCollection=null) {
         !/^(?:0|[1-9][0-9]{0,2})$/.test(token)||Number(token)>500)
         throw new Error("Invalid single-slot "+key);
       filament[key]=[token];
+    } else if (key==="filament_soluble"||key==="filament_is_support") {
+      // Do not enable soluble/support material routing in this lab path.
+      if(!Array.isArray(value)||value.length!==1||value[0]!=="0")
+        throw new Error("Only explicit single-slot OFF is verified for "+key);
+      filament[key]=["0"];
     } else if (key==="overhang_fan_threshold") {
       // Independently guard the local init boundary: no slot selection or
       // coercion of scalar, numeric, nullable or unknown enum values.
