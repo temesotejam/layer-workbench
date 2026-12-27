@@ -1,11 +1,14 @@
 // Read-only preflight and raw archive integrity check; never downloads, extracts or executes engine bytes.
-import { closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Stable GitHub repository ID; the consumer is deliberately limited to this repository.
 const REPOSITORY_ID = 1453622619;
+const MAX_ARCHIVE = 12_000_000;
+const MAX_METADATA = 1024 * 1024;
 
 function requireCandidateArtifact(payload, runId, headSha, now = Date.now()) {
   const name = "layer-workbench-orcaslicer-v2.5.0-wasm";
@@ -16,6 +19,7 @@ function requireCandidateArtifact(payload, runId, headSha, now = Date.now()) {
   if (matches.length !== 1) throw new Error("ambiguous candidate binary artifact");
   const a = matches[0];
   if (a.expired !== false || !Number.isSafeInteger(a.id) || a.id <= 0 || !Number.isSafeInteger(a.size_in_bytes) || a.size_in_bytes <= 0) throw new Error("candidate artifact expired or invalid");
+  if (a.size_in_bytes > MAX_ARCHIVE) throw new Error("candidate artifact exceeds archive size guard");
   if (a.workflow_run?.id !== runId || a.workflow_run?.head_sha !== headSha) throw new Error("candidate artifact run identity mismatch");
   if (a.workflow_run.repository_id !== REPOSITORY_ID || a.workflow_run.head_repository_id !== REPOSITORY_ID) throw new Error("candidate artifact repository identity mismatch");
   if (typeof a.digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(a.digest)) throw new Error("candidate artifact digest missing or malformed");
@@ -27,8 +31,27 @@ function requireCandidateArtifact(payload, runId, headSha, now = Date.now()) {
   return {artifact_id:a.id,run_id:runId,head_sha:headSha,size_in_bytes:a.size_in_bytes,digest:a.digest,expires_at:a.expires_at};
 }
 
+// Read the inventory via a single bounded, non-following descriptor, just as
+// the archive check does. A stat/read path swap must not open a FIFO or symlink.
+function readInventory(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = fstatSync(fd);
+    if (!before.isFile() || before.size <= 0 || before.size > MAX_METADATA) throw new Error("invalid or oversized metadata file");
+    const buffer = Buffer.alloc(before.size + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const n = readSync(fd, buffer, total, buffer.length - total, null);
+      if (n === 0) break;
+      total += n;
+    }
+    const after = fstatSync(fd);
+    if (total !== before.size || after.size !== before.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new Error("metadata changed during read");
+    return JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(buffer.subarray(0,total)));
+  } finally { closeSync(fd); }
+}
+
 // Bound the raw ZIP check to the historical archive guard's 12 MB ceiling.
-const MAX_ARCHIVE = 12_000_000;
 function verifyArchiveBytes(path, candidate) {
   const {size_in_bytes:size, digest} = candidate;
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_ARCHIVE ||
@@ -82,6 +105,35 @@ function archiveSelfTest() {
   } finally { rmSync(directory,{recursive:true,force:true}); }
 }
 
+function metadataFileSelfTest() {
+  const directory = mkdtempSync(join(tmpdir(), "candidate-inventory-test-"));
+  try {
+    const path = join(directory,"inventory.json");
+    const reject = (file, expected) => {
+      let caught; try { readInventory(file); } catch(e) { caught=e; }
+      if (!caught || !expected.test(caught.message)) throw new Error("expected inventory file refusal: "+expected);
+    };
+    writeFileSync(path,JSON.stringify({total_count:0,artifacts:[]}));
+    if (readInventory(path).total_count !== 0) throw new Error("valid inventory read failed");
+    const symlink = join(directory,"link.json");
+    symlinkSync(path,symlink);
+    reject(symlink,/ELOOP/);
+    const fifo = join(directory,"fifo");
+    execFileSync("mkfifo",[fifo],{timeout:5000});
+    reject(fifo,/metadata file/);
+    reject(directory,/metadata file/);
+    writeFileSync(path,Buffer.alloc(MAX_METADATA+1,32));
+    reject(path,/oversized/);
+    writeFileSync(path,Buffer.from([0xff]));
+    reject(path,/encoding|encoded|UTF-8/i);
+    writeFileSync(path,"{");
+    reject(path,/JSON|property|end/i);
+    writeFileSync(path,"");
+    reject(path,/metadata file/);
+    return 8;
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+}
+
 function selfTest() {
   const sha = "a".repeat(40), run = 42, now = Date.parse("2026-12-26T00:00:00Z");
   const good = {name:"layer-workbench-orcaslicer-v2.5.0-wasm",id:9,expired:false,size_in_bytes:123,digest:"sha256:"+"c".repeat(64),expires_at:"2026-12-27T00:00:00Z",workflow_run:{id:run,head_sha:sha,repository_id:REPOSITORY_ID,head_repository_id:REPOSITORY_ID}};
@@ -96,6 +148,7 @@ function selfTest() {
     [inventory({...good,expired:true}),/expired/],
     [inventory({...good,expired:undefined}),/expired/],
     [inventory({...good,size_in_bytes:0}),/invalid/],
+    [inventory({...good,size_in_bytes:MAX_ARCHIVE+1}),/archive size guard/],
     [inventory({...good,id:0}),/invalid/],
     [inventory({...good,workflow_run:{id:43,head_sha:sha}}),/identity mismatch/],
     [inventory({...good,workflow_run:{id:run,head_sha:"b".repeat(40)}}),/identity mismatch/],
@@ -125,11 +178,12 @@ try {
   if (process.argv.length === 3 && process.argv[2] === "--self-test") {
     console.log("PASS: "+selfTest()+" candidate artifact inventory checks (metadata only)");
     console.log("PASS: "+archiveSelfTest()+" raw archive integrity checks (synthetic bytes only)");
+    console.log("PASS: "+metadataFileSelfTest()+" bounded inventory file checks (synthetic metadata only)");
   } else {
     const [path, id, sha, mode, archive] = process.argv.slice(2);
     const verify = process.argv.length === 7 && mode === "--verify-archive";
-    if ((!verify && process.argv.length !== 5) || !/^[1-9][0-9]*$/.test(id) || !statSync(path).isFile() || statSync(path).size > 1024*1024) throw new Error("invalid preflight arguments or oversized metadata");
-    const candidate = requireCandidateArtifact(JSON.parse(readFileSync(path,"utf8")),Number(id),sha);
+    if ((!verify && process.argv.length !== 5) || !/^[1-9][0-9]*$/.test(id)) throw new Error("invalid preflight arguments or oversized metadata");
+    const candidate = requireCandidateArtifact(readInventory(path),Number(id),sha);
     if (verify) {
       console.log(JSON.stringify(verifyArchiveBytes(archive,candidate)));
       console.log("Raw archive bytes match live metadata; ZIP members, license clearance and browser execution remain unverified");
