@@ -73,5 +73,40 @@ class FixtureFetchTests(unittest.TestCase):
             opener.assert_not_called()
 
 
+
+class FixtureIndexTests(unittest.TestCase):
+    def test_exact_chain_preserves_source_order_and_records(self):
+        records = [{"name": "B", "sub_path": "filament/B.json", "extra": 1},
+                   {"name": "Unrelated", "sub_path": "filament/U.json"},
+                   {"name": "A", "sub_path": "filament/base/A.json"}]
+        self.assertEqual(fetcher.select_chain({"filament_list": records},
+                                              "filament_list", ["A", "B"]),
+                         [records[0], records[2]])
+
+    def test_duplicate_name_cannot_mask_missing_name(self):
+        records = [{"name": "A", "sub_path": "machine/A.json"},
+                   {"name": "A", "sub_path": "machine/B.json"}]
+        with self.assertRaises(ValueError):
+            fetcher.select_chain({"machine_list": records},
+                                 "machine_list", ["A", "B"])
+
+    def test_missing_name_and_duplicate_path(self):
+        a = {"name": "A", "sub_path": "process/A.json"}
+        for records in ([a], [a, {"name": "B", "sub_path": a["sub_path"]}]):
+            with self.subTest(records=records), self.assertRaises(ValueError):
+                fetcher.select_chain({"process_list": records},
+                                     "process_list", ["A", "B"])
+
+    def test_reject_wrong_domain_and_unsafe_paths(self):
+        for relative in ("machine/A.json", "filament/../A.json",
+                         "filament/./A.json", "filament//A.json",
+                         "filament/A.txt", "filament/A\\B.json",
+                         "filament/A\n.json", None):
+            with self.subTest(relative=relative), self.assertRaises(ValueError):
+                fetcher.select_chain({"filament_list": [
+                    {"name": "A", "sub_path": relative}]},
+                    "filament_list", ["A"])
+
+
 if __name__ == "__main__":
     unittest.main()

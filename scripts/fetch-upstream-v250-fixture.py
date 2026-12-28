@@ -45,11 +45,41 @@ def fetch(relative):
     return json.loads(data)
 
 
+def select_chain(index, section, expected):
+    """Select exactly one entry per expected name, with distinct domain paths."""
+    domain = {"machine_list": "machine", "process_list": "process",
+              "filament_list": "filament"}[section]
+    wanted = set(expected)
+    selected = []
+    names = set()
+    paths = set()
+    for item in index[section]:
+        name = item["name"]
+        if name not in wanted:
+            continue
+        relative = item["sub_path"]
+        if not isinstance(relative, str):
+            raise ValueError("Invalid pinned profile path: " + section)
+        parts = relative.split("/")
+        if (len(parts) < 2 or parts[0] != domain
+                or any(not part or part in (".", "..") for part in parts)
+                or ".." in relative or "\\" in relative
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in relative)
+                or not relative.endswith(".json")):
+            raise ValueError("Invalid pinned profile path: " + section)
+        if name in names or relative in paths:
+            raise ValueError("Duplicate pinned profile name or path: " + section)
+        names.add(name)
+        paths.add(relative)
+        selected.append(item)
+    if names != wanted:
+        raise ValueError("Pinned upstream index missing chain: " + section)
+    return selected
+
+
 def main():
     index = fetch("OrcaFilamentLibrary.json")
-    entries = [entry for entry in index["filament_list"] if entry["name"] in FILAMENTS]
-    if len(entries) != 3:
-        raise ValueError("Pinned upstream filament index missing expected chain")
+    entries = select_chain(index, "filament_list", FILAMENTS)
     files = {}
     for item in entries:
         relative = item["sub_path"]
@@ -78,9 +108,7 @@ def main():
     selected_sections = {}
     creality_files = {}
     for section, expected in (("machine_list", MACHINES), ("process_list", PROCESSES)):
-        selected = [item for item in creality_index[section] if item["name"] in expected]
-        if len(selected) != len(expected):
-            raise ValueError("Pinned upstream Creality index missing chain: " + section)
+        selected = select_chain(creality_index, section, expected)
         selected_sections[section] = selected
         for item in selected:
             relative = item["sub_path"]
