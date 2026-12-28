@@ -108,5 +108,51 @@ class FixtureIndexTests(unittest.TestCase):
                     "filament_list", ["A"])
 
 
+class FixtureRecordTests(unittest.TestCase):
+    def setUp(self):
+        self.entries = [{"name": "B", "sub_path": "machine/B.json"},
+                        {"name": "A", "sub_path": "machine/A.json"}]
+        self.root = {"name": "A", "type": "machine", "extra": ["unchanged"]}
+        self.leaf = {"name": "B", "type": "machine", "inherits": "A"}
+
+    def load(self):
+        return fetcher.fetch_chain_records("Creality", "machine_list",
+                                           ["A", "B"], self.entries)
+
+    def test_exact_record_identity_and_parent_chain(self):
+        for root in (self.root, {**self.root, "inherits": ""}):
+            with self.subTest(root=root), patch.object(
+                    fetcher, "fetch", side_effect=[self.leaf, root]) as fetch:
+                result = self.load()
+                self.assertEqual(list(result), ["machine/B.json", "machine/A.json"])
+                self.assertIs(result["machine/B.json"], self.leaf)
+                self.assertIs(result["machine/A.json"], root)
+                self.assertEqual([call.args[0] for call in fetch.call_args_list],
+                                 ["Creality/machine/B.json", "Creality/machine/A.json"])
+
+    def test_reject_nonobject_wrong_identity_or_domain(self):
+        for leaf in ([], None, {**self.leaf, "name": "C"},
+                     {**self.leaf, "type": "filament"}):
+            with self.subTest(leaf=leaf), patch.object(
+                    fetcher, "fetch", side_effect=[leaf, self.root]) as fetch:
+                with self.assertRaisesRegex(ValueError, "name/type mismatch"):
+                    self.load()
+                fetch.assert_called_once()
+
+    def test_reject_missing_wrong_or_nonstr_parent(self):
+        for parent in (None, "", "B", "C", ["A"], 0):
+            with self.subTest(parent=parent), patch.object(
+                    fetcher, "fetch", side_effect=[{**self.leaf, "inherits": parent}, self.root]):
+                with self.assertRaisesRegex(ValueError, "inheritance mismatch"):
+                    self.load()
+
+    def test_reject_unexpected_root_parent(self):
+        for parent in ("A", "B", [], False):
+            with self.subTest(parent=parent), patch.object(
+                    fetcher, "fetch", side_effect=[self.leaf, {**self.root, "inherits": parent}]):
+                with self.assertRaisesRegex(ValueError, "inheritance mismatch"):
+                    self.load()
+
+
 if __name__ == "__main__":
     unittest.main()

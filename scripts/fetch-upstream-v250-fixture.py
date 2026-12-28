@@ -77,13 +77,35 @@ def select_chain(index, section, expected):
     return selected
 
 
+def fetch_chain_records(vendor, section, expected, selected):
+    """Verify downloaded record identity and the declared root-to-leaf chain."""
+    domain = {"machine_list": "machine", "process_list": "process",
+              "filament_list": "filament"}[section]
+    parents = dict(zip(expected, [None] + list(expected[:-1])))
+    files = {}
+    for item in selected:
+        relative = item["sub_path"]
+        name = item["name"]
+        record = fetch(vendor + "/" + relative)
+        if (not isinstance(record, dict) or record.get("name") != name
+                or record.get("type") != domain):
+            raise ValueError("Pinned profile record name/type mismatch: " + relative)
+        parent = record.get("inherits")
+        if parents[name] is None:
+            valid_parent = parent is None or parent == ""
+        else:
+            valid_parent = isinstance(parent, str) and parent == parents[name]
+        if not valid_parent:
+            raise ValueError("Pinned profile inheritance mismatch: " + relative)
+        files[relative] = record
+    return files
+
+
 def main():
     index = fetch("OrcaFilamentLibrary.json")
     entries = select_chain(index, "filament_list", FILAMENTS)
-    files = {}
-    for item in entries:
-        relative = item["sub_path"]
-        files[relative] = fetch("OrcaFilamentLibrary/" + relative)
+    files = fetch_chain_records("OrcaFilamentLibrary", "filament_list",
+                                FILAMENTS, entries)
     subset = {
         "vendor_index": {
             "name": index["name"], "version": index["version"],
@@ -110,9 +132,7 @@ def main():
     for section, expected in (("machine_list", MACHINES), ("process_list", PROCESSES)):
         selected = select_chain(creality_index, section, expected)
         selected_sections[section] = selected
-        for item in selected:
-            relative = item["sub_path"]
-            creality_files[relative] = fetch("Creality/" + relative)
+        creality_files.update(fetch_chain_records("Creality", section, expected, selected))
     creality_subset = {
         "vendor_index": {
             "name": creality_index["name"], "version": creality_index["version"],
