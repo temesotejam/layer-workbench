@@ -255,6 +255,7 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
   const scan = (fixed, horizontal) => {
     const lo = horizontal ? loX : loY, hi = horizontal ? hiX : hiY;
     const choices = [lo, hi, Math.min(hi, Math.max(lo, 0))];
+    const endpoints = [lo, hi];
     for (const axes of pairs) {
       let lower = lo, upper = hi;
       for (const {nx,ny,left,right} of axes) {
@@ -271,8 +272,17 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
         if (lower > upper) break;
       }
       if (lower > upper) continue;
+      endpoints.push(lower, upper);
       if (lower-pad >= lo) choices.push(lower-pad);
       if (upper+pad <= hi) choices.push(upper+pad);
+    }
+    // Fixed endpoint padding can skip a free interval narrower than pad.
+    // Probe one interior point between consecutive clipped boundaries.
+    // clear() still enforces exactly the original strict SAT clearance.
+    const boundaries = [...new Set(endpoints)].sort((a,b)=>a-b);
+    for (let i=1; i<boundaries.length; i++) {
+      const mid = boundaries[i-1] + (boundaries[i]-boundaries[i-1])/2;
+      if (mid > boundaries[i-1] && mid < boundaries[i]) choices.push(mid);
     }
     for (const moving of choices) {
       const dx = horizontal ? moving : fixed, dy = horizontal ? fixed : moving;

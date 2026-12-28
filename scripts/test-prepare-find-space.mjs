@@ -374,3 +374,24 @@ test("convex fallback finds a pocket missed by both horizontal and vertical grid
     assert.equal(findViewerHullSpace(a,closed,bed,gap),null);
   }
 });
+
+test("convex fallback recovers sub-padding slots without relaxing strict clearance", () => {
+  const own=[[0,0],[10,0],[0,90]];
+  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+  // Strict free interval is (28.000001,28.000005): both fixed
+  // endpoint probes at +/- 1e-5 miss it.
+  for (const transpose of [false,true]) {
+    const tr=h=>h.map(([x,y])=>transpose?[y,x]:[x,y]);
+    const a=tr(own), walls=[rect(0,0,23,100),rect(43.000006,0,100,100)].map(tr);
+    const before=structuredClone([a,walls]);
+    const m=findViewerHullSpace(a,walls,plate,gap);
+    assert.ok(m);
+    const along=transpose?m.dy:m.dx, across=transpose?m.dx:m.dy;
+    assert.ok(along>28.000001 && along<28.000005);
+    assert.equal(across,5);
+    assert.deepEqual(findViewerHullSpace(a.map(([x,y])=>[x+m.dx,y+m.dy]),walls,plate,gap),{dx:0,dy:0});
+    assert.deepEqual([a,walls],before);
+    const closed=[rect(0,0,23,100),rect(43.000001,0,100,100)].map(tr);
+    assert.equal(findViewerHullSpace(a,closed,plate,gap),null);
+  }
+});
