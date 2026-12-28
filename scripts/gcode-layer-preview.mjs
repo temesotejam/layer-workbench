@@ -222,7 +222,7 @@ export function createLayerPreview(container) {
         : ` · ${label} unavailable`;
     };
     const fixed1=n=>n.toFixed(1);
-    const feedInfo=formatRange("feed","commanded F"," mm/s",fixed1);
+    const feedInfo=formatRange("feed",parsed.nativeV250PreviewFeedrate===true?"Orca v2.5.0 Preview F (display convention)":"commanded F"," mm/s",fixed1);
     const fanInfo=formatRange("fan","commanded part fan","%",fixed1);
     const tempInfo=formatRange("nozzle","commanded nozzle setpoint"," °C",fixed1);
     const bedInfo=formatRange("bed","commanded bed setpoint"," °C",fixed1);

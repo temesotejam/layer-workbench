@@ -1443,9 +1443,13 @@ console.log("PASS: LF, CRLF and standalone CR preserve preview and witness seman
   assert.equal(n.at(-2).feedrateMmMin,120);
   assert.equal(n.at(-1).feedrateMmMin,600);
   assert.equal(generic.flowEstimateEnabled,true);
+  assert.equal(generic.nativeV250PreviewFeedrate,false);
+  assert.equal(native.nativeV250PreviewFeedrate,true);
   assert.equal(native.flowEstimateEnabled,false);
   assert.ok(n.every(s=>!Object.hasOwn(s,"estimatedCommandedFlowMm3S")));
   const veto=parseGcodeToolpaths(input+"\nG93",{nativeV250PreviewFeedrate:true});
   assert.ok(veto.layers.flatMap(l=>l.segments).every(s=>s.feedrateMmMin===null));
+  assert.equal(veto.nativeV250PreviewFeedrate,true);
+  assert.equal(parseGcodeToolpaths(input,{nativeV250PreviewFeedrate:"true"}).nativeV250PreviewFeedrate,false);
   console.log("PASS: explicit native v2.5.0 preview feedrate convention, unchanged geometry and conservative flow veto");
 }

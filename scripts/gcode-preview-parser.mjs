@@ -812,7 +812,7 @@ export function parseGcodeToolpaths(source, options={}) {
     renderedArcs++;
   }
   const layers=[...byZ.values()].sort((a,b)=>a.z-b.z);
-  return {layers,retractionEvents,flowEstimateEnabled,segments:count,extrusions:deposited,travels,travelSegments:travels-wipeSegments,wipeSegments,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
+  return {layers,retractionEvents,flowEstimateEnabled,nativeV250PreviewFeedrate:options.nativeV250PreviewFeedrate===true,segments:count,extrusions:deposited,travels,travelSegments:travels-wipeSegments,wipeSegments,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
     selectedToolIds:[...selectedTools].sort((a,b)=>a-b),
     extrusionSegmentsByTool:Object.fromEntries([...extrusionsByTool].map(([id,n])=>[id===null?"unselected":String(id),n])),
     extrusionSegmentsByFeature:Object.fromEntries([...extrusionsByFeature].map(([name,n])=>[name===null?"unclassified":name,n]))};

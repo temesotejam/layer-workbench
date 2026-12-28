@@ -32,6 +32,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
   const layerModeSelect=section.querySelector("#lab-3d-layer-mode");
   const colorSelect=section.querySelector("#lab-3d-color-mode");
   const flowOption=colorSelect.querySelector('option[value="flow"]');
+  const speedOption=colorSelect.querySelector('option[value="speed"]');
   const beadToggle=section.querySelector("#lab-3d-bead-envelope");
   const instanceToggle=section.querySelector("#lab-3d-bead-instancing");
   const beadInfo=section.querySelector("#lab-3d-bead-info");
@@ -197,7 +198,9 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
         preview.setEndpointMarker(null);
       }
       lastData=data;lastFeature=featureFilter;
-      const flowEnabled=data.flowEstimateEnabled===true;
+      const nativeFeedrate=data.nativeV250PreviewFeedrate===true;
+      speedOption.textContent=nativeFeedrate?"Orca v2.5.0 Preview F (display convention)":"Commanded F speed";
+      const flowEnabled=data.flowEstimateEnabled===true&&!nativeFeedrate;
       flowOption.disabled=flowOption.hidden=!flowEnabled;
       if(!flowEnabled&&colorSelect.value==="flow")colorSelect.value="tool";
       const colorMode=["speed","fan","temperature","bed-temperature","pa","width","height","flow"].includes(colorSelect.value)?colorSelect.value:"tool";
@@ -376,7 +379,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       host.dataset.featureFilter=featureFilter;
       host.dataset.colorMode=colorMode;
       host.dataset.activeColorClasses=String(activeColorClasses.size);
-      colorLegend.textContent=metric?metric.legend():
+      colorLegend.textContent=metric?(colorMode==="speed"&&nativeFeedrate?"Orca v2.5.0 Preview F (display convention, not physical inch-mode speed). ":"")+metric.legend():
         "T selector labels only; colors are not filament identities";
       return layerObjects.length;
     },
@@ -401,7 +404,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       host.dataset.endpointMarkerVisible=String(valid);
       if(paint&&!section.hidden)render();
     },
-    clear() {stopPaint();preview.setEndpointMarker(null);cleanup();commandCutoff=Infinity;layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
+    clear() {stopPaint();preview.setEndpointMarker(null);cleanup();commandCutoff=Infinity;layers=[];layerSegmentCounts=[];layerPointCounts=[];layerBeadCounts=[];beadToggle.checked=false;instanceToggle.checked=false;host.dataset.instancedBeadCount="0";host.dataset.expandedBeadCount="0";host.dataset.beadPositionBytes="0";host.dataset.beadIndexBytes="0";host.dataset.beadMatrixBytes="0";host.dataset.beadBufferBytes="0";beadInfo.textContent="";host.dataset.beadMode="line";host.dataset.beadCount="0";host.dataset.visibleBeadCount="0";host.dataset.lineSegmentCount="0";host.dataset.renderedBeadTriangles="0";host.dataset.retractionEventCount="0";host.dataset.visibleRetractionEvents="0";lastData=null;lastFeature=ALL_GCODE_PATHS;section.hidden=true;host.dataset.segmentCount="0";host.dataset.wipeSegmentCount="0";host.dataset.visibleSegments="0";host.dataset.visibleLayers="0";host.dataset.layerMode="through";host.dataset.featureFilter=ALL_GCODE_PATHS;host.dataset.colorMode="tool";colorSelect.value="tool";speedOption.textContent="Commanded F speed";flowOption.disabled=flowOption.hidden=true;layerModeSelect.value="through";colorLegend.textContent="";},
   };
   colorSelect.addEventListener("change",()=>{
     if(lastData)preview.show(lastData,{featureFilter:lastFeature,preserveView:true});
