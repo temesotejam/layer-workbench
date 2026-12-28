@@ -321,3 +321,36 @@ console.log("PASS: All paths count matches actual path records; point events rem
   }
   console.log("PASS: cross-Z eligibility validates all records and matches full index reference without index allocation");
 }
+
+// Prefix rendering can stop at the first later source line because the
+// command index has validated monotonic metadata. Legacy full-layer mode
+// still accepts missing source lines, and nonplanar paths remain 3D-only.
+{
+  const {selectGcodePlanarPaths}=await import("./gcode-feature-filter.mjs");
+  const rows=[
+    {sourceLine:1,z1:0,z2:.2,extrusion:false},
+    {sourceLine:2,z1:.2,z2:.2,extrusion:true,feature:"wall"},
+    {sourceLine:2,z1:.2,z2:.2,extrusion:true,feature:"wall"},
+    {sourceLine:3,z1:.2,z2:.2,extrusion:true,wipe:true},
+    {sourceLine:4,z1:.2,z2:.3,extrusion:true,feature:"wall"},
+    {sourceLine:5,z1:.2,z2:.2,extrusion:false},
+  ];
+  for(const legacy of [false,true]){
+    const layer={z:.2,segments:legacy?rows.map(({sourceLine,...rest})=>rest):rows};
+    for(const cutoff of legacy?[Infinity]:[0,1,2,3,4,5,Infinity])
+      for(const selection of ["all","travel","wipe","feature:wall","event:retract","invalid"]){
+        const eligible=layer.segments.filter(s=>(cutoff===Infinity||s.sourceLine<=cutoff)&&visibleGcodeSegment(s,selection));
+        const visible=eligible.filter(s=>isPlanarLayerSegment(s,layer.z));
+        assert.deepEqual(selectGcodePlanarPaths(layer,selection,cutoff,isPlanarLayerSegment),
+          {visible,nonPlanarCount:eligible.length-visible.length});
+      }
+  }
+  // Access counts prove that a small prefix does not scan the whole layer.
+  let reads=0;
+  const large={z:.2,segments:Array.from({length:25000},(_,i)=>({
+    get sourceLine(){reads++;return i+1;},z1:.2,z2:.2,extrusion:true
+  }))};
+  assert.equal(selectGcodePlanarPaths(large,"all",10,isPlanarLayerSegment).visible.length,10);
+  assert.equal(reads,11);
+  console.log("PASS: planar prefix render preserves filters, atomic chords, nonplanar counts and legacy full-layer behavior; visits only prefix plus one");
+}

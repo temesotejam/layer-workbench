@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,bucketGcodeLayerSegments,summarizeGcodeDeposition,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,selectGcodePlanarPaths,bucketGcodeLayerSegments,summarizeGcodeDeposition,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -136,11 +136,9 @@ export function createLayerPreview(container) {
     endpointInfo.textContent=endpoint
       ?`Represented line ${cutoff} endpoint · X ${endpoint[0].toFixed(3)} Y ${endpoint[1].toFixed(3)} Z ${endpoint[2].toFixed(3)} mm`
       :"Represented command endpoint unavailable";
-    const eligible=layer.segments.filter(segment=>withinPrefix(segment)&&visibleGcodeSegment(segment,selectedFeature));
-    const visible=eligible.filter(segment=>isPlanarLayerSegment(segment,layer.z));
+    const {visible,nonPlanarCount}=selectGcodePlanarPaths(layer,selectedFeature,cutoff,isPlanarLayerSegment);
     const points=(eventGroups.byZ.get(layer.z)??[]).filter(e=>withinPrefix(e)&&visibleRetractionEvent(e,selectedFeature));
     canvas.dataset.retractionEventCount=String(points.length);
-    const nonPlanarCount=eligible.length-visible.length;
     const omittedInfo=nonPlanarCount?` · ${nonPlanarCount} nonplanar paths in 3D only`:"";
     const bounds=frameBounds;
     const dx=Math.max(bounds.maxX-bounds.minX,1);

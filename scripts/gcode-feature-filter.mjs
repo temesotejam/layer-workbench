@@ -141,6 +141,22 @@ export function gcodeLayerCommandLines(layer,events=[]){
   return lines;
 }
 
+// A finite cutoff is supplied only after gcodeLayerCommandLines validated
+// this layer's sorted source metadata. Stop at the first later command,
+// retaining every chord at the cutoff and counting nonplanar paths separately.
+// Infinity is the legacy/full-layer path and must not inspect source metadata.
+export function selectGcodePlanarPaths(layer,selection,cutoff,isPlanar){
+  const visible=[];
+  let nonPlanarCount=0;
+  for(const segment of layer.segments){
+    if(cutoff!==Infinity&&segment.sourceLine>cutoff)break;
+    if(!visibleGcodeSegment(segment,selection))continue;
+    if(isPlanar(segment,layer.z))visible.push(segment);
+    else nonPlanarCount++;
+  }
+  return {visible,nonPlanarCount};
+}
+
 // Upper bound over a sorted draw-batch source-line array. Repeated lines
 // (arc chords) stay atomic. Infinity restores all records, including legacy
 // records without metadata; finite cutoffs are supplied only for indexed layers.
