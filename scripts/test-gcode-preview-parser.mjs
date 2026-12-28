@@ -1425,3 +1425,27 @@ console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semanti
   }
 }
 console.log("PASS: LF, CRLF and standalone CR preserve preview and witness semantics");
+
+
+// Source-pinned Orca v2.5.0 preview treats F as mm/min even under G20.
+// Preserve the existing generic interpretation unless explicitly opted in.
+{
+  const input="G20\nM83\nG1 X1 E0.1 F60\nG1 X2 E0.1\nG3 X1 Y1 I-1 J0 E0.1 F120\nG21\nG1 X30 Y30 E1\nG1 X40 E1 F600";
+  const generic=parseGcodeToolpaths(input,{assumedLinearFilamentDiameterMm:1.75});
+  const native=parseGcodeToolpaths(input,{nativeV250PreviewFeedrate:true,assumedLinearFilamentDiameterMm:1.75});
+  const g=generic.layers.flatMap(l=>l.segments), n=native.layers.flatMap(l=>l.segments);
+  assert.equal(native.renderedArcs,1);
+  assert.equal(g.length,n.length);
+  assert.deepEqual(n.map(s=>[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.extrusion]),g.map(s=>[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.extrusion]));
+  assert.deepEqual(n.slice(0,2).map(s=>s.feedrateMmMin),[60,60]);
+  assert.deepEqual(g.slice(0,2).map(s=>s.feedrateMmMin),[1524,1524]);
+  assert.ok(n.filter(s=>s.sourceMotion==="G3").every(s=>s.feedrateMmMin===120));
+  assert.equal(n.at(-2).feedrateMmMin,120);
+  assert.equal(n.at(-1).feedrateMmMin,600);
+  assert.equal(generic.flowEstimateEnabled,true);
+  assert.equal(native.flowEstimateEnabled,false);
+  assert.ok(n.every(s=>!Object.hasOwn(s,"estimatedCommandedFlowMm3S")));
+  const veto=parseGcodeToolpaths(input+"\nG93",{nativeV250PreviewFeedrate:true});
+  assert.ok(veto.layers.flatMap(l=>l.segments).every(s=>s.feedrateMmMin===null));
+  console.log("PASS: explicit native v2.5.0 preview feedrate convention, unchanged geometry and conservative flow veto");
+}

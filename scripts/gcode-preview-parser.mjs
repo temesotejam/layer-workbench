@@ -36,7 +36,7 @@ function executableBlock(raw) {
 // Read numeric words in order; allow common compact forms like G1X10Y20.
 // For compact X1E2, E2 is a separate extrusion word. Exponents require a sign
 // (X1E+2), avoiding that ambiguity in diagnostic input.
-function parseMovementWords(body, units, allowResetAuxAxes=false) {
+function parseMovementWords(body, units, allowResetAuxAxes=false, feedrateUnits=units) {
   const words={};
   const seen=new Set();
   const pattern=/\s*([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)/y;
@@ -55,7 +55,8 @@ function parseMovementWords(body, units, allowResetAuxAxes=false) {
     const value=Number(match[2]);
     if(!Number.isFinite(value))return null;
     seen.add(key);
-    if("XYZEIJKRF".includes(key))words[key]=value*units;
+    if(key==="F")words[key]=value*feedrateUnits;
+    else if("XYZEIJKR".includes(key))words[key]=value*units;
     else words[key]=value; // Retain uninterpreted S/P for command-specific rejection.
     offset=pattern.lastIndex;
   }
@@ -106,7 +107,10 @@ export function parseGcodeToolpaths(source, options={}) {
   const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(executableBlock(raw)));
   const feedrateWitnessEnabled=!hasCommand(/(?:^|[\s\d])G\s*0*(?:93|95)(?=$|[^0-9.])/);
   // Volumetric E also invalidates the optional linear-E flow estimate.
-  const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
+  // Native-preview F is a source-level display convention, not a physical
+  // inch-mode command witness. Do not mix it with nominal linear-E flow.
+  const flowEstimateEnabled=options.nativeV250PreviewFeedrate!==true
+    && Number.isFinite(diameter)&&diameter>0&&diameter<=10
     && feedrateWitnessEnabled && !hasCommand(/(?:^|[\s\d])M\s*0*200(?=$|[^0-9.])/);
   const byZ=new Map();
   // Stationary commanded E changes are point events, not geometric strokes.
@@ -609,7 +613,12 @@ export function parseGcodeToolpaths(source, options={}) {
     }
     if(isArc)modalLinear=null;
     else if(cmd==="G0"||cmd==="G1")modalLinear=cmd;
-    const words=parseMovementWords(movementArgs,state.units,cmd==="G92");
+    // Pinned v2.5.0 GCodeProcessor::process_G1 and process_G2_G3
+    // scale XYZ/E under G20, but convert F directly from mm/min to mm/s.
+    // The generic command witness retains conventional inch/min conversion.
+    // Explicit diagnostic opt-in only; no inference from file comments.
+    const words=parseMovementWords(movementArgs,state.units,cmd==="G92",
+      options.nativeV250PreviewFeedrate===true?1:state.units);
     if(words===null){modalLinear=null;skippedMalformedMotion++;continue;}
     // Reject nonpositive or implausibly large F instead of displaying a
     // misleading commanded speed. Never mutate modal state on rejection.
