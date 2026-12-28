@@ -322,3 +322,29 @@ test("sparse convex hulls and pivots fail closed without throwing or partial pla
   assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,,b],plate,[[10,10],[30,30],[50,50]],gap),null);
   assert.deepEqual(arrangeViewerHullSpaces([a,b],plate,gap),[{dx:0,dy:0},{dx:0,dy:0}]);
 });
+
+
+test("convex fallback finds a narrow free interval between sampled grid positions", () => {
+  const own=[[0,0],[10,0],[0,90]];
+  const walls=[[[0,0],[23,0],[23,100],[0,100]],[[45,0],[100,0],[100,100],[45,100]]];
+  // Only dy=5 fits; the strict valid dx interval is (28,30).
+  // Original grid: 5,15,25,35,...,85; no point is feasible.
+  for (const transpose of [false,true]) {
+    const transform=h=>h.map(([x,y])=>transpose?[y,x]:[x,y]);
+    const a=transform(own), obstacles=walls.map(transform);
+    const before=structuredClone([a,obstacles]);
+    const result=findViewerHullSpace(a,obstacles,plate,gap);
+    assert.ok(result);
+    const along=transpose?result.dy:result.dx, across=transpose?result.dx:result.dy;
+    assert.ok(along>28 && along<30);
+    assert.equal(across,5);
+    const placed=a.map(([x,y])=>[x+result.dx,y+result.dy]);
+    assert.deepEqual(findViewerHullSpace(placed,obstacles,plate,gap),{dx:0,dy:0});
+    assert.deepEqual([a,obstacles],before);
+    assert.deepEqual(findViewerHullSpace(a,obstacles,plate,gap),result);
+  }
+  // A slot exactly equal to two gaps plus width is still rejected by
+  // the existing strict hull clearance requirement.
+  const touching=[walls[0],[[43,0],[100,0],[100,100],[43,100]]];
+  assert.equal(findViewerHullSpace(own,touching,plate,gap),null);
+});

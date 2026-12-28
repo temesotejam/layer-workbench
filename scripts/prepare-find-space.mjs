@@ -244,6 +244,44 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
     const d=dx*dx+dy*dy;
     if (d<distance && clear(dx,dy)) {best={dx,dy};distance=d;}
   }
+  if (best) return best;
+
+  // A narrow free interval can fall entirely between grid samples. On the
+  // same bounded rows/columns, intersect each obstacle's SAT overlap
+  // inequalities to obtain the forbidden interval along the moving axis.
+  // Probe just outside its endpoints; reuse clear() for every acceptance.
+  // Preserve existing successful grid choices and never relax clearance.
+  const limit = gap + 1e-6, pad = 1e-5;
+  const scan = (fixed, horizontal) => {
+    const lo = horizontal ? loX : loY, hi = horizontal ? hiX : hiY;
+    const choices = [lo, hi, Math.min(hi, Math.max(lo, 0))];
+    for (const axes of pairs) {
+      let lower = lo, upper = hi;
+      for (const {nx,ny,left,right} of axes) {
+        const slope = horizontal ? nx : ny;
+        const offset = fixed * (horizontal ? ny : nx);
+        const min = left - limit - offset, max = limit - right - offset;
+        if (slope === 0) {
+          if (min > 0 || max < 0) { lower = Infinity; break; }
+        } else {
+          const u = min / slope, v = max / slope;
+          lower = Math.max(lower, Math.min(u,v));
+          upper = Math.min(upper, Math.max(u,v));
+        }
+        if (lower > upper) break;
+      }
+      if (lower > upper) continue;
+      if (lower-pad >= lo) choices.push(lower-pad);
+      if (upper+pad <= hi) choices.push(upper+pad);
+    }
+    for (const moving of choices) {
+      const dx = horizontal ? moving : fixed, dy = horizontal ? fixed : moving;
+      const d = dx*dx + dy*dy;
+      if (d < distance && clear(dx,dy)) { best={dx,dy}; distance=d; }
+    }
+  };
+  for (const dy of candidates(loY,hiY)) scan(dy,true);
+  for (const dx of candidates(loX,hiX)) scan(dx,false);
   return best;
 }
 
