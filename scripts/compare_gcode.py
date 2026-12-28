@@ -97,6 +97,8 @@ KNOWN_FEATURE_TAGS = frozenset((
     'sparse infill', 'gap infill', 'bridge', 'external bridge',
     'internal bridge', 'bridge infill', 'internal bridge infill',
     'bridge over infill', 'skirt', 'brim', 'support', 'support interface',
+    # Native v2.5.0 role_to_string: distinct observed feature labels.
+    'ironing', 'support transition', 'prime tower',
 ))
 FEATURE_DIRECTIVE = re.compile(r'^;\s*(?:TYPE|FEATURE)\s*:', re.I)
 FEATURE_VALUE = re.compile(r'^;\s*(?:TYPE|FEATURE)\s*:\s*([^;\r\n]{1,80})\s*$', re.I)
