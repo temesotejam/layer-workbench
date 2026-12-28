@@ -227,7 +227,27 @@ function auditThreshold(native,wasm){
       const same=normalize(w.comparisons['omitted__'+omitted][role],wasmNames,true);
       // Reversing a comparison preserves its geometry histogram, not signed time.
       const reference=normalize(n.comparisons[omitted][role],nativeNames,false);
+      // The 50% arm is compared against itself. Geometry and signed time
+      // cannot change in that comparison; feed may be unknown but not changed.
+      for(const self of [explicit['50%'].native,explicit['50%'].wasm]){
+        assert.equal(self.counts.ordered,self.total,'Non-reflexive threshold geometry');
+        assert.equal(self.changed,0,'Non-reflexive threshold feed');
+        if(self.focus?.delta_nominal_xy_seconds!=null)
+          assert.equal(self.focus.delta_nominal_xy_seconds,0,'Non-reflexive threshold time');
+      }
+      // For the same three WASM slices, signed after-minus-before times must
+      // satisfy omitted→50 + 50→serialized = omitted→serialized.
+      const t1=omittedTo50.wasm.focus?.delta_nominal_xy_seconds;
+      const t2=explicit[omitted].wasm.focus?.delta_nominal_xy_seconds;
+      const t3=same.focus?.delta_nominal_xy_seconds;
+      const triangle=[t1,t2,t3].every(Number.isFinite)?t1+t2-t3:null;
+      if(triangle!==null)assert.ok(Math.abs(triangle)<=1e-8,'Inconsistent omitted threshold time triangle');
+      const nt=reference.focus?.delta_nominal_xy_seconds;
+      // Native reference is 50→omitted, so compare to the *reverse* WASM edge.
+      const reverseDifference=Number.isFinite(t1)&&Number.isFinite(nt)?t1+nt:null;
       by_role[role]={explicit,omitted_to_explicit_50:omittedTo50,omitted_to_same_serialized_threshold:same,
+        wasm_omitted_time_triangle_residual_seconds:triangle,
+        omitted_to_50_reverse_native_focus_time_residual_seconds:reverseDifference,
         omitted_to_50_geometry_matches_native_50_to_omitted:categories.every(k=>omittedTo50.wasm.counts[k]===reference.counts[k]),
         omitted_same_threshold_ordered_and_feed_equal:same.total===same.counts.ordered&&same.comparable===same.total&&same.changed===0};
     }
@@ -277,6 +297,16 @@ function thresholdSelfTest(native){
   bad(x=>x[0].native_reference_job++);
   bad(x=>x[0].serialized_witnesses['0%'].controls={...x[0].serialized_witnesses['0%'].controls,filament_diameter:[2.85]});
   bad(x=>x[0].printer_ready=true);
+  bad(x=>x[0].comparisons['50%__50%']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds=1);
+  bad(x=>x[0].comparisons['omitted__50%']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds=1);
+  const signed=structuredClone(wasm),g=wasm[0].generator;
+  signed[0].comparisons['omitted__50%']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds=-2;
+  signed[0].comparisons['50%__95%']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds=2;
+  const signedResult=auditThreshold(native,signed).by_generator[g].by_role['outer wall'];
+  assert.equal(signedResult.wasm_omitted_time_triangle_residual_seconds,0);
+  assert.equal(signedResult.omitted_to_50_reverse_native_focus_time_residual_seconds,-2);
+  signed[0].comparisons['omitted__95%']['outer wall'].focus_z_8_2.delta_nominal_xy_seconds=null;
+  assert.equal(auditThreshold(native,signed).by_generator[g].by_role['outer wall'].wasm_omitted_time_triangle_residual_seconds,null);
   const equal=structuredClone(wasm);
   for(const w of equal){
     w.omitted_serialized_threshold='50%';w.omitted_matches_native_reference=true;
