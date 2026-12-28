@@ -166,3 +166,32 @@ export function canPlayGcodeLayersInOrder(data,groups){
   }
   return true;
 }
+
+// Summarize explicit command/annotation witnesses for visible planar
+// deposition in one scan. Wipe takes precedence, as in the draw buckets.
+// Missing, out-of-range or non-finite values are unknown, never zero.
+export function summarizeGcodeDeposition(segments,{flowEnabled=false}={}){
+  const specs=[
+    ["feed","feedrateMmMin",0,Infinity,false,60],
+    ["fan","commandedPartFanPercent",0,100,true,1],
+    ["nozzle","commandedNozzleTempC",0,1000,true,1],
+    ["bed","commandedBedTempC",0,300,true,1],
+    ["pa","lastPressureAdvanceCommand",0,1000,true,1],
+    ["width","annotatedWidthMm",0,100,false,1],
+    ["height","annotatedHeightMm",0,100,false,1],
+  ];
+  if(flowEnabled)specs.push(["flow","estimatedCommandedFlowMm3S",0,Infinity,false,1]);
+  const result=Object.fromEntries(specs.map(([key])=>[key,{min:Infinity,max:-Infinity,unknown:0}]));
+  for(const segment of segments){
+    if(gcodePathKind(segment)!=="extrusion")continue;
+    for(const [key,property,lower,upper,includeLower,divisor] of specs){
+      const value=segment[property],range=result[key];
+      if(!Number.isFinite(value)||value<lower||(!includeLower&&value===lower)||value>upper){
+        range.unknown++;continue;
+      }
+      range.min=Math.min(range.min,value/divisor);
+      range.max=Math.max(range.max,value/divisor);
+    }
+  }
+  return result;
+}

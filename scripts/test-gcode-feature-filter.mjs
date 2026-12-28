@@ -235,3 +235,27 @@ console.log("PASS: All paths count matches actual path records; point events rem
   }
   console.log("PASS: 2D planar/prefix/filter draw batches preserve previous path and selector membership");
 }
+
+// 2D deposition statistics: explicit zero is valid only for fan/setpoints/PA;
+// wipe and travel never contribute even if a synthetic wipe carries extrusion.
+{
+  const {summarizeGcodeDeposition}=await import("./gcode-feature-filter.mjs");
+  const rows=[
+    {extrusion:true,feedrateMmMin:600,commandedPartFanPercent:0,commandedNozzleTempC:0,commandedBedTempC:0,lastPressureAdvanceCommand:0,annotatedWidthMm:.4,annotatedHeightMm:.2,estimatedCommandedFlowMm3S:1},
+    {extrusion:true,feedrateMmMin:1200,commandedPartFanPercent:100,commandedNozzleTempC:220,commandedBedTempC:60,lastPressureAdvanceCommand:.05,annotatedWidthMm:.6,annotatedHeightMm:.3,estimatedCommandedFlowMm3S:2},
+    {extrusion:true,feedrateMmMin:0,commandedPartFanPercent:101,commandedNozzleTempC:NaN,commandedBedTempC:301,lastPressureAdvanceCommand:-1,annotatedWidthMm:0,annotatedHeightMm:Infinity,estimatedCommandedFlowMm3S:0},
+    {extrusion:true},
+    {extrusion:true,wipe:true,feedrateMmMin:90000,commandedPartFanPercent:50},
+    {extrusion:false,feedrateMmMin:90000,commandedPartFanPercent:50},
+  ];
+  const before=structuredClone(rows);
+  const actual=summarizeGcodeDeposition(rows,{flowEnabled:true});
+  const range=(min,max,unknown=2)=>({min,max,unknown});
+  assert.deepEqual(actual,{feed:range(10,20),fan:range(0,100),nozzle:range(0,220),bed:range(0,60),pa:range(0,.05),width:range(.4,.6),height:range(.2,.3),flow:range(1,2)});
+  assert.deepEqual(rows,before);
+  assert.equal(Object.hasOwn(summarizeGcodeDeposition(rows),"flow"),false);
+  assert.deepEqual(summarizeGcodeDeposition([]).feed,range(Infinity,-Infinity,0));
+  const real=parseGcodeToolpaths("M83\nG1 Z0.2\nG1 X10 E1 F600\n;WIPE_START\nG1 X20 E1 F9000\n;WIPE_END\nG1 X30 E1 F1200");
+  assert.deepEqual(summarizeGcodeDeposition(real.layers.flatMap(l=>l.segments)).feed,range(10,20,0));
+  console.log("PASS: single-scan deposition ranges preserve explicit zero and unknown semantics; wipe/travel excluded");
+}

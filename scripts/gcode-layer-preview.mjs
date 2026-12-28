@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,bucketGcodeLayerSegments,summarizeGcodeDeposition,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -214,91 +214,26 @@ export function createLayerPreview(container) {
       ctx.arc(mapX(point.x),mapY(point.y),3,0,Math.PI*2);ctx.fill();
     }
     drawEndpoint();
-    // F is the commanded modal G-code feedrate. Acceleration, cooling,
-    // firmware limits and real elapsed speed cannot be inferred here.
-    // Avoid spreading an untrusted large layer into Math.min/Math.max:
-    // a 200k-segment diagnostic may otherwise exceed the JS argument limit.
-    let minFeed=Infinity,maxFeed=-Infinity;
-    for(const segment of visible){
-      if(!segment.extrusion || !Number.isFinite(segment.feedrateMmMin) ||
-         segment.feedrateMmMin<=0)continue;
-      const mmPerSecond=segment.feedrateMmMin/60;
-      minFeed=Math.min(minFeed,mmPerSecond);
-      maxFeed=Math.max(maxFeed,mmPerSecond);
-    }
-    const feedInfo=Number.isFinite(minFeed)
-      ? ` · commanded F ${minFeed.toFixed(1)}–${maxFeed.toFixed(1)} mm/s`
-      : " · commanded F unavailable";
-    // Show only explicit command witnesses on visible planar extrusion.
-    // Unknown strokes are reported separately, never interpreted as 0%.
-    let minFan=Infinity,maxFan=-Infinity,unknownFan=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const fan=segment.commandedPartFanPercent;
-      if(!Number.isFinite(fan)||fan<0||fan>100){unknownFan++;continue;}
-      minFan=Math.min(minFan,fan);
-      maxFan=Math.max(maxFan,fan);
-    }
-    const fanInfo=Number.isFinite(minFan)
-      ? ` · commanded part fan ${minFan.toFixed(1)}–${maxFan.toFixed(1)}%${unknownFan?` (${unknownFan} unknown)`:""}`
-      : " · commanded part fan unavailable";
-    let minTemp=Infinity,maxTemp=-Infinity,unknownTemp=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const temp=segment.commandedNozzleTempC;
-      if(!Number.isFinite(temp)||temp<0||temp>1000){unknownTemp++;continue;}
-      minTemp=Math.min(minTemp,temp);maxTemp=Math.max(maxTemp,temp);
-    }
-    const tempInfo=Number.isFinite(minTemp)
-      ? ` · commanded nozzle setpoint ${minTemp.toFixed(1)}–${maxTemp.toFixed(1)} °C${unknownTemp?` (${unknownTemp} unknown)`:""}`
-      : " · commanded nozzle setpoint unavailable";
-    // Bed setpoint is a separate command witness, not measured bed heat.
-    let minBed=Infinity,maxBed=-Infinity,unknownBed=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const bed=segment.commandedBedTempC;
-      if(!Number.isFinite(bed)||bed<0||bed>300){unknownBed++;continue;}
-      minBed=Math.min(minBed,bed);maxBed=Math.max(maxBed,bed);
-    }
-    const bedInfo=Number.isFinite(minBed)
-      ? ` · commanded bed setpoint ${minBed.toFixed(1)}–${maxBed.toFixed(1)} °C${unknownBed?` (${unknownBed} unknown)`:""}`
-      : " · commanded bed setpoint unavailable";
-    let minPA=Infinity,maxPA=-Infinity,unknownPA=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const pa=segment.lastPressureAdvanceCommand;
-      if(!Number.isFinite(pa)||pa<0||pa>1000){unknownPA++;continue;}
-      minPA=Math.min(minPA,pa);
-      maxPA=Math.max(maxPA,pa);
-    }
-    const paInfo=Number.isFinite(minPA)
-      ? ` · last PA command (any target) ${minPA}–${maxPA}${unknownPA?` (${unknownPA} unknown)`:""}`
-      : " · last PA command unavailable";
-    // Explicit annotations only, independently summarize each dimension.
-    function dimensionInfo(key,label){
-      let min=Infinity,max=-Infinity,unknown=0;
-      for(const segment of visible){
-        if(!segment.extrusion)continue;
-        const v=segment[key];
-        if(!Number.isFinite(v)||v<=0||v>100){unknown++;continue;}
-        min=Math.min(min,v);max=Math.max(max,v);
-      }
+    // These are explicit command/annotation witnesses, not measured
+    // temperatures, flow, speed or elapsed time. Scan deposition once.
+    const ranges=summarizeGcodeDeposition(visible,{flowEnabled:parsed.flowEstimateEnabled===true});
+    const formatRange=(key,label,unit,format=String)=>{
+      const {min,max,unknown}=ranges[key];
       return Number.isFinite(min)
-        ? ` · annotated ${label} ${min}–${max} mm${unknown?` (${unknown} unknown)`:""}`
-        : ` · annotated ${label} unavailable`;
-    }
-    const widthInfo=dimensionInfo("annotatedWidthMm","line width");
-    const heightInfo=dimensionInfo("annotatedHeightMm","layer height");
-    // Only show the opt-in estimate; never imply actual nozzle throughput.
+        ? ` · ${label} ${format(min)}–${format(max)}${unit}${unknown?` (${unknown} unknown)`:""}`
+        : ` · ${label} unavailable`;
+    };
+    const fixed1=n=>n.toFixed(1);
+    const feedInfo=formatRange("feed","commanded F"," mm/s",fixed1);
+    const fanInfo=formatRange("fan","commanded part fan","%",fixed1);
+    const tempInfo=formatRange("nozzle","commanded nozzle setpoint"," °C",fixed1);
+    const bedInfo=formatRange("bed","commanded bed setpoint"," °C",fixed1);
+    const paInfo=formatRange("pa","last PA command (any target)","");
+    const widthInfo=formatRange("width","annotated line width"," mm");
+    const heightInfo=formatRange("height","annotated layer height"," mm");
     let flowInfo="";
     if(parsed.flowEstimateEnabled===true){
-      let min=Infinity,max=-Infinity,unknown=0;
-      for(const segment of visible){
-        if(!segment.extrusion)continue;
-        const v=segment.estimatedCommandedFlowMm3S;
-        if(!Number.isFinite(v)||v<=0){unknown++;continue;}
-        min=Math.min(min,v);max=Math.max(max,v);
-      }
+      const {min,max,unknown}=ranges.flow;
       flowInfo=Number.isFinite(min)
         ? ` · nominal linear-E flow ${min.toFixed(3)}–${max.toFixed(3)} mm³/s (assumed diameter; ${unknown} unknown)`
         : " · nominal linear-E flow unavailable";
