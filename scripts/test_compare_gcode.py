@@ -16,6 +16,31 @@ class ComparatorTests(unittest.TestCase):
 
 
 
+    def test_native_extra_feature_tags_are_distinct_diagnostics(self):
+        code = ('M83\nG0 Z0.2\n; FEATURE: Ironing\nG1 X10 E1\n'
+                'G0 X0 Y5\n; FEATURE: Support transition\nG1 X10 E1\n'
+                'G0 X0 Y10\n; FEATURE: Prime tower\nG1 X10 E1\n'
+                'G0 X0 Y15\n; FEATURE: private-label\nG1 X10 E1\n')
+        report = self.run_compare(code, code.replace('Prime tower', 'private-label'))
+        # Comments remain outside strict ordered command equality.
+        self.assertTrue(report['match'])
+        native = report['native_feature_tagged_planar_g1']
+        wasm = report['wasm_feature_tagged_planar_g1']
+        self.assertEqual(native['known_tagged_moves'], 3)
+        self.assertEqual(wasm['known_tagged_moves'], 2)
+        self.assertEqual(native['unclassified_moves'], 1)
+        self.assertEqual(wasm['unclassified_moves'], 2)
+        self.assertEqual(set(native['by_feature']),
+                         {'ironing', 'support transition', 'prime tower', 'unclassified'})
+        roles = report['feature_planar_g1_coverage']
+        self.assertEqual(roles['prime tower']['native_only_mm'], '10')
+        self.assertEqual(roles['ironing']['shared_mm'], '10')
+        self.assertEqual(roles['support transition']['shared_mm'], '10')
+        self.assertNotIn('private-label', str(roles))
+        changed = self.run_compare(code, code.replace('G1 X10 E1', 'G1 X9 E1', 1))
+        self.assertFalse(changed['match'])
+        self.assertIn('ironing', changed['feature_category_differences'])
+
     def test_command_census_insertion_does_not_relax_strict_gate(self):
         base = 'M83\nG1 X10 E1\nG1 X20 E1\nG1 X30 E1\n'
         inserted = base.replace('G1 X20', 'M400\nG1 X20')
