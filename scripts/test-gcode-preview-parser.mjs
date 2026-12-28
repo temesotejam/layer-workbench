@@ -207,7 +207,25 @@ assert.equal(invalidRadius.skippedArcs,1);
 assert.deepEqual([invalidRadius.layers[0].segments.at(-1).x1,invalidRadius.layers[0].segments.at(-1).x2],[10,20]);
 assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 R10").skippedArcs,1);
 assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 X10 Y0 R5 I5").skippedArcs,1);
-assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 X10 Y0 R-5").skippedArcs,1);
+// The source-pinned native XY arc-center construction collapses the two
+// possible centers at a diametric chord, regardless of the sign of R.
+for(const command of ["G2","G3"]){
+  const fixture=r=>parseGcodeToolpaths("G0 X0 Y0 Z0.2\n"+command+" X10 Y0 R"+r+" E1\nG1 X20 Y0 E2");
+  const positive=fixture(5),negative=fixture(-5);
+  assert.equal(negative.renderedArcs,1);
+  assert.equal(negative.skippedArcs,0);
+  assert.deepEqual(negative.layers,positive.layers);
+  const arcs=negative.layers.flatMap(l=>l.segments).filter(s=>s.sourceMotion===command);
+  assert.ok(arcs.length>=18);
+  assert.ok(arcs.every(s=>command==="G2"?s.y2>=-1e-8:s.y2<=1e-8));
+  assert.deepEqual([arcs.at(-1).x2,arcs.at(-1).y2],[10,0]);
+  // A representably non-diametric radius remains drawable for either sign,
+  // even when the major/minor angle difference is below the old tolerance.
+  assert.equal(fixture(5.000000000000001).renderedArcs,1);
+  assert.equal(fixture(-5.000000000000001).renderedArcs,1);
+  assert.equal(fixture(-4).skippedArcs,1);
+}
+console.log("PASS: signed R semicircles and near-diametric XY arcs");
 const inchRadius=parseGcodeToolpaths("G20\nG0 X1 Y0 Z0.01\nG3 X0 Y1 R1");
 assert.equal(inchRadius.renderedArcs,1);
 assert.throws(()=>parseGcodeToolpaths("G0 X10 Y0\nG3 X0 Y10 R10",{maxSegments:2}),/complex/);

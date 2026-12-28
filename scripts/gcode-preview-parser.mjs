@@ -769,17 +769,13 @@ export function parseGcodeToolpaths(source, options={}) {
       const h=Math.sqrt(Math.max(0,h2));
       const mu=(u0+u1)/2,mv=(v0+v1)/2;
       const ou=-dv*h/chord,ov=du*h/chord;
-      const candidates=[[mu+ou,mv+ov],[mu-ou,mv-ov]].map(([a,b])=>{
-        const from=Math.atan2(v0-b,u0-a),to=Math.atan2(v1-b,u1-a);
-        const sweep=cmd==="G3"?((to-from)%TAU+TAU)%TAU:
-          -((from-to)%TAU+TAU)%TAU;
-        return {a,b,sweep};
-      });
-      const selected=candidates.find(c=>words.R<0
-        ? Math.abs(c.sweep)>Math.PI+1e-7
-        : Math.abs(c.sweep)>EPS&&Math.abs(c.sweep)<=Math.PI+1e-7);
-      if(!selected){skippedArcs++;continue;}
-      cu=selected.a;cv=selected.b;
+      // Select the center on the chord's signed perpendicular directly.
+      // For a diametric chord the two centers coincide: both signs of R
+      // describe the same semicircle for a given G2/G3 direction. A strict
+      // major-angle test used to reject negative R at (or near) this limit.
+      // Keep the existing impossible-radius and tessellation guards.
+      const side=(cmd==="G3")===(words.R>0)?1:-1;
+      cu=mu+side*ou;cv=mv+side*ov;
     }else{
       cu=state.absoluteArcCenters?(offsetU in words?words[offsetU]+xyzOrigin[u]:u0):u0+(words[offsetU]??0);
       cv=state.absoluteArcCenters?(offsetV in words?words[offsetV]+xyzOrigin[v]:v0):v0+(words[offsetV]??0);
