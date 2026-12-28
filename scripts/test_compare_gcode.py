@@ -16,6 +16,46 @@ class ComparatorTests(unittest.TestCase):
 
 
 
+    def test_explicit_m221_requests_are_diagnostic_only(self):
+        base = 'M83\nM221 S95\nG1 X10 E1\nM221 S0\nG1 X20 E1\n'
+        changed = base.replace('S95', 'S110.5')
+        report = self.run_compare(base, changed)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['native_extrusion_override_events'], 2)
+        self.assertEqual(report['wasm_extrusion_override_events'], 2)
+        self.assertEqual(report['extrusion_override_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_differences'], [
+            {'event_index': 0, 'native_s_percent': '95', 'wasm_s_percent': '110.5'}])
+        self.assertEqual(report['counted_positive_e_delta_mm'], '0')
+        equivalent = self.run_compare(base, base.replace('S95', 'S95.00'))
+        self.assertTrue(equivalent['match'])
+        self.assertEqual(equivalent['extrusion_override_difference_count'], 0)
+
+    def test_m221_opaque_or_tool_specific_requests_are_unavailable(self):
+        good = 'M83\nM221 S95\nG1 X10 E1\n'
+        for opaque in ('M221 T1 S95', 'M221 S95 S100', 'M221',
+                       'M221 S-1', 'M221S95', 'N10M221S95',
+                       'M221.1 S95', 'M221 Sbad'):
+            with self.subTest(opaque=opaque):
+                report = self.run_compare(good, good.replace('M221 S95', opaque))
+                self.assertFalse(report['match'])
+                self.assertEqual(report['native_extrusion_override_events'], 1)
+                self.assertIsNone(report['wasm_extrusion_override_events'])
+                self.assertIsNone(report['extrusion_override_difference_count'])
+                self.assertIsNone(report['first_extrusion_override_differences'])
+
+    def test_m221_event_count_padding_and_bounded_samples(self):
+        native = 'M83\n' + 'N10 M0221 S95\n' * 20 + 'G1 X10 E1\n'
+        wasm = 'M83\n' + 'M221 S96\n' * 19 + 'G1 X10 E1\n'
+        report = self.run_compare(native, wasm)
+        self.assertEqual(report['native_extrusion_override_events'], 20)
+        self.assertEqual(report['wasm_extrusion_override_events'], 19)
+        self.assertEqual(report['extrusion_override_difference_count'], 20)
+        self.assertEqual(len(report['first_extrusion_override_differences']), 15)
+        absent = self.run_compare('M83\nG1 X10 E1\n', 'M83\nG1 X10 E1\n')
+        self.assertEqual(absent['extrusion_override_difference_count'], 0)
+
+
     def test_native_extra_feature_tags_are_distinct_diagnostics(self):
         code = ('M83\nG0 Z0.2\n; FEATURE: Ironing\nG1 X10 E1\n'
                 'G0 X0 Y5\n; FEATURE: Support transition\nG1 X10 E1\n'
