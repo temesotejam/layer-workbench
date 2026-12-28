@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
+import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,WIPE_GCODE_PATHS,TRAVEL_GCODE_PATHS,groupRetractionEvents,visibleRetractionEvent,bucketGcodeLayerSegments,gcodeLayerCommandLines} from "./gcode-feature-filter.mjs";
 
 // Explicit feature tags, unlabelled deposition and travels are distinct.
@@ -211,3 +211,27 @@ for (const data of [parsed, untagged, wipeFixture, pointFixture, commandParsed,
   assert.equal(opts[0].count, opts.slice(1).filter(o=>!o.value.startsWith("event:")).reduce((n,o)=>n+o.count,0));
 }
 console.log("PASS: All paths count matches actual path records; point events remain separate");
+
+// 2D draw batches must retain the previous planar, prefix, feature and
+// tool-selector semantics (including unknown and wipe precedence).
+{
+  const layer={z:.2,segments:[
+    {sourceLine:1,z1:0,z2:.2,extrusion:false,toolId:null},
+    {sourceLine:2,z1:.2,z2:.2,extrusion:false,toolId:null},
+    {sourceLine:3,z1:.2,z2:.2,extrusion:true,toolId:null,feature:"wall"},
+    {sourceLine:4,z1:.2,z2:.2,extrusion:true,toolId:1,feature:"wall"},
+    {sourceLine:4,z1:.2,z2:.2,extrusion:true,toolId:1,feature:"wall"},
+    {sourceLine:5,z1:.2,z2:.2,extrusion:true,wipe:true,toolId:1,feature:"wall"},
+    {sourceLine:6,z1:.2,z2:.2,extrusion:true,toolId:99,feature:"wall"},
+    {sourceLine:7,z1:.2,z2:.2,extrusion:true,toolId:2,feature:"other"},
+  ]};
+  for(const cutoff of [0,3,4,5,Infinity])for(const selection of ["all","travel","wipe","feature:wall","feature:other","event:retract"])for(const multi of [false,true]){
+    const visible=layer.segments.filter(s=>s.sourceLine<=cutoff&&visibleGcodeSegment(s,selection)&&isPlanarLayerSegment(s,layer.z));
+    const selectors=multi?[null,1,2]:[null];
+    const buckets=bucketGcodeLayerSegments(visible,ALL_GCODE_PATHS,selectors,s=>multi?s.toolId:null);
+    assert.deepEqual(buckets.travel.get(null),visible.filter(s=>gcodePathKind(s)==="travel"));
+    assert.deepEqual(buckets.wipe.get(null),visible.filter(s=>gcodePathKind(s)==="wipe"));
+    for(const id of selectors)assert.deepEqual(buckets.extrusion.get(id),visible.filter(s=>gcodePathKind(s)==="extrusion"&&(!multi||s.toolId===id)));
+  }
+  console.log("PASS: 2D planar/prefix/filter draw batches preserve previous path and selector membership");
+}

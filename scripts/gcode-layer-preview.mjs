@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -177,21 +177,24 @@ export function createLayerPreview(container) {
     // extrusion paths, without interpreting vendor tool-change macros.
     const multi=parsed.selectedToolIds.length>1;
     const selected=multi?[null,...parsed.selectedToolIds]:[null];
+    // Match the 3D renderer's single-pass bucketing. The planar/prefix
+    // filters above have already been applied; preserve draw order and
+    // selector membership without rescanning the layer for every tool.
+    const buckets=bucketGcodeLayerSegments(visible,ALL_GCODE_PATHS,selected,
+      segment=>multi?segment.toolId:null);
     ctx.beginPath();
     ctx.strokeStyle="#718399";
     ctx.setLineDash([3,3]);
-    for(const segment of visible){
-      if(gcodePathKind(segment)!=="travel")continue;
+    for(const segment of buckets.travel.get(null)){
       ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
       ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
     }
     ctx.stroke();
     ctx.setLineDash([]);
-    for(const toolId of selected){
+    for(const [toolId,segments] of buckets.extrusion){
       ctx.beginPath();
       ctx.strokeStyle=gcodeSelectorColor(toolId,multi);
-      for(const segment of visible){
-        if(gcodePathKind(segment)!=="extrusion" || (multi&&segment.toolId!==toolId))continue;
+      for(const segment of segments){
         ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
         ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
       }
@@ -200,13 +203,12 @@ export function createLayerPreview(container) {
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.strokeStyle=GCODE_WIPE_COLOR;
-    for(const segment of visible){
-      if(gcodePathKind(segment)!=="wipe")continue;
+    for(const segment of buckets.wipe.get(null)){
       ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
       ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
     }
     ctx.stroke();
-    canvas.dataset.wipeSegmentCount=String(visible.filter(s=>gcodePathKind(s)==="wipe").length);
+    canvas.dataset.wipeSegmentCount=String(buckets.wipe.get(null).length);
     for(const point of points){
       ctx.beginPath();ctx.fillStyle=RETRACTION_COLORS[point.type];
       ctx.arc(mapX(point.x),mapY(point.y),3,0,Math.PI*2);ctx.fill();
