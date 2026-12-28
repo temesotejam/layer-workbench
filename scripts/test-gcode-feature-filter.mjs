@@ -259,3 +259,26 @@ console.log("PASS: All paths count matches actual path records; point events rem
   assert.deepEqual(summarizeGcodeDeposition(real.layers.flatMap(l=>l.segments)).feed,range(10,20,0));
   console.log("PASS: single-scan deposition ranges preserve explicit zero and unknown semantics; wipe/travel excluded");
 }
+
+// Linear command merge preserves the sorted-unique reference contract even
+// for long arc runs, interleaved events and repeated lines in either stream.
+{
+  const rows=lines=>lines.map(sourceLine=>({sourceLine}));
+  for(const [a,b] of [
+    [[],[]], [[],[1,1,3]], [[2,2,5],[]],
+    [[1,1,3,8,8,10],[1,2,2,3,9,10,11]],
+    [Array.from({length:20000},(_,i)=>2+Math.floor(i/4)*2),
+     Array.from({length:5000},(_,i)=>1+i*2)],
+    [[Number.MAX_SAFE_INTEGER],[1,Number.MAX_SAFE_INTEGER]],
+  ]){
+    const layer={segments:rows(a)},events=rows(b);
+    const before=structuredClone([layer,events]);
+    assert.deepEqual(gcodeLayerCommandLines(layer,events),[...new Set([...a,...b])].sort((x,y)=>x-y));
+    assert.deepEqual([layer,events],before);
+  }
+  for(const bad of [[1,3,2],[1,NaN],[1,Infinity],[1,0],[1,1.5],[1,Number.MAX_SAFE_INTEGER+1],[1,undefined]]){
+    assert.equal(gcodeLayerCommandLines({segments:rows(bad)},rows([1,2])),null);
+    assert.equal(gcodeLayerCommandLines({segments:rows([1,2])},rows(bad)),null);
+  }
+  console.log("PASS: linear command merge matches sorted unique reference and rejects invalid metadata");
+}

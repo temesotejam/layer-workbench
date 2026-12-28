@@ -109,16 +109,30 @@ export function bucketGcodeLayerSegments(segments,selection,selectors,extrusionS
 // share the same command timeline, independently of the visible path filter.
 // Old parsed records without complete source metadata cannot prove order.
 export function gcodeLayerCommandLines(layer,events=[]){
-  const lines=new Set();
-  for(const records of [layer.segments,events]){
+  // Both inputs are already required to be nondecreasing. Validate each
+  // stream before merging: a malformed late record must still fail closed.
+  const segments=layer.segments;
+  for(const records of [segments,events]){
     let previous=0;
     for(const record of records){
       const line=record.sourceLine;
       if(!Number.isSafeInteger(line)||line<1||line<previous)return null;
-      lines.add(line);previous=line;
+      previous=line;
     }
   }
-  return [...lines].sort((a,b)=>a-b);
+  // Linear merge, without a Set or a global sort. Arc chords and any
+  // repeated source lines across the two streams remain one slider step.
+  const lines=[];
+  let i=0,j=0,previous=0;
+  while(i<segments.length||j<events.length){
+    const a=i<segments.length?segments[i].sourceLine:Infinity;
+    const b=j<events.length?events[j].sourceLine:Infinity;
+    const line=Math.min(a,b);
+    if(a===line)i++;
+    if(b===line)j++;
+    if(line!==previous){lines.push(line);previous=line;}
+  }
+  return lines;
 }
 
 // Upper bound over a sorted draw-batch source-line array. Repeated lines
