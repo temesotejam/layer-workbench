@@ -26,7 +26,9 @@ export function gcodeFeatureOptions(parsed) {
       counts.set(feature, (counts.get(feature) ?? 0) + 1);
     }
   }
-  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition}];
+  // All paths includes travel and wipe strokes as well as deposition.
+  // Stationary point events retain their own counts; they are not paths.
+  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition + travels + wipes}];
   const sorted = [...counts].sort(([a],[b])=>{
     if(a === null) return 1;
     if(b === null) return -1;
