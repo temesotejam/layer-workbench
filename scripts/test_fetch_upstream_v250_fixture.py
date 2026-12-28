@@ -66,6 +66,36 @@ class FixtureFetchTests(unittest.TestCase):
                 opener.assert_called_once()
                 sleep.assert_not_called()
 
+    def test_duplicate_json_keys_fail_without_retry(self):
+        for payload in (b'{"name":"A","name":"B"}',
+                        b'{"items":[{"speed":1,"speed":2}]}',
+                        b'{"name":"A","n\\u0061me":"B"}'):
+            with self.subTest(payload=payload), \
+                    patch.object(fetcher.urllib.request, "urlopen",
+                                 return_value=io.BytesIO(payload)) as opener, \
+                    patch.object(fetcher.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "Duplicate key"):
+                    fetcher.fetch("Creality.json")
+                opener.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_non_json_constants_fail_without_retry(self):
+        for constant in (b'NaN', b'Infinity', b'-Infinity'):
+            with self.subTest(constant=constant), \
+                    patch.object(fetcher.urllib.request, "urlopen",
+                                 return_value=io.BytesIO(b'{"values":[' + constant + b']}')) as opener, \
+                    patch.object(fetcher.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "Non-JSON numeric constant"):
+                    fetcher.fetch("Creality.json")
+                opener.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_valid_nested_json_retains_values_and_object_scope(self):
+        payload = b'{"items":[{"speed":"NaN","values":[0,1.5]},{"speed":null}]}'
+        with patch.object(fetcher.urllib.request, "urlopen",
+                          return_value=io.BytesIO(payload)):
+            self.assertEqual(fetcher.fetch("Creality.json"), json.loads(payload))
+
     def test_unsafe_path_never_requests(self):
         with patch.object(fetcher.urllib.request, "urlopen") as opener:
             with self.assertRaises(ValueError):

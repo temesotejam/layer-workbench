@@ -42,7 +42,23 @@ def fetch(relative):
     if len(data) > 1_000_000:
         raise ValueError("upstream file unexpectedly large")
     print(f"UPSTREAM {relative}: {len(data)} bytes SHA256 {hashlib.sha256(data).hexdigest()}")
-    return json.loads(data)
+    return json.loads(data, object_pairs_hook=unique_json_object,
+                      parse_constant=reject_json_constant)
+
+
+def unique_json_object(pairs):
+    """Reject ambiguous repeated keys, including inside nested objects."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate key in pinned profile JSON")
+        result[key] = value
+    return result
+
+
+def reject_json_constant(value):
+    # Python accepts these extensions by default; JSON.parse does not.
+    raise ValueError("Non-JSON numeric constant in pinned profile: " + value)
 
 
 def select_chain(index, section, expected):
