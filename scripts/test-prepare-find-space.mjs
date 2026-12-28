@@ -348,3 +348,29 @@ test("convex fallback finds a narrow free interval between sampled grid position
   const touching=[walls[0],[[43,0],[100,0],[100,100],[43,100]]];
   assert.equal(findViewerHullSpace(own,touching,plate,gap),null);
 });
+
+
+test("convex fallback finds a pocket missed by both horizontal and vertical grid lines", () => {
+  const own=[[0,0],[10,0],[0,10]];
+  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+  // With the existing strict SAT gap the pocket admits 28<dx,dy<30.
+  // Neither axis grid (5,15,25,35,...,85) intersects the pocket.
+  const walls=[rect(0,0,23,100),rect(45,0,100,100),
+    rect(0,0,100,23),rect(0,45,100,100)];
+  for(const [tx,ty] of [[0,0],[-128,57]]) {
+    const shift=h=>h.map(([x,y])=>[x+tx,y+ty]);
+    const a=shift(own), obstacles=walls.map(shift);
+    const bed=[tx,ty,100+tx,100+ty];
+    const before=structuredClone([a,obstacles]);
+    const move=findViewerHullSpace(a,obstacles,bed,gap);
+    assert.ok(move);
+    assert.ok(move.dx>28 && move.dx<30 && move.dy>28 && move.dy<30);
+    const placed=a.map(([x,y])=>[x+move.dx,y+move.dy]);
+    assert.deepEqual(findViewerHullSpace(placed,obstacles,bed,gap),{dx:0,dy:0});
+    assert.deepEqual(findViewerHullSpace(a,obstacles,bed,gap),move);
+    assert.deepEqual([a,obstacles],before);
+    // Closing the pocket to exactly width plus both gaps must not be accepted.
+    const closed=[...walls.slice(0,3),rect(0,43,100,100)].map(shift);
+    assert.equal(findViewerHullSpace(a,closed,bed,gap),null);
+  }
+});

@@ -282,6 +282,25 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
   };
   for (const dy of candidates(loY,hiY)) scan(dy,true);
   for (const dx of candidates(loX,hiX)) scan(dx,false);
+  if (best) return best;
+
+  // A small pocket may miss both sets of grid lines. Try rows and columns
+  // just outside obstacle AABB boundaries in translation space, then reuse
+  // the same SAT interval scan. At most 2 rows and 2 columns per obstacle.
+  // AABB coordinates are only candidate seeds, never acceptance tests.
+  const extraX = new Set(), extraY = new Set();
+  const seed = (set, v, lo, hi) => {
+    if (v >= lo && v <= hi) set.add(v);
+  };
+  for (const b of others) {
+    const bx=b.map(p=>p[0]), by=b.map(p=>p[1]);
+    seed(extraX, Math.min(...bx)-Math.max(...xs)-limit-pad, loX, hiX);
+    seed(extraX, Math.max(...bx)-Math.min(...xs)+limit+pad, loX, hiX);
+    seed(extraY, Math.min(...by)-Math.max(...ys)-limit-pad, loY, hiY);
+    seed(extraY, Math.max(...by)-Math.min(...ys)+limit+pad, loY, hiY);
+  }
+  for (const dy of [...extraY].sort((a,b)=>a-b)) scan(dy,true);
+  for (const dx of [...extraX].sort((a,b)=>a-b)) scan(dx,false);
   return best;
 }
 
