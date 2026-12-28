@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Offline regression for the pinned upstream fixture HTTP failure policy."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+spec = importlib.util.spec_from_file_location(
+    "fixture_fetcher", Path(__file__).with_name("fetch-upstream-v250-fixture.py")
+)
+fetcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fetcher)
+
+
+def http_error(code):
+    return HTTPError(fetcher.ROOT + "Creality.json", code, "test", {}, io.BytesIO())
+
+
+class FixtureFetchTests(unittest.TestCase):
+    def test_transient_then_success_same_pin(self):
+        with patch.object(fetcher.urllib.request, "urlopen",
+                          side_effect=[http_error(503), http_error(502),
+                                       io.BytesIO(b'{"name":"test"}')]) as opener, \
+                patch.object(fetcher.time, "sleep") as sleep:
+            self.assertEqual(fetcher.fetch("Creality.json"), {"name": "test"})
+        self.assertEqual(opener.call_count, 3)
+        self.assertTrue(all(c.args[0].full_url == fetcher.ROOT + "Creality.json"
+                            and c.kwargs == {"timeout": 35}
+                            for c in opener.call_args_list))
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [2, 4])
+
+    def test_exhausted_transient_fails(self):
+        with patch.object(fetcher.urllib.request, "urlopen",
+                          side_effect=[http_error(504), http_error(503),
+                                       http_error(503)]) as opener, \
+                patch.object(fetcher.time, "sleep") as sleep:
+            with self.assertRaises(HTTPError) as caught:
+                fetcher.fetch("Creality.json")
+        self.assertEqual(caught.exception.code, 503)
+        self.assertEqual(opener.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_permanent_http_fails_without_retry(self):
+        for status in (403, 404, 429):
+            with self.subTest(status=status), \
+                    patch.object(fetcher.urllib.request, "urlopen",
+                                 side_effect=http_error(status)) as opener, \
+                    patch.object(fetcher.time, "sleep") as sleep:
+                with self.assertRaises(HTTPError):
+                    fetcher.fetch("Creality.json")
+                opener.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_invalid_json_and_oversize_not_retried(self):
+        for payload, error in ((b'{', json.JSONDecodeError),
+                               (b'x' * 1_000_001, ValueError)):
+            with self.subTest(error=error), \
+                    patch.object(fetcher.urllib.request, "urlopen",
+                                 return_value=io.BytesIO(payload)) as opener, \
+                    patch.object(fetcher.time, "sleep") as sleep:
+                with self.assertRaises(error):
+                    fetcher.fetch("Creality.json")
+                opener.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_unsafe_path_never_requests(self):
+        with patch.object(fetcher.urllib.request, "urlopen") as opener:
+            with self.assertRaises(ValueError):
+                fetcher.fetch("../Creality.json")
+            opener.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
