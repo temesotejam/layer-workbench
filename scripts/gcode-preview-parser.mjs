@@ -156,7 +156,7 @@ export function parseGcodeToolpaths(source, options={}) {
   // Pinned Orca v2.5.0 gives Wipe precedence over extrusion/travel.
   // Keep wipe geometry in the existing non-deposition preview bucket.
   let wiping=false;
-  let count=0,deposited=0,travels=0,skippedArcs=0,renderedArcs=0,skippedMalformedMotion=0,skippedUnlocatedMotions=0,skippedWorkspaceCommands=0;
+  let count=0,deposited=0,travels=0,wipeSegments=0,skippedArcs=0,renderedArcs=0,skippedMalformedMotion=0,skippedUnlocatedMotions=0,skippedWorkspaceCommands=0;
   function append(x1,y1,x2,y2,z1,z2,extrusion,groupZ=z2,commandedPositiveEMm=null,sourceMotion="G1"){
     if(![x1,y1,x2,y2,z1,z2].every(Number.isFinite) ||
        Math.max(Math.abs(x1),Math.abs(y1),Math.abs(x2),Math.abs(y2),Math.abs(z1),Math.abs(z2))>100_000)
@@ -183,7 +183,11 @@ export function parseGcodeToolpaths(source, options={}) {
       deposited++;
       extrusionsByTool.set(activeTool,(extrusionsByTool.get(activeTool)??0)+1);
       extrusionsByFeature.set(activeFeature,(extrusionsByFeature.get(activeFeature)??0)+1);
-    }else travels++;
+    }else {
+      // Keep the legacy non-deposition total for existing consumers.
+      travels++;
+      if(wiping)wipeSegments++;
+    }
   }
   let sourceLine=0;
   for(const input of sourceLines){
@@ -796,7 +800,7 @@ export function parseGcodeToolpaths(source, options={}) {
     renderedArcs++;
   }
   const layers=[...byZ.values()].sort((a,b)=>a.z-b.z);
-  return {layers,retractionEvents,flowEstimateEnabled,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
+  return {layers,retractionEvents,flowEstimateEnabled,segments:count,extrusions:deposited,travels,travelSegments:travels-wipeSegments,wipeSegments,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
     selectedToolIds:[...selectedTools].sort((a,b)=>a-b),
     extrusionSegmentsByTool:Object.fromEntries([...extrusionsByTool].map(([id,n])=>[id===null?"unselected":String(id),n])),
     extrusionSegmentsByFeature:Object.fromEntries([...extrusionsByFeature].map(([name,n])=>[name===null?"unclassified":name,n]))};

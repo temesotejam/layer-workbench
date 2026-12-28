@@ -371,7 +371,7 @@ export function createLayerPreview(container) {
       slider.max=String(parsed.layers.length-1);
       slider.value=String(parsed.layers.length-1);
       const selectors=parsed.selectedToolIds.length>1?` · T selectors: ${parsed.selectedToolIds.map(id=>"T"+id).join(", ")}`:"";
-      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travels} travel segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted · ${eventGroups.omitted} point events without matching Z omitted${selectors}`;
+      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travelSegments} travel segments · ${parsed.wipeSegments} wipe segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted · ${eventGroups.omitted} point events without matching Z omitted${selectors}`;
       section.hidden=false;
       selectCommandLayer(Number(slider.value));
       render(Number(slider.value));

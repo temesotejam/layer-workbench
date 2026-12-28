@@ -1372,3 +1372,23 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+// Preserve the legacy non-deposition total but expose disjoint counts for
+// Preview's statistics. Native Wipe takes precedence over ordinary travel.
+{
+  const mixed=parseGcodeToolpaths('M83\nG0 Z0.2\nG1 X10 E1\n;WIPE_START\nG1 X12 E-0.2\nG3 X14 Y2 I0 J2 E0.1\n;WIPE_END\nG0 X16\nG1 X20 E1\nG1 E-1');
+  const paths=mixed.layers.flatMap(layer=>layer.segments);
+  assert.equal(mixed.renderedArcs,1);
+  assert.ok(mixed.wipeSegments>2);
+  assert.equal(mixed.wipeSegments,paths.filter(s=>s.wipe===true).length);
+  assert.equal(mixed.travelSegments,paths.filter(s=>!s.wipe&&!s.extrusion).length);
+  assert.equal(mixed.extrusions+mixed.travelSegments+mixed.wipeSegments,mixed.segments);
+  assert.equal(mixed.travels,mixed.travelSegments+mixed.wipeSegments);
+  assert.equal(mixed.retractionEvents.length,1);
+  for(const source of ['', 'G0 X10', 'M83\nG1 X10 E1']){
+    const parsed=parseGcodeToolpaths(source);
+    assert.equal(parsed.wipeSegments,0);
+    assert.equal(parsed.travelSegments,parsed.travels);
+  }
+  console.log('PASS: disjoint Preview extrusion/travel/wipe counts, including arc chords');
+}
