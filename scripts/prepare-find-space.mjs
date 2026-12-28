@@ -311,6 +311,31 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
   }
   for (const dy of [...extraY].sort((a,b)=>a-b)) scan(dy,true);
   for (const dx of [...extraX].sort((a,b)=>a-b)) scan(dx,false);
+  if (best) return best;
+
+  // Both axes may have a free pocket narrower than the fixed padding.
+  // Use the unpadded AABB clearance boundaries (clipped to the plate)
+  // to seed interior rows/columns. This adds at most 17 midpoints per
+  // axis for eight obstacles. The SAT scan still decides acceptance.
+  const boundsX = new Set([loX, hiX]), boundsY = new Set([loY, hiY]);
+  const clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  for (const b of others) {
+    const bx=b.map(p=>p[0]), by=b.map(p=>p[1]);
+    boundsX.add(clip(Math.min(...bx)-Math.max(...xs)-limit,loX,hiX));
+    boundsX.add(clip(Math.max(...bx)-Math.min(...xs)+limit,loX,hiX));
+    boundsY.add(clip(Math.min(...by)-Math.max(...ys)-limit,loY,hiY));
+    boundsY.add(clip(Math.max(...by)-Math.min(...ys)+limit,loY,hiY));
+  }
+  const midpoints = set => {
+    const sorted=[...set].sort((a,b)=>a-b), result=[];
+    for (let i=1;i<sorted.length;i++) {
+      const lo=sorted[i-1], hi=sorted[i], mid=lo+(hi-lo)/2;
+      if (mid>lo && mid<hi) result.push(mid);
+    }
+    return result;
+  };
+  for (const dy of midpoints(boundsY)) scan(dy,true);
+  for (const dx of midpoints(boundsX)) scan(dx,false);
   return best;
 }
 
