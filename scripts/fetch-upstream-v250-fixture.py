@@ -6,6 +6,7 @@ a narrow, pinned set of real machine, process and filament profiles.
 """
 import hashlib
 import json
+import math
 import pathlib
 import time
 import urllib.error
@@ -43,7 +44,8 @@ def fetch(relative):
         raise ValueError("upstream file unexpectedly large")
     print(f"UPSTREAM {relative}: {len(data)} bytes SHA256 {hashlib.sha256(data).hexdigest()}")
     return json.loads(data, object_pairs_hook=unique_json_object,
-                      parse_constant=reject_json_constant)
+                      parse_constant=reject_json_constant,
+                      parse_float=finite_json_float)
 
 
 def unique_json_object(pairs):
@@ -59,6 +61,18 @@ def unique_json_object(pairs):
 def reject_json_constant(value):
     # Python accepts these extensions by default; JSON.parse does not.
     raise ValueError("Non-JSON numeric constant in pinned profile: " + value)
+
+
+def finite_json_float(token):
+    # JSON's numeric grammar permits 1e400, but binary64 decoding yields
+    # infinity. Python json.dumps would then emit non-JSON Infinity, and
+    # JavaScript JSON.parse rejects that fixture. Reject at the input
+    # boundary instead of silently converting or dropping the value.
+    # See RFC 8259 section 6 (range/precision interoperability).
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite numeric value in pinned profile JSON")
+    return value
 
 
 def select_chain(index, section, expected):

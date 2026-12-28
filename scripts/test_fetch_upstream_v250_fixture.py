@@ -90,6 +90,25 @@ class FixtureFetchTests(unittest.TestCase):
                 opener.assert_called_once()
                 sleep.assert_not_called()
 
+    def test_numeric_overflow_fails_without_retry(self):
+        for number in (b'1e400', b'-1E400', b'9.99e308'):
+            with self.subTest(number=number), \
+                    patch.object(fetcher.urllib.request, "urlopen",
+                                 return_value=io.BytesIO(b'{"nested":[{"speed":' + number + b'}]}')) as opener, \
+                    patch.object(fetcher.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "Non-finite numeric value"):
+                    fetcher.fetch("Creality.json")
+                opener.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_finite_exponents_and_numeric_strings_remain_unchanged(self):
+        payload = b'{"values":[1e-12,-2.5e3,1.7976931348623157e308,"1e400",0]}'
+        with patch.object(fetcher.urllib.request, "urlopen",
+                          return_value=io.BytesIO(payload)):
+            parsed = fetcher.fetch("Creality.json")
+        self.assertEqual(parsed, json.loads(payload))
+        self.assertEqual(json.loads(json.dumps(parsed, allow_nan=False)), parsed)
+
     def test_valid_nested_json_retains_values_and_object_scope(self):
         payload = b'{"items":[{"speed":"NaN","values":[0,1.5]},{"speed":null}]}'
         with patch.object(fetcher.urllib.request, "urlopen",
