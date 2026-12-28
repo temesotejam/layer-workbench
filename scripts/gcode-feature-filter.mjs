@@ -104,6 +104,19 @@ export function bucketGcodeLayerSegments(segments,selection,selectors,extrusionS
   return buckets;
 }
 
+// Validate the sorted stream without allocating an index. Empty streams
+// have no range; invalid metadata is distinct from an empty stream.
+function validatedSourceRange(records){
+  let first=Infinity,last=0;
+  for(const record of records){
+    const line=record.sourceLine;
+    if(!Number.isSafeInteger(line)||line<1||line<last)return null;
+    if(first===Infinity)first=line;
+    last=line;
+  }
+  return {first,last};
+}
+
 // Ordered source-command prefix within one destination-Z layer. One G2/G3
 // line can produce many tessellated segments; keep them atomic. Point events
 // share the same command timeline, independently of the visible path filter.
@@ -112,14 +125,7 @@ export function gcodeLayerCommandLines(layer,events=[]){
   // Both inputs are already required to be nondecreasing. Validate each
   // stream before merging: a malformed late record must still fail closed.
   const segments=layer.segments;
-  for(const records of [segments,events]){
-    let previous=0;
-    for(const record of records){
-      const line=record.sourceLine;
-      if(!Number.isSafeInteger(line)||line<1||line<previous)return null;
-      previous=line;
-    }
-  }
+  if(!validatedSourceRange(segments)||!validatedSourceRange(events))return null;
   // Linear merge, without a Set or a global sort. Arc chords and any
   // repeated source lines across the two streams remain one slider step.
   const lines=[];
@@ -174,9 +180,15 @@ export function canPlayGcodeLayersInOrder(data,groups){
   if(data.layers.length<2||groups.omitted!==0)return false;
   let last=0;
   for(const layer of data.layers){
-    const lines=gcodeLayerCommandLines(layer,groups.byZ.get(layer.z)??[]);
-    if(!lines?.length||lines[0]<=last)return false;
-    last=lines[lines.length-1];
+    // Only the union's extrema are needed for eligibility. Still validate
+    // every record, including malformed metadata in the middle of a stream.
+    const segments=validatedSourceRange(layer.segments);
+    const events=validatedSourceRange(groups.byZ.get(layer.z)??[]);
+    if(!segments||!events)return false;
+    const first=Math.min(segments.first,events.first);
+    const end=Math.max(segments.last,events.last);
+    if(end===0||first<=last)return false;
+    last=end;
   }
   return true;
 }

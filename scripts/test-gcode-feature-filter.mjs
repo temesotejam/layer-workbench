@@ -282,3 +282,42 @@ console.log("PASS: All paths count matches actual path records; point events rem
   }
   console.log("PASS: linear command merge matches sorted unique reference and rejects invalid metadata");
 }
+
+
+// Cross-Z eligibility only needs validated stream extrema. Compare against
+// the full sorted-unique command index, including event-only layers and
+// malformed interior records whose endpoints appear valid.
+{
+  const {canPlayGcodeLayersInOrder}=await import("./gcode-feature-filter.mjs");
+  const rows=lines=>lines.map(sourceLine=>({sourceLine}));
+  const reference=(data,groups)=>{
+    if(data.layers.length<2||groups.omitted!==0)return false;
+    let last=0;
+    for(const layer of data.layers){
+      const lines=gcodeLayerCommandLines(layer,groups.byZ.get(layer.z)??[]);
+      if(!lines?.length||lines[0]<=last)return false;
+      last=lines[lines.length-1];
+    }
+    return true;
+  };
+  const fixtures=[
+    [[1,2,2],[3],[4,5],[6]],
+    [[],[1,2],[3,4],[]],
+    [[1,2],[],[],[3,4]],
+    [[],[],[3,4],[]],
+    [[1,2],[5],[4,6],[]],
+    [[1,4],[],[4,6],[]],
+    [[1,4,2,5],[],[6,7],[]],
+    [[1,2],[1,NaN,3],[4,5],[]],
+    [[1,2],[],[3,Infinity,5],[]],
+    [[1,2],[],[3,4],[3,2,5]],
+    [[1,2],[],[3,Number.MAX_SAFE_INTEGER],[]],
+    [Array.from({length:25000},(_,i)=>1+Math.floor(i/5)),[5001],[5002,5003],[5004]],
+  ];
+  for(const [s1,e1,s2,e2] of fixtures){
+    const data={layers:[{z:.2,segments:rows(s1)},{z:.4,segments:rows(s2)}]};
+    const groups={byZ:new Map([[.2,rows(e1)],[.4,rows(e2)]]),omitted:0};
+    assert.equal(canPlayGcodeLayersInOrder(data,groups),reference(data,groups));
+  }
+  console.log("PASS: cross-Z eligibility validates all records and matches full index reference without index allocation");
+}
