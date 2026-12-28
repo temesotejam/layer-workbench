@@ -132,6 +132,8 @@ export function parseGcodeToolpaths(source, options={}) {
   let commandedBedTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
+  // Last supported unaddressed M221 S percentage, not effective material flow.
+  let commandedExtrusionFactorPercent=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
   let annotatedWidthMm=null,annotatedHeightMm=null;
   // G92 changes the logical origin, not the located physical XYZ point.
@@ -175,7 +177,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,commandedExtrusionFactorPercent,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -368,6 +370,17 @@ export function parseGcodeToolpaths(source, options={}) {
           throw new Error("Extrusion coordinate exceeds preview limits");
         if(absoluteE)knownE=true;
       }
+      continue;
+    }
+    // Pinned v2.5.0 process_M221 uses S only when no T is present.
+    // Record a bounded explicit percentage; never scale E geometry, time or
+    // nominal linear-E flow. Addressed/ambiguous forms invalidate the witness.
+    const extrusionFactor=/^(?:N\d+\s*)?M221(?=[A-Z\s]|$)/.exec(line);
+    if(extrusionFactor){
+      const args=line.slice(extrusionFactor[0].length);
+      const match=/^\s*S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
+      const value=match?Number(match[1]):NaN;
+      commandedExtrusionFactorPercent=Number.isFinite(value)&&value>=0&&value<=1000?value:null;
       continue;
     }
     // Pinned v2.5.0 GCodeProcessor records a scalar from M900 K,

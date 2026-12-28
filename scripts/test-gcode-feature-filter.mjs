@@ -251,7 +251,7 @@ console.log("PASS: All paths count matches actual path records; point events rem
   const before=structuredClone(rows);
   const actual=summarizeGcodeDeposition(rows,{flowEnabled:true});
   const range=(min,max,unknown=2)=>({min,max,unknown});
-  assert.deepEqual(actual,{feed:range(10,20),fan:range(0,100),nozzle:range(0,220),bed:range(0,60),pa:range(0,.05),width:range(.4,.6),height:range(.2,.3),flow:range(1,2)});
+  assert.deepEqual(actual,{feed:range(10,20),fan:range(0,100),nozzle:range(0,220),bed:range(0,60),pa:range(0,.05),extrusionFactor:range(Infinity,-Infinity,4),width:range(.4,.6),height:range(.2,.3),flow:range(1,2)});
   assert.deepEqual(rows,before);
   assert.equal(Object.hasOwn(summarizeGcodeDeposition(rows),"flow"),false);
   assert.deepEqual(summarizeGcodeDeposition([]).feed,range(Infinity,-Infinity,0));
@@ -353,4 +353,12 @@ console.log("PASS: All paths count matches actual path records; point events rem
   assert.equal(selectGcodePlanarPaths(large,"all",10,isPlanarLayerSegment).visible.length,10);
   assert.equal(reads,11);
   console.log("PASS: planar prefix render preserves filters, atomic chords, nonplanar counts and legacy full-layer behavior; visits only prefix plus one");
+}
+
+
+{
+  const p=parseGcodeToolpaths("M83\nM221 S95\nG1 X10 E1\n;WIPE_START\nM221 S200\nG1 X20 E1\n;WIPE_END\nM221 S0\nG1 X30 E1\nM221 T1 S80\nG1 X40 E1");
+  const {summarizeGcodeDeposition}=await import("./gcode-feature-filter.mjs");
+  assert.deepEqual(summarizeGcodeDeposition(p.layers.flatMap(l=>l.segments)).extrusionFactor,{min:0,max:95,unknown:1});
+  console.log("PASS: visible deposition M221 range excludes wipe/travel and retains unknowns");
 }

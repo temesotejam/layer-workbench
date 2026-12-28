@@ -1471,3 +1471,25 @@ console.log("PASS: LF, CRLF and standalone CR preserve preview and witness seman
   assert.equal(parseGcodeToolpaths(input,{nativeV250PreviewFeedrate:"true"}).nativeV250PreviewFeedrate,false);
   console.log("PASS: explicit native v2.5.0 preview feedrate convention, unchanged geometry and conservative flow veto");
 }
+
+
+// M221 is an explicit command witness, not measured/effective extrusion.
+// Keep the original G-code geometry and nominal E/F estimate unchanged.
+{
+  const input="M83\nG1 X10 E1 F600\nM221 S95\nX20 E1\nM221 S0\nX30 E1\nN8 M221S110.5\nX40 E1";
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const segments=p=>p.layers.flatMap(l=>l.segments);
+  const rows=segments(parseGcodeToolpaths(input,opts));
+  assert.deepEqual(rows.map(s=>s.commandedExtrusionFactorPercent),[null,95,0,110.5]);
+  assert.deepEqual(rows.map(s=>s.commandedPositiveEMm),[1,1,1,1]);
+  assert.ok(rows.every(s=>s.estimatedCommandedFlowMm3S===rows[0].estimatedCommandedFlowMm3S));
+  for(const bad of ["M221 S90 T0","M221 T1 S95","M221 S-1","M221 S1001","M221 S1E+999","M221 S90 S100","M221","M221 Sfoo"]){
+    const p=parseGcodeToolpaths("M83\nM221 S95\nG1 X1 E1\n"+bad+"\nX2 E1\nM221 S100\nX3 E1");
+    assert.deepEqual(segments(p).map(s=>s.commandedExtrusionFactorPercent),[95,null,100],bad);
+  }
+  const arc=parseGcodeToolpaths("G20\nM83\nG0 X1\nM221 S95\nG3 X0 Y1 I-1 J0 E0.1");
+  assert.ok(segments(arc).filter(s=>s.extrusion).length>1);
+  assert.ok(segments(arc).filter(s=>s.extrusion).every(s=>s.commandedExtrusionFactorPercent===95));
+  assert.equal(segments(parseGcodeToolpaths("M221 S95\n; M221 S10\nG1 X1 E1"))[0].commandedExtrusionFactorPercent,95);
+  console.log("PASS: bounded M221 command witness, no inferred per-tool factor or physical flow scaling");
+}

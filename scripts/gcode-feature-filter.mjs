@@ -219,6 +219,7 @@ export function summarizeGcodeDeposition(segments,{flowEnabled=false}={}){
     ["nozzle","commandedNozzleTempC",0,1000,true,1],
     ["bed","commandedBedTempC",0,300,true,1],
     ["pa","lastPressureAdvanceCommand",0,1000,true,1],
+    ["extrusionFactor","commandedExtrusionFactorPercent",0,1000,true,1],
     ["width","annotatedWidthMm",0,100,false,1],
     ["height","annotatedHeightMm",0,100,false,1],
   ];

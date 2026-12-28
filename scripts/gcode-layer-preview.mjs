@@ -227,6 +227,7 @@ export function createLayerPreview(container) {
     const tempInfo=formatRange("nozzle","commanded nozzle setpoint"," °C",fixed1);
     const bedInfo=formatRange("bed","commanded bed setpoint"," °C",fixed1);
     const paInfo=formatRange("pa","last PA command (any target)","");
+    const factorInfo=formatRange("extrusionFactor","explicit unaddressed M221 factor","%",fixed1);
     const widthInfo=formatRange("width","annotated line width"," mm");
     const heightInfo=formatRange("height","annotated layer height"," mm");
     let flowInfo="";
@@ -236,7 +237,7 @@ export function createLayerPreview(container) {
         ? ` · nominal linear-E flow ${min.toFixed(3)}–${max.toFixed(3)} mm³/s (assumed diameter; ${unknown} unknown)`
         : " · nominal linear-E flow unavailable";
     }
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${paInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${paInfo}${factorInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
