@@ -89,7 +89,10 @@ export function parseGcodeToolpaths(source, options={}) {
   const maxSegments=options.maxSegments??200_000;
   if(!Number.isSafeInteger(maxSegments)||maxSegments<0||maxSegments>1_000_000)
     throw new Error("Invalid preview segment budget");
-  const sourceLines=source.split(/\r?\n/);
+  // Native GCodeReader accepts LF, CRLF and standalone CR as line ends.
+  // Match CRLF first so source-line indices and whole-file witness vetoes
+  // remain consistent even when a file mixes newline conventions.
+  const sourceLines=source.split(/\r\n|\r|\n/);
   const diameter=options.assumedLinearFilamentDiameterMm;
   // The existing parser only witnesses length-per-minute feedrates.
   // Inverse-time (G93) or per-revolution (G95) makes that interpretation

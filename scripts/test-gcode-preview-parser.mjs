@@ -1392,3 +1392,36 @@ console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semanti
   }
   console.log('PASS: disjoint Preview extrusion/travel/wipe counts, including arc chords');
 }
+
+
+// Pinned GCodeReader.cpp treats LF, CRLF and standalone CR as line ends.
+// Mixed endings must preserve annotations, playback indices, and the
+// whole-file feedrate/flow witness veto. No printer execution is involved.
+{
+  const lines=["G21","M83","G0 X0 Y0 Z0.2",";TYPE:Outer wall",
+    "G1 X10 E1 F1200","G1 X20 E1"];
+  const opts={includeSourceLine:true,assumedLinearFilamentDiameterMm:1.75};
+  const variants=(rows)=>[
+    rows.join("\r"),rows.join("\r\n"),
+    rows.map((line,i)=>line+(i===rows.length-1?"":["\r","\r\n","\n"][i%3])).join("")
+  ];
+  const expected=parseGcodeToolpaths(lines.join("\n"),opts);
+  assert.equal(expected.extrusions,2);
+  assert.equal(expected.flowEstimateEnabled,true);
+  assert.deepEqual(expected.layers.at(-1).segments.filter(s=>s.extrusion)
+    .map(s=>[s.sourceLine,s.feature,s.feedrateMmMin]),
+    [[5,"outer wall",1200],[6,"outer wall",1200]]);
+  for(const input of variants(lines))
+    assert.deepEqual(parseGcodeToolpaths(input,opts),expected);
+  for(const command of ["G93","G95","M200 D1.75"]){
+    const extended=[...lines,command,"G1 X30 E1"];
+    const reference=parseGcodeToolpaths(extended.join("\n"),opts);
+    assert.equal(reference.flowEstimateEnabled,false);
+    assert.equal(reference.extrusions,3);
+    if(command!=="M200 D1.75")
+      assert.ok(reference.layers.every(l=>l.segments.every(s=>s.feedrateMmMin===null)));
+    for(const input of variants(extended))
+      assert.deepEqual(parseGcodeToolpaths(input,opts),reference);
+  }
+}
+console.log("PASS: LF, CRLF and standalone CR preserve preview and witness semantics");
