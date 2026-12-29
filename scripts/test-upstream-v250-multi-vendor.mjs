@@ -2,7 +2,7 @@
 // This test does not claim that four-tool U1 slicing is implemented.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
@@ -189,3 +189,20 @@ assert.equal(selectedMK4SMachine.variantSource,"fdm_machine_common");
 assert.equal(selectedMK4SMachine.physicalNozzleCount,1);
 assert.throws(()=>inspectIndexedOrcaMachineSelection(catalog,"Prusa",u1.name),/not indexed/);
 console.log("PASS: pinned U1 and MK4S source-qualified indexed machine selection");
+
+
+// The U1 process explicitly lists its machine; the pinned MK4S process
+// instead uses a native expression. Do not infer its result without the
+// native expression evaluator or confuse the two compatibility mechanisms.
+const u1ProcessEvidence=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  "0.20 Standard @Snapmaker U1 (0.4 nozzle)");
+assert.equal(u1ProcessEvidence.compatibility,"explicit-match");
+assert.equal(u1ProcessEvidence.listSource,u1ProcessEvidence.processName);
+assert.deepEqual(u1ProcessEvidence.chain,snapProcess.chain);
+assert.equal(u1ProcessEvidence.usableForPrinting,false);
+const mk4sProcessEvidence=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  "0.20mm STRUCTURAL @MK4S 0.4");
+assert.equal(mk4sProcessEvidence.compatibility,"condition-unresolved");
+assert.equal(mk4sProcessEvidence.conditionSource,mk4sProcessEvidence.processName);
+assert.equal(mk4sProcessEvidence.usableForPrinting,false);
+console.log("PASS: pinned U1 explicit process compatibility and MK4S unresolved native condition");

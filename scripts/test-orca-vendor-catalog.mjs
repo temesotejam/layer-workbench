@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection} from "./orca-vendor-catalog.mjs";
 
 function vendor(name,nozzle) {
   const index={name,version:"01.00.00.00",machine_model_list:[],filament_list:[],process_list:[],
@@ -287,3 +287,33 @@ assert.throws(()=>auditSelection([selectionBase]),/not indexed/);
 const unrelated=Array.from({length:100},(_,i)=>({...selectionBase,name:"unused "+i}));
 assert.deepEqual(auditSelection([selectionBase,selectionLeaf,...unrelated]).chain,["base",selectionLeaf.name]);
 console.log("PASS: explicit vendor machine selection, bounded local ancestry, model identity and config-only rejection");
+
+
+// A process selection is tied to a verified indexed system machine; native
+// conditions are never guessed from names or evaluated as JavaScript.
+const processBase={type:"process",name:"process base",instantiation:"false",
+  compatible_printers:[selectionLeaf.name],compatible_printers_condition:"false"};
+const processLeaf={type:"process",name:"process leaf",instantiation:"true",inherits:processBase.name};
+function auditProcess(records,others=[]) {
+  return inspectIndexedOrcaProcessSelection({vendors:[
+    selectionVendor("A",[selectionBase,selectionLeaf,...records]),...others
+  ]},"A",selectionLeaf.name,processLeaf.name);
+}
+const processMatch=auditProcess([processBase,processLeaf]);
+assert.equal(processMatch.compatibility,"explicit-match");
+assert.deepEqual(processMatch.chain,[processBase.name,processLeaf.name]);
+assert.equal(processMatch.listSource,processBase.name);
+assert.equal(processMatch.usableForPrinting,false);
+assert.equal(auditProcess([processBase,{...processLeaf,compatible_printers:["another printer"]}]).compatibility,"explicit-mismatch");
+assert.equal(auditProcess([processBase,{...processLeaf,compatible_printers:[]}]).compatibility,"condition-unresolved");
+assert.equal(auditProcess([processBase,{...processLeaf,compatible_printers:[],compatible_printers_condition:""}]).compatibility,"no-declared-restriction");
+assert.equal(auditProcess([processBase,{...processLeaf,compatible_printers:[],compatible_printers_condition:"nozzle_diameter[0]==0.4"}]).conditionSource,processLeaf.name);
+assert.throws(()=>auditProcess([processBase,{...processLeaf,instantiation:"false"}]),/instantiated process/);
+assert.throws(()=>auditProcess([processLeaf],[selectionVendor("B",[processBase])]),/Missing indexed process ancestor/);
+assert.throws(()=>auditProcess([processBase,processLeaf,processLeaf]),/Duplicate indexed process/);
+assert.throws(()=>auditProcess([{...processBase,inherits:processLeaf.name},processLeaf]),/inheritance cycle/);
+assert.throws(()=>auditProcess([{...processBase,includes:["other"]},processLeaf]),/Unsupported indexed process includes/);
+for(const bad of [null,"printer",[null],["duplicate","duplicate"]])
+  assert.throws(()=>auditProcess([processBase,{...processLeaf,compatible_printers:bad}]),/Invalid indexed process compatible_printers/);
+assert.throws(()=>auditProcess([processBase,{...processLeaf,compatible_printers_condition:[]}]),/Invalid indexed process compatible_printers_condition/);
+console.log("PASS: indexed process compatibility evidence, inherited list precedence, unresolved conditions and fail-closed ancestry");

@@ -252,3 +252,53 @@ export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineNam
   return {vendor:vendorName,machineName,chain:resolved.chain,
     ...inspectOrcaMachineModelVariant(resolved,models[0])};
 }
+
+// Read-only, same-vendor system-machine/process inspection. Native Preset.cpp
+// checks a nonempty compatible_printers list before evaluating a condition.
+// Do not execute native placeholder expressions or treat an unknown condition
+// as compatible. Cross-vendor processes and user-printer inheritance are
+// outside this deliberately bounded diagnostic.
+export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName) {
+  if(typeof processName!=="string"||!processName.trim()||processName.length>160)
+    throw new Error("Invalid indexed process selection name");
+  const machine=inspectIndexedOrcaMachineSelection(catalog,vendorName,machineName);
+  const vendor=catalog.vendors.find(v=>v.name===vendorName);
+  const family=new Map();
+  for(const item of vendor.records||[]) {
+    if(item.type!=="process")continue;
+    if(family.has(item.name))throw new Error("Duplicate indexed process: "+item.name);
+    family.set(item.name,item);
+  }
+  let current=family.get(processName);
+  if(!current)throw new Error("Process not indexed in selected vendor");
+  if(current.instantiation!=="true")throw new Error("Expected instantiated process preset");
+  const chain=[],seen=new Set();
+  for(;;) {
+    if(chain.length>20)throw new Error("Indexed process inheritance too deep");
+    if(seen.has(current.name))throw new Error("Indexed process inheritance cycle");
+    seen.add(current.name);
+    if(Object.hasOwn(current,"includes")&&(!Array.isArray(current.includes)||current.includes.length))
+      throw new Error("Unsupported indexed process includes: "+current.name);
+    chain.push(current);
+    if(current.inherits==null||current.inherits==="")break;
+    if(typeof current.inherits!=="string"||!current.inherits.trim())
+      throw new Error("Invalid indexed process ancestor");
+    current=family.get(current.inherits);
+    if(!current)throw new Error("Missing indexed process ancestor in selected vendor");
+  }
+  const resolved=resolveFullOrcaProfileFamily(chain,"process",processName);
+  const {settings,sourceByKey}=resolved;
+  const list=Object.hasOwn(settings,"compatible_printers")?settings.compatible_printers:[];
+  const condition=Object.hasOwn(settings,"compatible_printers_condition")?settings.compatible_printers_condition:"";
+  if(!Array.isArray(list)||list.length>1024||
+    list.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||new Set(list).size!==list.length)
+    throw new Error("Invalid indexed process compatible_printers");
+  if(typeof condition!=="string"||condition.length>16384)
+    throw new Error("Invalid indexed process compatible_printers_condition");
+  const compatibility=list.length?(list.includes(machineName)?"explicit-match":"explicit-mismatch"):
+    condition.length?"condition-unresolved":"no-declared-restriction";
+  return {vendor:vendorName,machineName,processName,machine,chain:resolved.chain,compatibility,
+    listSource:sourceByKey.compatible_printers??null,
+    conditionSource:sourceByKey.compatible_printers_condition??null,
+    usableForPrinting:false};
+}
