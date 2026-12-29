@@ -1401,3 +1401,30 @@ console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semanti
   assert.equal(strokes(inch)[0].commandedNozzleTempC,210);
 }
 console.log("PASS: native addressed M109/VM109 R current-filament temperature witness, no physical routing");
+
+
+// Klipper documents EXTRUDER before ADVANCE, whereas the pinned Orca
+// writer emits ADVANCE first. Both are last-command metadata only.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G20","M900 K0.01","G1 X1 E1 F60",
+    "N17 SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=.12 ; custom start",
+    "X2 E1","SET_PRESSURE_ADVANCE ADVANCE=0.08 EXTRUDER=extruder",
+    "X3 E1","SET_PRESSURE_ADVANCE EXTRUDER=extruder ADVANCE=0","X4 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.lastPressureAdvanceCommand),[0.01,0.12,0.08,0]);
+  assert.ok(strokes(p).every(s=>Math.abs(s.feedrateMmMin-1524)<1e-9));
+  for(const bad of [
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 EXTRUDER=extruder",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 ADVANCE=0.2",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 SMOOTH_TIME=0.04",
+    "SET_PRESSURE_ADVANCE EXTRUDER=arbitrary ADVANCE=0.1",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1junk",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=-0.1"
+  ]){
+    const result=parseGcodeToolpaths("M83\nM900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E1\nM900 K0.02\nX3 E1");
+    assert.deepEqual(strokes(result).map(s=>s.lastPressureAdvanceCommand),[0.05,null,0.02],bad);
+  }
+}
+console.log("PASS: Klipper EXTRUDER-first pressure advance command witness, bounded grammar");

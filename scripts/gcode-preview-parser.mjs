@@ -374,7 +374,12 @@ export function parseGcodeToolpaths(source, options={}) {
       }else if(paCommand[1]==="M572"){
         match=/^\s*(?:D\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
       }else if(paCommand[1]==="SET_PRESSURE_ADVANCE"){
-        match=/^\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+EXTRUDER=EXTRUDER\d{0,3})?\s*$/.exec(args);
+        // Pinned GCodeProcessor.cpp:6638-6650 also recognizes ADVANCE
+        // after preceding parameters; Klipper documents EXTRUDER first.
+        // Accept either order for the bounded native extruder names only.
+        // Duplicate keys, arbitrary names and SMOOTH_TIME remain unsupported.
+        match=/^\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+EXTRUDER=EXTRUDER\d{0,3})?\s*$/.exec(args)
+          ?? /^\s+EXTRUDER=EXTRUDER\d{0,3}\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*$/.exec(args);
       }
       if(match){
         const value=Number(match[1]);
