@@ -1372,3 +1372,32 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+// Native v2.5.0 M109/VM109 R with T targets a filament label. Only the
+// current explicit label is witnessed; addressed other tools are not
+// cached or mapped to physical heaters. R takes precedence over S.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","T0","M104 S200","G1 X1 E1 F600",
+    "M109 R215 T1","X2 E1",
+    "M109 S199 R220 T0","X3 E1",
+    "VM109 T0 R225","X4 E1",
+    "T1","G1 X5 E1","M109 R230 T1","X6 E1",
+    "T0","G1 X7 E1","M109 R240 T0","X8 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),
+    [200,200,220,225,null,230,null,240]);
+  assert.ok(strokes(p).every(s=>s.feedrateMmMin===600));
+  const unknown=parseGcodeToolpaths("M83\nM104 S200\nG1 X1 E1\nM109 R220 T0\nX2 E1");
+  assert.deepEqual(strokes(unknown).map(s=>s.commandedNozzleTempC),[200,null]);
+  for(const bad of ["M109 R220 T255","M109 R220 T-1","M109 R220 T0.5",
+    "M109 R220 T0 T1","M109 R220 Tfoo","M109 S220 T0","M104 S220 T0",
+    "VM109 R220 T0 X1"]){
+    const result=parseGcodeToolpaths("M83\nT0\nM104 S200\nG1 X1 E1\n"+bad+"\nX2 E1");
+    assert.deepEqual(strokes(result).map(s=>s.commandedNozzleTempC),[200,null],bad);
+  }
+  const inch=parseGcodeToolpaths("M83\nT1\nG20\nN10 M109R210T1\nG1 X1 E0.01");
+  assert.equal(strokes(inch)[0].commandedNozzleTempC,210);
+}
+console.log("PASS: native addressed M109/VM109 R current-filament temperature witness, no physical routing");

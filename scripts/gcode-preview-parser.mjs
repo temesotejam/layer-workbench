@@ -36,7 +36,7 @@ function executableBlock(raw) {
 // Read numeric words in order; allow common compact forms like G1X10Y20.
 // For compact X1E2, E2 is a separate extrusion word. Exponents require a sign
 // (X1E+2), avoiding that ambiguity in diagnostic input.
-function parseMovementWords(body, units, allowResetAuxAxes=false) {
+function parseMovementWords(body, units, allowResetAuxAxes=false, allowTemperatureTool=false) {
   const words={};
   const seen=new Set();
   const pattern=/\s*([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)/y;
@@ -51,7 +51,8 @@ function parseMovementWords(body, units, allowResetAuxAxes=false) {
     // not actual toolhead velocity; S/P remain uninterpreted auxiliary words.
     // Unrecognised axes and repeated words are not safe to infer.
     if(seen.has(key)||!("XYZEIJKRFSP".includes(key)||
-      (allowResetAuxAxes && "AB".includes(key))))return null;
+      (allowResetAuxAxes && "AB".includes(key)) ||
+      (allowTemperatureTool && key==="T")))return null;
     const value=Number(match[2]);
     if(!Number.isFinite(value))return null;
     seen.add(key);
@@ -396,16 +397,27 @@ export function parseGcodeToolpaths(source, options={}) {
     // Accept leading-zero G-codes, e.g. G02/G03, without rewriting G90.1.
     if(/^G\d+$/.test(cmd))cmd="G"+String(Number(cmd.slice(1)));
     // Pinned Orca process_M104/VM104 and M109/VM109 track a filament
-    // temperature setpoint (M109 gives R precedence over S). Support the
-    // unaddressed subset only: T-addressed forms, other words and malformed
-    // values invalidate the witness rather than guessing filament routing.
-    // The value is in Celsius, independently of the linear unit mode.
+    // temperature setpoint (M109 gives R precedence over S).
+    // Pinned GCodeProcessor.cpp:6671-6693 applies M109/VM109 R with T
+    // to the addressed filament, rather than the current filament.
+    // Only a previously established explicit selector can identify the
+    // current diagnostic label. Never infer physical heater routing or
+    // remember other filaments' temperatures across tool changes.
+    // M104 T and M109 S-only T remain outside the supported subset.
+    // Values are in Celsius independently of the linear unit mode.
     if(["M104","M109","VM104","VM109"].includes(cmd)){
       const wait=cmd.endsWith("109");
-      const temp=parseMovementWords(movementArgs,1);
-      if(temp===null || Object.keys(temp).some(key=>!(wait?"SR":"S").includes(key)) ||
-         Object.values(temp).some(value=>value<0||value>1000)){
+      const temp=parseMovementWords(movementArgs,1,false,wait);
+      if(temp===null || Object.keys(temp).some(key=>!(wait?"SRT":"S").includes(key)) ||
+         Object.entries(temp).some(([key,value])=>key==="T"
+           ? !Number.isSafeInteger(value)||value<0||value>=255
+           : value<0||value>1000)){
         commandedNozzleTempC=null;
+      }else if("T" in temp){
+        if(!("R" in temp)||activeTool===null)commandedNozzleTempC=null;
+        else if(temp.T===activeTool)commandedNozzleTempC=temp.R;
+        // A valid R command addressed to another explicit filament does
+        // not change the current context's commanded setpoint.
       }else if("R" in temp || "S" in temp){
         commandedNozzleTempC=temp.R??temp.S;
       }
