@@ -25,7 +25,13 @@ for(const [type,ancestor,leaf] of [
   const leafIncluded=profiles.map(p=>p.name===leaf?{...p,includes:['other']}:p);
   assert.throws(()=>resolve(leafIncluded,selection),/Unsupported Orca profile includes/);
   const empty=profiles.map(p=>p.name===ancestor||p.name===leaf?{...p,includes:[]}:p);
-  assert.deepEqual(resolve(empty,selection),result);
+  const emptyResult=resolve(empty,selection);
+  // The selected source record remains intact; compare the applied settings
+  // and other resolved fields separately from that raw metadata.
+  assert.deepEqual(emptyResult[type].record.includes,[]);
+  const {record:rawEmpty,...effectiveEmpty}=emptyResult[type];
+  const {record:rawOriginal,...effectiveOriginal}=result[type];
+  assert.deepEqual(effectiveEmpty,effectiveOriginal);
 }
 assert.deepEqual(resolve([...profiles,{type:'process',name:'Unused include preset',
   includes:['other']}],selection),result);
