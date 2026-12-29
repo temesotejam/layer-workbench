@@ -1418,7 +1418,7 @@ console.log("PASS: native addressed M109/VM109 R current-filament temperature wi
   for(const bad of [
     "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 EXTRUDER=extruder",
     "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 ADVANCE=0.2",
-    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 SMOOTH_TIME=0.04",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 SMOOTH_TIME=0.201",
     "SET_PRESSURE_ADVANCE EXTRUDER=arbitrary ADVANCE=0.1",
     "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1junk",
     "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=-0.1"
@@ -1454,3 +1454,37 @@ console.log("PASS: Klipper EXTRUDER-first pressure advance command witness, boun
   }
 }
 console.log("PASS: addressed M900/M572 scalar witnesses in either word order");
+
+
+// Klipper's optional smoothing parameter is independent of the scalar PA
+// witness. Accept bounded standard parameters in any order, not arbitrary
+// extruder names, malformed parameters or firmware simulation.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const witness=block=>strokes(parseGcodeToolpaths(
+    "M83\nM900 K0.05\nG1 X1 E1 F600\n"+block+"\nX2 E1"))
+    .map(s=>[s.lastPressureAdvanceCommand,s.feedrateMmMin]);
+  for(const words of [
+    "ADVANCE=.12 EXTRUDER=extruder1 SMOOTH_TIME=.04",
+    "ADVANCE=.12 SMOOTH_TIME=.04 EXTRUDER=extruder1",
+    "EXTRUDER=extruder1 ADVANCE=.12 SMOOTH_TIME=.04",
+    "EXTRUDER=extruder1 SMOOTH_TIME=.04 ADVANCE=.12",
+    "SMOOTH_TIME=.04 ADVANCE=.12 EXTRUDER=extruder1",
+    "SMOOTH_TIME=.04 EXTRUDER=extruder1 ADVANCE=.12",
+    "SMOOTH_TIME=0 ADVANCE=.12",
+    "ADVANCE=.12 SMOOTH_TIME=.200"
+  ])assert.deepEqual(witness("N21 SET_PRESSURE_ADVANCE "+words),[[0.05,600],[0.12,600]],words);
+  for(const words of ["SMOOTH_TIME=.04","EXTRUDER=extruder1 SMOOTH_TIME=0","EXTRUDER=extruder"]){
+    assert.deepEqual(witness("SET_PRESSURE_ADVANCE "+words),[[0.05,600],[0.05,600]],words);
+  }
+  assert.deepEqual(witness("SET_PRESSURE_ADVANCE SMOOTH_TIME=.2 ADVANCE=0"),[[0.05,600],[0,600]]);
+  for(const words of [
+    "SMOOTH_TIME=.201 ADVANCE=.12","SMOOTH_TIME=-.01 ADVANCE=.12",
+    "SMOOTH_TIME=.04 SMOOTH_TIME=.05 ADVANCE=.12",
+    "SMOOTH_TIME=NaN ADVANCE=.12","SMOOTH_TIME=.04 ADVANCE=.12junk",
+    "SMOOTH_TIME=.04 ADVANCE=.12 UNKNOWN=1",
+    "SMOOTH_TIME=.04 EXTRUDER=unknown ADVANCE=.12",
+    "SMOOTH_TIME=.04ADVANCE=.12","SMOOTH_TIME="
+  ])assert.deepEqual(witness("SET_PRESSURE_ADVANCE "+words),[[0.05,600],[null,600]],words);
+}
+console.log("PASS: bounded Klipper smooth-time parameters in arbitrary order, scalar PA retained for smoothing-only commands");

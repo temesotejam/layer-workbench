@@ -381,12 +381,35 @@ export function parseGcodeToolpaths(source, options={}) {
         match=/^\s*(?:D\s*\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args)
           ?? /^\s*S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*D\s*\d{1,3}\s*$/.exec(args);
       }else if(paCommand[1]==="SET_PRESSURE_ADVANCE"){
-        // Pinned GCodeProcessor.cpp:6638-6650 also recognizes ADVANCE
-        // after preceding parameters; Klipper documents EXTRUDER first.
-        // Accept either order for the bounded native extruder names only.
-        // Duplicate keys, arbitrary names and SMOOTH_TIME remain unsupported.
-        match=/^\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+EXTRUDER=EXTRUDER\d{0,3})?\s*$/.exec(args)
-          ?? /^\s+EXTRUDER=EXTRUDER\d{0,3}\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*$/.exec(args);
+        // Klipper permits ADVANCE, EXTRUDER and SMOOTH_TIME in any order.
+        // Orca's preview records ADVANCE only. Validate the entire bounded
+        // command; smoothing-only changes do not overwrite that scalar.
+        const fields=new Map();
+        const word=/\s+([A-Z_]+)\s*=\s*([^\s]+)/y;
+        let offset=0,valid=true;
+        while(args.slice(offset).trim()){
+          word.lastIndex=offset;
+          const field=word.exec(args);
+          if(!field || fields.has(field[1]) ||
+             !["ADVANCE","EXTRUDER","SMOOTH_TIME"].includes(field[1])){
+            valid=false;
+            break;
+          }
+          fields.set(field[1],field[2]);
+          offset=word.lastIndex;
+        }
+        for(const [key,token] of fields){
+          if(key==="EXTRUDER"){
+            if(!/^EXTRUDER\d{0,3}$/.test(token))valid=false;
+          }else{
+            const value=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)?Number(token):NaN;
+            if(!Number.isFinite(value)||value<0||
+               value>(key==="SMOOTH_TIME"?0.2:1000))valid=false;
+          }
+        }
+        if(!valid)lastPressureAdvanceCommand=null;
+        else if(fields.has("ADVANCE"))lastPressureAdvanceCommand=Number(fields.get("ADVANCE"));
+        continue;
       }
       if(match){
         const value=Number(match[1]);
