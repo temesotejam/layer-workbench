@@ -54,10 +54,12 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native-project-browser:
+  offline-regression:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,7 +78,30 @@ jobs:
           python3 -m unittest discover -s scripts -p test_compare_native_3mf_world_facets.py -v
           python3 -m unittest discover -s scripts -p test_audit_native_3mf_metadata_loss.py -v
           python3 -m unittest discover -s scripts -p test_verify_native_gcode_repeatability.py -v
-          npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2 three@0.180.0
+
+  native-project-browser:
+    needs: offline-regression
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fail closed before downloading the AppImage, installing OS packages,
+      # fetching profiles or generating projects. The separate offline job
+      # remains independently useful after the exact historical ZIP expires.
+      - name: Fetch accepted WASM candidate (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: layer-workbench-orcaslicer-v2.5.0-wasm
+          repository: temesotejam/layer-workbench
+          run-id: 45284215349
+          github-token: ${{ github.token }}
+          path: engine-test-artifacts
+      - name: Install browser test dependencies
+        run: npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2 three@0.180.0
       - name: Download the official v2.5.0 Linux AppImage only inside CI
         shell: bash
         run: |
@@ -232,14 +257,6 @@ jobs:
             --input native-cli-output/native-v250-project-composite-intermediate.3mf \
             --output native-cli-output/native-v250-project-composite.3mf \
             --build-index 0 --translate-mm 12 -7 0
-      - name: Fetch accepted WASM candidate (no rebuild)
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          run-id: 45284215349
-          github-token: ${{ github.token }}
-          path: engine-test-artifacts
       - name: Native CLI project to isolated Chrome WASM
         shell: bash
         run: |
