@@ -83,6 +83,29 @@ for(const [kind,base] of [
   assert.throws(()=>selectOrcaFilamentPreset(bad,"Generic PLA","Printer X"),
     kind==="missing"?/Missing vendor filament ancestor/:/inheritance cycle/);
 }
+// A declared compatibility list is not evidence of a complete preset.
+// An explicit child list wins, but must not hide a broken parent chain.
+for(const [profiles,error] of [
+  [[{name:"Generic PLA @Tuned",inherits:"absent",compatible_printers:["Printer X"]}], /Missing vendor filament ancestor/],
+  [[{name:"Generic PLA @Tuned",inherits:"base",compatible_printers:["Printer X"]},{name:"base",inherits:"Generic PLA @Tuned"}], /inheritance cycle/],
+  [[{name:"Generic PLA @Tuned",inherits:false,compatible_printers:["Printer X"]}], /Invalid vendor filament ancestor/],
+  [[{name:"Generic PLA @Tuned",inherits:"absent",compatible_printers:[]}], /Missing vendor filament ancestor/]
+]) {
+  const broken=extractOrcaVendorCatalog([globalFilaments,filamentVendor("Tuned",profiles)]);
+  assert.throws(()=>selectOrcaFilamentPreset(broken,"Generic PLA","Printer X"),error);
+}
+const childWins=extractOrcaVendorCatalog([globalFilaments,filamentVendor("Tuned",[
+  {name:"base",compatible_printers:["Printer Y"]},
+  {name:"Generic PLA @Tuned",inherits:"base",compatible_printers:["Printer X"]}
+])]);
+assert.equal(selectOrcaFilamentPreset(childWins,"Generic PLA","Printer X").vendor,"Tuned");
+assert.equal(selectOrcaFilamentPreset(childWins,"Generic PLA","Printer Y").vendor,"OrcaFilamentLibrary");
+const brokenGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary",[
+  {name:"Generic PLA @System",inherits:"absent",compatible_printers:["Printer X"]}
+])]);
+assert.throws(()=>selectOrcaFilamentPreset(brokenGlobal,"Generic PLA","Printer X"),/Missing vendor filament ancestor/);
+console.log("PASS: explicit compatibility cannot conceal broken ancestry; child precedence preserved");
+
 console.log("PASS: inherited filament compatibility, explicit override, malformed and cyclic ancestry");
 
 console.log("PASS: multi-vendor namespaces, filament alias precedence and global fallback");

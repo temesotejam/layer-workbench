@@ -41,20 +41,26 @@ function compatibleWith(vendor, record, printerVariant) {
     family.set(item.name,item);
   }
   let current=record;
+  // Keep nearest compatibility metadata, but validate the complete local
+  // ancestry before admitting any preset, even if the leaf declares a list.
+  let compatible;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
     if(visited.has(current.name))throw new Error("Filament compatibility inheritance cycle: "+current.name);
     visited.add(current.name);
-    if(Object.hasOwn(current,"compatible_printers")) {
+    if(compatible===undefined&&Object.hasOwn(current,"compatible_printers")) {
       const values=current.compatible_printers;
       if(!Array.isArray(values)||values.length>1024||
           values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
           new Set(values).size!==values.length)
         throw new Error("Invalid inherited compatible_printers: "+current.name);
-      return values.includes(printerVariant);
+      compatible=values.includes(printerVariant);
     }
-    if(!current.inherits)return false;
-    const parent=family.get(current.inherits);
+    const ancestor=current.inherits;
+    if(ancestor===undefined||ancestor===null||ancestor==="")return compatible??false;
+    if(typeof ancestor!=="string"||!ancestor.trim()||ancestor.length>160)
+      throw new Error("Invalid vendor filament ancestor: "+current.name);
+    const parent=family.get(ancestor);
     if(!parent)throw new Error("Missing vendor filament ancestor: "+current.inherits);
     current=parent;
   }
