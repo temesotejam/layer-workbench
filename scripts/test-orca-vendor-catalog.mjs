@@ -183,3 +183,17 @@ for(const value of [true,false,null,"TRUE","",1,[]]) {
     /Invalid filament instantiation/);
 }
 console.log("PASS: config-only filament bases excluded from selection, retained for inheritance");
+
+// Native resolves explicit alias from the effective config, falling back to
+// the name prefix when empty. Hidden ancestors still contribute metadata.
+const explicitAlias={name:"Different Name @Tuned",alias:"Generic PLA",compatible_printers:["Printer X"],instantiation:"true"};
+assert.equal(selectShared([explicitAlias]).name,explicitAlias.name);
+const aliasBase={name:"alias base",alias:"Generic PLA",instantiation:"false",compatible_printers:["Printer X"]};
+const aliasChild={name:"Different Name @Tuned",inherits:aliasBase.name,instantiation:"true"};
+assert.equal(selectShared([aliasBase,aliasChild]).name,aliasChild.name);
+assert.equal(selectShared([aliasBase,{...aliasChild,alias:""}]).vendor,"OrcaFilamentLibrary");
+assert.equal(selectShared([aliasBase,{...aliasChild,alias:"Other PLA"}]).vendor,"OrcaFilamentLibrary");
+assert.throws(()=>selectShared([{...explicitAlias,alias:[]}]),/Invalid inherited filament alias/);
+assert.throws(()=>selectShared([{...explicitAlias,includes:["other"]}]),/Unsupported filament includes/);
+assert.throws(()=>selectShared([explicitAlias,{...explicitAlias,name:"Second @Tuned"}]),/Ambiguous/);
+console.log("PASS: explicit and inherited filament aliases, empty fallback, ambiguity and unsupported includes");

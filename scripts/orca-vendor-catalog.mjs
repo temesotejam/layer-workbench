@@ -35,8 +35,7 @@ function aliasOf(name) {
 // that library as the base bundle; never search unrelated vendors.
 // A child with an explicit [] disables an ancestor's compatibility; unknown or
 // malformed metadata is never treated as an implicit "compatible" match.
-function compatibleWith(vendor, record, printerVariant, library) {
-  function filamentFamily(source) {
+function filamentFamily(source) {
     const family=new Map();
     for(const item of source.records||[]) {
       if(item.type!=="filament")continue;
@@ -44,19 +43,30 @@ function compatibleWith(vendor, record, printerVariant, library) {
       family.set(item.name,item);
     }
     return family;
-  }
-  let family=filamentFamily(vendor);
+}
+function compatibleWith(vendor, record, printerVariant, library, families) {
+  let family=families.get(vendor.name);
   let namespace=vendor.name;
-  const fallback=library&&library.name!==namespace?filamentFamily(library):null;
+  const fallback=library&&library.name!==namespace?families.get(library.name):null;
   let current=record;
   // Keep nearest compatibility metadata, but validate the complete local
   // ancestry before admitting any preset, even if the leaf declares a list.
-  let compatible, hasExplicitPrinters, condition;
+  let compatible, hasExplicitPrinters, condition, alias;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
     const identity=JSON.stringify([namespace,current.name]);
     if(visited.has(identity))throw new Error("Filament compatibility inheritance cycle: "+current.name);
     visited.add(identity);
+    // Native resolves config before reading its logical alias. Includes are
+    // not implemented here, so do not guess an alias through an include.
+    if(Object.hasOwn(current,"includes") && (!Array.isArray(current.includes)||current.includes.length))
+      throw new Error("Unsupported filament includes: "+current.name);
+    if(alias===undefined&&Object.hasOwn(current,"alias")) {
+      const value=current.alias;
+      if(typeof value!=="string"||value.length>160||(value!==""&&!value.trim()))
+        throw new Error("Invalid inherited filament alias: "+current.name);
+      alias=value;
+    }
     if(compatible===undefined&&Object.hasOwn(current,"compatible_printers")) {
       const values=current.compatible_printers;
       if(!Array.isArray(values)||values.length>1024||
@@ -74,6 +84,7 @@ function compatibleWith(vendor, record, printerVariant, library) {
     }
     const ancestor=current.inherits;
     if(ancestor===undefined||ancestor===null||ancestor==="")return {
+      alias:alias||aliasOf(record.name),
       compatible:compatible??false,
       // Native evaluates a condition only in the absence of a nonempty
       // list. We cannot evaluate it without the full native config.
@@ -103,9 +114,10 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
   const libraries=catalog.vendors.filter(v=>v.name==="OrcaFilamentLibrary");
   if(libraries.length>1)throw new Error("Duplicate OrcaFilamentLibrary");
   const library=libraries[0];
+  const families=new Map(catalog.vendors.map(v=>[v.name,filamentFamily(v)]));
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
-      if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
+      if(record.type!=="filament")continue;
       // Pinned v2.5.0 PresetBundle.cpp keeps instantiation=false as
       // config-only ancestry, not a selectable system preset. Retain
       // missing metadata for legacy local diagnostic fixtures only.
@@ -115,7 +127,8 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
           throw new Error("Invalid filament instantiation: "+record.name);
       }
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const {compatible,globalFallback}=compatibleWith(vendor,record,printerVariant,library);
+      const {compatible,globalFallback,alias}=compatibleWith(vendor,record,printerVariant,library,families);
+      if(alias!==filamentAlias.trim())continue;
       if(global?globalFallback:compatible)
         matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
