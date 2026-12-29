@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
-import {resolveFullOrcaProfileFamily, inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily, inspectOrcaNozzleVector, UnsupportedOrcaProfileIncludesError} from "./orca-full-profile.mjs";
 
 export const PIN="40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19";
 const NAMES=Object.freeze({
@@ -34,15 +34,15 @@ export function buildNativeSettings(creality, library) {
   const counts=Object.create(null);
   for(const kind of ["machine","process","filament"]){
     const family=recordsByKind[kind].filter(record=>record.type===kind);
-    const full=resolveFullOrcaProfileFamily(family,kind,NAMES[kind]);
-    // Pinned PresetBundle.cpp applies include diffs between parent and child.
-    // This exporter does not implement those native diffs: a leaf's empty
-    // includes must not conceal an unsupported include on any ancestor.
-    for(const name of full.chain){
-      const record=family.find(item=>item.name===name);
-      if(Object.hasOwn(record,"includes")&&
-        (!Array.isArray(record.includes)||record.includes.length!==0))
-        throw new Error("Unsupported native fixture includes: "+vendorByKind[kind]+"/"+name);
+    let full;
+    try {
+      full=resolveFullOrcaProfileFamily(family,kind,NAMES[kind]);
+    } catch(error) {
+      // Keep vendor-qualified diagnostics while using the shared fail-closed
+      // resolver; do not reimplement traversal or swallow other failures.
+      if(error instanceof UnsupportedOrcaProfileIncludesError)
+        throw new Error("Unsupported native fixture includes: "+vendorByKind[kind]+"/"+error.profileName,{cause:error});
+      throw error;
     }
     resolvedByKind[kind]=full;
     output[kind]={type:kind,name:NAMES[kind],...full.settings};
