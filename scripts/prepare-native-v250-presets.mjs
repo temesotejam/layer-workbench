@@ -22,12 +22,29 @@ export function buildNativeSettings(creality, library) {
   assert.equal(library.vendor_index.name,"OrcaFilamentLibrary");
   const crealityRecords=extractVendorProfileRecords(creality.vendor_index,creality.files).records;
   const libraryRecords=extractVendorProfileRecords(library.vendor_index,library.files).records;
-  const records=[...crealityRecords,...libraryRecords];
+  // Keep the exact source namespace for this fixed CR-10/Generic PLA witness.
+  // Native PresetBundle.cpp resolves local ancestry before any base bundle
+  // lookup. The fixed fixture has no cross-bundle ancestry; do not repair a
+  // missing machine/process ancestor with a record from the filament library.
+  const recordsByKind={machine:crealityRecords,process:crealityRecords,filament:libraryRecords};
+  const vendorByKind={machine:"Creality",process:"Creality",filament:"OrcaFilamentLibrary"};
+  const resolvedByKind=Object.create(null);
   const output=Object.create(null);
   const chains=Object.create(null);
   const counts=Object.create(null);
   for(const kind of ["machine","process","filament"]){
-    const full=resolveFullOrcaProfileFamily(records,kind,NAMES[kind]);
+    const family=recordsByKind[kind].filter(record=>record.type===kind);
+    const full=resolveFullOrcaProfileFamily(family,kind,NAMES[kind]);
+    // Pinned PresetBundle.cpp applies include diffs between parent and child.
+    // This exporter does not implement those native diffs: a leaf's empty
+    // includes must not conceal an unsupported include on any ancestor.
+    for(const name of full.chain){
+      const record=family.find(item=>item.name===name);
+      if(Object.hasOwn(record,"includes")&&
+        (!Array.isArray(record.includes)||record.includes.length!==0))
+        throw new Error("Unsupported native fixture includes: "+vendorByKind[kind]+"/"+name);
+    }
+    resolvedByKind[kind]=full;
     output[kind]={type:kind,name:NAMES[kind],...full.settings};
     chains[kind]=full.chain;
     counts[kind]=Object.keys(full.settings).length;
@@ -39,7 +56,7 @@ export function buildNativeSettings(creality, library) {
   assert.deepEqual(chains.filament,[
     "fdm_filament_common","fdm_filament_pla",NAMES.filament]);
   assert.deepEqual(inspectOrcaNozzleVector(
-    resolveFullOrcaProfileFamily(records,"machine",NAMES.machine)).nozzleDiametersMm,[0.4]);
+    resolvedByKind.machine).nozzleDiametersMm,[0.4]);
   assert.equal(String(output.process.layer_height),"0.2");
   assert.equal(String(output.process.wall_loops),"2");
   assert.ok(counts.machine>30 && counts.process>40 && counts.filament>20,
