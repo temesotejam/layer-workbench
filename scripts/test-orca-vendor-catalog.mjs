@@ -169,3 +169,17 @@ assert.equal(selectShared([sharedLeaf,{name:"shared base",inherits:"bridge"},
     {name:"Generic PLA @System"}
   ])).vendor,"Tuned");
 console.log("PASS: bounded one-way filament library ancestry, local precedence and source-qualified cycles");
+
+// Config-only bases can share a material alias and must not shadow a
+// selectable global or printer-specific leaf. Instantiation is leaf metadata,
+// not inherited: a true child may inherit settings from a false base.
+const hiddenBase={name:"Generic PLA @base",instantiation:"false",compatible_printers:["Printer X"]};
+const visibleLeaf={name:"Generic PLA @Tuned",instantiation:"true",inherits:hiddenBase.name};
+assert.equal(selectShared([hiddenBase]).vendor,"OrcaFilamentLibrary");
+assert.equal(selectShared([hiddenBase,visibleLeaf]).name,visibleLeaf.name);
+assert.throws(()=>selectGlobal([{...globalLeaf,instantiation:"false"}]),/No compatible/);
+for(const value of [true,false,null,"TRUE","",1,[]]) {
+  assert.throws(()=>selectShared([{...visibleLeaf,compatible_printers:["Printer X"],instantiation:value}]),
+    /Invalid filament instantiation/);
+}
+console.log("PASS: config-only filament bases excluded from selection, retained for inheritance");

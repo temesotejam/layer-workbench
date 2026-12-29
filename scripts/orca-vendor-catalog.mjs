@@ -106,6 +106,14 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
       if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
+      // Pinned v2.5.0 PresetBundle.cpp keeps instantiation=false as
+      // config-only ancestry, not a selectable system preset. Retain
+      // missing metadata for legacy local diagnostic fixtures only.
+      if(Object.hasOwn(record,"instantiation")) {
+        if(record.instantiation==="false")continue;
+        if(record.instantiation!=="true")
+          throw new Error("Invalid filament instantiation: "+record.name);
+      }
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
       const {compatible,globalFallback}=compatibleWith(vendor,record,printerVariant,library);
       if(global?globalFallback:compatible)

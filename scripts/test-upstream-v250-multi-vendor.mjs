@@ -67,6 +67,11 @@ assertAncestry(prusa,"filament",["fdm_filament_common","fdm_filament_pla",
 assertAncestry(prusa,"process",["fdm_process_common","process_common_mk4s",
   "0.20mm STRUCTURAL @MK4S 0.4"]);
 
+// Real upstream U1 config-only material base shares its leaf alias.
+const u1Base=snap.records.find(r=>r.name==="Snapmaker PLA Basic @U1 base");
+assert.equal(u1Base.instantiation,"false");
+assert.equal(snapFilament.instantiation,"true");
+assert.equal(selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)").name,snapFilament.name);
 const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle");
 assert.equal(specialized.vendor,"Prusa");
 assert.equal(specialized.name,"Generic PLA @Prusa MK4S");
