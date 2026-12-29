@@ -1428,3 +1428,29 @@ console.log("PASS: native addressed M109/VM109 R current-filament temperature wi
   }
 }
 console.log("PASS: Klipper EXTRUDER-first pressure advance command witness, bounded grammar");
+
+
+// Pinned GCodeProcessor.cpp:6622-6635 extracts K/S without depending
+// on address order. This is still a scalar last-command witness;
+// Marlin slots and RRF multi-drive/dual-value models remain unsupported.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G20","M900 K0.01","G1 X1 E1 F60",
+    "N19M900T2K0.22","X2 E1","M572 S.08 D0","X3 E1",
+    "M900 T 1 K0","X4 E1","M572 S8E-2D 1","X5 E1",
+    "M900 K0.05 T 2","X6 E1","M572 D 2 S0.09","X7 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.lastPressureAdvanceCommand),[0.01,0.22,0.08,0,0.08,0.05,0.09]);
+  for(const bad of [
+    "M900 T2 K0.22 L0.4","M900 T2 S1","M900 T2 T1 K0.1",
+    "M900 T-1 K0.1","M900 T2 K0.1 K0.2","M900 T2 K-1",
+    "M572 S0.1 D0:1","M572 S0.1:0.2 D0 L5",
+    "M572 S0.1 D0 D1","M572 S0.1 S0.2 D1","M572 S0.1 D1 W0.04",
+    "M572 S0.1 D-1","M572 S1001 D1"
+  ]){
+    const result=parseGcodeToolpaths("M83\nM900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E1\nM572 D0 S0\nX3 E1");
+    assert.deepEqual(strokes(result).map(s=>s.lastPressureAdvanceCommand),[0.05,null,0],bad);
+  }
+}
+console.log("PASS: addressed M900/M572 scalar witnesses in either word order");

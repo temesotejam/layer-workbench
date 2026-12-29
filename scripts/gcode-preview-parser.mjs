@@ -370,9 +370,16 @@ export function parseGcodeToolpaths(source, options={}) {
       const args=line.slice(paCommand[0].length);
       let match=null;
       if(paCommand[1]==="M900"){
-        match=/^\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)(?:\s*T\d{1,3}|\s*L1000\s*M10)?\s*$/.exec(args);
+        // Native v2.5.0 reads K independently of its word position.
+        // Accept both orders of the single bounded T selector. Keep
+        // slot changes and arbitrary secondary K factors unsupported.
+        match=/^\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)(?:\s*T\s*\d{1,3}|\s*L1000\s*M10)?\s*$/.exec(args)
+          ?? /^\s*T\s*\d{1,3}\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
       }else if(paCommand[1]==="M572"){
-        match=/^\s*(?:D\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
+        // Native reads S independently of D. A single drive selector
+        // is supported in either order, not drive lists or dual values.
+        match=/^\s*(?:D\s*\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args)
+          ?? /^\s*S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*D\s*\d{1,3}\s*$/.exec(args);
       }else if(paCommand[1]==="SET_PRESSURE_ADVANCE"){
         // Pinned GCodeProcessor.cpp:6638-6650 also recognizes ADVANCE
         // after preceding parameters; Klipper documents EXTRUDER first.
