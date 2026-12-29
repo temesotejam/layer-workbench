@@ -222,3 +222,16 @@ assert.equal(crossMK4SProcess.compatibility,"condition-unresolved");
 assert.equal(crossMK4SProcess.processVendor,"Prusa");
 assert.equal(crossMK4SProcess.usableForPrinting,false);
 console.log("PASS: pinned cross-vendor U1/MK4S process namespace and incompatible/unresolved evidence");
+
+const mk4sRestricted=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  mk4sProcessEvidence.processName,{evaluateRestrictedCondition:true});
+assert.equal(mk4sRestricted.compatibility,"condition-unresolved");
+assert.equal(mk4sRestricted.conditionEvidence.status,"match");
+assert.equal(mk4sRestricted.conditionEvidence.notesSource,"fdm_machine_common_mk4s");
+assert.equal(mk4sRestricted.conditionEvidence.nozzleMatch,true);
+assert.equal(mk4sRestricted.usableForPrinting,false);
+const u1Restricted=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  mk4sProcessEvidence.processName,{processVendor:"Prusa",evaluateRestrictedCondition:true});
+assert.equal(u1Restricted.conditionEvidence.status,"unresolved",
+  "do not synthesize native default notes when source chain lacks them");
+console.log("PASS: pinned MK4S restricted condition source witness; missing U1 notes unresolved");

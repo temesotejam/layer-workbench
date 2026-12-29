@@ -216,6 +216,9 @@ export function inspectOrcaMachineModelVariant(machine,model) {
 // combinations and treats non-instantiated profiles as config-only (outside
 // Template). This is a stricter, source-only diagnostic, not installation.
 export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineName) {
+  return resolveIndexedOrcaMachineSelection(catalog,vendorName,machineName).evidence;
+}
+function resolveIndexedOrcaMachineSelection(catalog,vendorName,machineName) {
   if(!catalog||!Array.isArray(catalog.vendors)||typeof vendorName!=="string"||
       !vendorName.trim()||typeof machineName!=="string"||!machineName.trim())
     throw new Error("Invalid indexed machine selection context");
@@ -249,8 +252,32 @@ export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineNam
   const resolved=resolveFullOrcaProfileFamily(chain,"machine",machineName);
   const models=(vendor.models||[]).filter(m=>m.name===resolved.settings.printer_model);
   if(models.length!==1)throw new Error("Machine model not uniquely indexed in selected vendor");
-  return {vendor:vendorName,machineName,chain:resolved.chain,
-    ...inspectOrcaMachineModelVariant(resolved,models[0])};
+  return {resolved,evidence:{vendor:vendorName,machineName,chain:resolved.chain,
+    ...inspectOrcaMachineModelVariant(resolved,models[0])}};
+}
+
+// Restricted source-expression witness. Pinned PlaceholderParser.cpp uses
+// Boost regex_match by default (dot includes newlines), numeric equality
+// within 1e-8. Config.cpp joins a singleton string array without quoting for
+// coString (printer_notes). No arbitrary regex or execution of profile text.
+// Only literal substring + first nozzle conjunction and first nozzle equality.
+function inspectRestrictedProcessCondition(condition,resolved,machine) {
+  const plain=/^\s*nozzle_diameter\s*\[\s*0\s*\]\s*==\s*(\d{1,2}\.\d{1,10})\s*$/.exec(condition);
+  const combined=/^\s*printer_notes\s*=~\s*\/\.\*([A-Za-z0-9_-]{1,64})\.\*\/\s+and\s+nozzle_diameter\s*\[\s*0\s*\]\s*==\s*(\d{1,2}\.\d{1,10})\s*$/.exec(condition);
+  if(!plain&&!combined)return {status:"unresolved",reason:"unsupported-syntax"};
+  const expected=Number((plain||combined)[plain?1:2]);
+  const actual=machine.nozzleDiametersMm[0];
+  const nozzleMatch=Math.abs(actual-expected)<1e-8;
+  const evidence={nozzleMatch,nozzleSource:resolved.sourceByKey.nozzle_diameter??null};
+  if(plain)return {...evidence,status:nozzleMatch?"match":"mismatch"};
+  const raw=resolved.settings.printer_notes;
+  const notes=Array.isArray(raw)&&raw.length===1?raw[0]:raw;
+  // Do not synthesize native defaults or guess escape semantics.
+  if(typeof notes!=="string"||notes.length>16384||!/^[\x20-\x5b\x5d-\x7e\n\t]*$/.test(notes))
+    return {...evidence,status:"unresolved",reason:"missing-or-unsupported-notes"};
+  const notesMatch=notes.includes(combined[1]);
+  return {...evidence,notesMatch,notesSource:resolved.sourceByKey.printer_notes??null,
+    status:notesMatch&&nozzleMatch?"match":"mismatch"};
 }
 
 // Read-only system-machine/process inspection. Pinned native Preset.cpp
@@ -258,12 +285,13 @@ export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineNam
 // compatible_printers list before evaluating a condition. Require an explicit
 // process namespace; its inheritance never searches other vendors.
 // Do not evaluate unknown native expressions or infer user-printer inheritance.
-export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName,{processVendor=vendorName}={}) {
+export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName,{processVendor=vendorName,evaluateRestrictedCondition=false}={}) {
+  if(typeof evaluateRestrictedCondition!=="boolean")throw new Error("Invalid restricted condition option");
   if(typeof processName!=="string"||!processName.trim()||processName.length>160)
     throw new Error("Invalid indexed process selection name");
   if(typeof processVendor!=="string"||!processVendor.trim()||processVendor.length>160)
     throw new Error("Invalid indexed process vendor");
-  const machine=inspectIndexedOrcaMachineSelection(catalog,vendorName,machineName);
+  const {resolved:machineResolved,evidence:machine}=resolveIndexedOrcaMachineSelection(catalog,vendorName,machineName);
   const vendors=catalog.vendors.filter(v=>v.name===processVendor);
   if(vendors.length!==1)throw new Error("Unknown or ambiguous process vendor");
   const vendor=vendors[0];
@@ -301,7 +329,11 @@ export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineNam
     throw new Error("Invalid indexed process compatible_printers_condition");
   const compatibility=list.length?(list.includes(machineName)?"explicit-match":"explicit-mismatch"):
     condition.length?"condition-unresolved":"no-declared-restriction";
+  const conditionEvidence=evaluateRestrictedCondition&&compatibility==="condition-unresolved"?
+    inspectRestrictedProcessCondition(condition,machineResolved,machine):null;
   return {vendor:vendorName,processVendor,machineName,processName,machine,chain:resolved.chain,compatibility,
+    // Source-only evidence, not a native compatibility verdict.
+    ...(evaluateRestrictedCondition?{conditionEvidence}:{}),
     listSource:sourceByKey.compatible_printers??null,
     conditionSource:sourceByKey.compatible_printers_condition??null,
     usableForPrinting:false};

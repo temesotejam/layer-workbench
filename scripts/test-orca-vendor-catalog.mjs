@@ -341,3 +341,27 @@ assert.throws(()=>crossProcess("missing"),/Unknown or ambiguous process vendor/)
 assert.throws(()=>crossProcess("C",{vendors:[...crossProcessCatalog.vendors,selectionVendor("C",[])]}),/Unknown or ambiguous process vendor/);
 for(const bad of [null,"",[],1])assert.throws(()=>crossProcess(bad),/Invalid indexed process vendor/);
 console.log("PASS: explicit cross-vendor process compatibility, namespace isolation and fail-closed ancestry");
+
+// Opt-in source witness must not change the native compatibility verdict.
+const conditionOptions={evaluateRestrictedCondition:true};
+function restrictedCondition(condition,notes=["first line\nPRINTER_MODEL_X\nlast"],list=[]) {
+  return inspectIndexedOrcaProcessSelection({vendors:[selectionVendor("A",[
+    {...selectionBase,printer_notes:notes},selectionLeaf,
+    {...processBase,compatible_printers:list,compatible_printers_condition:condition},processLeaf
+  ])]},"A",selectionLeaf.name,processLeaf.name,conditionOptions);
+}
+const restricted=restrictedCondition("printer_notes=~/.*MODEL_X.*/ and nozzle_diameter[0]==0.4");
+assert.equal(restricted.compatibility,"condition-unresolved");
+assert.deepEqual(restricted.conditionEvidence,{nozzleMatch:true,nozzleSource:"base",
+  notesMatch:true,notesSource:"base",status:"match"});
+assert.equal(restricted.usableForPrinting,false);
+assert.equal(restrictedCondition("nozzle_diameter[0]==0.400000001").conditionEvidence.status,"match");
+assert.equal(restrictedCondition("nozzle_diameter[0]==0.4000001").conditionEvidence.status,"mismatch");
+assert.equal(restrictedCondition("nozzle_diameter[0]==0.6").conditionEvidence.status,"mismatch");
+assert.equal(restrictedCondition("printer_notes=~/.*MODEL_X.*/ and nozzle_diameter[0]==0.4",["Other"]).conditionEvidence.status,"mismatch");
+assert.equal(restrictedCondition("printer_notes=~/.*MODEL_X.*/ and nozzle_diameter[0]==0.4",["a","b"]).conditionEvidence.status,"unresolved");
+for(const c of ["nozzle_diameter[1]==0.4","nozzle_diameter[0]==0.4 or true",
+  "printer_notes=~/.*(X+)+.*/ and nozzle_diameter[0]==0.4","globalThis.alert(1)"])
+  assert.equal(restrictedCondition(c).conditionEvidence.status,"unresolved");
+assert.equal(restrictedCondition("nozzle_diameter[0]==0.6",["x"],[selectionLeaf.name]).conditionEvidence,null);
+console.log("PASS: opt-in bounded process condition evidence, multiline literal, numeric comparison and unsupported syntax");
