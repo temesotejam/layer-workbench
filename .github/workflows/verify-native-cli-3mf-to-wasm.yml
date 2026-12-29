@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
       - "scripts/edit_native_3mf_build_transform.py"
       - "scripts/verify_native_3mf_edit_effect.py"
       - "scripts/test_edit_native_3mf_build_transform.py"
@@ -28,6 +30,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
       - "scripts/edit_native_3mf_build_transform.py"
       - "scripts/verify_native_3mf_edit_effect.py"
       - "scripts/test_edit_native_3mf_build_transform.py"
@@ -73,6 +77,7 @@ jobs:
           node --check scripts/test-prepare-source-translation-save.mjs
           node scripts/test-audit-native-3mf-world-facets.mjs
           node scripts/test-prepare-relative-linear.mjs
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
           python3 -m unittest discover -s scripts -p test_edit_native_3mf_build_transform.py -v
           python3 -m unittest discover -s scripts -p test_verify_native_3mf_edit_effect.py -v
           python3 -m unittest discover -s scripts -p test_compare_native_3mf_world_facets.py -v
@@ -92,14 +97,29 @@ jobs:
       # Fail closed before downloading the AppImage, installing OS packages,
       # fetching profiles or generating projects. The separate offline job
       # remains independently useful after the exact historical ZIP expires.
-      - name: Fetch accepted WASM candidate (no rebuild)
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          run-id: 45284215349
-          github-token: ${{ github.token }}
-          path: engine-test-artifacts
+      - name: Fetch and verify exact accepted WASM archive before extraction (no rebuild)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="${RUNNER_TEMP}/accepted-wasm-14871278509.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --max-filesize 65536 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509" \
+            -o "${metadata}"
+          python3 scripts/verify_accepted_wasm_archive.py --metadata-only "${metadata}"
+          archive="${RUNNER_TEMP}/accepted-wasm-14871278509.zip"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 \
+            --max-filesize 12000000 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509/zip" \
+            -o "${archive}"
+          python3 scripts/verify_accepted_wasm_archive.py \
+            "${archive}" engine-test-artifacts
       - name: Install browser test dependencies
         run: npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2 three@0.180.0
       - name: Download the official v2.5.0 Linux AppImage only inside CI
