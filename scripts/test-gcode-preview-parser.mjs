@@ -1190,7 +1190,7 @@ assert.equal(paWitness.extrusions,6);
 assert.ok(paWitness.layers[0].segments.every(s=>s.feedrateMmMin===600));
 const paInch=parseGcodeToolpaths("G20\nM900 K0.045\nG1 X1 E1\nM900\nX2 E2");
 assert.deepEqual(paInch.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.045,0.045]);
-for(const bad of ["M900 K-1","M900 K1001","M900 K1E+999","M900 K0.1 K0.2","M900 K0.1junk","M572 D0:1 S0.2","M572 Sfoo","SET_PRESSURE_ADVANCE ADVANCE=0.1 ADVANCE=0.2","SET_PRESSURE_ADVANCE ADVANCE=0.1 SMOOTH_TIME=0.04","M233 X0.1 Y0.1"]){
+for(const bad of ["M900 K-1","M900 K1001","M900 K1E+999","M900 K0.1 K0.2","M900 K0.1junk","M572 D0:1 S0.2","M572 Sfoo","SET_PRESSURE_ADVANCE ADVANCE=0.1 ADVANCE=0.2","SET_PRESSURE_ADVANCE ADVANCE=0.1 SMOOTH_TIME=-0.04","M233 X0.1 Y0.1"]){
   const p=parseGcodeToolpaths("M900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E2\nM572 S0\nX3 E3");
   assert.deepEqual(p.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.05,null,0],bad);
 }
