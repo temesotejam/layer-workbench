@@ -317,3 +317,27 @@ for(const bad of [null,"printer",[null],["duplicate","duplicate"]])
   assert.throws(()=>auditProcess([processBase,{...processLeaf,compatible_printers:bad}]),/Invalid indexed process compatible_printers/);
 assert.throws(()=>auditProcess([processBase,{...processLeaf,compatible_printers_condition:[]}]),/Invalid indexed process compatible_printers_condition/);
 console.log("PASS: indexed process compatibility evidence, inherited list precedence, unresolved conditions and fail-closed ancestry");
+
+// Cross-vendor compatibility is explicit; do not merge equally named presets
+// or use the machine vendor's ancestry to repair a broken process namespace.
+const crossProcessCatalog={vendors:[
+  selectionVendor("A",[selectionBase,selectionLeaf,processBase,processLeaf]),
+  selectionVendor("B",[{...processBase,compatible_printers:["Other printer"]},processLeaf]),
+  selectionVendor("C",[processBase,processLeaf]),
+  selectionVendor("D",[processLeaf])
+]};
+function crossProcess(processVendor,catalog=crossProcessCatalog) {
+  return inspectIndexedOrcaProcessSelection(catalog,"A",selectionLeaf.name,processLeaf.name,{processVendor});
+}
+assert.equal(crossProcess(undefined).processVendor,"A");
+assert.equal(crossProcess("B").compatibility,"explicit-mismatch");
+const crossMatch=crossProcess("C");
+assert.equal(crossMatch.compatibility,"explicit-match");
+assert.equal(crossMatch.machine.vendor,"A");
+assert.equal(crossMatch.processVendor,"C");
+assert.equal(crossMatch.usableForPrinting,false);
+assert.throws(()=>crossProcess("D"),/Missing indexed process ancestor/);
+assert.throws(()=>crossProcess("missing"),/Unknown or ambiguous process vendor/);
+assert.throws(()=>crossProcess("C",{vendors:[...crossProcessCatalog.vendors,selectionVendor("C",[])]}),/Unknown or ambiguous process vendor/);
+for(const bad of [null,"",[],1])assert.throws(()=>crossProcess(bad),/Invalid indexed process vendor/);
+console.log("PASS: explicit cross-vendor process compatibility, namespace isolation and fail-closed ancestry");

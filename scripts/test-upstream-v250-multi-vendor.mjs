@@ -206,3 +206,19 @@ assert.equal(mk4sProcessEvidence.compatibility,"condition-unresolved");
 assert.equal(mk4sProcessEvidence.conditionSource,mk4sProcessEvidence.processName);
 assert.equal(mk4sProcessEvidence.usableForPrinting,false);
 console.log("PASS: pinned U1 explicit process compatibility and MK4S unresolved native condition");
+
+// Native permits cross-vendor compatibility checks, not automatic acceptance.
+// U1's real explicit list excludes MK4S; MK4S's native condition remains
+// unresolved on U1. Neither cross-vendor result authorizes slicing.
+const crossU1Process=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  u1ProcessEvidence.processName,{processVendor:"Snapmaker"});
+assert.equal(crossU1Process.compatibility,"explicit-mismatch");
+assert.equal(crossU1Process.machine.vendor,"Prusa");
+assert.equal(crossU1Process.processVendor,"Snapmaker");
+assert.equal(crossU1Process.usableForPrinting,false);
+const crossMK4SProcess=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  mk4sProcessEvidence.processName,{processVendor:"Prusa"});
+assert.equal(crossMK4SProcess.compatibility,"condition-unresolved");
+assert.equal(crossMK4SProcess.processVendor,"Prusa");
+assert.equal(crossMK4SProcess.usableForPrinting,false);
+console.log("PASS: pinned cross-vendor U1/MK4S process namespace and incompatible/unresolved evidence");

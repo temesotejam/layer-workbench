@@ -253,16 +253,20 @@ export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineNam
     ...inspectOrcaMachineModelVariant(resolved,models[0])};
 }
 
-// Read-only, same-vendor system-machine/process inspection. Native Preset.cpp
-// checks a nonempty compatible_printers list before evaluating a condition.
-// Do not execute native placeholder expressions or treat an unknown condition
-// as compatible. Cross-vendor processes and user-printer inheritance are
-// outside this deliberately bounded diagnostic.
-export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName) {
+// Read-only system-machine/process inspection. Pinned native Preset.cpp
+// explicitly permits cross-vendor compatibility and checks a nonempty
+// compatible_printers list before evaluating a condition. Require an explicit
+// process namespace; its inheritance never searches other vendors.
+// Do not evaluate unknown native expressions or infer user-printer inheritance.
+export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName,{processVendor=vendorName}={}) {
   if(typeof processName!=="string"||!processName.trim()||processName.length>160)
     throw new Error("Invalid indexed process selection name");
+  if(typeof processVendor!=="string"||!processVendor.trim()||processVendor.length>160)
+    throw new Error("Invalid indexed process vendor");
   const machine=inspectIndexedOrcaMachineSelection(catalog,vendorName,machineName);
-  const vendor=catalog.vendors.find(v=>v.name===vendorName);
+  const vendors=catalog.vendors.filter(v=>v.name===processVendor);
+  if(vendors.length!==1)throw new Error("Unknown or ambiguous process vendor");
+  const vendor=vendors[0];
   const family=new Map();
   for(const item of vendor.records||[]) {
     if(item.type!=="process")continue;
@@ -297,7 +301,7 @@ export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineNam
     throw new Error("Invalid indexed process compatible_printers_condition");
   const compatibility=list.length?(list.includes(machineName)?"explicit-match":"explicit-mismatch"):
     condition.length?"condition-unresolved":"no-declared-restriction";
-  return {vendor:vendorName,machineName,processName,machine,chain:resolved.chain,compatibility,
+  return {vendor:vendorName,processVendor,machineName,processName,machine,chain:resolved.chain,compatibility,
     listSource:sourceByKey.compatible_printers??null,
     conditionSource:sourceByKey.compatible_printers_condition??null,
     usableForPrinting:false};
