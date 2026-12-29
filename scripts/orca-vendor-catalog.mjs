@@ -43,7 +43,7 @@ function compatibleWith(vendor, record, printerVariant) {
   let current=record;
   // Keep nearest compatibility metadata, but validate the complete local
   // ancestry before admitting any preset, even if the leaf declares a list.
-  let compatible;
+  let compatible, hasExplicitPrinters, condition;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
     if(visited.has(current.name))throw new Error("Filament compatibility inheritance cycle: "+current.name);
@@ -55,9 +55,21 @@ function compatibleWith(vendor, record, printerVariant) {
           new Set(values).size!==values.length)
         throw new Error("Invalid inherited compatible_printers: "+current.name);
       compatible=values.includes(printerVariant);
+      hasExplicitPrinters=values.length>0;
+    }
+    if(condition===undefined&&Object.hasOwn(current,"compatible_printers_condition")) {
+      const value=current.compatible_printers_condition;
+      if(typeof value!=="string"||value.length>16384)
+        throw new Error("Invalid inherited compatible_printers_condition: "+current.name);
+      condition=value;
     }
     const ancestor=current.inherits;
-    if(ancestor===undefined||ancestor===null||ancestor==="")return compatible??false;
+    if(ancestor===undefined||ancestor===null||ancestor==="")return {
+      compatible:compatible??false,
+      // Native evaluates a condition only in the absence of a nonempty
+      // list. We cannot evaluate it without the full native config.
+      globalFallback:hasExplicitPrinters?compatible:!(condition??"").length
+    };
     if(typeof ancestor!=="string"||!ancestor.trim()||ancestor.length>160)
       throw new Error("Invalid vendor filament ancestor: "+current.name);
     const parent=family.get(ancestor);
@@ -78,8 +90,9 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
     for(const record of vendor.records||[]) {
       if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const compatible=compatibleWith(vendor,record,printerVariant);
-      if(global||compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
+      const {compatible,globalFallback}=compatibleWith(vendor,record,printerVariant);
+      if(global?globalFallback:compatible)
+        matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
   }
   const specific=matches.filter(x=>!x.global&&x.compatible);

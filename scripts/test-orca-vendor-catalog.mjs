@@ -109,3 +109,23 @@ console.log("PASS: explicit compatibility cannot conceal broken ancestry; child 
 console.log("PASS: inherited filament compatibility, explicit override, malformed and cyclic ancestry");
 
 console.log("PASS: multi-vendor namespaces, filament alias precedence and global fallback");
+
+// A global alias is not an unconditional compatibility bypass. Pinned
+// Preset.cpp checks nonempty exact lists first, then conditions. This
+// limited catalog deliberately does not interpret native expressions.
+function selectGlobal(profiles,printer="Printer X") {
+  return selectOrcaFilamentPreset(extractOrcaVendorCatalog([
+    filamentVendor("OrcaFilamentLibrary",profiles)
+  ]),"Generic PLA",printer);
+}
+const globalLeaf={name:"Generic PLA @System"};
+assert.equal(selectGlobal([{...globalLeaf,compatible_printers:["Printer X"]}]).name,globalLeaf.name);
+assert.throws(()=>selectGlobal([{...globalLeaf,compatible_printers:["Printer Y"]}]),/No compatible/);
+assert.throws(()=>selectGlobal([{...globalLeaf,inherits:"base"},{name:"base",compatible_printers:["Printer Y"]}]),/No compatible/);
+assert.equal(selectGlobal([{...globalLeaf,inherits:"base",compatible_printers:[]},{name:"base",compatible_printers:["Printer Y"]}]).name,globalLeaf.name);
+assert.throws(()=>selectGlobal([{...globalLeaf,compatible_printers_condition:"nozzle_diameter[0] == 0.4"}]),/No compatible/);
+assert.throws(()=>selectGlobal([{...globalLeaf,inherits:"base",compatible_printers:[]},{name:"base",compatible_printers_condition:"nozzle_diameter[0] == 0.4"}]),/No compatible/);
+assert.equal(selectGlobal([{...globalLeaf,inherits:"base",compatible_printers_condition:""},{name:"base",compatible_printers_condition:"false"}]).name,globalLeaf.name);
+assert.equal(selectGlobal([{...globalLeaf,compatible_printers:["Printer X"],compatible_printers_condition:"false"}]).name,globalLeaf.name);
+assert.throws(()=>selectGlobal([{...globalLeaf,compatible_printers_condition:[]}]),/Invalid inherited compatible_printers_condition/);
+console.log("PASS: global fallback honors explicit printer restrictions and refuses unresolved native conditions");
