@@ -71,21 +71,25 @@ assertAncestry(prusa,"process",["fdm_process_common","process_common_mk4s",
 const u1Base=snap.records.find(r=>r.name==="Snapmaker PLA Basic @U1 base");
 assert.equal(u1Base.instantiation,"false");
 assert.equal(snapFilament.instantiation,"true");
-const selectedU1=selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)");
+const strictIdentity={requireFilamentId:true};
+const selectedU1=selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)",strictIdentity);
 assert.equal(selectedU1.name,snapFilament.name);
 assert.equal(selectedU1.filamentId,"OFhmxnYw");
 assert.deepEqual(selectedU1.filamentIdSource,{vendor:"Snapmaker",name:u1Base.name});
-const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle");
+const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle",strictIdentity);
 assert.equal(specialized.vendor,"Prusa");
 assert.equal(specialized.name,"Generic PLA @Prusa MK4S");
 assert.equal(specialized.selectionReason,"printer-specific alias override");
 assert.equal(specialized.filamentId,"OFDSrzZ8");
 assert.deepEqual(specialized.filamentIdSource,{vendor:"Prusa",name:specialized.name});
 
-const fallback=selectOrcaFilamentPreset(catalog,"Generic PLA","Snapmaker U1 (0.4 nozzle)");
+const fallback=selectOrcaFilamentPreset(catalog,"Generic PLA","Snapmaker U1 (0.4 nozzle)",strictIdentity);
 assert.equal(fallback.vendor,"OrcaFilamentLibrary");
 assert.equal(fallback.name,"Generic PLA @System");
 assert.equal(fallback.selectionReason,"global @System fallback");
+assert.equal(fallback.filamentId,"OFDSrzZ8");
+assert.deepEqual(fallback.filamentIdSource,{vendor:"OrcaFilamentLibrary",name:fallback.name});
+console.log("PASS: strict system identity on pinned U1, MK4S and Generic PLA fallback");
 
 // Original multi-extruder shape must remain intact: this is not an approved
 // one-extruder nozzle diameter or printer-specific G-code configuration.

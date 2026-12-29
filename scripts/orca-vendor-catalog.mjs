@@ -120,7 +120,17 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
 // Orca's global filament library is a separate bundle. A vendor-specific
 // preset may replace a global preset with the same alias for compatible
 // printer variants; otherwise the global preset remains the fallback.
-export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
+// Strict identity checking is opt-in for real-system-profile diagnostics;
+// older synthetic catalogs may lack IDs. This is not native installation.
+export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant,{requireFilamentId=false}={}) {
+  if(typeof requireFilamentId!=="boolean")throw new Error("Invalid filament ID requirement");
+  const finish=(match,selectionReason)=>{
+    // Reject rather than silently fall back to a different material. Native
+    // commit_vendor_preset rejects missing IDs for non-Template system filaments.
+    if(requireFilamentId&&match.filamentId===null)
+      throw new Error("Missing required system filament_id: "+match.name);
+    return {...match,selectionReason};
+  };
   if(!catalog||!Array.isArray(catalog.vendors)||typeof filamentAlias!=="string"||
      !filamentAlias.trim()||typeof printerVariant!=="string"||!printerVariant.trim())
     throw new Error("Invalid filament selection context");
@@ -149,8 +159,8 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
   }
   const specific=matches.filter(x=>!x.global&&x.compatible);
   if(specific.length>1)throw new Error("Ambiguous printer-specific filament preset: "+filamentAlias);
-  if(specific.length===1)return {...specific[0],selectionReason:"printer-specific alias override"};
+  if(specific.length===1)return finish(specific[0],"printer-specific alias override");
   const global=matches.filter(x=>x.global);
   if(global.length!==1)throw new Error(global.length?"Ambiguous global filament preset":"No compatible filament preset: "+filamentAlias);
-  return {...global[0],selectionReason:"global @System fallback"};
+  return finish(global[0],"global @System fallback");
 }

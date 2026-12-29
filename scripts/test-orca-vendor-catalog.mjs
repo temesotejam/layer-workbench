@@ -221,3 +221,22 @@ for(const badId of [null,[],3,"   ","a".repeat(161)]) {
   assert.throws(()=>selectShared([idBase,{...idLeaf,filament_id:badId}]),/Invalid inherited filament_id/);
 }
 console.log("PASS: filament ID evidence, explicit override, empty inheritance, library provenance and missing/malformed IDs");
+
+// Strict source diagnostics must not silently select a material without an
+// identity or downgrade a broken specific match to an otherwise valid global.
+const strictOptions={requireFilamentId:true};
+const strictLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {...globalLeaf,filament_id:"OFglobal"}
+]);
+function strictSelection(profiles,printer="Printer X",library=strictLibrary) {
+  return selectOrcaFilamentPreset(extractOrcaVendorCatalog([
+    library,filamentVendor("Tuned",profiles)
+  ]),"Generic PLA",printer,strictOptions);
+}
+assert.throws(()=>strictSelection([explicitAlias]),/Missing required system filament_id: Different Name @Tuned/);
+assert.equal(strictSelection([idBase,idLeaf]).filamentId,"OFbase123");
+assert.equal(strictSelection([explicitAlias],"Printer Y").filamentId,"OFglobal");
+assert.throws(()=>strictSelection([],"Printer X",globalFilaments),/Missing required system filament_id: Generic PLA @System/);
+assert.equal(strictSelection([sharedLeaf],"Printer X",sharedIdLibrary).filamentId,"OFshared");
+assert.throws(()=>selectOrcaFilamentPreset(filamentCatalog,"Generic PLA","Other Printer",{requireFilamentId:"true"}),/Invalid filament ID requirement/);
+console.log("PASS: opt-in strict system filament identity; missing IDs reject without fallback");
