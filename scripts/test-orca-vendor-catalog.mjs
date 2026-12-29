@@ -129,3 +129,43 @@ assert.equal(selectGlobal([{...globalLeaf,inherits:"base",compatible_printers_co
 assert.equal(selectGlobal([{...globalLeaf,compatible_printers:["Printer X"],compatible_printers_condition:"false"}]).name,globalLeaf.name);
 assert.throws(()=>selectGlobal([{...globalLeaf,compatible_printers_condition:[]}]),/Invalid inherited compatible_printers_condition/);
 console.log("PASS: global fallback honors explicit printer restrictions and refuses unresolved native conditions");
+
+ 
+// A vendor may inherit from the explicitly supplied system library, but
+// local parent names take precedence and the library cannot inherit back.
+const sharedLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {name:"shared root",compatible_printers:["Printer X"]},
+  {name:"shared base",inherits:"shared root"},
+  {name:"Generic PLA @System"}
+]);
+function selectShared(profiles,printer="Printer X",library=sharedLibrary,extra=[]) {
+  return selectOrcaFilamentPreset(extractOrcaVendorCatalog([
+    library,filamentVendor("Tuned",profiles),...extra
+  ]),"Generic PLA",printer);
+}
+const sharedLeaf={name:"Generic PLA @Tuned",inherits:"shared base"};
+assert.equal(selectShared([sharedLeaf]).vendor,"Tuned");
+assert.equal(selectShared([sharedLeaf],"Printer Y").vendor,"OrcaFilamentLibrary");
+assert.equal(selectShared([sharedLeaf,{name:"shared base",compatible_printers:["Printer Y"]}]).vendor,"OrcaFilamentLibrary");
+assert.equal(selectShared([sharedLeaf,{name:"shared base",compatible_printers:["Printer Y"]}],"Printer Y").vendor,"Tuned");
+assert.throws(()=>selectShared([sharedLeaf,{name:"shared base",inherits:"missing"}]),/Missing vendor filament ancestor/);
+assert.throws(()=>selectShared([{...sharedLeaf,inherits:"other base"}],"Printer X",sharedLibrary,
+  [filamentVendor("Other",[{name:"other base",compatible_printers:["Printer X"]}])]),/Missing vendor filament ancestor/);
+const brokenLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {name:"shared base",inherits:"local root"},{name:"Generic PLA @System"}
+]);
+assert.throws(()=>selectShared([sharedLeaf,{name:"local root",compatible_printers:["Printer X"]}],
+  "Printer X",brokenLibrary),/Missing vendor filament ancestor/);
+const cycleLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {name:"shared base",inherits:"shared base"},{name:"Generic PLA @System"}
+]);
+assert.throws(()=>selectShared([sharedLeaf],"Printer X",cycleLibrary),/inheritance cycle/);
+// The same name in different sources is not itself a cycle: local 'shared root'
+// can reach the library's 'shared root' through a library-only intermediate.
+assert.equal(selectShared([sharedLeaf,{name:"shared base",inherits:"bridge"},
+  {name:"shared root",inherits:"bridge"}],"Printer X",
+  filamentVendor("OrcaFilamentLibrary",[
+    {name:"bridge",inherits:"shared base"},{name:"shared base",compatible_printers:["Printer X"]},
+    {name:"Generic PLA @System"}
+  ])).vendor,"Tuned");
+console.log("PASS: bounded one-way filament library ancestry, local precedence and source-qualified cycles");

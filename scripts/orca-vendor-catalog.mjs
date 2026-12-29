@@ -30,24 +30,33 @@ export function extractOrcaVendorCatalog(entries) {
 function aliasOf(name) {
   return name.split("@",1)[0].trim();
 }
-// Resolve compatibility inside ONE vendor's filament inheritance chain.
+// Resolve compatibility within a vendor, with one-way fallback to the
+// explicitly supplied OrcaFilamentLibrary. Native PresetBundle.cpp loads
+// that library as the base bundle; never search unrelated vendors.
 // A child with an explicit [] disables an ancestor's compatibility; unknown or
 // malformed metadata is never treated as an implicit "compatible" match.
-function compatibleWith(vendor, record, printerVariant) {
-  const family=new Map();
-  for(const item of vendor.records||[]) {
-    if(item.type!=="filament")continue;
-    if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
-    family.set(item.name,item);
+function compatibleWith(vendor, record, printerVariant, library) {
+  function filamentFamily(source) {
+    const family=new Map();
+    for(const item of source.records||[]) {
+      if(item.type!=="filament")continue;
+      if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
+      family.set(item.name,item);
+    }
+    return family;
   }
+  let family=filamentFamily(vendor);
+  let namespace=vendor.name;
+  const fallback=library&&library.name!==namespace?filamentFamily(library):null;
   let current=record;
   // Keep nearest compatibility metadata, but validate the complete local
   // ancestry before admitting any preset, even if the leaf declares a list.
   let compatible, hasExplicitPrinters, condition;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
-    if(visited.has(current.name))throw new Error("Filament compatibility inheritance cycle: "+current.name);
-    visited.add(current.name);
+    const identity=JSON.stringify([namespace,current.name]);
+    if(visited.has(identity))throw new Error("Filament compatibility inheritance cycle: "+current.name);
+    visited.add(identity);
     if(compatible===undefined&&Object.hasOwn(current,"compatible_printers")) {
       const values=current.compatible_printers;
       if(!Array.isArray(values)||values.length>1024||
@@ -72,7 +81,12 @@ function compatibleWith(vendor, record, printerVariant) {
     };
     if(typeof ancestor!=="string"||!ancestor.trim()||ancestor.length>160)
       throw new Error("Invalid vendor filament ancestor: "+current.name);
-    const parent=family.get(ancestor);
+    let parent=family.get(ancestor);
+    if(!parent&&fallback&&namespace!==library.name) {
+      family=fallback;
+      namespace=library.name;
+      parent=family.get(ancestor);
+    }
     if(!parent)throw new Error("Missing vendor filament ancestor: "+current.inherits);
     current=parent;
   }
@@ -86,11 +100,14 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
      !filamentAlias.trim()||typeof printerVariant!=="string"||!printerVariant.trim())
     throw new Error("Invalid filament selection context");
   const matches=[];
+  const libraries=catalog.vendors.filter(v=>v.name==="OrcaFilamentLibrary");
+  if(libraries.length>1)throw new Error("Duplicate OrcaFilamentLibrary");
+  const library=libraries[0];
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
       if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const {compatible,globalFallback}=compatibleWith(vendor,record,printerVariant);
+      const {compatible,globalFallback}=compatibleWith(vendor,record,printerVariant,library);
       if(global?globalFallback:compatible)
         matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
