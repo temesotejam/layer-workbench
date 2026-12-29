@@ -197,3 +197,27 @@ assert.throws(()=>selectShared([{...explicitAlias,alias:[]}]),/Invalid inherited
 assert.throws(()=>selectShared([{...explicitAlias,includes:["other"]}]),/Unsupported filament includes/);
 assert.throws(()=>selectShared([explicitAlias,{...explicitAlias,name:"Second @Tuned"}]),/Ambiguous/);
 console.log("PASS: explicit and inherited filament aliases, empty fallback, ambiguity and unsupported includes");
+
+ // Identity is not the alias and is not a slicing setting. Empty leaf IDs
+ // inherit; absent IDs remain explicit null for legacy diagnostic fixtures.
+const idBase={...aliasBase,filament_id:"OFbase123"};
+const idLeaf={...aliasChild,filament_id:""};
+const inheritedId=selectShared([idBase,idLeaf]);
+assert.equal(inheritedId.filamentId,"OFbase123");
+assert.deepEqual(inheritedId.filamentIdSource,{vendor:"Tuned",name:idBase.name});
+const ownId=selectShared([idBase,{...idLeaf,filament_id:"OFleaf456"}]);
+assert.equal(ownId.filamentId,"OFleaf456");
+assert.deepEqual(ownId.filamentIdSource,{vendor:"Tuned",name:idLeaf.name});
+const sharedIdLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {name:"shared root",filament_id:"OFshared",compatible_printers:["Printer X"]},
+  {name:"shared base",inherits:"shared root"},{name:"Generic PLA @System"}
+]);
+const crossId=selectShared([sharedLeaf],"Printer X",sharedIdLibrary);
+assert.equal(crossId.filamentId,"OFshared");
+assert.deepEqual(crossId.filamentIdSource,{vendor:"OrcaFilamentLibrary",name:"shared root"});
+assert.equal(selectShared([sharedLeaf]).filamentId,null);
+assert.equal(selectShared([sharedLeaf]).filamentIdSource,null);
+for(const badId of [null,[],3,"   ","a".repeat(161)]) {
+  assert.throws(()=>selectShared([idBase,{...idLeaf,filament_id:badId}]),/Invalid inherited filament_id/);
+}
+console.log("PASS: filament ID evidence, explicit override, empty inheritance, library provenance and missing/malformed IDs");

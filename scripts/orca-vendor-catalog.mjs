@@ -52,6 +52,7 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
   // Keep nearest compatibility metadata, but validate the complete local
   // ancestry before admitting any preset, even if the leaf declares a list.
   let compatible, hasExplicitPrinters, condition, alias;
+  let filamentId=null, filamentIdSource=null;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
     const identity=JSON.stringify([namespace,current.name]);
@@ -61,6 +62,18 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
     // not implemented here, so do not guess an alias through an include.
     if(Object.hasOwn(current,"includes") && (!Array.isArray(current.includes)||current.includes.length))
       throw new Error("Unsupported filament includes: "+current.name);
+    // Native resolves filament identity separately from the logical alias.
+    // Preserve the nearest nonempty ID in the resolved ancestry as evidence;
+    // no guessed ID or cross-branch ID-map fallback is implemented here.
+    if(filamentId===null&&Object.hasOwn(current,"filament_id")) {
+      const value=current.filament_id;
+      if(typeof value!=="string"||value.length>160||(value!==""&&!value.trim()))
+        throw new Error("Invalid inherited filament_id: "+current.name);
+      if(value!=="") {
+        filamentId=value;
+        filamentIdSource={vendor:namespace,name:current.name};
+      }
+    }
     if(alias===undefined&&Object.hasOwn(current,"alias")) {
       const value=current.alias;
       if(typeof value!=="string"||value.length>160||(value!==""&&!value.trim()))
@@ -85,6 +98,7 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
     const ancestor=current.inherits;
     if(ancestor===undefined||ancestor===null||ancestor==="")return {
       alias:alias||aliasOf(record.name),
+      filamentId,filamentIdSource,
       compatible:compatible??false,
       // Native evaluates a condition only in the absence of a nonempty
       // list. We cannot evaluate it without the full native config.
@@ -127,10 +141,10 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
           throw new Error("Invalid filament instantiation: "+record.name);
       }
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const {compatible,globalFallback,alias}=compatibleWith(vendor,record,printerVariant,library,families);
+      const {compatible,globalFallback,alias,filamentId,filamentIdSource}=compatibleWith(vendor,record,printerVariant,library,families);
       if(alias!==filamentAlias.trim())continue;
       if(global?globalFallback:compatible)
-        matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
+        matches.push({vendor:vendor.name,name:record.name,record,global,compatible,filamentId,filamentIdSource});
     }
   }
   const specific=matches.filter(x=>!x.global&&x.compatible);

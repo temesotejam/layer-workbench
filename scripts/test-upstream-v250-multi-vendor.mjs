@@ -71,11 +71,16 @@ assertAncestry(prusa,"process",["fdm_process_common","process_common_mk4s",
 const u1Base=snap.records.find(r=>r.name==="Snapmaker PLA Basic @U1 base");
 assert.equal(u1Base.instantiation,"false");
 assert.equal(snapFilament.instantiation,"true");
-assert.equal(selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)").name,snapFilament.name);
+const selectedU1=selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)");
+assert.equal(selectedU1.name,snapFilament.name);
+assert.equal(selectedU1.filamentId,"OFhmxnYw");
+assert.deepEqual(selectedU1.filamentIdSource,{vendor:"Snapmaker",name:u1Base.name});
 const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle");
 assert.equal(specialized.vendor,"Prusa");
 assert.equal(specialized.name,"Generic PLA @Prusa MK4S");
 assert.equal(specialized.selectionReason,"printer-specific alias override");
+assert.equal(specialized.filamentId,"OFDSrzZ8");
+assert.deepEqual(specialized.filamentIdSource,{vendor:"Prusa",name:specialized.name});
 
 const fallback=selectOrcaFilamentPreset(catalog,"Generic PLA","Snapmaker U1 (0.4 nozzle)");
 assert.equal(fallback.vendor,"OrcaFilamentLibrary");
