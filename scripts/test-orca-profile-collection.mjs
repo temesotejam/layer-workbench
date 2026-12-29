@@ -10,6 +10,26 @@ const profiles=[
 ];
 const selection={machine:'TestPrinter 0.4 nozzle',filament:'Generic PLA @TestPrinter',process:'0.16mm Fine @TestPrinter'};
 const result=resolve(profiles,selection);
+// Native include diffs cannot be silently omitted from applied lab settings.
+for(const [type,ancestor,leaf] of [
+  ['machine','base printer',selection.machine],
+  ['filament','Generic PLA @System',selection.filament],
+  ['process','fdm_process_common',selection.process]
+]){
+  for(const includes of [['other'],null,'other',{},[null]]){
+    const changed=profiles.map(p=>p.name===ancestor?{...p,includes}:
+      p.name===leaf?{...p,includes:[]}:p);
+    assert.throws(()=>resolveOrcaProfileFamily(changed,type,leaf),/Unsupported Orca profile includes/);
+    assert.throws(()=>resolve(changed,selection),/Unsupported Orca profile includes/);
+  }
+  const leafIncluded=profiles.map(p=>p.name===leaf?{...p,includes:['other']}:p);
+  assert.throws(()=>resolve(leafIncluded,selection),/Unsupported Orca profile includes/);
+  const empty=profiles.map(p=>p.name===ancestor||p.name===leaf?{...p,includes:[]}:p);
+  assert.deepEqual(resolve(empty,selection),result);
+}
+assert.deepEqual(resolve([...profiles,{type:'process',name:'Unused include preset',
+  includes:['other']}],selection),result);
+console.log('PASS: restricted profile application rejects unimplemented native includes in selected ancestry');
 // Invalid compatibility metadata must fail closed in both public resolver
 // entry points, not just when the complete machine/filament/process collection
 // is supplied. In particular, a string must never act like a substring list.
