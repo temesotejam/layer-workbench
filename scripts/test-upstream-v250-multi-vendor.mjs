@@ -2,7 +2,7 @@
 // This test does not claim that four-tool U1 slicing is implemented.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
@@ -176,3 +176,16 @@ assert.equal(mk4sModelVariant.physicalNozzleCount,1);
 assert.equal(mk4sModelVariant.variantSource,"fdm_machine_common");
 assert.equal(mk4sModelVariant.usableForPrinting,false);
 console.log("PASS: pinned U1 and MK4S indexed model/variant and diameter set evidence");
+
+
+// Bind the actual indexed machine to its own vendor before model inspection.
+const selectedU1Machine=inspectIndexedOrcaMachineSelection(catalog,"Snapmaker",u1.name);
+assert.deepEqual(selectedU1Machine.chain,snapFull.chain);
+assert.equal(selectedU1Machine.physicalNozzleCount,4);
+assert.equal(selectedU1Machine.usableForPrinting,false);
+const selectedMK4SMachine=inspectIndexedOrcaMachineSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle");
+assert.deepEqual(selectedMK4SMachine.chain,prusaFull.chain);
+assert.equal(selectedMK4SMachine.variantSource,"fdm_machine_common");
+assert.equal(selectedMK4SMachine.physicalNozzleCount,1);
+assert.throws(()=>inspectIndexedOrcaMachineSelection(catalog,"Prusa",u1.name),/not indexed/);
+console.log("PASS: pinned U1 and MK4S source-qualified indexed machine selection");

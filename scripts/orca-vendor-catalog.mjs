@@ -1,7 +1,7 @@
 // Multi-vendor Orca profile catalog. Keep vendor namespaces separate: common
 // preset names may recur across vendors and must never be merged implicitly.
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
-import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
+import {inspectOrcaNozzleVector,resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 
 const MAX_VENDORS=256;
 export function extractOrcaVendorCatalog(entries) {
@@ -208,4 +208,47 @@ export function inspectOrcaMachineModelVariant(machine,model) {
   return {modelName:model.name,variant,physicalNozzleCount:toolCount,
     nozzleDiametersMm,variantSource:machine.sourceByKey.printer_variant??null,
     modelSource:machine.sourceByKey.printer_model??null,usableForPrinting:false};
+}
+
+
+// Resolve only the explicitly selected vendor's indexed machine and its local
+// parents. Pinned v2.5.0 PresetBundle.cpp filters unregistered model/variant
+// combinations and treats non-instantiated profiles as config-only (outside
+// Template). This is a stricter, source-only diagnostic, not installation.
+export function inspectIndexedOrcaMachineSelection(catalog,vendorName,machineName) {
+  if(!catalog||!Array.isArray(catalog.vendors)||typeof vendorName!=="string"||
+      !vendorName.trim()||typeof machineName!=="string"||!machineName.trim())
+    throw new Error("Invalid indexed machine selection context");
+  const vendors=catalog.vendors.filter(v=>v.name===vendorName);
+  if(vendors.length!==1)throw new Error("Unknown or ambiguous machine vendor");
+  const vendor=vendors[0];
+  const family=new Map();
+  for(const item of vendor.records||[]) {
+    if(item.type!=="machine")continue;
+    if(family.has(item.name))throw new Error("Duplicate indexed machine: "+item.name);
+    family.set(item.name,item);
+  }
+  const leaf=family.get(machineName);
+  if(!leaf)throw new Error("Machine not indexed in selected vendor");
+  if(leaf.instantiation!=="true")throw new Error("Expected instantiated machine preset");
+  const chain=[],seen=new Set();
+  let current=leaf;
+  for(;;) {
+    if(chain.length>20)throw new Error("Indexed machine inheritance too deep");
+    if(seen.has(current.name))throw new Error("Indexed machine inheritance cycle");
+    seen.add(current.name);
+    if(Object.hasOwn(current,"includes")&&(!Array.isArray(current.includes)||current.includes.length))
+      throw new Error("Unsupported indexed machine includes: "+current.name);
+    chain.push(current);
+    if(current.inherits==null||current.inherits==="")break;
+    if(typeof current.inherits!=="string"||!current.inherits.trim())
+      throw new Error("Invalid indexed machine ancestor");
+    current=family.get(current.inherits);
+    if(!current)throw new Error("Missing indexed machine ancestor in selected vendor");
+  }
+  const resolved=resolveFullOrcaProfileFamily(chain,"machine",machineName);
+  const models=(vendor.models||[]).filter(m=>m.name===resolved.settings.printer_model);
+  if(models.length!==1)throw new Error("Machine model not uniquely indexed in selected vendor");
+  return {vendor:vendorName,machineName,chain:resolved.chain,
+    ...inspectOrcaMachineModelVariant(resolved,models[0])};
 }

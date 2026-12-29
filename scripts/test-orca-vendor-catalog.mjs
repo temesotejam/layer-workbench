@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection} from "./orca-vendor-catalog.mjs";
 
 function vendor(name,nozzle) {
   const index={name,version:"01.00.00.00",machine_model_list:[],filament_list:[],process_list:[],
@@ -261,3 +261,29 @@ assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.4+0.6",["0.4"
 assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant(undefined,["0.4"]),indexedModel),/printer_variant/);
 assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.4",["0.4"]),{...indexedModel,nozzle_diameter:"0.4;;0.6"}),/Unsupported model variant token/);
 console.log("PASS: indexed machine model/variant identity and nozzle diameter set evidence");
+
+
+// Selection must bind model and preset to the same vendor, not just a name.
+const selectionBase={type:"machine",name:"base",instantiation:"false",printer_model:"Printer X",printer_variant:"0.4",nozzle_diameter:["0.4"]};
+const selectionLeaf={type:"machine",name:"Printer X 0.4",instantiation:"true",inherits:"base"};
+function selectionVendor(name,records,models=[indexedModel]) {return {name,records,models};}
+function auditSelection(records,models=[indexedModel],others=[]) {
+  return inspectIndexedOrcaMachineSelection({vendors:[selectionVendor("A",records,models),...others]},"A",selectionLeaf.name);
+}
+const selectedMachine=auditSelection([selectionBase,selectionLeaf]);
+assert.deepEqual(selectedMachine.chain,["base",selectionLeaf.name]);
+assert.equal(selectedMachine.vendor,"A");
+assert.equal(selectedMachine.physicalNozzleCount,1);
+assert.equal(selectedMachine.usableForPrinting,false);
+assert.throws(()=>auditSelection([selectionBase,{...selectionLeaf,instantiation:"false"}]),/instantiated/);
+assert.throws(()=>auditSelection([selectionBase,{...selectionLeaf,instantiation:undefined}]),/instantiated/);
+assert.throws(()=>auditSelection([selectionLeaf],[],[selectionVendor("B",[selectionBase])]),/Missing indexed machine ancestor/);
+assert.throws(()=>auditSelection([selectionBase,selectionLeaf],[],[selectionVendor("B",[])]),/model not uniquely indexed/);
+assert.throws(()=>auditSelection([selectionBase,selectionLeaf],[indexedModel,indexedModel]),/model not uniquely indexed/);
+assert.throws(()=>auditSelection([{...selectionBase,includes:["other"]},selectionLeaf]),/Unsupported indexed machine includes/);
+assert.throws(()=>auditSelection([{...selectionBase,inherits:selectionLeaf.name},selectionLeaf]),/inheritance cycle/);
+assert.throws(()=>auditSelection([selectionBase]),/not indexed/);
+// A catalog can contain more than the full resolver's per-family input cap.
+const unrelated=Array.from({length:100},(_,i)=>({...selectionBase,name:"unused "+i}));
+assert.deepEqual(auditSelection([selectionBase,selectionLeaf,...unrelated]).chain,["base",selectionLeaf.name]);
+console.log("PASS: explicit vendor machine selection, bounded local ancestry, model identity and config-only rejection");
