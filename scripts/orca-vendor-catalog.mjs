@@ -45,7 +45,7 @@ function filamentFamily(source) {
     }
     return family;
 }
-function compatibleWith(vendor, record, printerVariant, library, families) {
+function compatibleWith(vendor, record, printerVariant, library, families, processName=null) {
   let family=families.get(vendor.name);
   let namespace=vendor.name;
   const fallback=library&&library.name!==namespace?families.get(library.name):null;
@@ -54,6 +54,7 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
   // ancestry before admitting any preset, even if the leaf declares a list.
   let compatible, hasExplicitPrinters, condition, alias;
   let filamentId=null, filamentIdSource=null;
+  let printList, printCondition, printListSource=null, printConditionSource=null;
   const visited=new Set();
   for(let depth=0;depth<=20;depth++) {
     const identity=JSON.stringify([namespace,current.name]);
@@ -96,10 +97,35 @@ function compatibleWith(vendor, record, printerVariant, library, families) {
         throw new Error("Invalid inherited compatible_printers_condition: "+current.name);
       condition=value;
     }
+    // Preset.cpp is_compatible_with_print: a nonempty list takes precedence
+    // over a condition. Track only the selected filament's source evidence.
+    if(processName!==null) {
+      if(printList===undefined&&Object.hasOwn(current,"compatible_prints")) {
+        const value=current.compatible_prints;
+        if(!Array.isArray(value)||value.length>1024||
+            value.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
+            new Set(value).size!==value.length)
+          throw new Error("Invalid inherited compatible_prints: "+current.name);
+        printList=value;
+        printListSource={vendor:namespace,name:current.name};
+      }
+      if(printCondition===undefined&&Object.hasOwn(current,"compatible_prints_condition")) {
+        const value=current.compatible_prints_condition;
+        if(typeof value!=="string"||value.length>16384)
+          throw new Error("Invalid inherited compatible_prints_condition: "+current.name);
+        printCondition=value;
+        printConditionSource={vendor:namespace,name:current.name};
+      }
+    }
     const ancestor=current.inherits;
     if(ancestor===undefined||ancestor===null||ancestor==="")return {
       alias:alias||aliasOf(record.name),
       filamentId,filamentIdSource,
+      ...(processName!==null?{printCompatibility:{
+        status:printList?.length?(printList.includes(processName)?"explicit-match":"explicit-mismatch"):
+          printCondition?.length?"condition-unresolved":"no-declared-restriction",
+        listSource:printListSource,conditionSource:printConditionSource
+      }}:{}),
       compatible:compatible??false,
       // Native evaluates a condition only in the absence of a nonempty
       // list. We cannot evaluate it without the full native config.
@@ -337,4 +363,31 @@ export function inspectIndexedOrcaProcessSelection(catalog,vendorName,machineNam
     listSource:sourceByKey.compatible_printers??null,
     conditionSource:sourceByKey.compatible_printers_condition??null,
     usableForPrinting:false};
+}
+
+// Source-only three-preset inspection. A selected alias is not native
+// installation: excluded printers, native defaults, expression evaluation,
+// material/tool mapping and full PrintConfig validation remain outside this gate.
+// Pinned v2.5.0 Preset.cpp checks filament-to-print compatibility separately
+// from printer compatibility. Never fall back to another material on conflict.
+export function inspectIndexedOrcaPresetSelection(catalog,vendorName,machineName,processName,filamentAlias,
+    {processVendor=vendorName,evaluateRestrictedCondition=false}={}) {
+  if(!catalog||!Array.isArray(catalog.vendors)||
+      new Set(catalog.vendors.map(v=>v.name)).size!==catalog.vendors.length)
+    throw new Error("Invalid or duplicate preset selection vendor namespace");
+  const process=inspectIndexedOrcaProcessSelection(catalog,vendorName,machineName,processName,
+    {processVendor,evaluateRestrictedCondition});
+  const selected=selectOrcaFilamentPreset(catalog,filamentAlias,machineName,{requireFilamentId:true});
+  const vendor=catalog.vendors.find(v=>v.name===selected.vendor);
+  const library=catalog.vendors.find(v=>v.name==="OrcaFilamentLibrary");
+  const families=new Map(catalog.vendors.map(v=>[v.name,filamentFamily(v)]));
+  const {printCompatibility}=compatibleWith(vendor,selected.record,machineName,library,families,processName);
+  const statuses=[process.compatibility,printCompatibility.status];
+  const sourceStatus=statuses.includes("explicit-mismatch")?"explicit-mismatch":
+    statuses.includes("condition-unresolved")?"condition-unresolved":"no-explicit-conflict";
+  return {machine:process.machine,process,filament:{
+    vendor:selected.vendor,name:selected.name,filamentId:selected.filamentId,
+    filamentIdSource:selected.filamentIdSource,selectionReason:selected.selectionReason,
+    printCompatibility
+  },sourceStatus,usableForPrinting:false};
 }

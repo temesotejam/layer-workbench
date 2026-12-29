@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection,inspectIndexedOrcaPresetSelection} from "./orca-vendor-catalog.mjs";
 
 function vendor(name,nozzle) {
   const index={name,version:"01.00.00.00",machine_model_list:[],filament_list:[],process_list:[],
@@ -365,3 +365,25 @@ for(const c of ["nozzle_diameter[1]==0.4","nozzle_diameter[0]==0.4 or true",
   assert.equal(restrictedCondition(c).conditionEvidence.status,"unresolved");
 assert.equal(restrictedCondition("nozzle_diameter[0]==0.6",["x"],[selectionLeaf.name]).conditionEvidence,null);
 console.log("PASS: opt-in bounded process condition evidence, multiline literal, numeric comparison and unsupported syntax");
+
+const combinedMaterial={type:"filament",name:"Material @A",instantiation:"true",
+  filament_id:"OFtest",compatible_printers:[selectionLeaf.name],inherits:"material base"};
+const combinedBase={type:"filament",name:"material base",instantiation:"false",
+  compatible_prints:[processLeaf.name],compatible_prints_condition:"false"};
+function combinedSelection(base=combinedBase,leaf=combinedMaterial,process=processBase) {
+  return inspectIndexedOrcaPresetSelection({vendors:[selectionVendor("A",[
+    selectionBase,selectionLeaf,process,processLeaf,base,leaf
+  ])]},"A",selectionLeaf.name,processLeaf.name,"Material");
+}
+const combinedEvidence=combinedSelection();
+assert.equal(combinedEvidence.sourceStatus,"no-explicit-conflict");
+assert.equal(combinedEvidence.filament.printCompatibility.status,"explicit-match");
+assert.deepEqual(combinedEvidence.filament.printCompatibility.listSource,{vendor:"A",name:"material base"});
+assert.equal(combinedEvidence.usableForPrinting,false);
+assert.equal(combinedSelection({...combinedBase,compatible_prints:["Other"]}).sourceStatus,"explicit-mismatch");
+assert.equal(combinedSelection(combinedBase,{...combinedMaterial,compatible_prints:[]}).sourceStatus,"condition-unresolved");
+assert.equal(combinedSelection(combinedBase,{...combinedMaterial,compatible_prints:[],compatible_prints_condition:""}).sourceStatus,"no-explicit-conflict");
+assert.equal(combinedSelection(combinedBase,combinedMaterial,{...processBase,compatible_printers:["Other"]}).sourceStatus,"explicit-mismatch");
+assert.throws(()=>combinedSelection({...combinedBase,compatible_prints:"Other"}),/Invalid inherited compatible_prints/);
+assert.throws(()=>combinedSelection({...combinedBase,compatible_prints_condition:[]}),/Invalid inherited compatible_prints_condition/);
+console.log("PASS: three-preset source evidence; inherited filament-to-process list precedence, unresolved conditions and fail-closed conflict");

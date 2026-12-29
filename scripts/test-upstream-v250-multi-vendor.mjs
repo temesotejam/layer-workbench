@@ -2,7 +2,7 @@
 // This test does not claim that four-tool U1 slicing is implemented.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection,inspectIndexedOrcaPresetSelection} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
@@ -235,3 +235,18 @@ const u1Restricted=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.nam
 assert.equal(u1Restricted.conditionEvidence.status,"unresolved",
   "do not synthesize native default notes when source chain lacks them");
 console.log("PASS: pinned MK4S restricted condition source witness; missing U1 notes unresolved");
+
+const u1Triple=inspectIndexedOrcaPresetSelection(catalog,"Snapmaker",u1.name,
+  u1ProcessEvidence.processName,"Snapmaker PLA Basic");
+assert.equal(u1Triple.filament.name,snapFilament.name);
+assert.equal(u1Triple.filament.filamentId,"OFhmxnYw");
+assert.equal(u1Triple.process.compatibility,"explicit-match");
+assert.equal(u1Triple.machine.physicalNozzleCount,4);
+assert.equal(u1Triple.usableForPrinting,false);
+const mk4sTriple=inspectIndexedOrcaPresetSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  mk4sProcessEvidence.processName,"Generic PLA",{evaluateRestrictedCondition:true});
+assert.equal(mk4sTriple.filament.name,specialized.name);
+assert.equal(mk4sTriple.process.conditionEvidence.status,"match");
+assert.equal(mk4sTriple.sourceStatus,"condition-unresolved");
+assert.equal(mk4sTriple.usableForPrinting,false);
+console.log("PASS: pinned U1 and MK4S combined machine/process/filament selection; source evidence only");
