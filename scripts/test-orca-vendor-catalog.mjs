@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant} from "./orca-vendor-catalog.mjs";
 
 function vendor(name,nozzle) {
   const index={name,version:"01.00.00.00",machine_model_list:[],filament_list:[],process_list:[],
@@ -240,3 +240,24 @@ assert.throws(()=>strictSelection([],"Printer X",globalFilaments),/Missing requi
 assert.equal(strictSelection([sharedLeaf],"Printer X",sharedIdLibrary).filamentId,"OFshared");
 assert.throws(()=>selectOrcaFilamentPreset(filamentCatalog,"Generic PLA","Other Printer",{requireFilamentId:"true"}),/Invalid filament ID requirement/);
 console.log("PASS: opt-in strict system filament identity; missing IDs reject without fallback");
+
+
+// Model names are distinct from hardware IDs; compare diameter sets rather
+// than assuming that a 0.4 variant represents just one physical tool.
+const indexedModel={type:"machine_model",name:"Printer X",model_id:"hardware-42",nozzle_diameter:"0.4;0.4+0.6;0.8HF"};
+function machineVariant(variant,nozzles,printerModel="Printer X") {
+  return {type:"machine",settings:{printer_model:printerModel,printer_variant:variant,nozzle_diameter:nozzles},
+    sourceByKey:{printer_model:"base",printer_variant:"base",nozzle_diameter:"leaf"}};
+}
+const fourTools=inspectOrcaMachineModelVariant(machineVariant("0.4",["0.4","0.4","0.4","0.4"]),indexedModel);
+assert.equal(fourTools.physicalNozzleCount,4);
+assert.equal(fourTools.variantSource,"base");
+assert.equal(fourTools.usableForPrinting,false);
+assert.deepEqual(inspectOrcaMachineModelVariant(machineVariant("0.4+0.6",["0.6","0.4","0.4"]),indexedModel).nozzleDiametersMm,[0.6,0.4,0.4]);
+assert.equal(inspectOrcaMachineModelVariant(machineVariant("0.8HF",["0.8"]),indexedModel).variant,"0.8HF");
+assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.4",["0.4"],"hardware-42"),indexedModel),/model name/);
+assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.6",["0.6"]),indexedModel),/not declared/);
+assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.4+0.6",["0.4","0.4"]),indexedModel),/diameter set mismatch/);
+assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant(undefined,["0.4"]),indexedModel),/printer_variant/);
+assert.throws(()=>inspectOrcaMachineModelVariant(machineVariant("0.4",["0.4"]),{...indexedModel,nozzle_diameter:"0.4;;0.6"}),/Unsupported model variant token/);
+console.log("PASS: indexed machine model/variant identity and nozzle diameter set evidence");

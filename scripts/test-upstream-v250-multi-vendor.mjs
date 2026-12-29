@@ -2,7 +2,7 @@
 // This test does not claim that four-tool U1 slicing is implemented.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
@@ -162,3 +162,17 @@ const mk4sDefault=inspectOrcaMachineDefaultBedEvidence(prusaFull,prusa.models[0]
 assert.equal(mk4sDefault.declaration,"missing");
 assert.equal(mk4sDefault.plateEvidence,null,"Do not invent a model-dependent native fallback");
 console.log("PASS: pinned U1 inherited textured plate default and absent MK4S default; no effective selection or printing inferred");
+
+
+// Pinned U1 uses four equal-diameter physical nozzles; MK4S inherits
+// printer_variant from fdm_machine_common rather than stating it on the leaf.
+const u1ModelVariant=inspectOrcaMachineModelVariant(snapFull,snap.models[0]);
+assert.equal(u1ModelVariant.variant,"0.4");
+assert.equal(u1ModelVariant.physicalNozzleCount,4);
+assert.equal(u1ModelVariant.usableForPrinting,false);
+const mk4sModelVariant=inspectOrcaMachineModelVariant(prusaFull,prusa.models[0]);
+assert.equal(mk4sModelVariant.variant,"0.4");
+assert.equal(mk4sModelVariant.physicalNozzleCount,1);
+assert.equal(mk4sModelVariant.variantSource,"fdm_machine_common");
+assert.equal(mk4sModelVariant.usableForPrinting,false);
+console.log("PASS: pinned U1 and MK4S indexed model/variant and diameter set evidence");

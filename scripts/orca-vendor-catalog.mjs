@@ -1,6 +1,7 @@
 // Multi-vendor Orca profile catalog. Keep vendor namespaces separate: common
 // preset names may recur across vendors and must never be merged implicitly.
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
+import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
 
 const MAX_VENDORS=256;
 export function extractOrcaVendorCatalog(entries) {
@@ -163,4 +164,48 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant,{r
   const global=matches.filter(x=>x.global);
   if(global.length!==1)throw new Error(global.length?"Ambiguous global filament preset":"No compatible filament preset: "+filamentAlias);
   return finish(global[0],"global @System fallback");
+}
+
+
+// Source-only model/variant consistency audit, not native preset installation.
+// Pinned v2.5.0 PresetBundle.cpp uses the indexed model name as model.id,
+// not the separate hardware model_id. Its validation mode compares SETS of
+// numeric nozzle diameters, not physical nozzle count or vector ordering.
+// This restricted audit accepts plain semicolon-separated model declarations;
+// native C-style escaping and other encodings are deliberately unsupported.
+export function inspectOrcaMachineModelVariant(machine,model) {
+  if(!machine||machine.type!=="machine"||!machine.settings||!machine.sourceByKey||
+     !model||model.type!=="machine_model"||typeof model.name!=="string"||!model.name.trim())
+    throw new Error("Expected resolved machine and indexed machine model");
+  const {printer_model:printerModel,printer_variant:variant}=machine.settings;
+  if(typeof printerModel!=="string"||printerModel!==model.name)
+    throw new Error("Machine printer_model does not match indexed model name");
+  if(typeof variant!=="string"||!variant||variant.length>160)
+    throw new Error("Missing or invalid machine printer_variant");
+  const declaration=model.nozzle_diameter;
+  if(typeof declaration!=="string"||!declaration||declaration.length>4096)
+    throw new Error("Invalid indexed model variant declaration");
+  const tokenPattern=/^(\d+(?:\.\d+)?)(?:[A-Za-z][A-Za-z0-9_-]*)?$/;
+  function variantDiameters(value) {
+    const parts=value.split("+");
+    if(parts.length>16)throw new Error("Unsupported model variant token");
+    return parts.map(part=>{
+      const match=tokenPattern.exec(part);
+      const n=match?Number(match[1]):NaN;
+      if(!Number.isFinite(n)||n<0.1||n>2)throw new Error("Unsupported model variant token");
+      return n;
+    });
+  }
+  const declared=declaration.split(";");
+  if(declared.length>128||new Set(declared).size!==declared.length)
+    throw new Error("Invalid indexed model variant declaration");
+  for(const item of declared)variantDiameters(item);
+  if(!declared.includes(variant))throw new Error("Machine printer_variant not declared by indexed model");
+  const {nozzleDiametersMm,toolCount}=inspectOrcaNozzleVector(machine);
+  const actual=new Set(nozzleDiametersMm), expected=new Set(variantDiameters(variant));
+  if(actual.size!==expected.size||[...actual].some(n=>!expected.has(n)))
+    throw new Error("Machine printer_variant diameter set mismatch");
+  return {modelName:model.name,variant,physicalNozzleCount:toolCount,
+    nozzleDiametersMm,variantSource:machine.sourceByKey.printer_variant??null,
+    modelSource:machine.sourceByKey.printer_model??null,usableForPrinting:false};
 }
