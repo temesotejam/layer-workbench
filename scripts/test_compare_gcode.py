@@ -44,6 +44,24 @@ class ComparatorTests(unittest.TestCase):
                 self.assertIsNone(report['extrusion_override_difference_count'])
                 self.assertIsNone(report['first_extrusion_override_differences'])
 
+    def test_m221_same_values_at_different_motion_positions(self):
+        native = 'M83\nM221 S95\nG1 X10 E1\nG1 X20 E1\n'
+        wasm = 'M83\nG1 X10 E1\nM221 S95\nG1 X20 E1\n'
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['extrusion_override_difference_count'], 0)
+        self.assertEqual(report['extrusion_override_motion_position_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_motion_position_differences'], [
+            {'event_index': 0, 'native_preceding_motion_commands': 0,
+             'wasm_preceding_motion_commands': 1}])
+        # Comments and nonmotion commands do not shift the lexical anchor.
+        same_position = self.run_compare(native, native.replace('M221 S95',
+                                         '; comment\nM400\nN10 M221 S95'))
+        self.assertEqual(same_position['extrusion_override_motion_position_difference_count'], 0)
+        opaque = self.run_compare(native, native.replace('M221 S95', 'M221 T1 S95'))
+        self.assertIsNone(opaque['extrusion_override_motion_position_difference_count'])
+        self.assertIsNone(opaque['first_extrusion_override_motion_position_differences'])
+
     def test_m221_event_count_padding_and_bounded_samples(self):
         native = 'M83\n' + 'N10 M0221 S95\n' * 20 + 'G1 X10 E1\n'
         wasm = 'M83\n' + 'M221 S96\n' * 19 + 'G1 X10 E1\n'
@@ -52,6 +70,10 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(report['wasm_extrusion_override_events'], 19)
         self.assertEqual(report['extrusion_override_difference_count'], 20)
         self.assertEqual(len(report['first_extrusion_override_differences']), 15)
+        self.assertEqual(report['extrusion_override_motion_position_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_motion_position_differences'], [
+            {'event_index': 19, 'native_preceding_motion_commands': 0,
+             'wasm_preceding_motion_commands': None}])
         absent = self.run_compare('M83\nG1 X10 E1\n', 'M83\nG1 X10 E1\n')
         self.assertEqual(absent['extrusion_override_difference_count'], 0)
 

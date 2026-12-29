@@ -1115,19 +1115,22 @@ def command_census(native, wasm, limit=MAX_COMMAND_CENSUS):
     }
 
 
-def extrusion_override_events(commands):
+def extrusion_override_events(commands, *, include_motion_positions=False):
     """Explicit M221 S words only; not effective firmware extrusion or volume.
 
     Pinned v2.5.0 GCodeProcessor::process_M221 handles S without T.
     A tool-specific or opaque request makes this diagnostic unavailable.
     """
     events = []
+    motion_count = 0
     for _, command in commands:
         words = command.split()
         if words and re.fullmatch(r'N\d+', words[0], re.I):
             words = words[1:]
         if not words:
             continue
+        if MOTION.fullmatch(words[0]):
+            motion_count += 1
         if not re.fullmatch(r'M0*221(?:\.0+)?', words[0], re.I):
             if re.match(r'^(?:N\d+)?M0*221(?=[A-Za-z.*]|$)', words[0], re.I):
                 return None
@@ -1146,19 +1149,31 @@ def extrusion_override_events(commands):
         exact = exact_decimal_word(value[2])
         if exact is None:
             return None
-        events.append(exact)
+        events.append((exact, motion_count) if include_motion_positions else exact)
     return events
 
 
 def extrusion_override_differences(native_commands, wasm_commands):
-    native = extrusion_override_events(native_commands)
-    wasm = extrusion_override_events(wasm_commands)
+    # Identical request values can be applied before different motion commands.
+    # Motion ordinals are lexical anchors only, not matched geometry or time.
+    native = extrusion_override_events(native_commands, include_motion_positions=True)
+    wasm = extrusion_override_events(wasm_commands, include_motion_positions=True)
     count, samples = None, None
+    position_count, position_samples = None, None
     if native is not None and wasm is not None:
         count, samples = 0, []
+        position_count, position_samples = 0, []
         for i in range(max(len(native), len(wasm))):
-            a = native[i] if i < len(native) else None
-            b = wasm[i] if i < len(wasm) else None
+            na = native[i] if i < len(native) else (None, None)
+            wa = wasm[i] if i < len(wasm) else (None, None)
+            a, ap = na
+            b, bp = wa
+            if ap != bp:
+                position_count += 1
+                if len(position_samples) < 15:
+                    position_samples.append({'event_index': i,
+                                             'native_preceding_motion_commands': ap,
+                                             'wasm_preceding_motion_commands': bp})
             if a != b:
                 count += 1
                 if len(samples) < 15:
@@ -1169,6 +1184,8 @@ def extrusion_override_differences(native_commands, wasm_commands):
         'wasm_extrusion_override_events': None if wasm is None else len(wasm),
         'extrusion_override_difference_count': count,
         'first_extrusion_override_differences': samples,
+        'extrusion_override_motion_position_difference_count': position_count,
+        'first_extrusion_override_motion_position_differences': position_samples,
     }
 
 
