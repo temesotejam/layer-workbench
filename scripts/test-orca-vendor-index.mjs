@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 
 const index={
@@ -267,3 +269,34 @@ console.log("PASS: qualified full filament inspection preserves values, source a
   assert.throws(()=>resolveFullSparseIndexedOrcaFamily(index,{[pk]:files[pk]},"machine",selection.machine),/wrong-family/);
 }
 console.log("PASS: full sparse indexed machine/process inspection preserves raw values and source identity");
+
+
+// Default references preserve declaration order, source, and vendor identity.
+{
+  const full=resolveFullOrcaProfileFamily([
+    {type:"machine",name:"defaults",default_print_profile:selection.process,
+      default_filament_profile:[selection.filament,"","Missing PLA"]},
+    {type:"machine",name:"child",inherits:"defaults"}
+  ],"machine","child");
+  const report=inspectIndexedOrcaMachineDefaults(full,[index]);
+  assert.equal(report.process.status,"indexed");
+  assert.deepEqual(report.process.matches,[{vendor:index.name,version:index.version,path:"process/0.20mm Standard @Test.json"}]);
+  assert.equal(report.processSource,"defaults");
+  assert.equal(report.filamentSource,"defaults");
+  assert.deepEqual(report.filaments.map(f=>f.status),["indexed","empty","not-in-supplied-indices"]);
+  assert.equal(report.usableForPrinting,false);
+  assert.equal(inspectIndexedOrcaMachineDefaults(full,[index,{...index,name:"Other Vendor"}]).process.status,"ambiguous");
+  assert.throws(()=>inspectIndexedOrcaMachineDefaults(full,[index,index]),/Duplicate/);
+  const resolve=fields=>resolveFullOrcaProfileFamily([{type:"machine",name:"test",...fields}],"machine","test");
+  const missing=inspectIndexedOrcaMachineDefaults(resolve({}),[index]);
+  assert.equal(missing.process,null);
+  assert.equal(missing.filaments,null);
+  const empty=inspectIndexedOrcaMachineDefaults(resolve({default_print_profile:"",default_filament_profile:[]}),[index]);
+  assert.equal(empty.process.status,"empty");
+  assert.deepEqual(empty.filaments,[]);
+  for(const bad of [null,42,["name"]," \t","x".repeat(161)])
+    assert.throws(()=>inspectIndexedOrcaMachineDefaults(resolve({default_print_profile:bad}),[index]),/Invalid machine default/);
+  for(const bad of [null,"PLA",[1],["\n"],Array(65).fill("PLA")])
+    assert.throws(()=>inspectIndexedOrcaMachineDefaults(resolve({default_filament_profile:bad}),[index]),/Invalid/);
+}
+console.log("PASS: exact default preset references, inheritance, missing/empty/ambiguous and vendor identity");
