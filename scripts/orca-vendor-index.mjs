@@ -317,6 +317,17 @@ export function inspectIndexedOrcaInitialDefaultEvidence(machine,indices,sources
          expected.byTypeAndName.get(type+":"+item.name)!==item.path)
         throw new Error("Initial default ancestor index identity mismatch");
     }
+    // The acquisition plan gives the primary vendor precedence over the
+    // base library (v2.5.0 PresetBundle.cpp 7798-7805). An alternate sparse
+    // index must not hide a declared local parent and thereby manufacture a
+    // valid-looking library chain. This is a conservative evidence gate,
+    // not a claim that the native installed config map contains that parent.
+    if(type==="filament") {
+      const primary=declared.get(match.vendor);
+      const boundary=profile.sourceChain.findLastIndex(item=>item.vendor!==match.vendor);
+      if(boundary>=0 && primary.byTypeAndName.has(type+":"+profile.sourceChain[boundary].name))
+        throw new Error("Initial default library chain shadows declared local filament");
+    }
     return profile;
   }
   const process=resolve(defaults.process,sources.process,"process");

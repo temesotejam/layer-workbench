@@ -357,3 +357,31 @@ console.log("PASS: initial default compatibility evidence uses exact indexed ide
   assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index,{...libraryIndex,version:"02.00.00.00"}],{filament,library}),/ancestor index identity mismatch/);
 }
 console.log("PASS: initial default ancestor provenance rejects redirected and undeclared local/library sources");
+
+
+// An otherwise valid source-qualified library chain must not be chosen by
+// hiding a local parent in a second index. Deeper library ancestry stays local
+// to that library once the boundary is crossed.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine,
+    default_filament_profile:[selection.filament]}],"machine",selection.machine);
+  const fk="filament/Generic PLA @Test.json";
+  const parent={name:"Shared Parent",sub_path:"filament/Shared Parent.json"};
+  const root={name:"Shared Root",sub_path:"filament/Shared Root.json"};
+  const declared={...index,filament_list:[...index.filament_list,parent,root]};
+  const libraryIndex={name:"OrcaFilamentLibrary",version:index.version,filament_list:[parent,root]};
+  const leaf={...files[fk],inherits:parent.name};
+  const library={index:libraryIndex,files:{
+    [parent.sub_path]:{type:"filament",name:parent.name,inherits:root.name},
+    [root.sub_path]:{type:"filament",name:root.name}}};
+  const hidden={index,files:{[fk]:leaf}};
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[declared,libraryIndex],
+    {filament:hidden,library}),/shadows declared local filament/);
+  const local={index:declared,files:{[fk]:leaf,[parent.sub_path]:{type:"filament",name:parent.name}}};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[declared,libraryIndex],
+    {filament:local}).usableForPrinting,false);
+  const onlyDeepCollision={...index,filament_list:[...index.filament_list,root]};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[onlyDeepCollision,libraryIndex],
+    {filament:{...hidden,index:onlyDeepCollision},library}).usableForPrinting,false);
+}
+console.log("PASS: initial default library boundary rejects hidden local parent but permits deeper library ancestry");
