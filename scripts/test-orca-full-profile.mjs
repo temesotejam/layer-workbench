@@ -1,3 +1,4 @@
+import {inspectOrcaVendorFilamentAliasEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaLibraryExclusionEvidence,inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
@@ -190,3 +191,35 @@ console.log("PASS: immediate parent evidence only, no grandparent or native runt
   assert.deepEqual(direct.profile.settings.compatible_printers,["child","other"]);
 }
 console.log("PASS: partial generic-library alias shadowing evidence, exact and immediate-parent exclusions, no native compatibility promotion");
+
+
+{
+  const inspect=(records,name)=>inspectOrcaVendorFilamentAliasEvidence(records,name);
+  const system=(name,extra={})=>({type:"filament",name,from:"system",instantiation:"true",...extra});
+  const prefix=inspect([system("Material  @Printer@Extra")],"Material  @Printer@Extra");
+  assert.equal(prefix.candidateAlias,"Material");
+  assert.equal(prefix.basis,"name-prefix");
+  assert.equal(prefix.aliasSource,null);
+  assert.equal(prefix.requiresNativeAliasResolution,true);
+  assert.equal(prefix.usableForPrinting,false);
+  for(const name of ["Plain","@System","材料 @System"]){
+    const result=inspect([system(name)],name);
+    assert.equal(result.candidateAlias,name==="材料 @System"?"材料":name);
+  }
+  const parent={type:"filament",name:"base",alias:"Explicit"};
+  const child=system("Material @Printer",{inherits:"base"});
+  assert.equal(inspect([parent,child],child.name).candidateAlias,"Explicit");
+  assert.equal(inspect([parent,child],child.name).aliasSource,"base");
+  const override=inspect([parent,{...child,alias:"Other"}],child.name);
+  assert.equal(override.candidateAlias,"Other");assert.equal(override.aliasSource,child.name);
+  const cleared=inspect([parent,{...child,alias:""}],child.name);
+  assert.equal(cleared.candidateAlias,"Material");assert.equal(cleared.aliasSource,child.name);
+  for(const alias of [null,[],42," ","x\n"])
+    assert.throws(()=>inspect([system("A",{alias})],"A"),/Invalid vendor filament alias/);
+  for(const extra of [{instantiation:"false"},{from:"user"},{instantiation:undefined}])
+    assert.throws(()=>inspect([system("A",extra)],"A"));
+  assert.throws(()=>inspect([system("A",{includes:["B"]})],"A"),/included presets/);
+  assert.throws(()=>inspect([{...parent,includes:["Other"]},child],child.name),/included presets/);
+  assert.throws(()=>inspect([system("A\u00a0@B")],"A\u00a0@B"),/whitespace interpretation/);
+}
+console.log("PASS: offline system filament alias candidates, inherited explicit/empty overrides, native includes refusal");

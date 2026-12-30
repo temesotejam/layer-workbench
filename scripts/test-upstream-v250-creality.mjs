@@ -1,3 +1,4 @@
+import {inspectOrcaVendorFilamentAliasEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
@@ -954,4 +955,25 @@ if(argv.includes("--creality-default-filament")) {
   console.log("PASS: pinned CR-PLA chain has no explicit compatible_prints declaration or condition; no compatibility promotion");
   console.log("PASS: pinned declared CR-10 process and CR-PLA both explicitly list the same machine; native resolution still required");
   console.log("PASS: pinned CR-10 declared CR-PLA local three-level chain; inherited and overridden tokens verified");
+}
+
+
+// Pinned source-only alias witness for the two independently fetched chains.
+// These different logical names must not be treated as a shadowing pair.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  for(const [input,name,expected] of [
+    [local,"CR-PLA @CR-10-all","CR-PLA"],
+    [generic,"Generic PLA @System","Generic PLA"]
+  ]){
+    const evidence=inspectOrcaVendorFilamentAliasEvidence(Object.values(input.files),name);
+    assert.equal(evidence.candidateAlias,expected);
+    assert.equal(evidence.basis,"name-prefix");
+    assert.equal(evidence.requiresNativeAliasResolution,true);
+    assert.equal(evidence.usableForPrinting,false);
+  }
+  console.log("PASS: pinned CR-PLA and Generic PLA have distinct offline alias candidates; no runtime selection");
 }

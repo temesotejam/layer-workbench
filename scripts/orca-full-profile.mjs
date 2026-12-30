@@ -299,3 +299,38 @@ export function inspectOrcaLibraryExclusionEvidence(machine, target, peers) {
   return {...result,state:exact||parent?"exclusion-witness":"no-exclusion-in-supplied-peers",
     exactNameExcluded:exact,immediateParentExcluded:parent};
 }
+
+
+// Offline candidate for installed vendor filament aliases, not a runtime
+// alias or visibility decision. Pinned v2.5.0 PresetBundle.cpp:7862-7863,
+// 7938-7947, 8017-8022: effective explicit alias, otherwise the name's
+// first @ prefix (right-trimmed), otherwise the complete preset name.
+// Includes and native normalization are outside the inheritance resolver.
+export function inspectOrcaVendorFilamentAliasEvidence(records, selected) {
+  const profile=resolveFullOrcaProfileFamily(records,"filament",selected);
+  const chain=profile.chain.map(name=>records.find(r=>r.type==="filament" && r.name===name));
+  if (chain.some(record=>Object.hasOwn(record,"includes") || Object.hasOwn(record,"include")))
+    throw new Error("Native included presets require alias resolution");
+  const leaf=chain[chain.length-1];
+  if (leaf.from!=="system" || leaf.instantiation!=="true")
+    throw new Error("Expected explicitly instantiated system filament");
+  if (/[\x00-\x1f\x7f]/.test(profile.name))
+    throw new Error("Invalid system filament name");
+  const raw=Object.hasOwn(profile.settings,"alias")?profile.settings.alias:undefined;
+  if (raw!==undefined && (typeof raw!=="string" || raw.length>160 ||
+      /[\x00-\x1f\x7f]/.test(raw) || (raw!=="" && !raw.trim())))
+    throw new Error("Invalid vendor filament alias declaration");
+  let candidateAlias=raw, basis="explicit-alias";
+  if (!candidateAlias) {
+    const at=profile.name.indexOf("@");
+    const prefix=at<0?"":profile.name.slice(0,at);
+    const asciiTrimmed=prefix.replace(/ +$/,"");
+    if (prefix.trimEnd()!==asciiTrimmed)
+      throw new Error("Native alias whitespace interpretation required");
+    candidateAlias=asciiTrimmed || profile.name;
+    basis=asciiTrimmed?"name-prefix":"full-name";
+  }
+  return {profile:profile.name,candidateAlias,basis,
+    aliasSource:profile.sourceByKey.alias??null,
+    requiresNativeAliasResolution:true,usableForPrinting:false};
+}
