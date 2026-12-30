@@ -253,3 +253,49 @@ export function inspectOrcaProcessCompatibilityEvidence(process, filament) {
     listSource:filament.sourceByKey[key]??null,conditionSource:filament.sourceByKey[conditionKey]??null,
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Partial, read-only alias-shadowing evidence. Pinned v2.5.0 Preset.cpp
+// update_library_profile_excluded_from and is_compatible_with_printer.
+// Vendor and alias must be supplied by the caller from runtime metadata;
+// a JSON filename, inherits value or stripped @ suffix is not that metadata.
+export function inspectOrcaLibraryExclusionEvidence(machine, target, peers) {
+  if (!Array.isArray(peers) || peers.length>MAX_COLLECTION_SIZE)
+    throw new Error("Invalid filament peer collection");
+  const library="OrcaFilamentLibrary";
+  function inspect(entry) {
+    if (!isObject(entry) || !entry.profile || entry.profile.type!=="filament" ||
+        (entry.vendor!==null && typeof entry.vendor!=="string"))
+      throw new Error("Expected explicit filament vendor and alias metadata");
+    if (entry.vendor!==null) checkedName(entry.vendor);
+    checkedName(entry.alias);
+    return inspectOrcaPrinterCompatibilityEvidence(machine,entry.profile);
+  }
+  const selected=inspect(target);
+  const result={machine:selected.machine,filament:selected.profile,alias:target.alias,
+    immediateParent:selected.immediateParent,excludedNames:[],witnesses:[],
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+  if (target.vendor!==library || selected.declaredNames?.length)
+    return {...result,state:"not-generic-library-profile"};
+  const names=new Set(), seen=new Set([JSON.stringify([target.vendor,selected.profile])]);
+  for (const peer of peers) {
+    const evidence=inspect(peer);
+    const identity=JSON.stringify([peer.vendor,evidence.profile]);
+    if (seen.has(identity)) throw new Error("Duplicate filament peer identity");
+    seen.add(identity);
+    if (peer.vendor===null || peer.alias!==target.alias) continue;
+    // The native map holds one generic library preset per alias. Without
+    // the complete native collection and its order, never guess which wins.
+    if (peer.vendor===library && !evidence.declaredNames?.length)
+      throw new Error("Ambiguous generic library alias");
+    if (!evidence.declaredNames?.length) continue;
+    for (const printer of evidence.declaredNames) names.add(printer);
+    result.witnesses.push({vendor:peer.vendor,profile:evidence.profile,
+      listSource:evidence.listSource,declaredNames:[...evidence.declaredNames]});
+  }
+  result.excludedNames=[...names].sort();
+  const exact=names.has(selected.machine);
+  const parent=selected.immediateParent!==null && names.has(selected.immediateParent);
+  return {...result,state:exact||parent?"exclusion-witness":"no-exclusion-in-supplied-peers",
+    exactNameExcluded:exact,immediateParentExcluded:parent};
+}

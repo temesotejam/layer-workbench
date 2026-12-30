@@ -1,4 +1,4 @@
-import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaLibraryExclusionEvidence,inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 
@@ -142,3 +142,51 @@ console.log("PASS: exact process declaration evidence, inherited/empty overrides
     assert.throws(()=>inspectOrcaPrinterCompatibilityEvidence({...machine,chain},material(["parent"])),/Invalid resolved machine inheritance chain/);
 }
 console.log("PASS: immediate parent evidence only, no grandparent or native runtime compatibility inference");
+
+
+{
+  const machine=resolveFullOrcaProfileFamily([
+    {type:"machine",name:"grandparent"},
+    {type:"machine",name:"parent",inherits:"grandparent"},
+    {type:"machine",name:"child",inherits:"parent"}
+  ],"machine","child");
+  function entry(name,vendor,alias,names) {
+    const profile=resolveFullOrcaProfileFamily([
+      {type:"filament",name,...(names===undefined?{}:{compatible_printers:names})}
+    ],"filament",name);
+    return {profile,vendor,alias};
+  }
+  const target=entry("Generic @System","OrcaFilamentLibrary","Generic",[]);
+  const direct=entry("Generic @child","Vendor","Generic",["child","other"]);
+  const parent=entry("Generic @parent","OrcaFilamentLibrary","Generic",["parent","other"]);
+  const inspect=peers=>inspectOrcaLibraryExclusionEvidence(machine,target,peers);
+  const both=inspect([direct,parent]);
+  assert.equal(both.state,"exclusion-witness");
+  assert.deepEqual(both.excludedNames,["child","other","parent"]);
+  assert.equal(both.exactNameExcluded,true);
+  assert.equal(both.immediateParentExcluded,true);
+  assert.equal(both.witnesses.length,2);
+  assert.equal(both.requiresNativeCompatibilityResolution,true);
+  assert.equal(both.usableForPrinting,false);
+  assert.equal(inspect([parent]).exactNameExcluded,false);
+  assert.equal(inspect([parent]).immediateParentExcluded,true);
+  assert.equal(inspect([direct]).immediateParentExcluded,false);
+  assert.equal(inspect([]).state,"no-exclusion-in-supplied-peers");
+  assert.equal(inspect([
+    entry("Grand","Vendor","Generic",["grandparent"]),
+    entry("Case","Vendor","generic",["child"]),
+    entry("User",null,"Generic",["child"]),
+    entry("Empty","Vendor","Generic",[])
+  ]).state,"no-exclusion-in-supplied-peers");
+  assert.equal(inspectOrcaLibraryExclusionEvidence(machine,
+    entry("Local","Vendor","Generic",[]),[direct]).state,"not-generic-library-profile");
+  assert.equal(inspectOrcaLibraryExclusionEvidence(machine,parent,[direct]).state,"not-generic-library-profile");
+  assert.throws(()=>inspect([direct,direct]),/Duplicate filament peer/);
+  assert.throws(()=>inspect([entry("Other generic","OrcaFilamentLibrary","Generic",[])]),/Ambiguous generic library alias/);
+  assert.throws(()=>inspect([{...direct,alias:undefined}]),/Invalid Orca profile name/);
+  assert.throws(()=>inspect([{...direct,vendor:undefined}]),/explicit filament vendor/);
+  assert.throws(()=>inspect([entry("Malformed","Vendor","Generic","child")]),/Invalid compatible_printers/);
+  both.witnesses[0].declaredNames.push("new");
+  assert.deepEqual(direct.profile.settings.compatible_printers,["child","other"]);
+}
+console.log("PASS: partial generic-library alias shadowing evidence, exact and immediate-parent exclusions, no native compatibility promotion");
