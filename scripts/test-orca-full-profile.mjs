@@ -1,4 +1,4 @@
-import {inspectOrcaVendorFilamentAliasEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaLibraryExclusionEvidence,inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
@@ -223,3 +223,40 @@ console.log("PASS: partial generic-library alias shadowing evidence, exact and i
   assert.throws(()=>inspect([system("A\u00a0@B")],"A\u00a0@B"),/whitespace interpretation/);
 }
 console.log("PASS: offline system filament alias candidates, inherited explicit/empty overrides, native includes refusal");
+
+
+{
+  const machine=resolveFullOrcaProfileFamily([
+    {type:"machine",name:"parent"},{type:"machine",name:"child",inherits:"parent"}
+  ],"machine","child");
+  const entry=(vendor,name,fields={},parent={})=>({vendor,selected:name,records:[
+    {type:"filament",name:"base",...parent},
+    {type:"filament",name,from:"system",instantiation:"true",inherits:"base",...fields}
+  ]});
+  const target=entry("OrcaFilamentLibrary","Generic PLA @System");
+  const peer=entry("Vendor","Generic PLA @Printer",{}, {compatible_printers:["child"]});
+  const other=entry("Vendor","CR-PLA @Printer",{compatible_printers:["child"]});
+  const inspect=peers=>inspectOrcaVendorLibraryExclusionEvidence(machine,target,peers);
+  const match=inspect([peer,other]);
+  assert.equal(match.state,"exclusion-witness");
+  assert.deepEqual(match.excludedNames,["child"]);
+  assert.equal(match.witnesses.length,1);
+  assert.equal(match.witnesses[0].listSource,"base");
+  assert.equal(match.aliasEvidence.candidateAlias,"Generic PLA");
+  assert.deepEqual(match.peerAliasEvidence.map(x=>x.candidateAlias),["Generic PLA","CR-PLA"]);
+  assert.equal(match.requiresNativeAliasResolution,true);
+  assert.equal(match.requiresCompleteInstalledCollection,true);
+  assert.equal(match.requiresNativeCompatibilityResolution,true);
+  assert.equal(match.usableForPrinting,false);
+  assert.equal(inspect([other]).state,"no-exclusion-in-supplied-peers");
+  assert.equal(inspect([entry("Vendor","Different @Printer",{alias:"Generic PLA",compatible_printers:["parent"]})]).immediateParentExcluded,true);
+  assert.equal(inspect([entry("Vendor","Generic PLA @Printer",{alias:"Other",compatible_printers:["child"]})]).state,"no-exclusion-in-supplied-peers");
+  assert.equal(inspect([{...other,alias:"Generic PLA"}]).state,"no-exclusion-in-supplied-peers");
+  assert.throws(()=>inspect([peer,peer]),/Duplicate filament peer/);
+  assert.throws(()=>inspect([entry("Vendor","Bad",{includes:["unknown"]})]),/included presets/);
+  assert.throws(()=>inspect([entry("Vendor","Bad",{instantiation:"false"})]),/instantiated system filament/);
+  assert.throws(()=>inspect([{...peer,vendor:null}]),/Invalid Orca profile name/);
+  match.witnesses[0].declaredNames.push("mutated");
+  assert.deepEqual(peer.records[0].compatible_printers,["child"]);
+}
+console.log("PASS: composed offline vendor alias/exclusion evidence from identical source chains, never native visibility");

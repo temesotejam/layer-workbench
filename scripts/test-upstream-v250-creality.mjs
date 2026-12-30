@@ -1,4 +1,4 @@
-import {inspectOrcaVendorFilamentAliasEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
@@ -976,4 +976,28 @@ if(argv.includes("--creality-default-filament")) {
     assert.equal(evidence.usableForPrinting,false);
   }
   console.log("PASS: pinned CR-PLA and Generic PLA have distinct offline alias candidates; no runtime selection");
+}
+
+
+// Compose actual independently pinned vendor chains. Different aliases
+// must not cause a false exclusion even if CR-PLA lists this machine.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  assert.equal(local.vendor_index.name,"Creality");
+  assert.equal(generic.vendor_index.name,"OrcaFilamentLibrary");
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const source=(input,selected)=>({vendor:input.vendor_index.name,records:Object.values(input.files),selected});
+  const result=inspectOrcaVendorLibraryExclusionEvidence(full,
+    source(generic,"Generic PLA @System"),[source(local,"CR-PLA @CR-10-all")]);
+  assert.equal(result.state,"no-exclusion-in-supplied-peers");
+  assert.deepEqual(result.excludedNames,[]);
+  assert.equal(result.aliasEvidence.candidateAlias,"Generic PLA");
+  assert.equal(result.peerAliasEvidence[0].candidateAlias,"CR-PLA");
+  assert.equal(result.requiresCompleteInstalledCollection,true);
+  assert.equal(result.requiresNativeAliasResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-PLA does not shadow Generic PLA in supplied chains; installed collection still required");
 }

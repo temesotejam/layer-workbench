@@ -334,3 +334,29 @@ export function inspectOrcaVendorFilamentAliasEvidence(records, selected) {
     aliasSource:profile.sourceByKey.alias??null,
     requiresNativeAliasResolution:true,usableForPrinting:false};
 }
+
+
+// Compose the two partial inspections using the SAME vendor-local raw
+// chain for both alias and compatibility declarations. No caller-supplied
+// alias, inferred cross-vendor includes, native visibility or print approval.
+// Pinned v2.5.0 PresetBundle.cpp alias derivation and Preset.cpp
+// update_library_profile_excluded_from; a partial collection is not the
+// complete installed PresetCollection.
+export function inspectOrcaVendorLibraryExclusionEvidence(machine, target, peers) {
+  if (!Array.isArray(peers) || peers.length>MAX_RECORDS)
+    throw new Error("Invalid offline vendor filament peer collection");
+  function resolve(entry) {
+    if (!isObject(entry)) throw new Error("Expected vendor-local filament source");
+    const vendor=checkedName(entry.vendor);
+    const aliasEvidence=inspectOrcaVendorFilamentAliasEvidence(entry.records,entry.selected);
+    const profile=resolveFullOrcaProfileFamily(entry.records,"filament",entry.selected);
+    return {profile,vendor,alias:aliasEvidence.candidateAlias,aliasEvidence};
+  }
+  const selected=resolve(target);
+  const candidates=Array.from(peers,resolve);
+  const evidence=inspectOrcaLibraryExclusionEvidence(machine,selected,candidates);
+  return {...evidence,aliasEvidence:selected.aliasEvidence,
+    peerAliasEvidence:candidates.map(p=>({vendor:p.vendor,...p.aliasEvidence})),
+    requiresNativeAliasResolution:true,
+    requiresCompleteInstalledCollection:true,usableForPrinting:false};
+}
