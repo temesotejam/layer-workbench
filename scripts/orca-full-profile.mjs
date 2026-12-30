@@ -202,7 +202,23 @@ export function inspectOrcaPrinterCompatibilityEvidence(machine, profile) {
     list.includes(name)?"exact-name-listed":"exact-name-not-listed";
   const conditionState=condition===undefined?"missing":condition===""?"empty":
     list?.length?"present-list-takes-precedence":"present-native-evaluation-required";
+  // The resolver preserves the source inheritance chain, not native runtime
+  // is_system flags. Only the immediate parent is relevant to the pinned
+  // Preset.cpp fallback; a grandparent must never satisfy that fallback.
+  let immediateParent=null, immediateParentListState="unavailable";
+  if (Array.isArray(machine.chain)) {
+    if (!machine.chain.length || machine.chain.length>MAX_INHERITANCE+1 ||
+        machine.chain[machine.chain.length-1]!==name ||
+        new Set(machine.chain).size!==machine.chain.length)
+      throw new Error("Invalid resolved machine inheritance chain");
+    for (const ancestor of machine.chain) checkedName(ancestor);
+    immediateParent=machine.chain.length>1?machine.chain[machine.chain.length-2]:null;
+    immediateParentListState=immediateParent===null?"no-parent":
+      !list?.length?"no-explicit-list":
+      list.includes(immediateParent)?"immediate-parent-listed":"immediate-parent-not-listed";
+  }
   return {machine:name,profile:profile.name,type:profile.type,listState,conditionState,
+    immediateParent,immediateParentListState,
     declaredNames:list===undefined?null:[...list],condition:condition??null,
     listSource:profile.sourceByKey[key]??null,conditionSource:profile.sourceByKey[conditionKey]??null,
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};

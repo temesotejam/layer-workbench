@@ -937,6 +937,8 @@ if(argv.includes("--creality-default-filament")) {
   for(const preset of [standard,material]){
     const evidence=inspectOrcaPrinterCompatibilityEvidence(full,preset);
     assert.equal(evidence.listState,"exact-name-listed");
+    assert.equal(evidence.immediateParent,"fdm_creality_common");
+    assert.equal(evidence.immediateParentListState,"immediate-parent-not-listed");
     assert.deepEqual(evidence.declaredNames,[full.name]);
     assert.equal(evidence.listSource,preset.name);
     assert.equal(evidence.requiresNativeCompatibilityResolution,true);

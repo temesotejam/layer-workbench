@@ -116,3 +116,29 @@ console.log("PASS: exact printer declaration evidence, explicit empty override, 
   assert.deepEqual(material.settings.compatible_prints,["Standard"]);
 }
 console.log("PASS: exact process declaration evidence, inherited/empty overrides and inert conditions");
+
+{
+  const machines=[
+    {type:"machine",name:"grandparent"},
+    {type:"machine",name:"parent",inherits:"grandparent"},
+    {type:"machine",name:"child",inherits:"parent"}
+  ];
+  const machine=resolveFullOrcaProfileFamily(machines,"machine","child");
+  const material=(names)=>resolveFullOrcaProfileFamily(
+    [{type:"filament",name:"material",compatible_printers:names}],"filament","material");
+  const evidence=(names)=>inspectOrcaPrinterCompatibilityEvidence(machine,material(names));
+  assert.equal(evidence(["parent"]).immediateParent,"parent");
+  assert.equal(evidence(["parent"]).immediateParentListState,"immediate-parent-listed");
+  assert.equal(evidence(["parent"]).listState,"exact-name-not-listed");
+  assert.equal(evidence(["parent"]).requiresNativeCompatibilityResolution,true);
+  assert.equal(evidence(["parent"]).usableForPrinting,false);
+  for(const names of [["grandparent"],["Parent"],["child"]])
+    assert.equal(evidence(names).immediateParentListState,"immediate-parent-not-listed");
+  assert.equal(evidence([]).immediateParentListState,"no-explicit-list");
+  const root=resolveFullOrcaProfileFamily(machines,"machine","grandparent");
+  assert.equal(inspectOrcaPrinterCompatibilityEvidence(root,material(["grandparent"])).immediateParentListState,"no-parent");
+  assert.equal(inspectOrcaPrinterCompatibilityEvidence({...machine,chain:undefined},material(["parent"])).immediateParentListState,"unavailable");
+  for(const chain of [[],["child","child"],["parent","wrong"]])
+    assert.throws(()=>inspectOrcaPrinterCompatibilityEvidence({...machine,chain},material(["parent"])),/Invalid resolved machine inheritance chain/);
+}
+console.log("PASS: immediate parent evidence only, no grandparent or native runtime compatibility inference");
