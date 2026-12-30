@@ -1392,7 +1392,7 @@ console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semanti
   const unknown=parseGcodeToolpaths("M83\nM104 S200\nG1 X1 E1\nM109 R220 T0\nX2 E1");
   assert.deepEqual(strokes(unknown).map(s=>s.commandedNozzleTempC),[200,null]);
   for(const bad of ["M109 R220 T255","M109 R220 T-1","M109 R220 T0.5",
-    "M109 R220 T0 T1","M109 R220 Tfoo","M109 S220 T0","M104 S220 T0",
+    "M109 R220 T0 T1","M109 R220 Tfoo","M109 S220 T1","M104 S220 T1",
     "VM109 R220 T0 X1"]){
     const result=parseGcodeToolpaths("M83\nT0\nM104 S200\nG1 X1 E1\n"+bad+"\nX2 E1");
     assert.deepEqual(strokes(result).map(s=>s.commandedNozzleTempC),[200,null],bad);
@@ -1488,3 +1488,29 @@ console.log("PASS: addressed M900/M572 scalar witnesses in either word order");
   ])assert.deepEqual(witness("SET_PRESSURE_ADVANCE "+words),[[0.05,600],[null,600]],words);
 }
 console.log("PASS: bounded Klipper smooth-time parameters in arbitrary order, scalar PA retained for smoothing-only commands");
+
+// Native v2.5.0 process_M104/VM104 and the S fallback in M109/VM109
+// assign the current filament. An explicit matching T is unambiguous
+// even on firmware interpreting T as an address; other S/T pairs are not.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "G20","M83","T1","M104 S200","G1 X1 E.01 F60",
+    "N23M104T1S210","X2 E.01","VM104 S215 T1","X3 E.01",
+    "M109 T1 S220","X4 E.01","VM109 S225 T1","X5 E.01",
+    "M109 T1 S230 R235","X6 E.01","M109 R250 T2","X7 E.01",
+    "M104 S240 T2","X8 E.01","M104 T1 S0","X9 E.01"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),
+    [200,210,215,220,225,235,235,null,0]);
+  assert.ok(strokes(p).every(s=>Math.abs(s.feedrateMmMin-1524)<1e-9));
+  for(const bad of ["M104 T1","M109 T1","M104 S220 T255",
+    "M109 S220 T1.5","M104 T1 T2 S220","VM104 T1 R220",
+    "M104 S220 T2","VM109 S220 T2","M104 T1 Sfoo"]){
+    const result=parseGcodeToolpaths("M83\nT1\nM104 S200\nG1 X1 E1\n"+bad+"\nX2 E1");
+    assert.deepEqual(strokes(result).map(s=>s.commandedNozzleTempC),[200,null],bad);
+  }
+  const unknown=parseGcodeToolpaths("M83\nM104 S200\nG1 X1 E1\nM104 T1 S220\nX2 E1");
+  assert.deepEqual(strokes(unknown).map(s=>s.commandedNozzleTempC),[200,null]);
+}
+console.log("PASS: matching explicit T with M104/VM104/M109/VM109 S temperature witnesses");

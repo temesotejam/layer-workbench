@@ -438,21 +438,31 @@ export function parseGcodeToolpaths(source, options={}) {
     // Only a previously established explicit selector can identify the
     // current diagnostic label. Never infer physical heater routing or
     // remember other filaments' temperatures across tool changes.
-    // M104 T and M109 S-only T remain outside the supported subset.
+    // For S-only commands with T, the pinned processor uses the current
+    // filament, while some firmware uses T as an address. Accept only the
+    // intersection: an explicit T that matches the known active label.
     // Values are in Celsius independently of the linear unit mode.
     if(["M104","M109","VM104","VM109"].includes(cmd)){
       const wait=cmd.endsWith("109");
-      const temp=parseMovementWords(movementArgs,1,false,wait);
-      if(temp===null || Object.keys(temp).some(key=>!(wait?"SRT":"S").includes(key)) ||
+      const temp=parseMovementWords(movementArgs,1,false,true);
+      if(temp===null || Object.keys(temp).some(key=>!(wait?"SRT":"ST").includes(key)) ||
          Object.entries(temp).some(([key,value])=>key==="T"
            ? !Number.isSafeInteger(value)||value<0||value>=255
            : value<0||value>1000)){
         commandedNozzleTempC=null;
       }else if("T" in temp){
-        if(!("R" in temp)||activeTool===null)commandedNozzleTempC=null;
-        else if(temp.T===activeTool)commandedNozzleTempC=temp.R;
-        // A valid R command addressed to another explicit filament does
-        // not change the current context's commanded setpoint.
+        if(activeTool===null)commandedNozzleTempC=null;
+        else if("R" in temp){
+          if(temp.T===activeTool)commandedNozzleTempC=temp.R;
+          // A valid R command addressed to another explicit filament does
+          // not change the current context's commanded setpoint.
+        }else if("S" in temp && temp.T===activeTool){
+          commandedNozzleTempC=temp.S;
+        }else{
+          // Native S and firmware-addressed S can disagree for another
+          // label. Do not infer a heater mapping or a current setpoint.
+          commandedNozzleTempC=null;
+        }
       }else if("R" in temp || "S" in temp){
         commandedNozzleTempC=temp.R??temp.S;
       }
