@@ -112,6 +112,31 @@ def main():
         pathlib.Path("upstream-v250-creality-default-filament-fixture.json").write_text(
             json.dumps(default_fixture, ensure_ascii=False), encoding="utf-8")
 
+        # Positive same-alias exclusion witness: two additional pinned files,
+        # sharing only the already fetched vendor-local ancestors.
+        machine_name = "Creality Ender-5 Max 0.4 nozzle"
+        filament_name = "Generic PLA @Creality Ender-5Max-all"
+        exclusion_entries = {}
+        exclusion_files = {}
+        for section, expected, cached in (
+            ("machine_list", {"fdm_machine_common", "fdm_creality_common", machine_name}, creality_files),
+            ("filament_list", {"fdm_filament_common", filament_name}, default_files),
+        ):
+            matches = [item for item in creality_index[section] if item["name"] in expected]
+            if len(matches) != len(expected) or {item["name"] for item in matches} != expected:
+                raise ValueError("Pinned exclusion witness missing chain: " + section)
+            exclusion_entries[section] = matches
+            for item in matches:
+                relative = item["sub_path"]
+                exclusion_files[relative] = cached[relative] if relative in cached else fetch("Creality/" + relative)
+        pathlib.Path("upstream-v250-creality-exclusion-fixture.json").write_text(
+            json.dumps({"upstream_commit": COMMIT,
+                        "vendor_index": {"name": creality_index["name"],
+                                         "version": creality_index["version"],
+                                         "machine_model_list": [], "process_list": [],
+                                         **exclusion_entries},
+                        "files": exclusion_files}, ensure_ascii=False), encoding="utf-8")
+
     # A single pinned model record, independent of the filament test selection.
     model = fetch("BBL/machine/Bambu Lab H2S.json")
     pathlib.Path("upstream-v250-bed-model-fixture.json").write_text(

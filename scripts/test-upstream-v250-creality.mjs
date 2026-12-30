@@ -1001,3 +1001,45 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned CR-PLA does not shadow Generic PLA in supplied chains; installed collection still required");
 }
+
+
+// Positive source-pinned exclusion witness; the same exact vendor peer
+// must not exclude the generic preset for the independent CR-10 machine.
+// Preset.cpp:4432-4466, PresetBundle.cpp:7938-7947. Offline evidence only.
+if(argv.includes("--creality-default-filament")) {
+  const input=JSON.parse(readFileSync("upstream-v250-creality-exclusion-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(input.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  assert.equal(input.vendor_index.name,"Creality");
+  assert.equal(generic.vendor_index.name,"OrcaFilamentLibrary");
+  const records=extractVendorProfileRecords(input.vendor_index,input.files).records;
+  const machineName="Creality Ender-5 Max 0.4 nozzle";
+  const peerName="Generic PLA @Creality Ender-5Max-all";
+  const ender=resolveFullOrcaProfileFamily(records,"machine",machineName);
+  const peer=resolveFullOrcaProfileFamily(records,"filament",peerName);
+  assert.deepEqual(ender.chain,["fdm_machine_common","fdm_creality_common",machineName]);
+  assert.deepEqual(peer.chain,["fdm_filament_common",peerName]);
+  assert.deepEqual(peer.settings.compatible_printers,[machineName]);
+  const target={vendor:generic.vendor_index.name,records:Object.values(generic.files),selected:"Generic PLA @System"};
+  const local={vendor:input.vendor_index.name,records,selected:peerName};
+  const result=inspectOrcaVendorLibraryExclusionEvidence(ender,target,[local]);
+  assert.equal(result.state,"exclusion-witness");
+  assert.equal(result.aliasEvidence.candidateAlias,"Generic PLA");
+  assert.equal(result.peerAliasEvidence[0].candidateAlias,"Generic PLA");
+  assert.equal(result.exactNameExcluded,true);
+  assert.equal(result.immediateParentExcluded,false);
+  assert.deepEqual(result.excludedNames,[machineName]);
+  assert.deepEqual(result.witnesses,[{vendor:"Creality",profile:peerName,listSource:peerName,declaredNames:[machineName]}]);
+  assert.equal(result.requiresCompleteInstalledCollection,true);
+  assert.equal(result.requiresNativeAliasResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  const cr10=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const control=inspectOrcaVendorLibraryExclusionEvidence(cr10,target,[local]);
+  assert.equal(control.state,"no-exclusion-in-supplied-peers");
+  assert.equal(control.exactNameExcluded,false);
+  assert.equal(control.immediateParentExcluded,false);
+  assert.deepEqual(control.excludedNames,[machineName]);
+  assert.equal(control.usableForPrinting,false);
+  console.log("PASS: pinned same-alias Ender-5 Max Generic PLA exclusion witness; CR-10 negative control; no runtime selection");
+}
