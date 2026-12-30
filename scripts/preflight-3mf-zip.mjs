@@ -109,7 +109,15 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
     // ZIP member paths become OPC part URIs inside 3MF importers. Encoded
     // separators, dot, NUL, colon, or percent can produce ambiguous paths
     // after URI decoding. Canonicalize only for duplicate detection.
-    const canonicalName = name.normalize('NFC').toLowerCase();
+    // For collision detection only, align literal Unicode with UTF-8 URI
+    // escapes (RFC 3987). Leave ASCII escapes intact: decoding reserved
+    // characters could collapse distinct URI names. Reject undecodable
+    // non-ASCII octets in this restricted inspection envelope.
+    let canonicalName;
+    try {
+      canonicalName = name.replace(/(?:%[89a-f][0-9a-f])+/gi,
+        encoded => decodeURIComponent(encoded)).normalize('NFC').toLowerCase();
+    } catch { fail(); }
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') ||
         name.includes(':') || /[\x00-\x1f\x7f]/.test(name) ||
         hasUnsafePartEscape(name) ||

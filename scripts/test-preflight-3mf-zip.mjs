@@ -150,6 +150,36 @@ for(const name of ['3D/name%20with%20space.model','3D/caf%C3%A9.model','3D/a-b_0
   assert.deepEqual(await preflight3mfZipVerified(archive),{entries:1,expandedBytes:1});
 }
 console.log('PASS: OPC unreserved escapes, malformed escapes and encoded controls rejected; valid encoded names retained');
+/* URI/IRI alias detection is conservative and does not rename ZIP members. */
+for (const names of [
+  ['3D/café.model','3D/caf%C3%A9.model'],
+  ['3D/CAFÉ.model','3D/caf%c3%a9.model'],
+  ['3D/caf%C3%A9.model','3D/cafe%CC%81.model'],
+  ['3D/模型.model','3D/%E6%A8%A1%E5%9E%8B.model'],
+]) {
+  for (const order of [names,names.slice().reverse()]) {
+    const archive=fixture(order.map(name=>({name,flags:0x0800})));
+    assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/);
+    await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/);
+  }
+}
+for (const name of ['3D/%FF.model','3D/%C3.model','3D/%C0%AF.model','3D/%ED%A0%80.model']) {
+  const archive=fixture([{name}]);
+  assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/);
+  await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/);
+}
+// Distinct Unicode names and distinct reserved-character URI spellings
+// remain separate; the original encoded spelling is never rewritten.
+for (const names of [
+  ['3D/caf%C3%A9.model','3D/caf%C3%A8.model'],
+  ['3D/a%3Bb.model','3D/a;b.model'],
+  ['3D/%E6%A8%A1%E5%9E%8B.model','3D/other.model'],
+]) {
+  const archive=fixture(names.map(name=>({name,flags:0x0800})));
+  assert.deepEqual(preflight3mfZip(archive),{entries:2,expandedBytes:2});
+  assert.deepEqual(await preflight3mfZipVerified(archive),{entries:2,expandedBytes:2});
+}
+console.log('PASS: UTF-8 URI/IRI alias collisions rejected without decoding ASCII reserved escapes');
 const invalidOffsets=valid.slice();
 const d=new DataView(invalidOffsets.buffer);
 d.setUint32(invalidOffsets.length-22+16,0xffffffff,true);
