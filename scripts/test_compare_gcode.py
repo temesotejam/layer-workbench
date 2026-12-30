@@ -554,6 +554,39 @@ class ComparatorTests(unittest.TestCase):
             self.assertTrue(result['match'], result)
             self.assertEqual(result['native_counted_positive_e_mm'], '2')
 
+    def test_bbl_m1020_requires_absolute_reanchor_and_accepts_signed_nozzle(self):
+        base = 'M82\nM1020 S0 H0\nG1 X10 E1\n'
+        for selector in ('M1020 S1 H0', 'M1020 S0 H1', 'M1020 S0 H0',
+                         'M1020 S0 H-1', 'M1020 H1 S0'):
+            with self.subTest(selector=selector):
+                code = base + selector + '\nG1 X20 E2\n'
+                result = self.run_compare(code, code, min_extrusion_moves=2)
+                self.assertFalse(result['match'], result)
+                self.assertEqual(result['mismatched_commands'], 0)
+                self.assertIsNone(result['native_counted_positive_e_mm'])
+                for reset in ('G92 E0\n', 'M83\n'):
+                    good = base + selector + '\n' + reset + 'G1 X20 E1\n'
+                    result = self.run_compare(good, good, min_extrusion_moves=2)
+                    self.assertTrue(result['match'], result)
+                    self.assertEqual(result['native_counted_positive_e_mm'], '2')
+        relative = 'M83\nM1020 S0 H-1\nG1 X10 E1\nM1020 S1 H1\nG1 X20 E1\n'
+        self.assertTrue(self.run_compare(relative, relative, min_extrusion_moves=2)['match'])
+        self.assertFalse(self.run_compare(relative + 'M82\nG1 X30 E3\n',
+                                          relative + 'M82\nG1 X30 E3\n',
+                                          min_extrusion_moves=3)['match'])
+
+    def test_bbl_m1020_malformed_selectors_do_not_invent_geometry(self):
+        for selector in ('M1020 S0', 'M1020 H0', 'M1020 S-1 H0',
+                         'M1020 S255 H0', 'M1020 S0 H-2', 'M1020 S0 H255',
+                         'M1020 S0.5 H0', 'M1020 S0 H0.5',
+                         'M1020 S0 S1 H0', 'M1020 S0 H0 H1',
+                         'M1020 S0 H0 P1', 'M1020 S0 Hbad'):
+            with self.subTest(selector=selector):
+                code = 'M83\nG1 X10 E1\n' + selector + '\nG1 X20 E1\n'
+                result = self.run_compare(code, code, min_extrusion_moves=2)
+                self.assertFalse(result['match'], result)
+                self.assertIsNone(result['native_counted_positive_e_mm'])
+
     def test_vendor_tool_selector_requires_reanchor_for_absolute_e(self):
         vendor = 'M82\nG1 X10 E1\nT255\nG1 X20 E2\n'
         self.assertFalse(self.run_compare(

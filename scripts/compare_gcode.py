@@ -806,6 +806,31 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
         # later valid strokes can be counted against an unknown modal position.
         if not MOTION.fullmatch(opcode) and COMPACT_MOTION_HEAD.match(command):
             return 0, None, None, 0, None, None, None
+        # The pinned v2.5.0 BBL writer emits M1020 S<filament> H<nozzle>
+        # followed by reset_e(true). H-1 means no specific logical nozzle.
+        # Without the machine mapping even repeated M1020 selections are
+        # not proof that the same absolute-E register is retained.
+        if opcode == 'M1020':
+            words = {}
+            for token in tokens[1:]:
+                match = PARAM.fullmatch(token)
+                if not match or match[1].upper() not in ('S', 'H'):
+                    return 0, None, None, 0, None, None, None
+                letter = match[1].upper()
+                if letter in words:
+                    return 0, None, None, 0, None, None, None
+                number = Decimal(match[2])
+                low = -1 if letter == 'H' else 0
+                if not low <= number <= 254 or number != number.to_integral_value():
+                    return 0, None, None, 0, None, None, None
+                words[letter] = int(number)
+            if set(words) != {'S', 'H'}:
+                return 0, None, None, 0, None, None, None
+            if tool_deselected or seen_e_reference or last_selected_tool is not None:
+                e_reference_known = False
+            last_selected_tool = ('M1020', words['S'], words['H'])
+            tool_deselected = False
+            continue
         # RepRap uses T-1 to deselect all tools. Without a dialect/machine
         # mapping this comparator cannot attribute any intervening E move.
         # Reselecting even the same tool needs a fresh absolute-E anchor.
