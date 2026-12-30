@@ -1,4 +1,4 @@
-import {inspectOrcaPrinterCompatibilityEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 
@@ -82,3 +82,37 @@ console.log("PASS: full Orca option inheritance, four-nozzle vector, provenance 
   assert.deepEqual(resolved.settings.compatible_printers,["leaf"]);
 }
 console.log("PASS: exact printer declaration evidence, explicit empty override, inert conditions and provenance");
+
+
+{
+  const process=resolveFullOrcaProfileFamily([{type:"process",name:"Standard",layer_height:"0.2"}],"process","Standard");
+  const resolve=(fields,child={})=>resolveFullOrcaProfileFamily([
+    {type:"filament",name:"parent",...fields},{type:"filament",name:"PLA",inherits:"parent",...child}
+  ],"filament","PLA");
+  const inspect=(fields,child)=>inspectOrcaProcessCompatibilityEvidence(process,resolve(fields,child));
+  const match=inspect({compatible_prints:["Standard"],compatible_prints_condition:"false"});
+  assert.equal(match.listState,"exact-name-listed");
+  assert.equal(match.conditionState,"present-list-takes-precedence");
+  assert.equal(match.listSource,"parent");
+  assert.equal(match.conditionSource,"parent");
+  assert.equal(match.requiresNativeCompatibilityResolution,true);
+  assert.equal(match.usableForPrinting,false);
+  assert.equal(inspect({compatible_prints:["standard"]}).listState,"exact-name-not-listed");
+  const cleared=inspect({compatible_prints:["Standard"],compatible_prints_condition:"layer_height == 0.2"},{compatible_prints:[]});
+  assert.equal(cleared.listState,"empty");
+  assert.equal(cleared.listSource,"PLA");
+  assert.equal(cleared.conditionState,"present-native-evaluation-required");
+  assert.equal(inspect({}).listState,"missing");
+  assert.equal(inspect({}).conditionState,"missing");
+  assert.equal(inspect({compatible_prints_condition:""}).conditionState,"empty");
+  assert.equal(inspect({compatible_prints_condition:"unknown()"}).conditionState,"present-native-evaluation-required");
+  for(const bad of [null,"Standard",[42],[""],["x\n"]])
+    assert.throws(()=>inspect({compatible_prints:bad}),/Invalid compatible_prints/);
+  for(const bad of [null,[],42])
+    assert.throws(()=>inspect({compatible_prints_condition:bad}),/Invalid compatible_prints_condition/);
+  assert.throws(()=>inspectOrcaProcessCompatibilityEvidence(process,process),/Expected resolved process and filament/);
+  const material=resolve({compatible_prints:["Standard"]});
+  inspectOrcaProcessCompatibilityEvidence(process,material).declaredNames.push("Other");
+  assert.deepEqual(material.settings.compatible_prints,["Standard"]);
+}
+console.log("PASS: exact process declaration evidence, inherited/empty overrides and inert conditions");

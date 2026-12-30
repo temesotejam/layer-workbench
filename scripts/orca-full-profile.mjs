@@ -207,3 +207,33 @@ export function inspectOrcaPrinterCompatibilityEvidence(machine, profile) {
     listSource:profile.sourceByKey[key]??null,conditionSource:profile.sourceByKey[conditionKey]??null,
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Declaration-only counterpart for filament/process compatibility. Pinned
+// v2.5.0 Preset.cpp is_compatible_with_print uses the print preset config
+// for conditions when the explicit compatible_prints vector is absent/empty.
+// Native default flags and expression evaluation are intentionally not guessed.
+export function inspectOrcaProcessCompatibilityEvidence(process, filament) {
+  if (!process || process.type !== "process" || !isObject(process.settings) ||
+      !filament || filament.type !== "filament" || !isObject(filament.settings) ||
+      !isObject(filament.sourceByKey))
+    throw new Error("Expected resolved process and filament profiles");
+  const name=checkedName(process.name);
+  checkedName(filament.name);
+  const key="compatible_prints", conditionKey="compatible_prints_condition";
+  const list=Object.hasOwn(filament.settings,key)?filament.settings[key]:undefined;
+  const condition=Object.hasOwn(filament.settings,conditionKey)?filament.settings[conditionKey]:undefined;
+  if (list!==undefined && (!Array.isArray(list) || list.length>MAX_COLLECTION_SIZE ||
+      Array.from(list).some(v=>typeof v!=="string" || !v.trim() || /[\x00-\x1f\x7f]/.test(v))))
+    throw new Error("Invalid compatible_prints declaration");
+  if (condition!==undefined && typeof condition!=="string")
+    throw new Error("Invalid compatible_prints_condition declaration");
+  const listState=list===undefined?"missing":list.length===0?"empty":
+    list.includes(name)?"exact-name-listed":"exact-name-not-listed";
+  const conditionState=condition===undefined?"missing":condition===""?"empty":
+    list?.length?"present-list-takes-precedence":"present-native-evaluation-required";
+  return {process:name,filament:filament.name,listState,conditionState,
+    declaredNames:list===undefined?null:[...list],condition:condition??null,
+    listSource:filament.sourceByKey[key]??null,conditionSource:filament.sourceByKey[conditionKey]??null,
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}

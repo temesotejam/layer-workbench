@@ -1,4 +1,4 @@
-import {inspectOrcaPrinterCompatibilityEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
@@ -942,6 +942,14 @@ if(argv.includes("--creality-default-filament")) {
     assert.equal(evidence.requiresNativeCompatibilityResolution,true);
     assert.equal(evidence.usableForPrinting,false);
   }
+  const processEvidence=inspectOrcaProcessCompatibilityEvidence(standard,material);
+  assert.equal(processEvidence.listState,"missing");
+  assert.equal(processEvidence.conditionState,"missing");
+  assert.equal(processEvidence.listSource,null);
+  assert.equal(processEvidence.conditionSource,null);
+  assert.equal(processEvidence.requiresNativeCompatibilityResolution,true);
+  assert.equal(processEvidence.usableForPrinting,false);
+  console.log("PASS: pinned CR-PLA chain has no explicit compatible_prints declaration or condition; no compatibility promotion");
   console.log("PASS: pinned declared CR-10 process and CR-PLA both explicitly list the same machine; native resolution still required");
   console.log("PASS: pinned CR-10 declared CR-PLA local three-level chain; inherited and overridden tokens verified");
 }
