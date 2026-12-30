@@ -1,3 +1,5 @@
+import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
+import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
 import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
@@ -1139,4 +1141,27 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(result.requiresNativeFilamentCountAdjustment,true);
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned CR-10 primary with simulated secondary saved names before native count adjustment");
+}
+
+
+// The real CR-10 fixture supplies a single nozzle declaration, while the
+// edited native config and selected filament observations remain simulated.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const nozzle=inspectOrcaNozzleVector(full);
+  assert.equal(nozzle.toolCount,1);
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const result=inspectIndexedOrcaSavedFilamentCount(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI"},
+    {technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:nozzle.toolCount});
+  assert.equal(result.minimumFilamentCount,1);
+  assert.deepEqual(result.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(result.appendedSlots,0);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 single-nozzle declaration with simulated native count evidence; saved extras preserved");
 }

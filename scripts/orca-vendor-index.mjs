@@ -436,3 +436,35 @@ export function inspectIndexedOrcaSavedFilamentSlots(machine,indices,context,obs
     requiresNativeFilamentCountAdjustment:true,
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Pinned OrcaSlicer v2.5.0 PresetBundle.cpp (40ecc66f..., 5404-5436).
+// Model only the count stage after loading saved names and before
+// update_compatible. The typed native config observations are explicit:
+// raw JSON declarations are not a substitute for the edited native preset.
+// The saved prefix always contains a primary slot, even if unresolved;
+// the empty-vector first_visible branch is outside this entry point.
+export function inspectIndexedOrcaSavedFilamentCount(machine,indices,context,observations,secondarySlots,countEvidence) {
+  const saved=inspectIndexedOrcaSavedFilamentSlots(machine,indices,context,observations,secondarySlots);
+  if(!isRecord(countEvidence)||!["FFF","SLA"].includes(countEvidence.technology)||
+      Object.keys(countEvidence).some(key=>!["technology","singleExtruderMultiMaterial","nozzleVectorLength"].includes(key)))
+    throw new Error("Invalid native filament count evidence");
+  const names=saved.namesBeforeCountAdjustment.slice();
+  let minimum=null;
+  if(countEvidence.technology==="FFF") {
+    const {singleExtruderMultiMaterial,nozzleVectorLength}=countEvidence;
+    if(typeof singleExtruderMultiMaterial!=="boolean"||
+       !(nozzleVectorLength===null||(Number.isInteger(nozzleVectorLength)&&nozzleVectorLength>=0&&nozzleVectorLength<=1000)))
+      throw new Error("Invalid native filament count evidence");
+    // A null length represents a confirmed missing native option, not
+    // an unknown observation. An empty native vector also falls back to 1.
+    minimum=singleExtruderMultiMaterial?1:(nozzleVectorLength||1);
+    while(names.length<minimum)names.push(names.at(-1));
+  } else if(Object.keys(countEvidence).length!==1) {
+    throw new Error("Invalid native filament count evidence");
+  }
+  return {saved,minimumFilamentCount:minimum,namesAfterCountAdjustment:names,
+    appendedSlots:names.length-saved.namesBeforeCountAdjustment.length,
+    containsUnresolvedNames:names.includes(null),
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}

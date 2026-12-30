@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
@@ -479,3 +480,40 @@ console.log("PASS: strict preset lookup evidence separates visible, missing, hid
   assert.equal(result.usableForPrinting,false);
 }
 console.log("PASS: saved secondary filament prefix, gap, suffix, primary uncertainty and native count boundary");
+
+
+// The minimum is not a maximum: preserve saved extras, replicate the last
+// slot for independent extruders, and avoid guessing unresolved names.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine}],"machine",selection.machine);
+  const context={preferredPrinter:false,savedProcess:selection.process,savedFilament:selection.filament};
+  const visible={filament:{requestedName:selection.filament,canonicalName:"Canonical PLA",state:"visible"}};
+  const evidence={technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:3};
+  const check=(slots={},obs=visible,count=evidence)=>inspectIndexedOrcaSavedFilamentCount(machine,[index],context,obs,slots,count);
+  const padded=check({filament_01:"PETG.ini"});
+  assert.equal(padded.minimumFilamentCount,3);
+  assert.deepEqual(padded.namesAfterCountAdjustment,["Canonical PLA","PETG","PETG"]);
+  assert.deepEqual(padded.saved.namesBeforeCountAdjustment,["Canonical PLA","PETG"]);
+  assert.equal(padded.appendedSlots,1);
+  const extra=check({filament_01:"A",filament_02:"B",filament_03:"C"});
+  assert.deepEqual(extra.namesAfterCountAdjustment,["Canonical PLA","A","B","C"]);
+  assert.equal(extra.appendedSlots,0);
+  assert.deepEqual(check({},visible,{...evidence,singleExtruderMultiMaterial:true}).namesAfterCountAdjustment,["Canonical PLA"]);
+  for(const nozzleVectorLength of [null,0,1])
+    assert.equal(check({},visible,{...evidence,nozzleVectorLength}).minimumFilamentCount,1);
+  const unknown=check({}, {});
+  assert.deepEqual(unknown.namesAfterCountAdjustment,[null,null,null]);
+  assert.equal(unknown.containsUnresolvedNames,true);
+  assert.deepEqual(check({}, {filament:{...visible.filament,state:"missing"}}).namesAfterCountAdjustment,["","",""]);
+  const sla=check({filament_01:"A"},visible,{technology:"SLA"});
+  assert.equal(sla.minimumFilamentCount,null);
+  assert.deepEqual(sla.namesAfterCountAdjustment,["Canonical PLA","A"]);
+  for(const invalid of [null,{}, {technology:"FFF"}, {...evidence,nozzleVectorLength:-1},
+    {...evidence,nozzleVectorLength:1.5},{...evidence,nozzleVectorLength:1001},
+    {...evidence,nozzleVectorLength:"2"},{...evidence,singleExtruderMultiMaterial:"0"},
+    {...evidence,extra:true},{technology:"SLA",nozzleVectorLength:1}])
+    assert.throws(()=>check({},visible,invalid),/native filament count evidence/);
+  assert.equal(check().requiresNativeCompatibilityResolution,true);
+  assert.equal(check().usableForPrinting,false);
+}
+console.log("PASS: native minimum filament-count evidence preserves excess slots and pads only from the last name");
