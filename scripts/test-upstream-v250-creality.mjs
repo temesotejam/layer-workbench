@@ -1,6 +1,7 @@
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
+import {argv} from "node:process";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 import {readFileSync} from "node:fs";
@@ -907,7 +908,7 @@ console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled 
 // Opt-in source-pinned witness for the actual default, independently of the
 // existing Generic PLA diagnostic. Local vendor ancestors take precedence;
 // no native preset selection, executable G-code or WASM settings application.
-if(process.argv.includes("--creality-default-filament")) {
+if(argv.includes("--creality-default-filament")) {
   const input=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
   assert.equal(input.upstream_commit,fixture.upstream_commit);
   assert.equal(input.vendor_index.name,fixture.vendor_index.name);
