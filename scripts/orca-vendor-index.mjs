@@ -3,7 +3,7 @@
 // never fetch sub_paths over the network. Filament-library index is optional.
 // This stages Orca resources/profiles structure for validation, not production.
 import {resolveOrcaProfileCollection,selectIndexedOrcaProfileChains,resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
-import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 
 const SECTIONS={
   machine_list:"machine",
@@ -278,4 +278,38 @@ export function inspectIndexedOrcaMachineDefaults(machine,indices) {
     processSource:source.default_print_profile??null,
     filamentSource:source.default_filament_profile??null,
     requiresNativeSelectionResolution:true,usableForPrinting:false};
+}
+
+
+// Source-pinned initial default evidence, not native selection. PresetBundle.cpp
+// (40ecc66f..., 4066-4075) consults only the first preferred filament for
+// initial selection, and only if it is visible and the saved name is a
+// placeholder. Keep the complete declared vector in defaults; never fall
+// through to a later slot, substitute an alias, or choose an ambiguous vendor.
+export function inspectIndexedOrcaInitialDefaultEvidence(machine,indices,sources={}) {
+  if(!isRecord(sources))throw new Error("Expected explicit initial default sources");
+  const defaults=inspectIndexedOrcaMachineDefaults(machine,indices);
+  function resolve(reference,source,type) {
+    if(source==null)return null;
+    if(reference?.status!=="indexed")throw new Error("Initial default reference is not uniquely indexed");
+    if(!isRecord(source)||!isRecord(source.index)||!isRecord(source.files))
+      throw new Error("Invalid initial default source");
+    const match=reference.matches[0];
+    if(source.index.name!==match.vendor||source.index.version!==match.version)
+      throw new Error("Initial default source identity mismatch");
+    const profile=type==="filament"?
+      resolveFullSparseIndexedFilament(source,sources.library??null,reference.name):
+      resolveFullSparseIndexedOrcaFamily(source.index,source.files,type,reference.name);
+    const leaf=profile.sourceChain.at(-1);
+    if(leaf.vendor!==match.vendor||leaf.version!==match.version||leaf.path!==match.path)
+      throw new Error("Initial default source path mismatch");
+    return profile;
+  }
+  const process=resolve(defaults.process,sources.process,"process");
+  const filament=resolve(defaults.filaments?.[0],sources.filament,"filament");
+  return {defaults,initialFilamentReference:defaults.filaments?.[0]??null,
+    processPrinterEvidence:process?inspectOrcaPrinterCompatibilityEvidence(machine,process):null,
+    filamentPrinterEvidence:filament?inspectOrcaPrinterCompatibilityEvidence(machine,filament):null,
+    filamentProcessEvidence:process&&filament?inspectOrcaProcessCompatibilityEvidence(process,filament):null,
+    requiresNativeSelectionResolution:true,requiresNativeVisibilityResolution:true,usableForPrinting:false};
 }

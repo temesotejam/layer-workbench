@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
-import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence} from "./orca-vendor-index.mjs";
 import {extractVendorProfileRecords,resolveIndexedOrcaProfiles,validateProfilePath,listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,planSparseIndexedFilamentChain,resolveFullSparseIndexedFilament,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
 
 const index={
@@ -300,3 +300,29 @@ console.log("PASS: full sparse indexed machine/process inspection preserves raw 
     assert.throws(()=>inspectIndexedOrcaMachineDefaults(resolve({default_filament_profile:bad}),[index]),/Invalid/);
 }
 console.log("PASS: exact default preset references, inheritance, missing/empty/ambiguous and vendor identity");
+
+
+// Initial preference evidence uses only slot zero and exact indexed identity.
+{
+  const mk=fields=>resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine,...fields}],"machine",selection.machine);
+  const machine=mk({default_print_profile:selection.process,default_filament_profile:[selection.filament,"Other PLA"]});
+  const pk="process/0.20mm Standard @Test.json",fk="filament/Generic PLA @Test.json";
+  const sources={process:{index,files:{[pk]:files[pk]}},filament:{index,files:{[fk]:files[fk]}}};
+  const result=inspectIndexedOrcaInitialDefaultEvidence(machine,[index],sources);
+  assert.equal(result.defaults.filaments.length,2);
+  assert.equal(result.initialFilamentReference.name,selection.filament);
+  assert.equal(result.processPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentProcessEvidence.listState,"missing");
+  assert.equal(result.requiresNativeVisibilityResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[index]).filamentPrinterEvidence,null);
+  const firstMissing=mk({default_filament_profile:["Missing",selection.filament]});
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(firstMissing,[index]).initialFilamentReference.status,"not-in-supplied-indices");
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(firstMissing,[index],{filament:sources.filament}),/not uniquely indexed/);
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index,{...index,name:"Other"}],sources),/not uniquely indexed/);
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index],{process:{...sources.process,index:{...index,version:"02.00.00.00"}}}),/identity mismatch/);
+  const moved={...index,process_list:[{name:selection.process,sub_path:"process/moved.json"}]};
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index],{process:{index:moved,files:{"process/moved.json":files[pk]}}}),/path mismatch/);
+}
+console.log("PASS: initial default compatibility evidence uses exact indexed identities and no later-slot fallback");

@@ -5,7 +5,7 @@ import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityE
 import assert from "node:assert/strict";
 import {argv} from "node:process";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
-import {inspectIndexedOrcaMachineDefaults,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily,resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
@@ -1042,4 +1042,26 @@ if(argv.includes("--creality-default-filament")) {
   assert.deepEqual(control.excludedNames,[machineName]);
   assert.equal(control.usableForPrinting,false);
   console.log("PASS: pinned same-alias Ender-5 Max Generic PLA exclusion witness; CR-10 negative control; no runtime selection");
+}
+
+
+// Connect actual default reference identities to the existing pinned CR-10
+// process and CR-PLA chains, without selecting a runtime preset.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  const machine=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const processFiles=Object.fromEntries(Object.entries(fixture.files).filter(([path])=>path.startsWith("process/")));
+  const result=inspectIndexedOrcaInitialDefaultEvidence(machine,[combined],{
+    process:{index:fixture.vendor_index,files:processFiles},
+    filament:{index:local.vendor_index,files:local.files}
+  });
+  assert.equal(result.initialFilamentReference.name,"CR-PLA @CR-10-all");
+  assert.equal(result.processPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentProcessEvidence.listState,"missing");
+  assert.equal(result.requiresNativeVisibilityResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned initial CR-10 default reference identities connected to compatibility evidence; no runtime selection");
 }
