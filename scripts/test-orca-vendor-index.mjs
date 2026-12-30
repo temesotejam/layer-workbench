@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedSelectionEvidence} from "./orca-vendor-index.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence} from "./orca-vendor-index.mjs";
@@ -385,3 +386,37 @@ console.log("PASS: initial default ancestor provenance rejects redirected and un
     {filament:{...hidden,index:onlyDeepCollision},library}).usableForPrinting,false);
 }
 console.log("PASS: initial default library boundary rejects hidden local parent but permits deeper library ancestry");
+
+
+// Saved names only receive preferred defaults under the exact native
+// preconditions. Visibility is supplied, never inferred from a partial index.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine,
+    default_print_profile:selection.process,
+    default_filament_profile:[selection.filament,"Later Filament"]}],"machine",selection.machine);
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament"};
+  const check=(extra={})=>inspectIndexedOrcaSavedSelectionEvidence(machine,[index],{...context,...extra});
+  const visible={name:selection.filament,state:"visible"};
+  assert.deepEqual(check().process,{name:selection.process,reason:"preferred-process"});
+  assert.deepEqual(check().filament,{name:null,reason:"visibility-unresolved"});
+  assert.deepEqual(check({firstFilamentVisibility:visible}).filament,{name:selection.filament,reason:"preferred-filament-visible"});
+  assert.deepEqual(check({firstFilamentVisibility:{...visible,state:"not-visible"}}).filament,
+    {name:"Default Filament",reason:"preferred-filament-not-visible"});
+  const noWizard=check({preferredPrinter:false,firstFilamentVisibility:visible});
+  assert.equal(noWizard.process.name,"Default Setting");
+  assert.equal(noWizard.filament.name,"Default Filament");
+  const saved=check({savedProcess:"My process",savedFilament:"My filament",firstFilamentVisibility:visible});
+  assert.equal(saved.process.name,"My process");
+  assert.equal(saved.filament.name,"My filament");
+  assert.equal(check({savedProcess:"",savedFilament:""}).filament.name,"");
+  assert.equal(check({savedProcess:"default setting",savedFilament:"default filament"}).process.name,"default setting");
+  assert.throws(()=>check({firstFilamentVisibility:{name:"Later Filament",state:"visible"}}),/visibility evidence/);
+  assert.throws(()=>check({firstFilamentVisibility:{...visible,state:"unknown"}}),/visibility evidence/);
+  assert.throws(()=>check({preferredPrinter:"true"}),/preferred printer/);
+  assert.throws(()=>check({savedProcess:null}),/saved preset name/);
+  assert.equal(saved.requiresNativeCompatibilityResolution,true);
+  assert.equal(saved.usableForPrinting,false);
+  const absent=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine}],"machine",selection.machine);
+  assert.equal(inspectIndexedOrcaSavedSelectionEvidence(absent,[index],context).filament.name,"Default Filament");
+}
+console.log("PASS: saved selection placeholder substitution requires explicit preferred printer and first-filament visibility; no runtime selection");

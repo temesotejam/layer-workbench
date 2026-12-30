@@ -338,3 +338,44 @@ export function inspectIndexedOrcaInitialDefaultEvidence(machine,indices,sources
     filamentProcessEvidence:process&&filament?inspectOrcaProcessCompatibilityEvidence(process,filament):null,
     requiresNativeSelectionResolution:true,requiresNativeVisibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Offline evidence for the pre-compatibility name substitution in
+// PresetBundle.cpp (v2.5.0 40ecc66f..., lines 192, 4066-4075).
+// Inputs are already decoded per-printer saved names and an explicitly
+// supplied observation of the first preferred filament's visibility.
+// This does not select a preset, infer visibility from index membership,
+// or model the later strict selection/update_compatible passes.
+export function inspectIndexedOrcaSavedSelectionEvidence(machine,indices,context) {
+  const defaults=inspectIndexedOrcaMachineDefaults(machine,indices);
+  if(!isRecord(context)||typeof context.preferredPrinter!=="boolean")
+    throw new Error("Expected explicit preferred printer context");
+  function savedName(value) {
+    if(typeof value!=="string"||value.length>160||/[\x00-\x1f\x7f]/.test(value)||
+       (value!==""&&!value.trim()))throw new Error("Invalid saved preset name");
+    return value;
+  }
+  const savedProcess=savedName(context.savedProcess);
+  const savedFilament=savedName(context.savedFilament);
+  const first=defaults.filaments?.[0]??null;
+  const visibility=context.firstFilamentVisibility??null;
+  if(visibility!==null&&(!isRecord(visibility)||!first||!first.name||
+      visibility.name!==first.name||!["visible","not-visible"].includes(visibility.state)))
+    throw new Error("Invalid first preferred filament visibility evidence");
+  let process={name:savedProcess,reason:"saved-name"};
+  let filament={name:savedFilament,reason:"saved-name"};
+  if(context.preferredPrinter){
+    if(savedProcess==="Default Setting"&&defaults.process?.name)
+      process={name:defaults.process.name,reason:"preferred-process"};
+    if(savedFilament==="Default Filament"&&first){
+      if(!first.name||!visibility)
+        filament={name:null,reason:"visibility-unresolved"};
+      else if(visibility.state==="not-visible")
+        filament={name:savedFilament,reason:"preferred-filament-not-visible"};
+      else
+        filament={name:first.name,reason:"preferred-filament-visible"};
+    }
+  }
+  return {defaults,process,filament,requiresNativeSelectionResolution:true,
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}

@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedSelectionEvidence} from "./orca-vendor-index.mjs";
 import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
@@ -1079,4 +1080,23 @@ if(argv.includes("--creality-default-filament")) {
     filament:{index:local.vendor_index,files:local.files}
   }),/ancestor index identity mismatch/);
   console.log("PASS: pinned CR-10 initial default rejects incomplete declared ancestor identity; reference-only remains valid");
+}
+
+
+// Source-pinned CR-10 default names, with simulated visibility observations;
+// not evidence of the actual native installed preset visibility.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament"};
+  const check=(extra={})=>inspectIndexedOrcaSavedSelectionEvidence(full,[combined],{...context,...extra});
+  assert.equal(check().process.name,"0.20mm Standard @Creality CR-10 0.4 nozzle");
+  assert.equal(check().filament.reason,"visibility-unresolved");
+  assert.equal(check({firstFilamentVisibility:{name:"CR-PLA @CR-10-all",state:"visible"}}).filament.name,"CR-PLA @CR-10-all");
+  assert.equal(check({firstFilamentVisibility:{name:"CR-PLA @CR-10-all",state:"not-visible"}}).filament.name,"Default Filament");
+  assert.equal(check({savedFilament:"Generic PLA @System"}).filament.name,"Generic PLA @System");
+  assert.equal(check({preferredPrinter:false}).process.name,"Default Setting");
+  assert.equal(check().usableForPrinting,false);
+  console.log("PASS: pinned CR-10 saved-name/default substitution evidence with simulated visibility; no runtime selection");
 }
