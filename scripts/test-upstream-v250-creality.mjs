@@ -2,7 +2,7 @@
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
-import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaMachineDefaults,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily,resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
@@ -901,4 +901,35 @@ console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled 
   assert.equal(defaults.filamentSource,full.name);
   assert.equal(defaults.usableForPrinting,false);
   console.log("PASS: pinned CR-10 default process indexed; declared CR-PLA absent from partial fixture, no generic substitution");
+}
+
+
+// Opt-in source-pinned witness for the actual default, independently of the
+// existing Generic PLA diagnostic. Local vendor ancestors take precedence;
+// no native preset selection, executable G-code or WASM settings application.
+if(process.argv.includes("--creality-default-filament")) {
+  const input=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  assert.equal(input.upstream_commit,fixture.upstream_commit);
+  assert.equal(input.vendor_index.name,fixture.vendor_index.name);
+  assert.equal(input.vendor_index.version,fixture.vendor_index.version);
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:input.vendor_index.filament_list};
+  const defaults=inspectIndexedOrcaMachineDefaults(full,[combined]);
+  assert.equal(defaults.filaments.length,1);
+  const reference=defaults.filaments[0];
+  assert.equal(reference.status,"indexed");
+  assert.equal(reference.name,"CR-PLA @CR-10-all");
+  const material=resolveFullSparseIndexedFilament({index:input.vendor_index,files:input.files},null,reference.name);
+  assert.deepEqual(material.chain,["fdm_filament_common","fdm_filament_pla","CR-PLA @CR-10-all"]);
+  assert.ok(material.sourceChain.every(item=>item.vendor==="Creality"));
+  assert.deepEqual(material.settings.compatible_printers,[full.name]);
+  assert.deepEqual(material.settings.nozzle_temperature,["200"]);
+  assert.deepEqual(material.settings.hot_plate_temp,["60"]);
+  assert.deepEqual(material.settings.filament_type,["PLA"]);
+  assert.deepEqual(material.settings.filament_retraction_length,["nil"]);
+  assert.equal(material.sourceIdentityByKey.nozzle_temperature.name,reference.name);
+  assert.equal(material.sourceIdentityByKey.hot_plate_temp.name,"fdm_filament_pla");
+  assert.equal(material.sourceIdentityByKey.filament_type.name,"fdm_filament_pla");
+  assert.equal(material.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 declared CR-PLA local three-level chain; inherited and overridden tokens verified");
 }

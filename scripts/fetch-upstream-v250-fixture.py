@@ -4,6 +4,7 @@
 No upstream copyrighted profile JSON is committed or published. This fetches
 a narrow, pinned set of real machine, process and filament profiles.
 """
+import argparse
 import hashlib
 import json
 import pathlib
@@ -31,6 +32,10 @@ def fetch(relative):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--creality-default-filament", action="store_true",
+                        help="fetch the CR-10 declared filament chain for offline inspection")
+    args = parser.parse_args()
     index = fetch("OrcaFilamentLibrary.json")
     entries = [entry for entry in index["filament_list"] if entry["name"] in FILAMENTS]
     if len(entries) != 3:
@@ -83,6 +88,29 @@ def main():
     machine_path = pathlib.Path("upstream-v250-creality-fixture.json")
     machine_path.write_text(json.dumps(creality_subset, ensure_ascii=False), encoding="utf-8")
     print("Prepared pinned actual OrcaSlicer Creality machine/process fixture:", machine_path)
+
+    # Keep the existing machine/process and generic PLA fixtures unchanged.
+    # Only the profile verification workflow opts into these extra CI-only files.
+    if args.creality_default_filament:
+        names = {"fdm_filament_common", "fdm_filament_pla", "CR-PLA @CR-10-all"}
+        selected = [item for item in creality_index["filament_list"] if item["name"] in names]
+        if len(selected) != len(names) or {item["name"] for item in selected} != names:
+            raise ValueError("Pinned Creality default filament index missing chain")
+        default_files = {}
+        for item in selected:
+            relative = item["sub_path"]
+            default_files[relative] = fetch("Creality/" + relative)
+        default_fixture = {
+            "upstream_commit": COMMIT,
+            "vendor_index": {
+                "name": creality_index["name"], "version": creality_index["version"],
+                "machine_model_list": [], "machine_list": [], "process_list": [],
+                "filament_list": selected,
+            },
+            "files": default_files,
+        }
+        pathlib.Path("upstream-v250-creality-default-filament-fixture.json").write_text(
+            json.dumps(default_fixture, ensure_ascii=False), encoding="utf-8")
 
     # A single pinned model record, independent of the filament test selection.
     model = fetch("BBL/machine/Bambu Lab H2S.json")
