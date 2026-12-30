@@ -1,3 +1,4 @@
+import {inspectOrcaPrinterCompatibilityEvidence} from "./orca-full-profile.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 
@@ -48,3 +49,36 @@ for (const oversizedText of ["あ".repeat(350_000),"😀".repeat(270_000)]) {
 }
 console.log("PASS: UTF-8 byte bound for multilingual full-profile records");
 console.log("PASS: full Orca option inheritance, four-nozzle vector, provenance and fail-closed safety");
+
+{
+  const machine=resolveFullOrcaProfileFamily(records,"machine","leaf");
+  const resolve=(fields,child={})=>resolveFullOrcaProfileFamily([
+    {type:"filament",name:"base",...fields},{type:"filament",name:"material",inherits:"base",...child}
+  ],"filament","material");
+  const inspect=(fields,child)=>inspectOrcaPrinterCompatibilityEvidence(machine,resolve(fields,child));
+  const match=inspect({compatible_printers:["leaf","other"],compatible_printers_condition:"false"});
+  assert.equal(match.listState,"exact-name-listed");
+  assert.equal(match.conditionState,"present-list-takes-precedence");
+  assert.equal(match.listSource,"base");
+  assert.equal(match.conditionSource,"base");
+  assert.equal(match.requiresNativeCompatibilityResolution,true);
+  assert.equal(match.usableForPrinting,false);
+  assert.equal(inspect({compatible_printers:["Leaf","toolchanger"]}).listState,"exact-name-not-listed");
+  const cleared=inspect({compatible_printers:["leaf"],compatible_printers_condition:"printer_preset == \"leaf\""},
+    {compatible_printers:[]});
+  assert.equal(cleared.listState,"empty");
+  assert.equal(cleared.conditionState,"present-native-evaluation-required");
+  assert.equal(cleared.listSource,"material");
+  assert.equal(inspect({}).listState,"missing");
+  assert.equal(inspect({}).conditionState,"missing");
+  assert.equal(inspect({compatible_printers_condition:""}).conditionState,"empty");
+  assert.equal(inspect({compatible_printers_condition:"unknown()"}).conditionState,"present-native-evaluation-required");
+  for(const bad of [null,"leaf",[42],[""],["x\n"]])
+    assert.throws(()=>inspect({compatible_printers:bad}),/Invalid compatible_printers/);
+  for(const bad of [null,[],42])
+    assert.throws(()=>inspect({compatible_printers_condition:bad}),/Invalid compatible_printers_condition/);
+  const resolved=resolve({compatible_printers:["leaf"]});
+  inspectOrcaPrinterCompatibilityEvidence(machine,resolved).declaredNames.push("new");
+  assert.deepEqual(resolved.settings.compatible_printers,["leaf"]);
+}
+console.log("PASS: exact printer declaration evidence, explicit empty override, inert conditions and provenance");

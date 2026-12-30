@@ -177,3 +177,33 @@ export function inspectOrcaOverhangSpeedTokens(profile) {
   return {fields,requiresNativeVariantResolution:true,
     requiresPathReferenceSpeed:true,usableForPrinting:false};
 }
+
+
+// Read-only declaration evidence, not PresetBundle's final compatibility.
+// Pinned v2.5.0 Preset.cpp:940-981: a nonempty list takes precedence
+// over a condition, but exclusions, default/system flags, parent presets
+// and native expression evaluation require additional runtime context.
+export function inspectOrcaPrinterCompatibilityEvidence(machine, profile) {
+  if (!machine || machine.type !== "machine" || !isObject(machine.settings) ||
+      !profile || !["filament","process"].includes(profile.type) ||
+      !isObject(profile.settings) || !isObject(profile.sourceByKey))
+    throw new Error("Expected resolved machine and filament/process profiles");
+  const name=checkedName(machine.name);
+  checkedName(profile.name);
+  const key="compatible_printers", conditionKey="compatible_printers_condition";
+  const list=Object.hasOwn(profile.settings,key)?profile.settings[key]:undefined;
+  const condition=Object.hasOwn(profile.settings,conditionKey)?profile.settings[conditionKey]:undefined;
+  if (list!==undefined && (!Array.isArray(list) || list.length>MAX_COLLECTION_SIZE ||
+      Array.from(list).some(v=>typeof v!=="string" || !v.trim() || /[\x00-\x1f\x7f]/.test(v))))
+    throw new Error("Invalid compatible_printers declaration");
+  if (condition!==undefined && typeof condition!=="string")
+    throw new Error("Invalid compatible_printers_condition declaration");
+  const listState=list===undefined?"missing":list.length===0?"empty":
+    list.includes(name)?"exact-name-listed":"exact-name-not-listed";
+  const conditionState=condition===undefined?"missing":condition===""?"empty":
+    list?.length?"present-list-takes-precedence":"present-native-evaluation-required";
+  return {machine:name,profile:profile.name,type:profile.type,listState,conditionState,
+    declaredNames:list===undefined?null:[...list],condition:condition??null,
+    listSource:profile.sourceByKey[key]??null,conditionSource:profile.sourceByKey[conditionKey]??null,
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}
