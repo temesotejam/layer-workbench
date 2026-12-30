@@ -27,6 +27,21 @@ function crc32Stored(bytes, start, end) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+// OPC part names prohibit percent-encoded unreserved characters (M1.8).
+// Reject malformed escapes and encoded ASCII controls as well. Keep the
+// existing conservative separator/colon/percent exclusions; do not decode
+// or rewrite names handed to a different ZIP reader.
+function hasUnsafePartEscape(name) {
+  if (/%(?![0-9a-f]{2})/i.test(name)) return true;
+  for (const match of name.matchAll(/%([0-9a-f]{2})/gi)) {
+    const octet = Number.parseInt(match[1], 16);
+    if (octet < 0x20 || octet === 0x7f ||
+        /[A-Za-z0-9._~-]/.test(String.fromCharCode(octet)) ||
+        [0x25, 0x2f, 0x3a, 0x5c].includes(octet)) return true;
+  }
+  return false;
+}
+
 function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDeflate=false) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 22 || bytes.length > 8 * 1024 * 1024) fail();
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -97,7 +112,7 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
     const canonicalName = name.normalize('NFC').toLowerCase();
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') ||
         name.includes(':') || /[\x00-\x1f\x7f]/.test(name) ||
-        /%(?:00|25|2e|2f|3a|5c)/i.test(name) ||
+        hasUnsafePartEscape(name) ||
         name.split('/').some(part => part === '.' || part === '..') ||
         name.includes('//') || seen.has(canonicalName)) fail();
     seen.add(canonicalName);

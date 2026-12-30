@@ -131,6 +131,25 @@ for(const candidate of [
   fixture([{name:'a.model',external:0o120777<<16}]),
   fixture(undefined,{trailingByte:true}),
 ]) assert.throws(()=>preflight3mfZip(candidate),/unsafe 3MF ZIP/);
+// OPC M1.8: unreserved ASCII must not be percent-encoded, even if
+// no literal alias is present. Reject malformed escapes and encoded controls.
+for(const name of [
+  '3D/%41.model','3D/%7a.model','3D/%30.model','3D/%2D.model',
+  '3D/%5f.model','3D/%7E.model','3D/name%.model','3D/name%2.model',
+  '3D/name%GG.model','3D/%09.model','3D/%1f.model','3D/%7F.model'
+]){
+  const archive=fixture([{name}]);
+  assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/,name);
+  await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/,name);
+}
+// Valid encoded space and multibyte URI spellings remain supported by
+// this envelope check, without claiming full URI/IRI resolution.
+for(const name of ['3D/name%20with%20space.model','3D/caf%C3%A9.model','3D/a-b_0~.model']){
+  const archive=fixture([{name}]);
+  assert.deepEqual(preflight3mfZip(archive),{entries:1,expandedBytes:1});
+  assert.deepEqual(await preflight3mfZipVerified(archive),{entries:1,expandedBytes:1});
+}
+console.log('PASS: OPC unreserved escapes, malformed escapes and encoded controls rejected; valid encoded names retained');
 const invalidOffsets=valid.slice();
 const d=new DataView(invalidOffsets.buffer);
 d.setUint32(invalidOffsets.length-22+16,0xffffffff,true);
