@@ -124,6 +124,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // Explicit, unaddressed bed setpoint from the pinned writer's M140/M190 S form.
   // It is independent of the nozzle/filament selector and is not measured heat.
   let commandedBedTempC=null;
+  // Independent unaddressed chamber setpoint, not measured heat.
+  let commandedChamberTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
@@ -169,7 +171,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,commandedChamberTempC,lastPressureAdvanceCommand,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -479,6 +481,15 @@ export function parseGcodeToolpaths(source, options={}) {
       commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
         Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
         bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
+    // Pinned v2.5.0 GCodeWriter.cpp:400-419 emits M141 S and M191 S.
+    // Auxiliary fan commands surrounding M191 are separate; do not infer heat.
+    if(cmd==="M141"||cmd==="M191"){
+      const chamber=parseMovementWords(movementArgs,1);
+      commandedChamberTempC=chamber!==null && Object.keys(chamber).length===1 &&
+        Object.hasOwn(chamber,"S") && Number.isFinite(chamber.S) &&
+        chamber.S>=0 && chamber.S<=300 ? chamber.S : null;
       continue;
     }
     if(cmd==="M106"||cmd==="M107"){

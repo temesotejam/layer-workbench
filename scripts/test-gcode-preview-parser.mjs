@@ -1280,6 +1280,31 @@ for(const bad of ["M140","M190 R60","M140 S60 P1","M140 S60 S70",
 }
 console.log("PASS: bounded explicit bed setpoints, independent tool/units, zero and unknown, modal motion preserved");
 
+ // Chamber S is an independent command witness, including the pinned
+ // writer's auxiliary fan on/off surrounding M191. No thermal simulation.
+ {
+   const p=parseGcodeToolpaths([
+     "M83","T0","M140 S65","M104 S220","M106 S128","G1 X1 E1 F600",
+     "M141 S45","X2 E1","M106 P2 S255","M191 S50","M106 P2 S0","T1",
+     "G20","G1 X1 E0.1 F60","G21","M141 S0","G1 X30 E1"
+   ].join("\n"));
+   const strokes=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+   assert.deepEqual(strokes.map(s=>s.commandedChamberTempC),[null,45,50,0]);
+   assert.deepEqual(strokes.map(s=>s.commandedBedTempC),[65,65,65,65]);
+   assert.deepEqual(strokes.map(s=>s.commandedNozzleTempC),[220,220,null,null]);
+   assert.ok(strokes.every(s=>s.commandedPartFanPercent===strokes[0].commandedPartFanPercent));
+   assert.equal(p.extrusions,4);
+ }
+ for(const bad of ["M141","M191 R60","M141 S45 P1","M141 S45 S50",
+   "M191 S-1","M141 S301","M141 SNaN","M191 S45junk","M141 S45 H0"]){
+   const p=parseGcodeToolpaths(["M83","M141 S45","G1 X1 E1 F600",bad,
+     "X2 E1","N12 M191S50 ; valid","X3 E1"].join("\n"));
+   const strokes=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+   assert.deepEqual(strokes.map(s=>s.commandedChamberTempC),[45,null,50],bad);
+   assert.deepEqual(strokes.map(s=>s.feedrateMmMin),[600,600,600],bad);
+ }
+ console.log("PASS: independent M141/M191 chamber setpoints, auxiliary fan isolation and malformed forms");
+
 // Unsupported feed modes must never give the speed color legend a plausible
 // mm/min number. The existing geometry and optional flow refusal remain
 // independent; no G94 recovery is claimed for this bounded diagnostic.
