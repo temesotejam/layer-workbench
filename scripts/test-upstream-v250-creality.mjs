@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
 import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
@@ -1164,4 +1165,28 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(result.appendedSlots,0);
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned CR-10 single-nozzle declaration with simulated native count evidence; saved extras preserved");
+}
+
+
+// Real CR-10 identity and nozzle vector; saved AppConfig colors and native
+// lookup observations are deliberately synthetic, not captured desktop state.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const count={technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:inspectOrcaNozzleVector(full).toolCount};
+  const result=inspectIndexedOrcaSavedFilamentColors(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI"},count,{filament_colors:"#112233",filament_multi_colors:"x,y,z"});
+  assert.deepEqual(result.count.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.deepEqual(result.filamentColour,["#112233","#26A69A"]);
+  assert.deepEqual(result.filamentMultiColour,["x","y","z"]);
+  assert.deepEqual(result.filamentMap,[1,1]);
+  assert.deepEqual(result.filamentNozzleMap,[0,0]);
+  assert.deepEqual(result.filamentVolumeMap,[0,0]);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 with simulated saved color vectors and initial default maps; no runtime assignment");
 }

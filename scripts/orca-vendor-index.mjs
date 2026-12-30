@@ -468,3 +468,37 @@ export function inspectIndexedOrcaSavedFilamentCount(machine,indices,context,obs
     containsUnresolvedNames:names.includes(null),
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Offline initial ProjectConfig color/map snapshot, before update_compatible
+// and update_multi_material_filament_presets. Source: OrcaSlicer v2.5.0
+// (40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19), PresetBundle.cpp 4104-4133,
+// PrintConfig.hpp 619-620 (standard nozzle volume = 0).
+// Preserve empty tokens and the unresized multi-color vector. These are
+// serialized strings, not validated colors or actual material assignments.
+export function inspectIndexedOrcaSavedFilamentColors(machine,indices,context,observations,secondarySlots,countEvidence,colorSettings={}) {
+  if(!isRecord(colorSettings)||Object.keys(colorSettings).some(key=>![
+    "filament_colors","filament_multi_colors","filament_color_types"
+  ].includes(key))) throw new Error("Invalid saved filament color settings");
+  const tokens={};
+  for(const [key,value] of Object.entries(colorSettings)) {
+    if(typeof value!=="string"||value.length>65536||/[\x00-\x1f\x7f]/.test(value))
+      throw new Error("Invalid saved filament color setting");
+    const parts=value.split(",");
+    if(parts.length>1000) throw new Error("Too many saved filament color tokens");
+    tokens[key]=parts;
+  }
+  const count=inspectIndexedOrcaSavedFilamentCount(machine,indices,context,observations,secondarySlots,countEvidence);
+  const size=count.namesAfterCountAdjustment.length;
+  function sized(values,fallback) {
+    return Array.from({length:size},(_,i)=>i<values.length?values[i]:fallback);
+  }
+  // Only primary colors treat an explicitly empty string as absent.
+  const primary=Object.hasOwn(tokens,"filament_colors")&&colorSettings.filament_colors!==""?tokens.filament_colors:[];
+  const filamentColour=sized(primary,"#26A69A");
+  const multiColour=Object.hasOwn(tokens,"filament_multi_colors")?tokens.filament_multi_colors.slice():filamentColour.slice();
+  const colourType=sized(tokens.filament_color_types??[],"1");
+  return {count,filamentColour,filamentMultiColour:multiColour,filamentColourType:colourType,
+    filamentMap:Array(size).fill(1),filamentNozzleMap:Array(size).fill(0),filamentVolumeMap:Array(size).fill(0),
+    requiresNativeCompatibilityResolution:true,requiresNativeMaterialAssignment:true,usableForPrinting:false};
+}

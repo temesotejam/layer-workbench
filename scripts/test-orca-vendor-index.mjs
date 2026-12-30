@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
 import assert from "node:assert/strict";
@@ -517,3 +518,39 @@ console.log("PASS: saved secondary filament prefix, gap, suffix, primary uncerta
   assert.equal(check().usableForPrinting,false);
 }
 console.log("PASS: native minimum filament-count evidence preserves excess slots and pads only from the last name");
+
+
+// Color vectors before compatibility: preserve explicit empty tokens,
+// distinguish absent vs present-empty optional keys, and don't resize the
+// separate multi-color vector. No display or device assignment is inferred.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine}], "machine",selection.machine);
+  const context={preferredPrinter:false,savedProcess:selection.process,savedFilament:selection.filament};
+  const observed={filament:{requestedName:selection.filament,canonicalName:selection.filament,state:"visible"}};
+  const count={technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:3};
+  const check=(settings={},slots={})=>inspectIndexedOrcaSavedFilamentColors(machine,[index],context,observed,slots,count,settings);
+  const defaults=check();
+  assert.deepEqual(defaults.filamentColour,["#26A69A","#26A69A","#26A69A"]);
+  assert.deepEqual(defaults.filamentMultiColour,defaults.filamentColour);
+  assert.notEqual(defaults.filamentMultiColour,defaults.filamentColour);
+  assert.deepEqual(defaults.filamentColourType,["1","1","1"]);
+  assert.deepEqual(defaults.filamentMap,[1,1,1]);
+  assert.deepEqual(defaults.filamentNozzleMap,[0,0,0]);
+  assert.deepEqual(defaults.filamentVolumeMap,[0,0,0]);
+  const explicit=check({filament_colors:"#112233,,#445566,extra",filament_multi_colors:"a,b,c,d",filament_color_types:"2,"});
+  assert.deepEqual(explicit.filamentColour,["#112233","","#445566"]);
+  assert.deepEqual(explicit.filamentMultiColour,["a","b","c","d"]);
+  assert.deepEqual(explicit.filamentColourType,["2","","1"]);
+  const empty=check({filament_colors:"",filament_multi_colors:"",filament_color_types:""});
+  assert.deepEqual(empty.filamentColour,defaults.filamentColour);
+  assert.deepEqual(empty.filamentMultiColour,[""]);
+  assert.deepEqual(empty.filamentColourType,["","1","1"]);
+  const extra=check({filament_colors:"#123456"},{filament_01:"b",filament_02:"c",filament_03:"d"});
+  assert.equal(extra.filamentColour.length,4);
+  assert.equal(extra.filamentMap.length,4);
+  assert.equal(extra.requiresNativeMaterialAssignment,true);
+  assert.equal(extra.usableForPrinting,false);
+  for(const invalid of [null,[],{unexpected:"x"},{filament_colors:1},{filament_colors:"a\n"},{filament_multi_colors:",".repeat(1000)},{filament_color_types:"x".repeat(65537)}])
+    assert.throws(()=>check(invalid),/Invalid saved filament color|Too many saved filament color/);
+}
+console.log("PASS: initial saved filament color vectors and default maps; not native material assignment");
