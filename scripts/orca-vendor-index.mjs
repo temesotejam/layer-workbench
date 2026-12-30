@@ -289,6 +289,14 @@ export function inspectIndexedOrcaMachineDefaults(machine,indices) {
 export function inspectIndexedOrcaInitialDefaultEvidence(machine,indices,sources={}) {
   if(!isRecord(sources))throw new Error("Expected explicit initial default sources");
   const defaults=inspectIndexedOrcaMachineDefaults(machine,indices);
+  // When payloads are supplied, their entire resolved chain must be
+  // represented by the explicitly declared index identities, not just the
+  // selected leaf. Partial indices remain valid for reference-only reports.
+  const declared=new Map(indices.map(index=>{
+    const listed=listVendorProfileEntries(index);
+    return [listed.vendor,{version:listed.version,byTypeAndName:new Map(
+      listed.entries.map(entry=>[entry.type+":"+entry.name,entry.path]))}];
+  }));
   function resolve(reference,source,type) {
     if(source==null)return null;
     if(reference?.status!=="indexed")throw new Error("Initial default reference is not uniquely indexed");
@@ -303,6 +311,12 @@ export function inspectIndexedOrcaInitialDefaultEvidence(machine,indices,sources
     const leaf=profile.sourceChain.at(-1);
     if(leaf.vendor!==match.vendor||leaf.version!==match.version||leaf.path!==match.path)
       throw new Error("Initial default source path mismatch");
+    for(const item of profile.sourceChain) {
+      const expected=declared.get(item.vendor);
+      if(!expected||expected.version!==item.version||
+         expected.byTypeAndName.get(type+":"+item.name)!==item.path)
+        throw new Error("Initial default ancestor index identity mismatch");
+    }
     return profile;
   }
   const process=resolve(defaults.process,sources.process,"process");

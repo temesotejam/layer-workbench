@@ -326,3 +326,34 @@ console.log("PASS: exact default preset references, inheritance, missing/empty/a
   assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index],{process:{index:moved,files:{"process/moved.json":files[pk]}}}),/path mismatch/);
 }
 console.log("PASS: initial default compatibility evidence uses exact indexed identities and no later-slot fallback");
+
+
+// A matching leaf vendor/version/path is insufficient if an alternate
+// supplied index redirects an ancestor or adds an undeclared library.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine,
+    default_print_profile:selection.process,default_filament_profile:[selection.filament]}],"machine",selection.machine);
+  const pk="process/0.20mm Standard @Test.json",fk="filament/Generic PLA @Test.json";
+  const root={name:"Process Root",sub_path:"process/Process Root.json"};
+  const declared={...index,process_list:[...index.process_list,root]};
+  const source={index:declared,files:{
+    [pk]:{...files[pk],inherits:root.name},
+    [root.sub_path]:{type:"process",name:root.name,wall_loops:"3"}
+  }};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[declared],{process:source}).usableForPrinting,false);
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[index]).defaults.process.status,"indexed");
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index],{process:source}),/ancestor index identity mismatch/);
+  const moved={...root,sub_path:"process/Alternate Root.json"};
+  const alternate={index:{...index,process_list:[...index.process_list,moved]},files:{
+    [pk]:source.files[pk],[moved.sub_path]:source.files[root.sub_path]
+  }};
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[declared],{process:alternate}),/ancestor index identity mismatch/);
+  const materialRoot={name:"Library Root",sub_path:"filament/base/Library Root.json"};
+  const libraryIndex={name:"OrcaFilamentLibrary",version:index.version,filament_list:[materialRoot]};
+  const filament={index,files:{[fk]:{...files[fk],inherits:materialRoot.name}}};
+  const library={index:libraryIndex,files:{[materialRoot.sub_path]:{type:"filament",name:materialRoot.name}}};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(machine,[index,libraryIndex],{filament,library}).usableForPrinting,false);
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index],{filament,library}),/ancestor index identity mismatch/);
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(machine,[index,{...libraryIndex,version:"02.00.00.00"}],{filament,library}),/ancestor index identity mismatch/);
+}
+console.log("PASS: initial default ancestor provenance rejects redirected and undeclared local/library sources");

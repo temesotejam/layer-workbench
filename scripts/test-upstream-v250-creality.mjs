@@ -1065,3 +1065,18 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned initial CR-10 default reference identities connected to compatibility evidence; no runtime selection");
 }
+
+
+// A pinned real selected leaf must not hide a missing declared ancestor.
+// The reference-only diagnostic still works with a partial index.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const incomplete={...combined,filament_list:combined.filament_list.filter(entry=>entry.name!=="fdm_filament_pla")};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(full,[incomplete]).initialFilamentReference.status,"indexed");
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(full,[incomplete],{
+    filament:{index:local.vendor_index,files:local.files}
+  }),/ancestor index identity mismatch/);
+  console.log("PASS: pinned CR-10 initial default rejects incomplete declared ancestor identity; reference-only remains valid");
+}
