@@ -407,3 +407,32 @@ export function inspectIndexedOrcaStrictSelectionEvidence(machine,indices,contex
     filament:inspect(saved.filament,observations.filament),
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+
+// Offline snapshot of the saved filament-name prefix BEFORE native count
+// adjustment or compatibility fallback. Pinned v2.5.0 PresetBundle.cpp
+// 3674-3680, 4090-4102; Preset.hpp 749-755. Secondary slots are saved names,
+// not installed-preset observations. Do not infer a final extruder count.
+export function inspectIndexedOrcaSavedFilamentSlots(machine,indices,context,observations,secondarySlots) {
+  if(!isRecord(secondarySlots)||Object.keys(secondarySlots).length>999)
+    throw new Error("Expected explicit secondary filament slot snapshot");
+  for(const [key,value] of Object.entries(secondarySlots)) {
+    if(!/^filament_(?:0[1-9]|[1-9][0-9]{1,2})$/.test(key)||
+       typeof value!=="string"||value.length>512||/[\x00-\x1f\x7f]/.test(value))
+      throw new Error("Invalid saved secondary filament slot");
+  }
+  const strict=inspectIndexedOrcaStrictSelectionEvidence(machine,indices,context,observations);
+  const primary=strict.filament.state==="unresolved"?null:
+    strict.filament.state==="would-select"?strict.filament.canonicalName:"";
+  const names=[primary];
+  let stopAt=null;
+  for(let slot=1;slot<=999;slot++) {
+    const key="filament_"+String(slot).padStart(2,"0");
+    const raw=Object.hasOwn(secondarySlots,key)?secondarySlots[key]:"";
+    if(raw==="") {stopAt=key;break;}
+    names.push(raw.replace(/\.ini$/i,""));
+  }
+  return {strict,namesBeforeCountAdjustment:names,stopAt,
+    requiresNativeFilamentCountAdjustment:true,
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}

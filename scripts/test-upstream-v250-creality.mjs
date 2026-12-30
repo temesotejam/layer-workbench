@@ -1,4 +1,4 @@
-import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
 import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
@@ -1119,4 +1119,24 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(check({...observed,filament:{...observed.filament,state:"not-visible"}}).filament.state,"would-remain-unselected");
   assert.equal(check(observed).usableForPrinting,false);
   console.log("PASS: pinned CR-10 strict lookup evidence with simulated observations; no native selection");
+}
+
+
+// Actual pinned CR-10 primary names; secondary slot settings and native
+// visibility are simulated, NOT evidence of multi-material printer support.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const result=inspectIndexedOrcaSavedFilamentSlots(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI",filament_03:"ignored"});
+  assert.deepEqual(result.namesBeforeCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(result.stopAt,"filament_02");
+  assert.equal(result.requiresNativeFilamentCountAdjustment,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 primary with simulated secondary saved names before native count adjustment");
 }

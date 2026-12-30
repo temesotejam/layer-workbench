@@ -1,4 +1,4 @@
-import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence} from "./orca-vendor-index.mjs";
@@ -454,3 +454,28 @@ console.log("PASS: saved selection placeholder substitution requires explicit pr
   assert.equal(check({process,filament}).usableForPrinting,false);
 }
 console.log("PASS: strict preset lookup evidence separates visible, missing, hidden and unresolved; no runtime selection");
+
+
+// Additional saved slots form a contiguous prefix. They are not selected,
+// deduplicated, canonicalized or resized by this offline diagnostic.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine}],"machine",selection.machine);
+  const context={preferredPrinter:false,savedProcess:selection.process,savedFilament:selection.filament};
+  const visible={filament:{requestedName:selection.filament,canonicalName:"Canonical PLA",state:"visible"}};
+  const check=(slots,obs=visible)=>inspectIndexedOrcaSavedFilamentSlots(machine,[index],context,obs,slots);
+  const result=check({filament_01:"PETG.InI",filament_02:"PETG.ini",filament_03:"",filament_04:"ignored"});
+  assert.deepEqual(result.namesBeforeCountAdjustment,["Canonical PLA","PETG","PETG"]);
+  assert.equal(result.stopAt,"filament_03");
+  assert.deepEqual(check({filament_02:"ignored"}).namesBeforeCountAdjustment,["Canonical PLA"]);
+  assert.deepEqual(check({filament_01:".ini",filament_02:"A.ini.ini"}).namesBeforeCountAdjustment,["Canonical PLA","","A.ini"]);
+  assert.deepEqual(check({filament_01:"A"},{}).namesBeforeCountAdjustment,[null,"A"]);
+  assert.deepEqual(check({filament_01:"A"},{filament:{...visible.filament,state:"missing"}}).namesBeforeCountAdjustment,["","A"]);
+  const max=Object.fromEntries(Array.from({length:999},(_,i)=>["filament_"+String(i+1).padStart(2,"0"),"A"]));
+  assert.equal(check(max).namesBeforeCountAdjustment.length,1000);
+  assert.equal(check(max).stopAt,null);
+  for(const invalid of [null,[],{filament_00:"A"},{filament_1:"A"},{filament_1000:"A"},{filament_01:1},{filament_01:"bad\nname"}])
+    assert.throws(()=>check(invalid),/secondary filament slot/);
+  assert.equal(result.requiresNativeFilamentCountAdjustment,true);
+  assert.equal(result.usableForPrinting,false);
+}
+console.log("PASS: saved secondary filament prefix, gap, suffix, primary uncertainty and native count boundary");
