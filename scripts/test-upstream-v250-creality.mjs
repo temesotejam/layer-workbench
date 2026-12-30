@@ -1,4 +1,4 @@
-import {inspectIndexedOrcaSavedSelectionEvidence} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence} from "./orca-vendor-index.mjs";
 import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
 import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
@@ -1099,4 +1099,24 @@ if(argv.includes("--creality-default-filament")) {
   assert.equal(check({preferredPrinter:false}).process.name,"Default Setting");
   assert.equal(check().usableForPrinting,false);
   console.log("PASS: pinned CR-10 saved-name/default substitution evidence with simulated visibility; no runtime selection");
+}
+
+// Real default names from the pinned fixture, with simulated native lookup
+// observations. This is not a native visibility or selection capture.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const process="0.20mm Standard @Creality CR-10 0.4 nozzle",filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const check=(observations={})=>inspectIndexedOrcaStrictSelectionEvidence(full,[combined],context,observations);
+  assert.equal(check().process.state,"unresolved");
+  const observed={process:{requestedName:process,canonicalName:process,state:"visible"},
+    filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  assert.equal(check(observed).process.state,"would-select");
+  assert.equal(check(observed).filament.state,"would-select");
+  assert.equal(check({...observed,filament:{...observed.filament,state:"not-visible"}}).filament.state,"would-remain-unselected");
+  assert.equal(check(observed).usableForPrinting,false);
+  console.log("PASS: pinned CR-10 strict lookup evidence with simulated observations; no native selection");
 }

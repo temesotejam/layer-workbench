@@ -1,4 +1,4 @@
-import {inspectIndexedOrcaSavedSelectionEvidence} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence} from "./orca-vendor-index.mjs";
 import assert from "node:assert/strict";
 import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence} from "./orca-vendor-index.mjs";
@@ -420,3 +420,37 @@ console.log("PASS: initial default library boundary rejects hidden local parent 
   assert.equal(inspectIndexedOrcaSavedSelectionEvidence(absent,[index],context).filament.name,"Default Filament");
 }
 console.log("PASS: saved selection placeholder substitution requires explicit preferred printer and first-filament visibility; no runtime selection");
+
+// Strict lookup is after placeholder substitution and before compatibility.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine,
+    default_print_profile:selection.process,default_filament_profile:[selection.filament]}],"machine",selection.machine);
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:selection.filament,state:"visible"}};
+  const process={requestedName:selection.process,canonicalName:selection.process,state:"visible"};
+  const filament={requestedName:selection.filament,canonicalName:selection.filament,state:"visible"};
+  const check=(obs={},ctx=context)=>inspectIndexedOrcaStrictSelectionEvidence(machine,[index],ctx,obs);
+  assert.equal(check().process.state,"unresolved");
+  assert.equal(check().filament.state,"unresolved");
+  assert.equal(check({process,filament}).process.state,"would-select");
+  assert.equal(check({process,filament}).filament.state,"would-select");
+  for(const state of ["missing","not-visible"]) {
+    const result=check({process:{...process,state},filament:{...filament,state}});
+    assert.equal(result.process.state,"would-remain-unselected");
+    assert.equal(result.filament.lookupState,state);
+  }
+  assert.equal(check({process:{...process,canonicalName:"Observed canonical name"}}).process.canonicalName,"Observed canonical name");
+  assert.throws(()=>check({process:{...process,requestedName:"Default Setting"}}),/strict selection lookup/);
+  assert.throws(()=>check({filament:{...filament,state:"unknown"}}),/strict selection lookup/);
+  assert.throws(()=>check({filament:{...filament,canonicalName:""}}),/strict selection lookup/);
+  assert.throws(()=>check({filament:{...filament,canonicalName:"bad\nname"}}),/strict selection lookup/);
+  assert.throws(()=>check({filament:null}),/strict selection lookup/);
+  assert.throws(()=>check({machine:process}),/strict selection observations/);
+  assert.throws(()=>check({filament},{...context,firstFilamentVisibility:undefined}),/strict selection lookup/);
+  assert.equal(check({}, {...context,firstFilamentVisibility:undefined}).filament.requestedName,null);
+  const empty=check({process:{requestedName:"",canonicalName:"",state:"missing"}},{...context,savedProcess:""});
+  assert.equal(empty.process.state,"would-remain-unselected");
+  assert.equal(check({process,filament}).requiresNativeCompatibilityResolution,true);
+  assert.equal(check({process,filament}).usableForPrinting,false);
+}
+console.log("PASS: strict preset lookup evidence separates visible, missing, hidden and unresolved; no runtime selection");

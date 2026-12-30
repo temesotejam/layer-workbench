@@ -379,3 +379,31 @@ export function inspectIndexedOrcaSavedSelectionEvidence(machine,indices,context
   return {defaults,process,filament,requiresNativeSelectionResolution:true,
     requiresNativeCompatibilityResolution:true,usableForPrinting:false};
 }
+
+// Strict selection is a separate phase after saved-name substitution.
+// Source: pinned v2.5.0 Preset.cpp 4335-4358; PresetBundle.cpp 4077-4080.
+// Require a supplied observation of the native canonical lookup and visibility;
+// an index is not the installed collection. Do not emulate canonicalization,
+// renamed presets, later update_compatible fallback, or actual selection.
+export function inspectIndexedOrcaStrictSelectionEvidence(machine,indices,context,observations={}) {
+  const saved=inspectIndexedOrcaSavedSelectionEvidence(machine,indices,context);
+  if(!isRecord(observations)||Object.keys(observations).some(key=>!["process","filament"].includes(key)))
+    throw new Error("Invalid strict selection observations");
+  function inspect(request,observation) {
+    if(observation===undefined)
+      return {requestedName:request.name,canonicalName:null,state:"unresolved"};
+    if(request.name===null||!isRecord(observation)||
+       observation.requestedName!==request.name||
+       typeof observation.canonicalName!=="string"||observation.canonicalName.length>512||
+       /[\x00-\x1f\x7f]/.test(observation.canonicalName)||
+       !["visible","not-visible","missing"].includes(observation.state)||
+       (observation.state!=="missing"&&!observation.canonicalName.trim()))
+      throw new Error("Invalid strict selection lookup evidence");
+    return {requestedName:request.name,canonicalName:observation.canonicalName,
+      state:observation.state==="visible"?"would-select": "would-remain-unselected",
+      lookupState:observation.state};
+  }
+  return {saved,process:inspect(saved.process,observations.process),
+    filament:inspect(saved.filament,observations.filament),
+    requiresNativeCompatibilityResolution:true,usableForPrinting:false};
+}
