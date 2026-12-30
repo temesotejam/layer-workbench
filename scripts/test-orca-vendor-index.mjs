@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
@@ -554,3 +555,31 @@ console.log("PASS: native minimum filament-count evidence preserves excess slots
     assert.throws(()=>check(invalid),/Invalid saved filament color|Too many saved filament color/);
 }
 console.log("PASS: initial saved filament color vectors and default maps; not native material assignment");
+
+
+// Saved flush vectors are only a snapshot of explicit overrides; absent keys
+// are not zeroed, and no matrix dimension or physical purge is inferred.
+{
+  const check=inspectIndexedOrcaSavedFlushSettings;
+  const absent=check({});
+  assert.equal(absent.matrix,null);
+  assert.equal(absent.vector,null);
+  assert.equal(absent.multiplier,null);
+  const result=check({flush_volumes_matrix:"0|120.5|95|0",
+    flush_volumes_vector:"1e2|+2.5|.5",flush_multiplier:"1|0.8"});
+  assert.deepEqual(result.matrix,[0,120.5,95,0]);
+  assert.deepEqual(result.vector,[100,2.5,.5]);
+  assert.deepEqual(result.multiplier,[1,.8]);
+  assert.deepEqual(check({flush_volumes_matrix:"2|3|4"}).matrix,[2,3,4]);
+  assert.equal(check({flush_volumes_matrix:"2|3|4"}).vector,null);
+  assert.deepEqual(check({flush_multiplier:"-1"}).multiplier,[-1]);
+  assert.equal(result.requiresNativeFlushValidation,true);
+  assert.equal(result.requiresNativeMaterialAssignment,true);
+  assert.equal(result.usableForPrinting,false);
+  for(const value of ["","1||2","1|","|1"," 1","1\n","NaN","Infinity","0x10","1e999","1,2","1e",1,null])
+    assert.throws(()=>check({flush_multiplier:value}),/Invalid saved flush/);
+  assert.throws(()=>check({flush_volumes_matrix:"1|".repeat(10000)+"1"}),/Too many saved flush/);
+  assert.throws(()=>check({flush_volumes_matrix:"1".repeat(262145)}),/Invalid saved flush/);
+  for(const value of [null,[],{unknown:"1"}])assert.throws(()=>check(value),/Invalid saved flush/);
+}
+console.log("PASS: saved purge settings preserve explicit numeric vectors, reject malformed tokens, and do not apply material settings");

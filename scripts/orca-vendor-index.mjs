@@ -502,3 +502,35 @@ export function inspectIndexedOrcaSavedFilamentColors(machine,indices,context,ob
     filamentMap:Array(size).fill(1),filamentNozzleMap:Array(size).fill(0),filamentVolumeMap:Array(size).fill(0),
     requiresNativeCompatibilityResolution:true,requiresNativeMaterialAssignment:true,usableForPrinting:false};
 }
+
+
+// Read-only AppConfig purge setting evidence before native compatibility,
+// mixed-filament settings and material assignment. Source: pinned OrcaSlicer
+// v2.5.0 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19,
+// PresetBundle.cpp 4143-4157 (pipe-delimited numeric vectors).
+// Missing keys do not overwrite existing ProjectConfig values. Preserve
+// lengths and order; do not infer a square matrix, expand, or apply values.
+// Accept a conservative finite decimal subset, not all Boost lexical_cast
+// input. A rejected value is not a claim that desktop rejects it.
+export function inspectIndexedOrcaSavedFlushSettings(saved) {
+  const keys=["flush_volumes_matrix","flush_volumes_vector","flush_multiplier"];
+  if(!isRecord(saved)||Object.keys(saved).some(key=>!keys.includes(key)))
+    throw new Error("Invalid saved flush settings");
+  function read(key) {
+    if(!Object.hasOwn(saved,key))return null;
+    const raw=saved[key];
+    if(typeof raw!=="string"||raw.length>262144)
+      throw new Error("Invalid saved flush setting: "+key);
+    const tokens=raw.split("|");
+    if(tokens.length>10000)throw new Error("Too many saved flush tokens: "+key);
+    return tokens.map(token=>{
+      if(!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(token))
+        throw new Error("Invalid saved flush number: "+key);
+      const value=Number(token);
+      if(!Number.isFinite(value))throw new Error("Invalid saved flush number: "+key);
+      return value;
+    });
+  }
+  return {matrix:read(keys[0]),vector:read(keys[1]),multiplier:read(keys[2]),
+    requiresNativeFlushValidation:true,requiresNativeMaterialAssignment:true,usableForPrinting:false};
+}

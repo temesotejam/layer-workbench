@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
 import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
@@ -1189,4 +1190,18 @@ if(argv.includes("--creality-default-filament")) {
   assert.deepEqual(result.filamentVolumeMap,[0,0]);
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned CR-10 with simulated saved color vectors and initial default maps; no runtime assignment");
+}
+
+
+// The pinned CR-10 fixture is exercised by the same CI invocation; these
+// AppConfig purge strings are synthetic, not official printer purge values.
+if(argv.includes("--creality-default-filament")) {
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  assert.equal(full.name,"Creality CR-10 0.4 nozzle");
+  const result=inspectIndexedOrcaSavedFlushSettings({flush_volumes_matrix:"0|100|125|0",flush_multiplier:"1"});
+  assert.deepEqual(result.matrix,[0,100,125,0]);
+  assert.equal(result.vector,null);
+  assert.deepEqual(result.multiplier,[1]);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 fixture with synthetic saved purge settings; no native flush application");
 }
