@@ -791,6 +791,7 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
     # firmware restores a per-tool E register or resets it during a change.
     # Relative E remains countable, but switching back to M82 requires G92 E.
     last_selected_tool = None
+    tool_deselected = False
     e_reference_known = True
     seen_e_reference = False
     for line_no, command in commands:
@@ -805,6 +806,13 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
         # later valid strokes can be counted against an unknown modal position.
         if not MOTION.fullmatch(opcode) and COMPACT_MOTION_HEAD.match(command):
             return 0, None, None, 0, None, None, None
+        # RepRap uses T-1 to deselect all tools. Without a dialect/machine
+        # mapping this comparator cannot attribute any intervening E move.
+        # Reselecting even the same tool needs a fresh absolute-E anchor.
+        if opcode == 'T-1':
+            tool_deselected = True
+            e_reference_known = False
+            continue
         if re.fullmatch(r'T\d+', opcode):
             tool = int(opcode[1:])
             # T255 and vendor-private selectors are not necessarily physical
@@ -813,11 +821,27 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
             if tool >= 255:
                 e_reference_known = False
             else:
-                if ((last_selected_tool is not None and
-                     last_selected_tool != tool) or
+                # v2.5.0 can emit T<filament> H<logical nozzle>. Preserve
+                # that explicit selector in the E identity; absent H is
+                # distinct, not an inferred physical nozzle. Only admit a
+                # single bounded integral H word in this diagnostic.
+                nozzle = None
+                if any(word.upper().startswith('H') for word in tokens[1:]):
+                    match = PARAM.fullmatch(tokens[1]) if len(tokens) == 2 else None
+                    if not match or match[1].upper() != 'H':
+                        return 0, None, None, 0, None, None, None
+                    number = Decimal(match[2])
+                    if not 0 <= number <= 254 or number != number.to_integral_value():
+                        return 0, None, None, 0, None, None, None
+                    nozzle = int(number)
+                selected = (tool, nozzle)
+                if (tool_deselected or
+                    (last_selected_tool is not None and
+                     last_selected_tool != selected) or
                     (last_selected_tool is None and seen_e_reference)):
                     e_reference_known = False
-                last_selected_tool = tool
+                last_selected_tool = selected
+                tool_deselected = False
             continue
         # M82 is absolute E, M83 is relative E. Preserve padded
         # command spelling for *strict* comparison, but interpret only these
@@ -917,8 +941,9 @@ def extrusion_move_metrics(commands, feature_context=None, feature_stats=None,
             return 0, None, None, 0, None, None, None
         if 'E' not in words:
             continue
-        if absolute_e and not e_reference_known:
-            # Do not manufacture deposition from an old extruder baseline.
+        if tool_deselected or (absolute_e and not e_reference_known):
+            # Do not manufacture deposition without a selected tool or from
+            # an old extruder baseline.
             # The strict comparator still compares every original T command.
             return 0, None, None, 0, None, None, None
         seen_e_reference = True
