@@ -516,6 +516,44 @@ class ComparatorTests(unittest.TestCase):
         self.assertTrue(self.run_compare(
             repaired, repaired, min_extrusion_moves=3)['match'])
 
+    def test_tool_deselection_requires_selection_and_absolute_reanchor(self):
+        base = 'M82\nT0\nG1 X10 E1\nT-1\n'
+        for suffix in ('G1 X20 E2\n', 'M83\nG1 X20 E1\n',
+                       'G92 E0\nG1 X20 E1\n',
+                       'G92 E0\nT0\nG1 X20 E2\n',
+                       'T0\nG1 X20 E2\n'):
+            with self.subTest(suffix=suffix):
+                code = base + suffix
+                result = self.run_compare(code, code, min_extrusion_moves=2)
+                self.assertFalse(result['match'], result)
+                self.assertEqual(result['mismatched_commands'], 0)
+                self.assertIsNone(result['native_counted_positive_e_mm'])
+        for suffix in ('G0 X15\nT0\nG92 E0\nG1 X20 E1\n',
+                       'G0 X15\nT0\nM83\nG1 X20 E1\n'):
+            code = base + suffix
+            result = self.run_compare(code, code, min_extrusion_moves=2)
+            self.assertTrue(result['match'], result)
+            self.assertEqual(result['native_counted_positive_e_mm'], '2')
+        # A terminal deselection is not itself a deposition failure.
+        self.assertTrue(self.run_compare(base, base, min_extrusion_moves=1)['match'])
+
+    def test_explicit_logical_nozzle_change_requires_absolute_reanchor(self):
+        base = 'M82\nT0 H0\nG1 X10 E1\n'
+        for selector in ('T0 H1', 'T0', 'T0 H1 H2', 'T0 H-1', 'T0 H0.5'):
+            with self.subTest(selector=selector):
+                code = base + selector + '\nG1 X20 E2\n'
+                report = self.run_compare(code, code, min_extrusion_moves=2)
+                self.assertFalse(report['match'], report)
+                self.assertEqual(report['mismatched_commands'], 0)
+                self.assertIsNone(report['native_counted_positive_e_mm'])
+        for suffix in ('T0 H0\nG1 X20 E2\n',
+                       'T0 H1\nG92 E0\nG1 X20 E1\n',
+                       'T0 H1\nM83\nG1 X20 E1\n'):
+            code = base + suffix
+            result = self.run_compare(code, code, min_extrusion_moves=2)
+            self.assertTrue(result['match'], result)
+            self.assertEqual(result['native_counted_positive_e_mm'], '2')
+
     def test_vendor_tool_selector_requires_reanchor_for_absolute_e(self):
         vendor = 'M82\nG1 X10 E1\nT255\nG1 X20 E2\n'
         self.assertFalse(self.run_compare(
