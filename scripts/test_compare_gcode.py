@@ -800,14 +800,14 @@ class ComparatorTests(unittest.TestCase):
             self.assertEqual(before_semicolon_comment(opaque), opaque)
         # Include a valid deposition fixture so the difference, not absence
         # of motion, causes the strict comparison to fail.
-        native = 'M104 (note; inside) S200\\nM83\\nG1 X10 E1\\n'
+        native = 'M104 (note; inside) S200\nM83\nG1 X10 E1\n'
         wasm = native.replace('S200', 'S210')
         report = self.run_compare(native, wasm, min_extrusion_moves=1)
         self.assertFalse(report['match'])
         self.assertEqual(report['mismatched_commands'], 1)
         self.assertEqual(report['native_extrusion_moves'], 1)
         self.assertEqual(report['wasm_extrusion_moves'], 1)
-        self.assertEqual(self.run_compare(native + '; comment\\n', native)
+        self.assertEqual(self.run_compare(native + '; comment\n', native)
                          ['mismatched_commands'], 0)
 
     def test_extrusion_mismatch_fails(self):
