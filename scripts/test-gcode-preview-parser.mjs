@@ -1409,3 +1409,28 @@ console.log("PASS: explicit global M221 S override, malformed/addressed guards a
   assert.equal(strokes("G20\nM83\nM204 S500\nG1 X1 E1 F60")[0].lastScalarAccelerationCommandMmS2,500);
   console.log("PASS: scalar M204 S witness, ambiguous forms and unchanged nominal geometry/flow");
 }
+
+// Explicit chamber command witness: pinned writer emits M141/M191 S.
+// Do not infer temperature, wait time, or tool-specific chamber control.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G1 X10 E1","M140 S60","M104 S200","M141 S45","X20 E1",
+    "M106 P2 S255","N17M191S55","M106 P2 S0","X30 E1",
+    "T1","X40 E1","; M141 S99","M141 S0","X50 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedChamberTempC),[null,45,55,55,0]);
+  assert.deepEqual(strokes(p).map(s=>s.commandedBedTempC),[null,60,60,60,60]);
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[null,200,200,null,null]);
+  for(const cmd of ["M141","M191 R55","M141 S50 T1","M191 S50 P1","M141 S-1","M191 S301","M141 S50 S60","M191 Sbad"]){
+    const q=parseGcodeToolpaths("M83\nM141 S45\nG1 X10 E1\n"+cmd+"\nX20 E1\nM191 S50\nX30 E1");
+    assert.deepEqual(strokes(q).map(s=>s.commandedChamberTempC),[45,null,50],cmd);
+  }
+  const inch=parseGcodeToolpaths("G20\nM83\nM191 S45\nG1 X1 E0.1");
+  assert.equal(strokes(inch)[0].commandedChamberTempC,45);
+  const geometry="M83\nG1 X10 E1 F600\nG1 X20 E1";
+  const decorated="M83\nG1 X10 E1 F600\nM191 S55\nG1 X20 E1";
+  const strip=p=>strokes(p).map(({commandedChamberTempC,...s})=>s);
+  assert.deepEqual(strip(parseGcodeToolpaths(geometry)),strip(parseGcodeToolpaths(decorated)));
+}
+console.log("PASS: explicit M141/M191 chamber setpoint witness, independent heater state and unchanged motion");

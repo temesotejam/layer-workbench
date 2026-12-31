@@ -261,6 +261,16 @@ export function createLayerPreview(container) {
     const bedInfo=Number.isFinite(minBed)
       ? ` · commanded bed setpoint ${minBed.toFixed(1)}–${maxBed.toFixed(1)} °C${unknownBed?` (${unknownBed} unknown)`:""}`
       : " · commanded bed setpoint unavailable";
+    let minChamber=Infinity,maxChamber=-Infinity,unknownChamber=0;
+    for(const segment of visible){
+      if(!segment.extrusion)continue;
+      const chamber=segment.commandedChamberTempC;
+      if(!Number.isFinite(chamber)||chamber<0||chamber>300){unknownChamber++;continue;}
+      minChamber=Math.min(minChamber,chamber);maxChamber=Math.max(maxChamber,chamber);
+    }
+    const chamberInfo=Number.isFinite(minChamber)
+      ? ` · commanded chamber setpoint ${minChamber.toFixed(1)}–${maxChamber.toFixed(1)} °C${unknownChamber?` (${unknownChamber} unknown)`:""}`
+      : " · commanded chamber setpoint unavailable";
     let minPA=Infinity,maxPA=-Infinity,unknownPA=0;
     for(const segment of visible){
       if(!segment.extrusion)continue;
@@ -322,7 +332,7 @@ export function createLayerPreview(container) {
         ? ` · nominal linear-E flow ${min.toFixed(3)}–${max.toFixed(3)} mm³/s (assumed diameter; ${unknown} unknown)`
         : " · nominal linear-E flow unavailable";
     }
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${paInfo}${overrideInfo}${accelInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${chamberInfo}${paInfo}${overrideInfo}${accelInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{

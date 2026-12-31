@@ -123,6 +123,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // Explicit, unaddressed bed setpoint from the pinned writer's M140/M190 S form.
   // It is independent of the nozzle/filament selector and is not measured heat.
   let commandedBedTempC=null;
+  // Last explicit chamber setpoint, independent of bed/nozzle heat.
+  let commandedChamberTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
   // Last explicit global M221 S command only, not effective per-tool flow.
@@ -173,7 +175,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,lastGlobalFlowOverridePercent,lastScalarAccelerationCommandMmS2,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,commandedChamberTempC,lastPressureAdvanceCommand,lastGlobalFlowOverridePercent,lastScalarAccelerationCommandMmS2,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -427,6 +429,17 @@ export function parseGcodeToolpaths(source, options={}) {
       commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
         Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
         bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
+    // Pinned v2.5.0 GCodeWriter::set_chamber_temperature emits M141 S
+    // or M191 S (wait). Witness the explicit unaddressed setpoint only;
+    // do not simulate chamber heating or the native wait-time heuristic.
+    // The display bound is diagnostic, not a printer safety limit.
+    if(cmd==="M141"||cmd==="M191"){
+      const chamber=parseMovementWords(movementArgs,1);
+      commandedChamberTempC=chamber!==null && Object.keys(chamber).length===1 &&
+        Object.hasOwn(chamber,"S") && Number.isFinite(chamber.S) &&
+        chamber.S>=0 && chamber.S<=300 ? chamber.S : null;
       continue;
     }
     // Pinned Orca v2.5.0 process_M221 applies S without T to its
