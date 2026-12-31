@@ -181,6 +181,8 @@ try {
 
     const setFile=page.locator('#lab-index-set-file');
     const setPlate=page.locator('#lab-index-set-plate');
+    const setVariant=page.locator('#lab-index-set-variant');
+    const sliceVariant=page.locator('#lab-orca-filament-variant');
     assert.equal(await setPlate.inputValue(),'none');
     const setStatus=page.locator('#lab-index-set-status');
     const setDetail=page.locator('#lab-index-set-detail');
@@ -193,6 +195,7 @@ try {
       await sliceProfiles.setInputFiles([]);
       for(const input of Object.values(sliceNames))await input.fill('');
       await page.locator('#lab-orca-plate').selectOption('none');
+      await sliceVariant.fill('');
     };
     assert.equal(await stageSet.isDisabled(),true);
     const selection={machine:'Test Printer',filament:'Generic PLA',process:'Fine'};
@@ -223,6 +226,7 @@ try {
     assert.equal(profileSet.machine.settings.nozzle_diameter,'0.4');
     assert.equal(profileSet.filament.settings.nozzle_temperature,'210');
     assert.equal(profileSet.filament.selectedBed,null);
+    assert.equal(profileSet.filament.selectedFilamentVariant,null);
     assert.equal(profileSet.filament.source.vendor,'Filament Library');
     assert.equal(profileSet.process.settings.layer_height,'0.16');
     assert.deepEqual(profileSet.process.chain,['Fine']);
@@ -440,6 +444,60 @@ try {
       await setStatus.getByText(/Profile set resolved/).waitFor();
       assert.deepEqual(JSON.parse(await setDetail.textContent()),inspectedReal);
       console.log('PASS: four pinned explicit bed mappings, two rejected plates, reset and no slice application');
+      // Real Generic PLA contains six flow limits. Select one explicitly;
+      // never infer a CR-10 hardware variant from a matching material name.
+      assert.equal(inspectedReal.filament.selectedFilamentVariant,null);
+      assert.ok(!Object.hasOwn(inspectedReal.filament.settings,'filament_max_volumetric_speed'));
+      await setVariant.fill('Direct Drive High Flow');
+      assert.equal(await setFile.inputValue(),'');
+      assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
+      await setPlate.selectOption('hot');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+      const variantMapped=JSON.parse(await setDetail.textContent());
+      assert.deepEqual(variantMapped.filament.selectedFilamentVariant,{
+        name:'Direct Drive High Flow',index:1,source:'Generic PLA @System',maxVolumetricSpeed:'21'
+      });
+      assert.deepEqual(variantMapped.filament.settings.filament_max_volumetric_speed,['21']);
+      assert.equal(variantMapped.filament.selectedBed.bed_temperature,'55');
+      assert.equal(await sliceVariant.inputValue(),'');
+      await sliceVariant.fill('Existing variant');
+      await stageSet.click();
+      await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+      assert.equal(await sliceVariant.inputValue(),'Existing variant');
+      assert.equal(await sliceProfiles.inputValue(),'');
+      await sliceVariant.fill('');
+      await stageSet.click();
+      await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      const stagedVariant=await page.evaluate(async ()=>{
+        const {readOrcaProfileCollection}=await import('./scripts/orca-profile-collection.mjs');
+        const get=id=>document.getElementById(id);
+        const selection=Object.fromEntries(['machine','filament','process'].map(t=>[t,get('lab-orca-'+t).value]));
+        const result=await readOrcaProfileCollection(get('lab-orca-profiles').files[0],selection,
+          {plateType:get('lab-orca-plate').value,filamentVariant:get('lab-orca-filament-variant').value});
+        return {settings:result.filament.settings,variant:result.filament.selectedFilamentVariant};
+      });
+      assert.deepEqual(stagedVariant.settings,variantMapped.filament.settings);
+      assert.deepEqual(stagedVariant.variant,variantMapped.filament.selectedFilamentVariant);
+      // Changing inspection must not overwrite the already-staged copy.
+      await setVariant.fill('Nonexistent variant');
+      assert.equal(await stageSet.isDisabled(),true);
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set rejected:.*variant not found/).waitFor();
+      assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+      await clearStaged();
+      await setVariant.fill('');
+      await setPlate.selectOption('none');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+      assert.deepEqual(JSON.parse(await setDetail.textContent()),inspectedReal);
+      console.log('PASS: pinned explicit filament variant and bed staged together, unknown variant rejected, no engine invocation');
       // Remove a genuine inherited record; a previous successful result must
       // not remain visible and the engine controls must stay untouched.
       const incomplete=structuredClone(realBundle);
