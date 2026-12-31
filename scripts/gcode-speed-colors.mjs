@@ -178,3 +178,23 @@ export function globalFlowOverrideLegend() {
   return GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.label).join(" · ")+
     " (last explicit global M221 S; not effective per-tool flow or measured throughput)";
 }
+
+// Last explicit scalar M204 S only. These diagnostic bands do not model
+// firmware clamping, separate print/travel limits, or achieved acceleration.
+export const SCALAR_ACCELERATION_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Acceleration unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"low",label:"≤ 500 mm/s²",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 500–1000 mm/s²",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 1000–2500 mm/s²",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 2500–5000 mm/s²",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 5000 mm/s²",color:"#dc7198"}),
+]);
+export function scalarAccelerationBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<=0 || value>1_000_000)
+    return SCALAR_ACCELERATION_BANDS[0];
+  return SCALAR_ACCELERATION_BANDS[value<=500?1:value<=1000?2:value<=2500?3:value<=5000?4:5];
+}
+export function scalarAccelerationLegend() {
+  return SCALAR_ACCELERATION_BANDS.map(b=>b.label).join(" · ")+
+    " (last explicit scalar M204 S; not effective or measured acceleration)";
+}
