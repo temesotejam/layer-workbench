@@ -125,6 +125,9 @@ export function parseGcodeToolpaths(source, options={}) {
   let commandedBedTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
+  // Last explicit global M221 S command only, not effective per-tool flow.
+  // Start unknown: firmware state or a profile can supply a different value.
+  let lastGlobalFlowOverridePercent=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
   let annotatedWidthMm=null,annotatedHeightMm=null;
   // G92 changes the logical origin, not the located physical XYZ point.
@@ -168,7 +171,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,lastGlobalFlowOverridePercent,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -422,6 +425,17 @@ export function parseGcodeToolpaths(source, options={}) {
       commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
         Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
         bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
+    // Pinned Orca v2.5.0 process_M221 applies S without T to its
+    // time processor. Record only that explicit global percentage; never
+    // change E geometry, nominal linear-E flow or simulated time here.
+    // Addressed or opaque forms clear this witness instead of guessing.
+    if(cmd==="M221"){
+      const flow=parseMovementWords(movementArgs,1);
+      lastGlobalFlowOverridePercent=flow!==null && Object.keys(flow).length===1 &&
+        Object.hasOwn(flow,"S") && Number.isFinite(flow.S) &&
+        flow.S>=0 && flow.S<=1000 ? flow.S : null;
       continue;
     }
     if(cmd==="M106"||cmd==="M107"){

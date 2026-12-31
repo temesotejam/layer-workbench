@@ -1372,3 +1372,23 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+ 
+// Pinned Orca v2.5.0 process_M221 records unaddressed S for time estimation.
+// This preview keeps the explicit global percentage separate from geometry/E.
+const globalOverrideOptions={assumedLinearFilamentDiameterMm:1.75};
+const globalOverride=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M221 S95","X20 E1","N17M221S0",
+  "X30 E1","M221 S110","X40 E1","; M221 S50","X50 E1"
+].join("\n"),globalOverrideOptions);
+const globalOverrideStrokes=globalOverride.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+assert.deepEqual(globalOverrideStrokes.map(s=>s.lastGlobalFlowOverridePercent),[null,95,0,110,110]);
+assert.ok(globalOverrideStrokes.every(s=>s.commandedPositiveEMm===1));
+assert.ok(globalOverrideStrokes.every(s=>s.estimatedCommandedFlowMm3S===globalOverrideStrokes[0].estimatedCommandedFlowMm3S));
+for(const invalid of ["M221","M221 S95 T1","M221 T0","M221 S-1","M221 S1001","M221 S50 S80","M221 Sbad"]){
+  const p=parseGcodeToolpaths("M83\nM221 S95\nG1 X10 E1\n"+invalid+"\nX20 E1\nM221 S100\nX30 E1");
+  assert.deepEqual(p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion).map(s=>s.lastGlobalFlowOverridePercent),[95,null,100],invalid);
+}
+const inchGlobalOverride=parseGcodeToolpaths("G20\nM83\nM221 S90\nG1 X1 E1");
+assert.equal(inchGlobalOverride.layers[0].segments[0].lastGlobalFlowOverridePercent,90);
+console.log("PASS: explicit global M221 S override, malformed/addressed guards and unchanged nominal E flow");
