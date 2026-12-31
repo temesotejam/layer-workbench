@@ -5,7 +5,7 @@ import unittest
 import subprocess
 from unittest.mock import patch
 from verify_accepted_wasm_sources import blob_id, LOCK
-from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources, source_failure_kind
+from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources, source_failure_kind, verify_vendored_api_declarations
 
 
 class BrowserCandidateSourcesTests(unittest.TestCase):
@@ -13,11 +13,34 @@ class BrowserCandidateSourcesTests(unittest.TestCase):
         current = candidate_lock()
         self.assertEqual(current[0][1], SOURCE)
         self.assertNotEqual(current[0][1], LOCK[0][1])
-        self.assertEqual([len(row[2]) for row in current], [16, 13, 3])
+        self.assertEqual([len(row[2]) for row in current], [16, 15, 3])
         self.assertEqual(current[1][1:], (LOCK[1][1], {**LOCK[1][2], **{
             k: v for k, v in current[1][2].items() if k not in LOCK[1][2]}}))
         for path, sha in LOCK[0][2].items():
             self.assertEqual(current[0][2][path], sha)
+
+    def test_vendored_api_version_and_notice_are_distinct_from_origin(self):
+        header = (b"#define ONESLICER_API_VERSION_MAJOR 0\n"
+                  b"#define ONESLICER_API_VERSION_MINOR 7\n"
+                  b"#define ONESLICER_API_VERSION_PATCH 0\n"
+                  b'#define ONESLICER_API_VERSION_STRING "0.7.0"\n')
+        path = "bridge/oneslicer_api.h"
+        verify_vendored_api_declarations(path, header)
+        for bad in (header.replace(b"MINOR 7", b"MINOR 8"), header + header,
+                    header.replace(b'"0.7.0"', b'"0.8.0"')):
+            with self.assertRaises(ValueError):
+                verify_vendored_api_declarations(path, bad)
+        notice = (b"/*\n * one-slicer-api 0.7.0 generated fixture\n"
+                  b" * SPDX-License-Identifier: Apache-2.0\n"
+                  b" * Copyright one-slicer-api contributors.\n */\n")
+        for path in ("wasm/oneslicer/oneslicer-emscripten-glue.js",
+                     "wasm/oneslicer/oneslicer-conformance.mjs"):
+            verify_vendored_api_declarations(path, notice)
+            for bad in (notice.replace(b"Apache-2.0", b"MIT"),
+                        b"/* no notice */\n" + notice,
+                        notice.replace(b"0.7.0", b"0.8.0")):
+                with self.assertRaises(ValueError):
+                    verify_vendored_api_declarations(path, bad)
 
     def test_fetch_is_ref_pinned_and_hashes_bytes(self):
         data = b"notice\n"

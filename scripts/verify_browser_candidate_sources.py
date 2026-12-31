@@ -17,6 +17,10 @@ WORKSPACE_EXTRA = {
     "scripts/make_3mf_two_build_fixture.py": "f01dc724d8844f2eef5de74a294bd85bb64170fb",
 }
 ADAPTER_EXTRA = {
+    # Pin the actual vendored C ABI and README describing the private origin.
+    # These are adapter-side witnesses, not the originating API release.
+    "bridge/oneslicer_api.h": "885c23da40ae99aec507ff2db1dc52ca272e9ac9",
+    "README.md": "41cacb8f152d7a7469ffed1585e9b25d0acf33fb",
     "wasm/oneslicer/engine-binding.js": "129a432c36616223f5870e16e54eac158d33b27d",
     "wasm/oneslicer/oneslicer-emscripten-glue.js": "4e389e10403b8574bec69af89b8e18931414cd21",
     "wasm/oneslicer/oneslicer-conformance.mjs": "572913eef6a9d53dc5dd7ff01fc5155c264069bb",
@@ -54,6 +58,30 @@ def source_failure_kind(error):
     return "invalid-source-response-or-identity"
 
 
+def verify_vendored_api_declarations(path, data):
+    """Check declared ABI version and generated-file notices, not API origin."""
+    if path == "bridge/oneslicer_api.h":
+        expected = {
+            b"MAJOR": b"0", b"MINOR": b"7", b"PATCH": b"0",
+            b"STRING": b'"0.7.0"',
+        }
+        for name, value in expected.items():
+            declarations = re.findall(
+                rb"(?m)^#define[ \t]+ONESLICER_API_VERSION_" + name
+                + rb"[ \t]+([^\r\n]+)", data)
+            if declarations != [value]:
+                raise ValueError("unexpected vendored API version declaration")
+    elif path in ("wasm/oneslicer/oneslicer-emscripten-glue.js",
+                  "wasm/oneslicer/oneslicer-conformance.mjs"):
+        # Check only the leading generated-file notice, not a later comment.
+        header = data.split(b"*/", 1)[0]
+        if (not header.startswith(b"/*")
+                or b"one-slicer-api 0.7.0 " not in header
+                or b"SPDX-License-Identifier: Apache-2.0" not in header
+                or b"Copyright one-slicer-api contributors." not in header):
+            raise ValueError("unexpected vendored API generated-file notice")
+
+
 def verify_candidate_sources(fetch=api):
     count = 0
     incomplete = 0
@@ -63,7 +91,9 @@ def verify_candidate_sources(fetch=api):
         passed = 0
         for path, expected in files.items():
             try:
-                verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+                data = verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+                if repo == "Hiosdra/OrcaWasm":
+                    verify_vendored_api_declarations(path, data)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError) as error:
                 # A repository may be unavailable to this runner. Keep the
                 # immutable lock, stop requests to that repository and inspect
@@ -80,6 +110,9 @@ def verify_candidate_sources(fetch=api):
     if incomplete:
         raise ValueError(f"source witness incomplete: verified {count}/{total}; "
                          f"{incomplete} failed or not checked")
+    if any(repo == "Hiosdra/OrcaWasm" for repo, _, _ in candidate_lock()):
+        print("VENDORED_API 0.7.0 header and generated notices checked; "
+              "originating release and full API license text NOT independently verified")
     return count
 
 
