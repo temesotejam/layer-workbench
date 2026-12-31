@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaNozzleVolumeRestore} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
@@ -583,3 +584,29 @@ console.log("PASS: initial saved filament color vectors and default maps; not na
   for(const value of [null,[],{unknown:"1"}])assert.throws(()=>check(value),/Invalid saved flush/);
 }
 console.log("PASS: saved purge settings preserve explicit numeric vectors, reject malformed tokens, and do not apply material settings");
+
+ 
+// Native typed nozzle-volume vectors (not raw serialized strings).
+{
+  const check=inspectIndexedOrcaNozzleVolumeRestore;
+  const defaults=[0,1,5,6];
+  for(const state of ["no-base","missing-or-empty","decode-failed"])
+    assert.deepEqual(check(defaults,{state}).values,defaults);
+  const saved=[3,2];
+  const padded=check(defaults,{state:"decoded",values:saved});
+  assert.deepEqual(padded.values,[3,2,5,6]);
+  assert.equal(padded.appendedSlots,2);
+  assert.deepEqual(saved,[3,2]);
+  assert.deepEqual(defaults,[0,1,5,6]);
+  assert.deepEqual(check([0],{state:"decoded",values:[1,5]}).values,[1,5]);
+  assert.deepEqual(check(defaults,{state:"decoded",values:[]}).values,defaults);
+  assert.equal(check(defaults,{state:"unresolved"}).values,null);
+  assert.equal(padded.requiresNativeVariantResolution,true);
+  assert.equal(padded.usableForPrinting,false);
+  for(const v of [[4],["1"],[NaN],[1.5],Array(1),Array(1001).fill(0)])
+    assert.throws(()=>check(v,{state:"no-base"}),/native nozzle volume vector/);
+  for(const v of [null,{}, {state:"decoded"}, {state:"decode-failed",values:[]}, {state:"unknown"}])
+    assert.throws(()=>check(defaults,v),/saved nozzle volume evidence/);
+  assert.throws(()=>check(defaults,{state:"decoded",values:[4]}),/native nozzle volume vector/);
+}
+console.log("PASS: typed nozzle volume restore defaults, saved prefix padding, reserved enum and unresolved evidence");

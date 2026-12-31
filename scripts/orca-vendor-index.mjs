@@ -534,3 +534,34 @@ export function inspectIndexedOrcaSavedFlushSettings(saved) {
   return {matrix:read(keys[0]),vector:read(keys[1]),multiplier:read(keys[2]),
     requiresNativeFlushValidation:true,requiresNativeMaterialAssignment:true,usableForPrinting:false};
 }
+
+ 
+// Offline evidence for the nozzle-volume restoration after compatibility.
+// Pinned v2.5.0 PresetBundle.cpp:4195-4215, PrintConfig.hpp:619-630.
+// Inputs are typed native observations, not raw profile tokens or an
+// emulation of native deserialization. Missing/failed saved settings use
+// the current printer defaults; a decoded vector is padded, never trimmed.
+export function inspectIndexedOrcaNozzleVolumeRestore(defaults, saved) {
+  const allowed=new Set([0,1,2,3,5,6]); // 4 is reserved upstream.
+  function vector(value) {
+    if(!Array.isArray(value)||value.length>1000||
+       Array.from(value).some(v=>!allowed.has(v)))
+      throw new Error("Invalid native nozzle volume vector");
+    return value.slice();
+  }
+  const current=vector(defaults);
+  if(!isRecord(saved)||!["no-base","missing-or-empty","decode-failed","decoded","unresolved"].includes(saved.state)||
+     Object.keys(saved).some(k=>!["state","values"].includes(k))||
+     (saved.state==="decoded")!==Object.hasOwn(saved,"values"))
+    throw new Error("Invalid saved nozzle volume evidence");
+  let values=null, appended=0;
+  if(saved.state==="decoded") {
+    values=vector(saved.values);
+    appended=Math.max(0,current.length-values.length);
+    for(let i=values.length;i<current.length;i++)values.push(current[i]);
+  } else if(saved.state!=="unresolved") {
+    values=current.slice();
+  }
+  return {state:saved.state,values,appendedSlots:appended,
+    requiresNativeVariantResolution:true,usableForPrinting:false};
+}
