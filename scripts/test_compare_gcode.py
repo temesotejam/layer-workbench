@@ -810,6 +810,36 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(self.run_compare(native + '; comment\n', native)
                          ['mismatched_commands'], 0)
 
+    def test_quoted_payload_is_not_truncated_or_normalized(self):
+        from compare_gcode import before_semicolon_comment
+        line = 'SET_DISPLAY_TEXT MSG="A;B" ; ordinary comment'
+        self.assertEqual(before_semicolon_comment(line),
+                         'SET_DISPLAY_TEXT MSG="A;B" ')
+        escaped = r'M118 "A\";B" ; tail'
+        self.assertEqual(before_semicolon_comment(escaped),
+                         r'M118 "A\";B" ')
+        for opaque in ('M118 "unclosed; A', 'M118 "unclosed; B'):
+            self.assertEqual(before_semicolon_comment(opaque), opaque)
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('SET_DISPLAY_TEXT MSG="A;B"', 'SET_DISPLAY_TEXT MSG="A;C"'),
+            ('M118 "A  B"', 'M118 "A B"'),
+            ('M118 "A X1.00 B"', 'M118 "A X1 B"'),
+            ('M118 "unclosed; A', 'M118 "unclosed; B'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertTrue(self.run_compare(
+            line + '\n' + fixture,
+            'SET_DISPLAY_TEXT MSG="A;B"\n' + fixture,
+            min_extrusion_moves=1)['match'])
+
     def test_extrusion_mismatch_fails(self):
         self.assertFalse(self.run_compare('G1 X1 E0.500\n', 'G1 X1 E0.501\n')['match'])
 

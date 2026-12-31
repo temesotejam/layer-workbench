@@ -66,17 +66,27 @@ def exact_decimal_word(value):
 
 
 def before_semicolon_comment(line):
-    """Keep parenthesized text opaque; remove only an unambiguous line comment.
+    """Remove only an unambiguous semicolon comment.
 
-    A semicolon inside balanced parentheses cannot hide a subsequent command
-    parameter. Nested or unmatched parentheses are not interpreted; retain
-    the whole line in that case so differences are not silently discarded.
+    Preserve parenthesized text and double-quoted payloads; a semicolon
+    within either cannot hide a later command word or string difference.
+    Nested/unmatched delimiters remain opaque. This is a conservative
+    comparison policy, not a firmware-specific comment grammar.
     """
-    if '(' not in line and ')' not in line:
+    if not any(char in line for char in '();"'):
         return line.split(';', 1)[0]
-    inside = False
+    inside = quoted = escaped = False
     for index, char in enumerate(line):
-        if char == '(':
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"' and not inside:
+            quoted = True
+        elif char == '(':
             if inside:
                 return line
             inside = True
@@ -94,6 +104,11 @@ def canonical(path):
     for n, line in enumerate(path.read_text(encoding='utf-8-sig', errors='strict').splitlines(), 1):
         text = before_semicolon_comment(line).strip()
         if not text:
+            continue
+        # Quoted payloads may contain significant whitespace and words
+        # resembling numeric parameters. Do not tokenize or normalize them.
+        if '"' in text:
+            commands.append((n, text))
             continue
         normalized = []
         for token in split_motion_words(text):
