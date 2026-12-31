@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaRestoreStages} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaPostCompatibilityFilaments} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaNozzleVolumeRestore} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
@@ -647,3 +648,49 @@ console.log("PASS: typed nozzle volume restore defaults, saved prefix padding, r
     assert.throws(()=>check(["PLA"],[],bad),/native fallback name/);
 }
 console.log("PASS: post-compatibility filament fallback evidence, shared replacement, placeholder and unresolved lookup");
+
+
+// One read-only report across the native compatibility boundary. A changed
+// count is allowed; pre-compatibility colors/maps must never become final.
+{
+  const machine=resolveFullOrcaProfileFamily([{type:"machine",name:selection.machine}],
+    "machine",selection.machine);
+  const input={context:{preferredPrinter:false,savedProcess:selection.process,savedFilament:selection.filament},
+    strictObservations:{filament:{requestedName:selection.filament,canonicalName:selection.filament,state:"visible"}},
+    secondarySlots:{filament_01:"PETG.ini"},
+    countEvidence:{technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:1},
+    colorSettings:{filament_colors:"#123456"},flushSettings:{flush_multiplier:"0.8"},
+    afterCompatibility:null,nozzleRestore:null};
+  const check=extra=>inspectIndexedOrcaRestoreStages(machine,[index],{...input,...extra});
+  const partial=check({});
+  assert.deepEqual(partial.beforeCompatibility.filaments.count.namesAfterCountAdjustment,[selection.filament,"PETG"]);
+  assert.deepEqual(partial.beforeCompatibility.filaments.filamentColour,["#123456","#26A69A"]);
+  assert.deepEqual(partial.beforeCompatibility.flush.multiplier,[.8]);
+  assert.equal(partial.afterCompatibility,null);
+  assert.equal(partial.nozzleRestore,null);
+  assert.equal(partial.hasCompatibilitySnapshot,false);
+  const observed={names:["Different Native PLA"],observations:[{name:"Different Native PLA",state:"incompatible"}],
+    firstCompatibleName:"Native fallback"};
+  const fullInput={...input,afterCompatibility:observed,nozzleRestore:{defaults:[0,1],saved:{state:"decoded",values:[3]}}};
+  const original=JSON.stringify(fullInput);
+  const full=check(fullInput);
+  assert.deepEqual(full.afterCompatibility.observedNames,["Different Native PLA"]);
+  assert.deepEqual(full.afterCompatibility.fallback.namesAfterFallback,["Native fallback"]);
+  assert.equal(full.afterCompatibility.countChanged,true);
+  assert.equal(Object.hasOwn(full.afterCompatibility,"filamentColour"),false);
+  assert.deepEqual(full.nozzleRestore.values,[3,1]);
+  assert.equal(full.hasCompatibilitySnapshot,true);
+  assert.equal(full.requiresNativeCompatibilityResolution,true);
+  assert.equal(full.usableForPrinting,false);
+  assert.equal(JSON.stringify(fullInput),original);
+  full.afterCompatibility.observedNames[0]="changed report";
+  assert.equal(observed.names[0],"Different Native PLA");
+  assert.throws(()=>check({afterCompatibility:{...observed,observations:[{name:"PETG",state:"missing"}]}}),
+    /post-compatibility filament observation/);
+  assert.throws(()=>check({afterCompatibility:{names:[]}}),/compatibility stage snapshot/);
+  assert.throws(()=>check({nozzleRestore:{defaults:[0]}}),/nozzle restore stage snapshot/);
+  assert.throws(()=>check({extra:true}),/restore stage input/);
+  const {afterCompatibility,...missing}=input;
+  assert.throws(()=>inspectIndexedOrcaRestoreStages(machine,[index],missing),/restore stage input/);
+}
+console.log("PASS: composed restore stages preserve pre/post compatibility boundaries and do not infer final native state");

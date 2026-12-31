@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaRestoreStages} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
@@ -1204,4 +1205,31 @@ if(argv.includes("--creality-default-filament")) {
   assert.deepEqual(result.multiplier,[1]);
   assert.equal(result.usableForPrinting,false);
   console.log("PASS: pinned CR-10 fixture with synthetic saved purge settings; no native flush application");
+}
+
+
+// Real pinned machine identity + simulated native observations. The
+// compatibility update may remove saved slots; no final maps are inferred.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const input={context:{preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+      firstFilamentVisibility:{name:filament,state:"visible"}},
+    strictObservations:{filament:{requestedName:filament,canonicalName:filament,state:"visible"}},
+    secondarySlots:{filament_01:"Generic PLA @System.INI"},
+    countEvidence:{technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:inspectOrcaNozzleVector(full).toolCount},
+    colorSettings:{filament_colors:"#112233"},flushSettings:{flush_multiplier:"1"},
+    afterCompatibility:null,nozzleRestore:null};
+  const partial=inspectIndexedOrcaRestoreStages(full,[combined],input);
+  assert.deepEqual(partial.beforeCompatibility.filaments.count.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(partial.afterCompatibility,null);
+  const result=inspectIndexedOrcaRestoreStages(full,[combined],{...input,
+    afterCompatibility:{names:[filament],observations:[{name:filament,state:"visible-compatible"}],firstCompatibleName:null}});
+  assert.equal(result.afterCompatibility.countChanged,true);
+  assert.deepEqual(result.afterCompatibility.fallback.namesAfterFallback,[filament]);
+  assert.equal(result.requiresNativeMaterialAssignment,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 restore stage composition with synthetic post-update observations; no native parity");
 }

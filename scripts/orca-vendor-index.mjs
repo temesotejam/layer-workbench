@@ -607,3 +607,45 @@ export function inspectIndexedOrcaPostCompatibilityFilaments(names, observations
     containsUnresolvedNames:slots.some(slot=>slot.outputName===null),
     requiresNativeMaterialAssignment:true,usableForPrinting:false};
 }
+
+
+// Compose the existing saved-preset diagnostics across the explicit native
+// compatibility boundary (pinned v2.5.0 PresetBundle.cpp:4060-4215).
+// update_compatible(), update_multi_material_filament_presets() and the
+// wizard may change both names and count. Never carry the pre-update names,
+// colors or assignment vectors forward as if they were final native state.
+// An observation is a caller-supplied snapshot, NOT a native runtime proof.
+export function inspectIndexedOrcaRestoreStages(machine,indices,input) {
+  const required=["context","strictObservations","secondarySlots","countEvidence",
+    "colorSettings","flushSettings","afterCompatibility","nozzleRestore"];
+  if(!isRecord(input)||Object.keys(input).length!==required.length||
+     required.some(key=>!Object.hasOwn(input,key)))
+    throw new Error("Invalid restore stage input");
+  const before=inspectIndexedOrcaSavedFilamentColors(machine,indices,input.context,
+    input.strictObservations,input.secondarySlots,input.countEvidence,input.colorSettings);
+  const flush=inspectIndexedOrcaSavedFlushSettings(input.flushSettings);
+  let after=null, nozzle=null;
+  if(input.afterCompatibility!==null) {
+    const observed=input.afterCompatibility;
+    if(!isRecord(observed)||Object.keys(observed).length!==3||
+       !["names","observations","firstCompatibleName"].every(key=>Object.hasOwn(observed,key)))
+      throw new Error("Invalid compatibility stage snapshot");
+    const fallback=inspectIndexedOrcaPostCompatibilityFilaments(observed.names,
+      observed.observations,observed.firstCompatibleName);
+    after={observedNames:observed.names.slice(),fallback,
+      countChanged:observed.names.length!==before.count.namesAfterCountAdjustment.length};
+  }
+  if(input.nozzleRestore!==null) {
+    const observed=input.nozzleRestore;
+    if(!isRecord(observed)||Object.keys(observed).length!==2||
+       !Object.hasOwn(observed,"defaults")||!Object.hasOwn(observed,"saved"))
+      throw new Error("Invalid nozzle restore stage snapshot");
+    nozzle=inspectIndexedOrcaNozzleVolumeRestore(observed.defaults,observed.saved);
+  }
+  return {machine:machine.name,beforeCompatibility:{filaments:before,flush},
+    afterCompatibility:after,nozzleRestore:nozzle,
+    hasCompatibilitySnapshot:after!==null,
+    // Even supplied snapshots cannot establish final project settings.
+    requiresNativeCompatibilityResolution:true,requiresNativeMaterialAssignment:true,
+    usableForPrinting:false};
+}
