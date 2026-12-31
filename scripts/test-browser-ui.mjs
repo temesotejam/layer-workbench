@@ -229,6 +229,29 @@ try {
       {key:'compatible_printers',source:{vendor:'Printer Vendor',version:'01.02.03.04',
         name:'Fine',path:'process/test.json'},flaggedUnsupported:false}
     ]);
+    assert.equal(profileSet.machineDeclaredDefaults.process.reference,null);
+    assert.equal(profileSet.machineDeclaredDefaults.filament.references,null);
+    const declared=structuredClone(bundle);
+    Object.assign(declared.sources.machine.files['machine/base.json'],{
+      default_print_profile:'Fine',default_filament_profile:['Vendor PLA','Generic PLA']
+    });
+    await uploadSet(declared);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    const defaults=JSON.parse(await setDetail.textContent()).machineDeclaredDefaults;
+    assert.equal(defaults.process.reference.status,'indexed');
+    assert.equal(defaults.process.source,'Base Printer');
+    assert.equal(defaults.process.matchesSelectedName,true);
+    assert.deepEqual(defaults.filament.references.map(x=>[x.name,x.status]),[
+      ['Vendor PLA','not-in-supplied-indices'],['Generic PLA','indexed']
+    ]);
+    assert.equal(defaults.filament.matchesFirstDeclaredName,false);
+    assert.equal(defaults.requiresNativeSelectionResolution,true);
+    assert.equal(defaults.usableForPrinting,false);
+    assert.equal(await page.locator('#lab-orca-machine').inputValue(),'');
+    assert.equal(await page.locator('#lab-orca-filament').inputValue(),'');
+    assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    console.log('PASS: inherited machine default references scoped to supplied family indices, no automatic selection');
     for(const type of ['filament','process']){
       const bad=structuredClone(bundle);
       bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
@@ -297,6 +320,17 @@ try {
           [...rawSources.keys()].sort().filter(key=>!Object.hasOwn(expected.settings,key))
             .map(key=>({key,source:rawSources.get(key),flaggedUnsupported:expected.unsupported.includes(key)})));
       }
+      const realDefaults=inspectedReal.machineDeclaredDefaults;
+      assert.equal(realDefaults.process.reference.name,realSelection.process);
+      assert.equal(realDefaults.process.reference.status,'indexed');
+      assert.equal(realDefaults.process.matchesSelectedName,true);
+      assert.equal(realDefaults.filament.index.vendor,'OrcaFilamentLibrary');
+      assert.deepEqual(realDefaults.filament.references.map(x=>[x.name,x.status]),[
+        ['CR-PLA @CR-10-all','not-in-supplied-indices']
+      ]);
+      assert.equal(realDefaults.filament.matchesFirstDeclaredName,false);
+      assert.equal(realDefaults.usableForPrinting,false);
+      console.log('PASS: pinned CR-10 declared defaults distinguished from selected Generic PLA in actual Chrome');
       assert.equal(inspectedReal.machine.settings.nozzle_diameter,'0.4');
       assert.equal(inspectedReal.filament.settings.nozzle_temperature,'220');
       assert.deepEqual(inspectedReal.filament.settings.filament_flow_ratio,['0.98']);

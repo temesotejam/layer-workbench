@@ -7,7 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
+import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,resolveFullSparseIndexedOrcaFamily,inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -143,6 +143,7 @@ function installLocalProfileIndexPicker(root) {
     <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
     <p id="lab-index-set-status" role="status">No profile set loaded.</p>
     <pre id="lab-index-set-detail"></pre>
+    <small>Declared printer defaults are looked up only in the supplied index for the corresponding selected family. Missing from this index does not mean absent upstream; a declared default is not a native selection or a compatibility result.</small>
     <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility; changing the bed clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
@@ -185,10 +186,26 @@ function installLocalProfileIndexPicker(root) {
         {plateType:setPlate.value==='none'?undefined:setPlate.value});
       // Attribute raw keys absent from the restricted settings to the exact
       // winning inherited record. This is not the engine's effective config.
+      let machineDeclaredDefaults=null;
       const inspected=Object.fromEntries(types.map(type=>{
         const {index,files}=raw.sources[type];
         const full=resolveFullSparseIndexedOrcaFamily(index,files,type,raw.selection[type]);
         const restricted=resolved[type];
+        if(type==='machine'){
+          // Each family is explicitly supplied by the user; do not merge or
+          // guess across same-vendor partial indices, or select a default.
+          const processIndex=raw.sources.process.index, filamentIndex=raw.sources.filament.index;
+          const p=inspectIndexedOrcaMachineDefaults(full,[processIndex]);
+          const f=inspectIndexedOrcaMachineDefaults(full,[filamentIndex]);
+          const scope=index=>({vendor:index.name,version:index.version});
+          machineDeclaredDefaults={
+            process:{index:scope(processIndex),reference:p.process,source:p.processSource,
+              selectedName:raw.selection.process,matchesSelectedName:p.process===null?null:p.process.name===raw.selection.process},
+            filament:{index:scope(filamentIndex),references:f.filaments,source:f.filamentSource,
+              selectedName:raw.selection.filament,matchesFirstDeclaredName:f.filaments?.length?f.filaments[0].name===raw.selection.filament:null},
+            requiresNativeSelectionResolution:true,usableForPrinting:false
+          };
+        }
         if(full.chain.length!==restricted.chain.length ||
            full.chain.some((name,i)=>name!==restricted.chain[i]))
           throw new Error('Full and restricted profile chains differ');
@@ -201,7 +218,7 @@ function installLocalProfileIndexPicker(root) {
           ...(type==='filament'?{selectedBed:restricted.selectedBed}:{}),
           fullRawKeyCount:Object.keys(full.settings).length,missingFromRestrictedSettings}];
       }));
-      setDetail.textContent=JSON.stringify(inspected,null,2);
+      setDetail.textContent=JSON.stringify({...inspected,machineDeclaredDefaults},null,2);
       setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
     }catch(error){
       if(current!==setGeneration)return;
