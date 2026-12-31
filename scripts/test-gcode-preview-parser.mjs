@@ -1392,3 +1392,20 @@ for(const invalid of ["M221","M221 S95 T1","M221 T0","M221 S-1","M221 S1001","M2
 const inchGlobalOverride=parseGcodeToolpaths("G20\nM83\nM221 S90\nG1 X1 E1");
 assert.equal(inchGlobalOverride.layers[0].segments[0].lastGlobalFlowOverridePercent,90);
 console.log("PASS: explicit global M221 S override, malformed/addressed guards and unchanged nominal E flow");
+
+// Pinned Orca v2.5.0 M204 S: a command witness, not firmware simulation.
+{
+  const strokes=source=>parseGcodeToolpaths(source,{assumedLinearFilamentDiameterMm:1.75}).layers.flatMap(layer=>layer.segments).filter(s=>s.extrusion);
+  const source=["M83","G1 X10 E1 F600","M204 S500","X20 E1",
+    "N17M0204S1250.5","X30 E1","; M204 S7","X40 E1"].join("\n");
+  const actual=strokes(source);
+  assert.deepEqual(actual.map(s=>s.lastScalarAccelerationCommandMmS2),[null,500,1250.5,1250.5]);
+  const baseline=strokes("M83\nG1 X10 E1 F600\nX20 E1\nX30 E1\nX40 E1");
+  assert.deepEqual(actual.map(({lastScalarAccelerationCommandMmS2,...s})=>s),baseline.map(({lastScalarAccelerationCommandMmS2,...s})=>s));
+  for(const invalid of ["M204","M204 P500 T1000","M204 S500 T1000","M204 R500","M204 S0","M204 S-1","M204 S1000001","M204 S10 S20","M204 Sbad"]){
+    const observed=strokes("M83\nM204 S500\nG1 X10 E1\n"+invalid+"\nX20 E1\nM204 S700\nX30 E1");
+    assert.deepEqual(observed.map(s=>s.lastScalarAccelerationCommandMmS2),[500,null,700],invalid);
+  }
+  assert.equal(strokes("G20\nM83\nM204 S500\nG1 X1 E1 F60")[0].lastScalarAccelerationCommandMmS2,500);
+  console.log("PASS: scalar M204 S witness, ambiguous forms and unchanged nominal geometry/flow");
+}
