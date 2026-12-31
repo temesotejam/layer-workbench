@@ -198,3 +198,24 @@ export function scalarAccelerationLegend() {
   return SCALAR_ACCELERATION_BANDS.map(b=>b.label).join(" · ")+
     " (last explicit scalar M204 S; not effective or measured acceleration)";
 }
+
+// Fixed visualization bands for the explicit chamber command, not measured
+// chamber heat, heating time, or recommendations for a printer/material.
+export const COMMANDED_CHAMBER_TEMPERATURE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Chamber setpoint unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"zero",label:"0 °C",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–30 °C",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 30–45 °C",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 45–60 °C",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 60–80 °C",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 80–300 °C",color:"#dc7198"}),
+]);
+export function commandedChamberTemperatureBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<0 || value>300)
+    return COMMANDED_CHAMBER_TEMPERATURE_BANDS[0];
+  return COMMANDED_CHAMBER_TEMPERATURE_BANDS[value===0?1:value<=30?2:value<=45?3:value<=60?4:value<=80?5:6];
+}
+export function commandedChamberTemperatureLegend() {
+  return COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit chamber M141/M191 S setpoint; commanded only, not measured)";
+}

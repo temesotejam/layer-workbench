@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend,GLOBAL_FLOW_OVERRIDE_BANDS,globalFlowOverrideBand,globalFlowOverrideLegend,SCALAR_ACCELERATION_BANDS,scalarAccelerationBand,scalarAccelerationLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_CHAMBER_TEMPERATURE_BANDS,commandedChamberTemperatureBand,commandedChamberTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend,GLOBAL_FLOW_OVERRIDE_BANDS,globalFlowOverrideBand,globalFlowOverrideLegend,SCALAR_ACCELERATION_BANDS,scalarAccelerationBand,scalarAccelerationLegend} from "./gcode-speed-colors.mjs";
 import {gcodeSegment3DVertices,planarBeadEnvelope,planarBeadInstanceMatrix,canAppendSingletonBead,PLANAR_BEAD_INSTANCE_TEMPLATE,PLANAR_BEAD_TRIANGLES} from "./gcode-3d-vertices.mjs";
 import {ALL_GCODE_PATHS,bucketGcodeLayerSegments,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodePrefixRecordCount} from "./gcode-feature-filter.mjs";
 
@@ -17,7 +17,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     <h3>3D G-code paths (experimental)</h3>
     <label>Selected layer <input id="lab-3d-layer-range" type="range" min="0" max="0" value="0" step="1"></label>
     <label>Layer display <select id="lab-3d-layer-mode" aria-label="3D layer display mode"><option value="through">Through selected layer</option><option value="single">Selected layer only</option></select></label>
-    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="bed-temperature">Commanded bed temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option><option value="flow-override">Last global M221 S override</option><option value="acceleration">Last scalar M204 S acceleration</option><option value="flow" disabled hidden>Nominal linear-E flow</option></select></label>
+    <label>3D extrusion color <select id="lab-3d-color-mode" aria-label="3D extrusion color mode"><option value="tool">Tool selector</option><option value="speed">Commanded F speed</option><option value="fan">Commanded part fan PWM</option><option value="temperature">Commanded nozzle temperature</option><option value="bed-temperature">Commanded bed temperature</option><option value="chamber-temperature">Commanded chamber temperature</option><option value="pa">Last PA command (any target)</option><option value="width">Annotated line width</option><option value="height">Annotated layer height</option><option value="flow-override">Last global M221 S override</option><option value="acceleration">Last scalar M204 S acceleration</option><option value="flow" disabled hidden>Nominal linear-E flow</option></select></label>
     <label><input id="lab-3d-bead-envelope" type="checkbox"> Annotated rectangular bead envelopes (experimental)</label>
     <label><input id="lab-3d-bead-instancing" type="checkbox"> Shared-template instancing (experimental, multi-bead batches)</label>
     <output id="lab-3d-bead-info" aria-live="polite"></output>
@@ -77,6 +77,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
     fan:{bands:COMMANDED_FAN_BANDS,band:s=>commandedFanBand(s.commandedPartFanPercent),legend:commandedFanLegend},
     temperature:{bands:COMMANDED_TEMPERATURE_BANDS,band:s=>commandedTemperatureBand(s.commandedNozzleTempC),legend:commandedTemperatureLegend},
     "bed-temperature":{bands:COMMANDED_BED_TEMPERATURE_BANDS,band:s=>commandedBedTemperatureBand(s.commandedBedTempC),legend:commandedBedTemperatureLegend},
+    "chamber-temperature":{bands:COMMANDED_CHAMBER_TEMPERATURE_BANDS,band:s=>commandedChamberTemperatureBand(s.commandedChamberTempC),legend:commandedChamberTemperatureLegend},
     pa:{bands:COMMANDED_PA_BANDS,band:s=>commandedPABand(s.lastPressureAdvanceCommand),legend:commandedPALegend},
     width:{bands:ANNOTATED_WIDTH_BANDS,band:s=>annotatedWidthBand(s.annotatedWidthMm),legend:annotatedWidthLegend},
     height:{bands:ANNOTATED_HEIGHT_BANDS,band:s=>annotatedHeightBand(s.annotatedHeightMm),legend:annotatedHeightLegend},
@@ -202,7 +203,7 @@ export function createThreeDToolpathPreview(container,{onLayerChange}={}) {
       const flowEnabled=data.flowEstimateEnabled===true;
       flowOption.disabled=flowOption.hidden=!flowEnabled;
       if(!flowEnabled&&colorSelect.value==="flow")colorSelect.value="tool";
-      const colorMode=["speed","fan","temperature","bed-temperature","pa","width","height","flow-override","acceleration","flow"].includes(colorSelect.value)?colorSelect.value:"tool";
+      const colorMode=["speed","fan","temperature","bed-temperature","chamber-temperature","pa","width","height","flow-override","acceleration","flow"].includes(colorSelect.value)?colorSelect.value:"tool";
       const metric=metrics[colorMode];
       const previousTarget=controls.target.clone();
       const previousPosition=camera.position.clone();

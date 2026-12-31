@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
 import {bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
 import {GLOBAL_FLOW_OVERRIDE_BANDS,globalFlowOverrideBand,globalFlowOverrideLegend,SCALAR_ACCELERATION_BANDS,scalarAccelerationBand,scalarAccelerationLegend} from "./gcode-speed-colors.mjs";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_CHAMBER_TEMPERATURE_BANDS,commandedChamberTemperatureBand,commandedChamberTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -160,3 +160,27 @@ assert.deepEqual([...accelerationBuckets.extrusion].map(([id,strokes])=>[id,stro
   [["unknown",[10,40,60]],["low",[20]],["medium",[]],["high",[30]],["very-high",[]],["highest",[50]]]);
 assert.deepEqual(accelerationBuckets.travel.get(null).map(s=>s.x2),[25]);
 console.log("PASS: explicit scalar M204 S palette, ambiguous reset, and parsed extrusion buckets; travel unchanged");
+
+const chamberCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["45","unknown"],[false,"unknown"],[-0.01,"unknown"],[300.01,"unknown"],
+  [0,"zero"],[0.01,"low"],[30,"low"],[30.01,"medium"],[45,"medium"],
+  [45.01,"high"],[60,"high"],[60.01,"very-high"],[80,"very-high"],
+  [80.01,"highest"],[300,"highest"],
+];
+for(const [value,id] of chamberCases)assert.equal(commandedChamberTemperatureBand(value).id,id,String(value));
+assert.equal(new Set(COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.id)).size,COMMANDED_CHAMBER_TEMPERATURE_BANDS.length);
+assert.equal(new Set(COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMANDED_CHAMBER_TEMPERATURE_BANDS.length);
+assert.ok(COMMANDED_CHAMBER_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(commandedChamberTemperatureLegend(),/explicit chamber M141\/M191 S setpoint.*not measured/);
+const chamberFixture=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M141 S0","G1 X20 E1","G0 X25",
+  "M141 S45","G1 X30 E1","M104 S220","M140 S70","G1 X40 E1",
+  "M191 S55","G1 X50 E1","M141 S301","G1 X60 E1"
+].join("\n"),{includeSourceLine:true});
+const chamberBuckets=bucketGcodeLayerSegments(chamberFixture.layers[0].segments,"all",
+  COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.id),s=>commandedChamberTemperatureBand(s.commandedChamberTempC).id);
+assert.deepEqual([...chamberBuckets.extrusion].map(([id,strokes])=>[id,strokes.map(s=>s.x2)]),
+  [["unknown",[10,60]],["zero",[20]],["low",[]],["medium",[30,40]],["high",[50]],["very-high",[]],["highest",[]]]);
+assert.deepEqual(chamberBuckets.travel.get(null).map(s=>s.x2),[25]);
+console.log("PASS: explicit chamber setpoint palette, independent thermal commands and parsed extrusion buckets; travel unchanged");
