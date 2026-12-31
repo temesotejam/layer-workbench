@@ -810,6 +810,30 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(self.run_compare(native + '; comment\n', native)
                          ['mismatched_commands'], 0)
 
+    def test_unquoted_display_and_host_messages_remain_opaque(self):
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('M117 Extruder X1.00', 'M117 Extruder X1'),
+            ('M117 A  B', 'M117 A B'),
+            ('M118 x1', 'M118 X1'),
+            ('N42 M117 A  B', 'N42 M117 A B'),
+            ('M0118.0 A  B', 'M0118.0 A B'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertTrue(self.run_compare(
+            'M117 Layer 1 ; comment\n' + fixture,
+            'M117 Layer 1\n' + fixture, min_extrusion_moves=1)['match'])
+        self.assertTrue(self.run_compare(
+            'M104 S200.0\n' + fixture,
+            'M104 S200\n' + fixture, min_extrusion_moves=1)['match'])
+
     def test_quoted_payload_is_not_truncated_or_normalized(self):
         from compare_gcode import before_semicolon_comment
         line = 'SET_DISPLAY_TEXT MSG="A;B" ; ordinary comment'

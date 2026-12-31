@@ -99,6 +99,11 @@ def before_semicolon_comment(line):
     return line
 
 
+# M117/M118 can carry unquoted display/host message text. Numeric-looking
+# words and internal spaces in these payloads are not machine parameters.
+OPAQUE_MESSAGE = re.compile(r'^(?:N[0-9]+\s*)?M0*11[78](?:\.0+)?(?=[^0-9.]|$)', re.I | re.ASCII)
+
+
 def canonical(path):
     commands = []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig', errors='strict').splitlines(), 1):
@@ -107,7 +112,7 @@ def canonical(path):
             continue
         # Quoted payloads may contain significant whitespace and words
         # resembling numeric parameters. Do not tokenize or normalize them.
-        if '"' in text:
+        if '"' in text or OPAQUE_MESSAGE.match(text):
             commands.append((n, text))
             continue
         normalized = []
