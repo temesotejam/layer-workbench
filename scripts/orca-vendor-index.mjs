@@ -565,3 +565,45 @@ export function inspectIndexedOrcaNozzleVolumeRestore(defaults, saved) {
   return {state:saved.state,values,appendedSlots:appended,
     requiresNativeVariantResolution:true,usableForPrinting:false};
 }
+
+
+// Read-only final filament-name fallback after native compatibility and the
+// optional wizard preferred selection. Source: OrcaSlicer v2.5.0
+// 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19, PresetBundle.cpp:192,4184-4193.
+// Observations refer to native find_preset_internal results, not the vendor
+// index or a reconstructed compatibility predicate. The fallback is the
+// observed first_compatible().name, not an alphabetical or guessed default.
+// No preferred selection, native lookup, or printer configuration is applied.
+export function inspectIndexedOrcaPostCompatibilityFilaments(names, observations, firstCompatibleName=null) {
+  const validName=name=>typeof name==="string"&&name.length<=512&&!/[\x00-\x1f\x7f]/.test(name);
+  if(!Array.isArray(names)||names.length>1000||
+     Array.from(names).some(name=>name!==null&&!validName(name)))
+    throw new Error("Invalid post-compatibility filament names");
+  if(firstCompatibleName!==null&&(!validName(firstCompatibleName)||firstCompatibleName===""))
+    throw new Error("Invalid native fallback name");
+  if(!Array.isArray(observations)||observations.length>1000)
+    throw new Error("Invalid post-compatibility filament observations");
+  const lookup=new Map();
+  const requested=new Set(names);
+  for(const entry of observations) {
+    if(!isRecord(entry)||Object.keys(entry).length!==2||
+       !Object.hasOwn(entry,"name")||!Object.hasOwn(entry,"state")||
+       !validName(entry.name)||!requested.has(entry.name)||lookup.has(entry.name)||
+       !["visible-compatible","missing","hidden","incompatible","unresolved"].includes(entry.state))
+      throw new Error("Invalid post-compatibility filament observation");
+    lookup.set(entry.name,entry.state);
+  }
+  const slots=names.map(name=>{
+    const lookupState=name===null?"unresolved":lookup.get(name)??"unresolved";
+    if(name==="Default Filament"||["missing","hidden","incompatible"].includes(lookupState))
+      return {inputName:name,lookupState,reason:name==="Default Filament"?"placeholder":lookupState,
+        state:firstCompatibleName===null?"fallback-unresolved":"would-replace",outputName:firstCompatibleName};
+    if(lookupState==="visible-compatible")
+      return {inputName:name,lookupState,reason:null,state:"would-keep",outputName:name};
+    return {inputName:name,lookupState,reason:null,state:"lookup-unresolved",outputName:null};
+  });
+  return {slots,namesAfterFallback:slots.map(slot=>slot.outputName),
+    replacementCount:slots.filter(slot=>slot.state==="would-replace").length,
+    containsUnresolvedNames:slots.some(slot=>slot.outputName===null),
+    requiresNativeMaterialAssignment:true,usableForPrinting:false};
+}

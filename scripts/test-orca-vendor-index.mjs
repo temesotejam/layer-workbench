@@ -1,3 +1,4 @@
+import {inspectIndexedOrcaPostCompatibilityFilaments} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaNozzleVolumeRestore} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
 import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
@@ -610,3 +611,39 @@ console.log("PASS: saved purge settings preserve explicit numeric vectors, rejec
   assert.throws(()=>check(defaults,{state:"decoded",values:[4]}),/native nozzle volume vector/);
 }
 console.log("PASS: typed nozzle volume restore defaults, saved prefix padding, reserved enum and unresolved evidence");
+
+
+// This is a snapshot *after* native compatibility and wizard selection.
+// Never infer the fallback from vendor names or missing evidence.
+{
+  const check=inspectIndexedOrcaPostCompatibilityFilaments;
+  const names=["PLA","Default Filament","PETG","Missing","Hidden","Missing","Unknown",null,""];
+  const observations=[{name:"PLA",state:"visible-compatible"},{name:"PETG",state:"incompatible"},
+    {name:"Missing",state:"missing"},{name:"Hidden",state:"hidden"},{name:"",state:"missing"}];
+  const result=check(names,observations,"Native first compatible");
+  assert.deepEqual(result.namesAfterFallback,["PLA","Native first compatible","Native first compatible",
+    "Native first compatible","Native first compatible","Native first compatible",null,null,"Native first compatible"]);
+  assert.equal(result.replacementCount,6);
+  assert.equal(result.slots[1].reason,"placeholder");
+  assert.equal(result.slots[2].reason,"incompatible");
+  assert.equal(result.slots[4].reason,"hidden");
+  assert.equal(result.slots[6].state,"lookup-unresolved");
+  assert.equal(result.containsUnresolvedNames,true);
+  assert.equal(result.usableForPrinting,false);
+  assert.equal(names[1],"Default Filament");
+  assert.equal(observations[1].state,"incompatible");
+  const missingFallback=check(["Default Filament","PLA"],[{name:"PLA",state:"visible-compatible"}]);
+  assert.deepEqual(missingFallback.namesAfterFallback,[null,"PLA"]);
+  assert.equal(missingFallback.slots[0].state,"fallback-unresolved");
+  assert.equal(check(["Default Filament"],[{name:"Default Filament",state:"visible-compatible"}],"PLA").slots[0].reason,"placeholder");
+  assert.deepEqual(check(["__proto__"],[{name:"__proto__",state:"visible-compatible"}]).namesAfterFallback,["__proto__"]);
+  assert.deepEqual(check([],[]).namesAfterFallback,[]);
+  for(const bad of [null,Array(1),[1],["bad\nname"],Array(1001).fill("PLA")])
+    assert.throws(()=>check(bad,[]),/post-compatibility filament names/);
+  for(const bad of [null,"",[{name:"other",state:"missing"}],[{name:"PLA",state:"unknown"}],
+    [{name:"PLA",state:"missing"},{name:"PLA",state:"hidden"}],[{name:"PLA",state:"missing",extra:true}],Array(1)])
+    assert.throws(()=>check(["PLA"],bad),/post-compatibility filament observation/);
+  for(const bad of ["",1,"bad\nname"])
+    assert.throws(()=>check(["PLA"],[],bad),/native fallback name/);
+}
+console.log("PASS: post-compatibility filament fallback evidence, shared replacement, placeholder and unresolved lookup");
