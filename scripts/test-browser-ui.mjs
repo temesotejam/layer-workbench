@@ -184,6 +184,17 @@ try {
     assert.equal(await setPlate.inputValue(),'none');
     const setStatus=page.locator('#lab-index-set-status');
     const setDetail=page.locator('#lab-index-set-detail');
+    const stageSet=page.locator('#lab-index-set-stage');
+    const stageStatus=page.locator('#lab-index-set-stage-status');
+    const sliceProfiles=page.locator('#lab-orca-profiles');
+    const sliceNames=Object.fromEntries(['machine','filament','process'].map(type=>
+      [type,page.locator('#lab-orca-'+type)]));
+    const clearStaged=async()=>{
+      await sliceProfiles.setInputFiles([]);
+      for(const input of Object.values(sliceNames))await input.fill('');
+      await page.locator('#lab-orca-plate').selectOption('none');
+    };
+    assert.equal(await stageSet.isDisabled(),true);
     const selection={machine:'Test Printer',filament:'Generic PLA',process:'Fine'};
     const source=(type,vendor,record)=>({
       index:{name:vendor,version:'01.02.03.04',
@@ -252,12 +263,29 @@ try {
     assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
     assert.equal(await page.locator('#lab-slice').isDisabled(),true);
     console.log('PASS: inherited machine default references scoped to supplied family indices, no automatic selection');
+    await sliceNames.process.fill('Existing choice');
+    await stageSet.click();
+    await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+    assert.equal(await sliceNames.process.inputValue(),'Existing choice');
+    assert.equal(await sliceProfiles.inputValue(),'');
+    await sliceNames.process.fill('');
+    await stageSet.click();
+    await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+    for(const type of Object.keys(selection))assert.equal(await sliceNames[type].inputValue(),selection[type]);
+    const staged=await sliceProfiles.evaluate(async input=>JSON.parse(await input.files[0].text()));
+    assert.deepEqual(staged,declared);
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await stageSet.click();
+    await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+    await clearStaged();
+    console.log('PASS: explicit local slice input staging preserves selected names and original bytes; conflicts refused');
     for(const type of ['filament','process']){
       const bad=structuredClone(bundle);
       bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
       await uploadSet(bad);
       await setStatus.getByText(/Profile set rejected:.*not compatible/).waitFor();
       assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
       await uploadSet(bundle);
       await setStatus.getByText(/Profile set resolved/).waitFor();
     }
@@ -377,6 +405,25 @@ try {
         assert.deepEqual(mapped.process,inspectedReal.process);
         assert.equal(await slicePlate.inputValue(),originalSlicePlate);
         assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+        if(plate==='hot'){
+          await stageSet.click();
+          await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+          const actual=await page.evaluate(async ()=>{
+            const {readOrcaProfileCollection}=await import('./scripts/orca-profile-collection.mjs');
+            const get=id=>document.getElementById(id);
+            const selection=Object.fromEntries(['machine','filament','process'].map(t=>
+              [t,get('lab-orca-'+t).value]));
+            const result=await readOrcaProfileCollection(get('lab-orca-profiles').files[0],selection,
+              {plateType:get('lab-orca-plate').value});
+            return Object.fromEntries(['machine','filament','process'].map(t=>[t,result[t].settings]));
+          });
+          for(const type of Object.keys(realSelection))
+            assert.ok(isDeepStrictEqual(actual[type],mapped[type].settings),type+' staged settings differ');
+          assert.equal(await slicePlate.inputValue(),'hot');
+          assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+          await clearStaged();
+          console.log('PASS: pinned CR-10 staged file and explicit hot bed reach actual restricted slice reader, no engine invocation');
+        }
       }
       for(const [plate,error] of [
         ['engineering',/Profile set rejected:.*unsupported by filament/],

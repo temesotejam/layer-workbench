@@ -109,7 +109,7 @@ function collectUnedited3mfLocalBuilds(entries, geometry) {
 
  // Explicit localhost-only index browser: metadata selection, not a preset
  // installation. Inspect only explicit local payload maps; never fetch paths or modify slice fields.
-function installLocalProfileIndexPicker(root) {
+function installLocalProfileIndexPicker(root, isBusy) {
   if(!checkIsolation() || !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ||
      new URLSearchParams(location.search).get('engineLab')!=='1' ||
      new URLSearchParams(location.search).get('profileIndex')!=='1') return;
@@ -143,6 +143,9 @@ function installLocalProfileIndexPicker(root) {
     <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
     <p id="lab-index-set-status" role="status">No profile set loaded.</p>
     <pre id="lab-index-set-detail"></pre>
+    <button id="lab-index-set-stage" type="button" disabled>Stage inspected set for restricted slice test</button>
+    <p id="lab-index-set-stage-status" role="status">No transfer requested.</p>
+    <small>Explicit local copy into empty slice input fields only; no slicing or native compatibility decision. The staged copy remains separate when inspection changes. Clear the slice inputs manually before staging another set. Not print-ready.</small>
     <small>Declared printer defaults are looked up only in the supplied index for the corresponding selected family. Missing from this index does not mean absent upstream; a declared default is not a native selection or a compatibility result.</small>
     <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility; changing the bed clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
@@ -159,8 +162,52 @@ function installLocalProfileIndexPicker(root) {
   const setStatus=section.querySelector('#lab-index-set-status');
   const setDetail=section.querySelector('#lab-index-set-detail');
   const setPlate=section.querySelector('#lab-index-set-plate');
-  let setGeneration=0;
+  const stage=section.querySelector('#lab-index-set-stage');
+  const stageStatus=section.querySelector('#lab-index-set-stage-status');
+  let setGeneration=0, stageCandidate=null;
+  function invalidateStageCandidate(){
+    stageCandidate=null;
+    stage.disabled=true;
+  }
+  stage.addEventListener('click',()=>{
+    if(!stageCandidate||isBusy()) {
+      stageStatus.textContent='Transfer refused: no current inspected set or slice operation busy.';
+      return;
+    }
+    const target=root.querySelector('#lab-orca-profiles');
+    const names=Object.fromEntries(['machine','filament','process'].map(type=>
+      [type,root.querySelector('#lab-orca-'+type)]));
+    const plate=root.querySelector('#lab-orca-plate');
+    const variant=root.querySelector('#lab-orca-filament-variant');
+    if(target.files?.length||root.querySelector('#lab-process').files?.length||
+       root.querySelector('#lab-preset-bundle').files?.length||
+       root.querySelector('#lab-preset-name').value||variant.value||plate.value!=='none'||
+       Object.values(names).some(input=>input.value)) {
+      stageStatus.textContent='Transfer refused: clear existing slice profile inputs first.';
+      return;
+    }
+    const {file,selection,plateType}=stageCandidate;
+    // The actual slice reader trims names and requires exact explicit selection.
+    if(Object.entries(names).some(([type,input])=>
+       selection[type]!==selection[type].trim()||selection[type].length>input.maxLength)||
+       !Array.from(plate.options).some(option=>option.value===plateType)){
+      stageStatus.textContent='Transfer refused: selection cannot be represented by slice controls.';
+      return;
+    }
+    try{
+      const transfer=new DataTransfer();
+      // Copy the original local bytes, not a flattened or modified profile.
+      transfer.items.add(new File([file],'inspected-set.json',{type:'application/json'}));
+      target.files=transfer.files;
+      for(const [type,input] of Object.entries(names))input.value=selection[type];
+      plate.value=plateType;
+      stageStatus.textContent='Staged restricted slice inputs only. No engine invoked.';
+    }catch(error){
+      stageStatus.textContent='Transfer failed: '+String(error.message);
+    }
+  });
   setPlate.addEventListener('change',()=>{
+    invalidateStageCandidate();
     ++setGeneration;
     setFile.value='';
     setDetail.textContent='';
@@ -168,6 +215,7 @@ function installLocalProfileIndexPicker(root) {
   });
   setFile.addEventListener('change',async()=>{
     const current=++setGeneration, selected=setFile.files?.[0];
+    invalidateStageCandidate();
     setDetail.textContent='';
     setStatus.textContent=selected?'Reading local profile set…':'No profile set loaded.';
     if(!selected)return;
@@ -220,6 +268,8 @@ function installLocalProfileIndexPicker(root) {
       }));
       setDetail.textContent=JSON.stringify({...inspected,machineDeclaredDefaults},null,2);
       setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
+      stageCandidate={file:selected,selection:raw.selection,plateType:setPlate.value};
+      stage.disabled=false;
     }catch(error){
       if(current!==setGeneration)return;
       setDetail.textContent='';
@@ -345,7 +395,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     <p id="lab-status" role="status" aria-live="polite">No engine loaded.</p>
   `;
   panel.appendChild(root);
-  installLocalProfileIndexPicker(root);
+  installLocalProfileIndexPicker(root,()=>busy);
   const preview=createLayerPreview(root);
   // Separate explicit diagnostic gate; no edit controls in the ordinary lab.
   const privateEnabled=checkIsolation() &&
