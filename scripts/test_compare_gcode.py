@@ -788,6 +788,28 @@ class ComparatorTests(unittest.TestCase):
             '; at 12:00\nG1 X1.00 Y2.0 E.500 ; original\n',
             '; at 12:01\nG1 X1 Y2 E0.5\n')['match'])
 
+    def test_semicolon_inside_parentheses_does_not_hide_command_words(self):
+        from compare_gcode import before_semicolon_comment
+        self.assertEqual(before_semicolon_comment('M104 (note; inside) S200 ; end'),
+                         'M104 (note; inside) S200 ')
+        self.assertEqual(before_semicolon_comment('G1 X1 ; ignored (unclosed'),
+                         'G1 X1 ')
+        self.assertEqual(before_semicolon_comment('; comment (unclosed'), '')
+        for opaque in ('M104 (note; S200', 'M104 (outer (inner; S200)',
+                       'M104 ) ; S200'):
+            self.assertEqual(before_semicolon_comment(opaque), opaque)
+        # Include a valid deposition fixture so the difference, not absence
+        # of motion, causes the strict comparison to fail.
+        native = 'M104 (note; inside) S200\\nM83\\nG1 X10 E1\\n'
+        wasm = native.replace('S200', 'S210')
+        report = self.run_compare(native, wasm, min_extrusion_moves=1)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['mismatched_commands'], 1)
+        self.assertEqual(report['native_extrusion_moves'], 1)
+        self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertEqual(self.run_compare(native + '; comment\\n', native)
+                         ['mismatched_commands'], 0)
+
     def test_extrusion_mismatch_fails(self):
         self.assertFalse(self.run_compare('G1 X1 E0.500\n', 'G1 X1 E0.501\n')['match'])
 
