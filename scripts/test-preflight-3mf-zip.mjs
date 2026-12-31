@@ -428,3 +428,29 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
     /requires isolated localhost opt-in/);
   console.log('PASS: canonical direct Core handoff unavailable outside isolated localhost opt-in');
 }
+
+
+ // APPNOTE 4.3.1: exactly one EOCD. Keep ordinary comments, but reject
+ // two end-aligned EOCD candidates instead of choosing the last ZIP view.
+{
+  const withComment=(zip,comment)=>{
+    const out=new Uint8Array(zip.length+comment.length);
+    out.set(zip);out.set(comment,zip.length);
+    new DataView(out.buffer).setUint16(zip.length-2,comment.length,true);
+    return out;
+  };
+  const ordinary=withComment(valid,new TextEncoder().encode('ordinary comment'));
+  assert.deepEqual(preflight3mfZip(ordinary),{entries:1,expandedBytes:1});
+  assert.deepEqual(await preflight3mfZipVerified(ordinary),{entries:1,expandedBytes:1});
+  // A second self-consistent ZIP inside the first EOCD's comment.
+  // Its local and central offsets are absolute in the combined container.
+  const inner=fixture([{name:'other.model',data:'different'}]);
+  const iv=new DataView(inner.buffer),eocd=inner.length-22;
+  const cd=iv.getUint32(eocd+16,true);
+  iv.setUint32(cd+42,valid.length,true);
+  iv.setUint32(eocd+16,cd+valid.length,true);
+  const ambiguous=withComment(valid,inner);
+  assert.throws(()=>preflight3mfZip(ambiguous),/unsafe 3MF ZIP/);
+  await assert.rejects(preflight3mfZipVerified(ambiguous),/unsafe 3MF ZIP/);
+  console.log('PASS: ordinary ZIP comments accepted; competing end-aligned EOCD candidates rejected');
+}

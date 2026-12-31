@@ -50,8 +50,10 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
     if (u32(i) === 0x06054b50 && i + 22 + u16(i + 20) === bytes.length) {
+      // Two end-aligned candidates can describe different ZIP views.
+      // Refuse ambiguity rather than choosing a reader-specific winner.
+      if (end !== -1) fail();
       end = i;
-      break;
     }
   }
   if (end < 0 || u16(end + 4) !== 0 || u16(end + 6) !== 0 ||
