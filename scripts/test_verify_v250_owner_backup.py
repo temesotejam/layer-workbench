@@ -131,6 +131,54 @@ class OwnerBackupTests(unittest.TestCase):
         extract.assert_not_called()
         self.assertFalse(dest.exists())
 
+    def test_browser_only_restore_exact_identity_and_private_destination(self):
+        members = {"slicer-mt.js": b"export {};", "slicer-mt.wasm": subject.replay_guard.WASM_HEADER}
+        with zipfile.ZipFile(self.browser, "w") as zf:
+            for name, data in members.items():
+                zf.writestr(name, data)
+        raw = self.browser.read_bytes()
+        identities = {name: (len(data), hashlib.sha256(data).hexdigest())
+                      for name, data in members.items()}
+        dest = Path(self.tmp.name) / "browser-only"
+        with patch.multiple(subject.browser_guard, ARCHIVE_SIZE=len(raw),
+                            ARCHIVE_SHA=hashlib.sha256(raw).hexdigest(), MEMBERS=identities), \
+             patch.object(subject.replay_guard, "verify_archive") as replay:
+            report = subject.restore_browser_only(self.browser, dest)
+            self.assertIs(report["historical_replay_verified"], False)
+            self.assertNotIn("historical_replay", report)
+            for key in ("online_availability_verified", "binary_redistribution_cleared",
+                        "native_gcode_parity_established", "print_ready"):
+                self.assertIs(report[key], False)
+            self.assertIs(report["browser_members_restored_locally"], True)
+            self.assertEqual({p.name: p.read_bytes() for p in dest.iterdir()}, members)
+            replay.assert_not_called()
+            with self.assertRaises(ValueError):
+                subject.restore_browser_only(self.browser, dest)
+            checkout = Path(self.tmp.name) / "checkout"
+            checkout.mkdir()
+            with patch.object(subject, "WORKSPACE_ROOT", checkout):
+                with self.assertRaises(ValueError):
+                    subject.restore_browser_only(self.browser, checkout / "public")
+            refused = dest.with_name("refused")
+            self.browser.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            with self.assertRaises(ValueError):
+                subject.restore_browser_only(self.browser, refused)
+            self.assertFalse(refused.exists())
+
+    def test_browser_only_is_explicit_and_does_not_claim_pair(self):
+        base = ["verify", "--browser", str(self.browser), "--json-only"]
+        with patch.object(subject, "verify_browser_only",
+                          return_value={"historical_replay_verified": False}) as verify:
+            for extra in ([], ["--browser-only", "--replay", str(self.replay)]):
+                with patch("sys.argv", base + extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    subject.main()
+            verify.assert_not_called()
+            out = io.StringIO()
+            with patch("sys.argv", base + ["--browser-only"]), contextlib.redirect_stdout(out):
+                subject.main()
+            self.assertEqual(json.loads(out.getvalue()), {"historical_replay_verified": False})
+            verify.assert_called_once_with(self.browser)
+
     def test_size_refusal_before_guard(self):
         with patch.object(subject.replay_guard, "verify_archive") as guard:
             with self.assertRaises(ValueError):

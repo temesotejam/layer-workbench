@@ -1,4 +1,4 @@
-"""Verify original owner-held ZIPs; optionally restore the browser pair locally."""
+"""Verify original owner-held ZIPs; optionally restore the exact browser candidate locally."""
 import argparse
 import json
 from pathlib import Path
@@ -15,6 +15,28 @@ REPLAY_MEMBERS = {
     "slicer-mt.js": "b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af",
     "slicer-mt.wasm": "5dee955581fdbb4fefeebadc16a5728f6160d5662c0d2fbdf182103a2138aa1f",
 }
+
+
+def verify_browser_only(browser):
+    """Check only the exact browser ZIP; never imply historical replay identity."""
+    browser_hashes = browser_guard.verify_local(browser)
+    return {
+        "scope": "offline original browser ZIP identity only",
+        "online_availability_verified": False,
+        "binary_redistribution_cleared": False,
+        "native_gcode_parity_established": False,
+        "print_ready": False,
+        "historical_replay_verified": False,
+        "current_browser": {
+            "artifact_id": browser_guard.ARTIFACT_ID,
+            "run_id": browser_guard.RUN_ID,
+            "archive_sha256": browser_guard.ARCHIVE_SHA,
+            "archive_size_bytes": browser_guard.ARCHIVE_SIZE,
+            "workflow_head_sha": browser_guard.HEAD_SHA,
+            "build_checkout_sha": browser_guard.HEAD_SHA,
+            "members": browser_hashes,
+        },
+    }
 
 
 def verify_pair(replay, browser):
@@ -82,17 +104,35 @@ def restore_browser(replay, browser, destination):
     return report
 
 
+def restore_browser_only(browser, destination):
+    """Restore only a verified owner-held browser ZIP, not the historical replay."""
+    destination = private_restore_destination(destination)
+    report = verify_browser_only(browser)
+    replay_guard.verify_and_extract(browser, destination, browser_guard.ARCHIVE_SHA)
+    report["browser_members_restored_locally"] = True
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--replay", required=True, type=Path)
+    parser.add_argument("--replay", type=Path)
+    parser.add_argument("--browser-only", action="store_true",
+                        help="verify only the exact original browser ZIP, not historical replay")
     parser.add_argument("--browser", required=True, type=Path)
     parser.add_argument("--json-only", action="store_true",
                         help="emit one machine-readable receipt on successful offline verification")
     parser.add_argument("--restore-browser-to", type=Path,
                         help="explicit local restore to a new directory outside public hosting")
     args = parser.parse_args()
+    if args.browser_only == (args.replay is not None):
+        parser.error("choose --replay with --browser, or explicit --browser-only with --browser")
     try:
-        if args.restore_browser_to is None:
+        if args.browser_only:
+            if args.restore_browser_to is None:
+                report = verify_browser_only(args.browser)
+            else:
+                report = restore_browser_only(args.browser, args.restore_browser_to)
+        elif args.restore_browser_to is None:
             report = verify_pair(args.replay, args.browser)
         else:
             report = restore_browser(args.replay, args.browser, args.restore_browser_to)
@@ -100,7 +140,10 @@ def main():
         parser.exit(1, "Backup pair refused: " + type(exc).__name__ + "\n")
     print(json.dumps(report, sort_keys=True, indent=2))
     if not args.json_only:
-        print("PASS: both original offline ZIP identities; not redistribution or print clearance")
+        if args.browser_only:
+            print("PASS: original browser ZIP identity only; historical replay not verified")
+        else:
+            print("PASS: both original offline ZIP identities; not redistribution or print clearance")
 
 
 if __name__ == "__main__":
