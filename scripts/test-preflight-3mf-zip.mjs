@@ -454,3 +454,23 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   await assert.rejects(preflight3mfZipVerified(ambiguous),/unsafe 3MF ZIP/);
   console.log('PASS: ordinary ZIP comments accepted; competing end-aligned EOCD candidates rejected');
 }
+
+// TextDecoder normally strips an initial UTF-8 BOM. A ZIP filename is
+// not a BOM-prefixed text stream. Reject this ambiguous character even
+// when written as a percent-encoded URI octet sequence.
+{
+  for (const name of ['\uFEFF3D/3dmodel.model','%EF%BB%BF3D/3dmodel.model',
+    '3D/\uFEFFtexture.png','3D/%ef%bb%bftexture.png','3D/a\uFEFFb.model']) {
+    for (const method of [0,8]) {
+      const zip=fixture([{name,method,flags:0x0800}]);
+      assert.throws(()=>preflight3mfZip(zip),/unsafe 3MF ZIP/);
+      await assert.rejects(preflight3mfZipVerified(zip),/unsafe 3MF ZIP/);
+    }
+  }
+  for (const name of ['3D/3dmodel.model','3D/caf%C3%A9.model','3D/模型.model']) {
+    const zip=fixture([{name,flags:0x0800}]);
+    assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+  }
+  console.log('PASS: ZIP filename BOM ambiguity rejected in literal and URI forms; ordinary UTF-8 retained');
+}

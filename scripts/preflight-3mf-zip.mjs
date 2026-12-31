@@ -63,7 +63,9 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
   const directoryStart = u32(end + 16);
   if (!count || count > MAX_3MF_ZIP_MEMBERS || directorySize === 0xffffffff ||
       directoryStart === 0xffffffff || directoryStart + directorySize !== end) fail();
-  const decoder = new TextDecoder('utf-8', {fatal:true});
+  // ZIP member names are length-delimited identifiers, not text streams.
+  // Preserve a leading UTF-8 BOM so it cannot silently become another name.
+  const decoder = new TextDecoder('utf-8', {fatal:true,ignoreBOM:true});
   // Unicode Path (0x7075) can change the effective filename in ZIP readers.
   // ZIP64 (0x0001) can change size/offset interpretation. Fail closed rather
   // than disagreeing with the native parser about an archive member.
@@ -122,7 +124,7 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
     } catch { fail(); }
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') ||
         name.includes(':') || /[\x00-\x1f\x7f]/.test(name) ||
-        hasUnsafePartEscape(name) ||
+        canonicalName.includes('\uFEFF') || hasUnsafePartEscape(name) ||
         name.split('/').some(part => part === '.' || part === '..') ||
         name.includes('//') || seen.has(canonicalName)) fail();
     seen.add(canonicalName);
