@@ -18,7 +18,7 @@ function fixture(members=[{name:'3D/3dmodel.model',data:'x'}], options={}) {
   const localParts=[], directoryParts=[];
   let offset=0;
   for (const m of members) {
-    const name=encoder.encode(m.name), raw=encoder.encode(m.data ?? 'x');
+    const name=encoder.encode(m.name), raw=m.raw ?? encoder.encode(m.data ?? 'x');
     const data=m.method===8 ? new Uint8Array(deflateRawSync(raw)) : raw;
     const crc=fixtureCrc32(raw);
     const localExtra=m.localExtra ?? new Uint8Array();
@@ -209,6 +209,29 @@ for (const signedDescriptor of [false,true]) {
     (signedDescriptor?4:0);
   new DataView(invalid.buffer).setUint32(crcOffset,7,true);
   assert.throws(()=>preflight3mfZip(invalid),/unsafe 3MF ZIP/);
+}
+// A real four-byte CRC32 preimage of the optional descriptor magic.
+// Both valid layouts must work, and forged sizes must still fail closed.
+{
+  const raw=Uint8Array.of(0xac,0x0a,0x7a,0xd5);
+  assert.equal(fixtureCrc32(raw),0x08074b50);
+  for(const method of [0,8]) for(const signedDescriptor of [false,true]){
+    const member={name:'3D/3dmodel.model',raw,method,flags:8,descriptor:true,signedDescriptor};
+    const zip=fixture([member,{name:'next.xml',data:'next'}]);
+    const expected={entries:2,expandedBytes:8};
+    assert.deepEqual(preflight3mfZip(zip),expected);
+    assert.deepEqual(await preflight3mfZipVerified(zip),expected);
+    const compressedLength=method===8?deflateRawSync(raw).length:raw.length;
+    const descriptorOffset=30+new TextEncoder().encode(member.name).length+compressedLength;
+    for(const fieldOffset of [4,8]){
+      const forged=zip.slice();
+      const view=new DataView(forged.buffer);
+      view.setUint32(descriptorOffset+(signedDescriptor?4:0)+fieldOffset,99,true);
+      assert.throws(()=>preflight3mfZip(forged),/unsafe 3MF ZIP/);
+      await assert.rejects(preflight3mfZipVerified(forged),/unsafe 3MF ZIP/);
+    }
+  }
+  console.log('PASS: descriptor CRC equal to optional signature, both layouts and methods; forged sizes rejected');
 }
 // Setting the descriptor flag without an actual descriptor is unsafe.
 assert.throws(()=>preflight3mfZip(fixture([{name:'x.model',data:'abc',flags:8}])),

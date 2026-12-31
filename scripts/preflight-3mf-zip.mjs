@@ -155,14 +155,17 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
         (localUncompressed !== 0 && localUncompressed !== uncompressed))) fail();
     let recordEnd = dataEnd;
     if (usesDescriptor) {
-      // Support both permitted 32-bit forms (12 bytes or signed 16 bytes).
-      // ZIP64 is rejected earlier. CRC bytes are compared, not recomputed.
-      const signed = dataEnd + 4 <= directoryStart && u32(dataEnd) === 0x08074b50;
-      const payloadStart = dataEnd + (signed ? 4 : 0);
-      if (payloadStart + 12 > directoryStart || u32(payloadStart) !== crc ||
-          u32(payloadStart + 4) !== compressed ||
-          u32(payloadStart + 8) !== uncompressed) fail();
-      recordEnd = payloadStart + 12;
+      // APPNOTE 4.3.9: either 12-byte unsigned or 16-byte signed ZIP32.
+      // CRC32 itself may equal the optional signature. Require exactly one
+      // layout to agree with the central record, not just a leading magic.
+      const matches = start => start + 12 <= directoryStart &&
+        u32(start) === crc && u32(start + 4) === compressed &&
+        u32(start + 8) === uncompressed;
+      const unsigned = matches(dataEnd);
+      const signed = dataEnd + 4 <= directoryStart &&
+        u32(dataEnd) === 0x08074b50 && matches(dataEnd + 4);
+      if (unsigned === signed) fail();
+      recordEnd = dataEnd + (signed ? 16 : 12);
     }
     if (storedParts !== null) {
       // Narrow diagnostic: no alternative filename, attributes identifying
