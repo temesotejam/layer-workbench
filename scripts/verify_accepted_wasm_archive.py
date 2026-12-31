@@ -6,7 +6,6 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 import stat
-import tempfile
 import zipfile
 
 EXPECTED_SHA256 = "790528256ca48391a1e967194eb0d0c3970a5ebf13507bd42d97645bbc857308"
@@ -90,15 +89,26 @@ def verify_and_extract(archive, destination, expected_sha256=EXPECTED_SHA256):
     if destination.exists() or destination.is_symlink():
         raise ValueError("Destination already exists")
     payloads = verified_payloads(archive, expected_sha256)
-    # Only fixed filenames, no extractall, and no partial destination on refusal.
-    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
-        staged = Path(staging) / "verified"
-        staged.mkdir()
+    # mkdir is an exclusive reservation; POSIX rename could replace an empty
+    # directory created between the last exists() check and rename().
+    # Validate all bytes first, and use only an owner-controlled parent.
+    try:
+        destination.mkdir(mode=0o700)
+    except FileExistsError as exc:
+        raise ValueError("Destination already exists") from exc
+    created = []
+    try:
         for name, payload in payloads.items():
-            (staged / name).write_bytes(payload)
-        if destination.exists() or destination.is_symlink():
-            raise ValueError("Destination already exists")
-        staged.rename(destination)
+            target = destination / name
+            with target.open("xb") as output:
+                created.append(target)
+                output.write(payload)
+    except OSError:
+        # Never recursively delete a destination or touch unrelated entries.
+        for target in reversed(created):
+            target.unlink(missing_ok=True)
+        destination.rmdir()
+        raise
     return payload_hashes(payloads)
 
 

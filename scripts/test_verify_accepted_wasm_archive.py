@@ -1,4 +1,5 @@
 import hashlib
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import stat
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+from unittest.mock import patch
 
 from verify_accepted_wasm_archive import verify_and_extract, verify_archive, verify_metadata, EXPECTED_SHA256, WASM_HEADER
 
@@ -97,6 +99,42 @@ class AcceptedArchiveTests(unittest.TestCase):
         self.refused([self.members[0], ("slicer-mt.wasm", b"not wasm")])
         self.refused([("slicer-mt.js", b"\x00"), self.members[1]])
         self.refused([("slicer-mt.js", b"x" * 2_000_001), self.members[1]])
+
+    def test_existing_empty_destination_survives_stale_precheck(self):
+        digest = self.make(self.members)
+        self.dest.mkdir()
+        original_inode = self.dest.stat().st_ino
+        real_exists = Path.exists
+
+        def stale_exists(path):
+            return False if path == self.dest else real_exists(path)
+
+        with patch.object(Path, "exists", stale_exists):
+            with self.assertRaises(ValueError):
+                verify_and_extract(self.archive, self.dest, digest)
+        self.assertEqual(self.dest.stat().st_ino, original_inode)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory permissions")
+    def test_restored_directory_is_private(self):
+        digest = self.make(self.members)
+        verify_and_extract(self.archive, self.dest, digest)
+        self.assertEqual(stat.S_IMODE(self.dest.stat().st_mode) & 0o077, 0)
+
+    def test_failed_second_write_removes_only_new_outputs(self):
+        digest = self.make(self.members)
+        real_open = Path.open
+
+        def fail_second(path, *args, **kwargs):
+            if path == self.dest / "slicer-mt.wasm" and args == ("xb",):
+                raise OSError("simulated write failure")
+            return real_open(path, *args, **kwargs)
+
+        with patch.object(Path, "open", fail_second):
+            with self.assertRaises(OSError):
+                verify_and_extract(self.archive, self.dest, digest)
+        self.assertFalse(self.dest.exists())
+        self.assertTrue(self.archive.exists())
 
     def test_existing_destination_not_modified(self):
         digest = self.make(self.members)
