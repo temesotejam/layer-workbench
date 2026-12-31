@@ -1,4 +1,7 @@
 """Read-only source identity witness for current browser candidate 45299832437."""
+import re
+import subprocess
+
 from verify_accepted_wasm_sources import LOCK, WORKSPACE, api, verify_blob
 
 SOURCE = "5ab0f3e2cea0306f7fab1f0268c798935c355e28"
@@ -36,13 +39,47 @@ def candidate_lock():
     )
 
 
+def source_failure_kind(error):
+    """Bounded diagnostics only; never expose arbitrary API stderr or source bytes."""
+    if isinstance(error, subprocess.CalledProcessError):
+        stderr = error.stderr
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("ascii", errors="replace")
+        match = re.search(r"\bHTTP (401|403|404|429|5[0-9]{2})\b", stderr or "")
+        return f"http-{match.group(1)}" if match else "api-command-failed"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "api-timeout"
+    if isinstance(error, OSError):
+        return "api-unavailable"
+    return "invalid-source-response-or-identity"
+
+
 def verify_candidate_sources(fetch=api):
     count = 0
+    incomplete = 0
+    total = 0
     for repo, ref, files in candidate_lock():
+        total += len(files)
+        passed = 0
         for path, expected in files.items():
-            verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+            try:
+                verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError) as error:
+                # A repository may be unavailable to this runner. Keep the
+                # immutable lock, stop requests to that repository and inspect
+                # the remaining independent repositories. Never treat skipped
+                # files as verified or use a substitute revision.
+                print(f"FAIL {repo}@{ref[:8]}:{path} ({source_failure_kind(error)})", flush=True)
+                break
             count += 1
-            print(f"PASS {repo}@{ref[:8]}:{path}")
+            passed += 1
+            print(f"PASS {repo}@{ref[:8]}:{path}", flush=True)
+        incomplete += len(files) - passed
+        print(f"SOURCE_WITNESS {repo}@{ref[:8]} verified={passed}/{len(files)} "
+              f"status={'complete' if passed == len(files) else 'incomplete'}", flush=True)
+    if incomplete:
+        raise ValueError(f"source witness incomplete: verified {count}/{total}; "
+                         f"{incomplete} failed or not checked")
     return count
 
 

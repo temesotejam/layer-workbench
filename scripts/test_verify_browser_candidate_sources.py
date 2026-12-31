@@ -2,9 +2,10 @@ import base64
 import contextlib
 import io
 import unittest
+import subprocess
 from unittest.mock import patch
 from verify_accepted_wasm_sources import blob_id, LOCK
-from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources
+from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources, source_failure_kind
 
 
 class BrowserCandidateSourcesTests(unittest.TestCase):
@@ -36,6 +37,48 @@ class BrowserCandidateSourcesTests(unittest.TestCase):
                 return dict(fetch(endpoint), content=base64.b64encode(b"x" * len(data)).decode())
             with self.assertRaises(ValueError):
                 verify_candidate_sources(corrupt)
+
+
+    def test_unavailable_repository_does_not_hide_other_repository_results(self):
+        data = b"notice\n"
+        digest = blob_id(data)
+        lock = (("owner/missing", SOURCE, {"LICENSE": digest, "NOTICE": digest}),
+                ("owner/available", SOURCE, {"LICENSE": digest}),
+                ("owner/corrupt", SOURCE, {"LICENSE": digest}))
+        calls = []
+
+        def fetch(endpoint):
+            calls.append(endpoint)
+            if "owner/missing/" in endpoint:
+                raise subprocess.CalledProcessError(
+                    1, ["gh", "api"], stderr=b"gh: Not Found (HTTP 404) DO_NOT_LOG")
+            payload = data if "owner/available/" in endpoint else b"broken"
+            return {"type": "file", "path": "LICENSE", "sha": digest,
+                    "encoding": "base64", "size": len(payload),
+                    "content": base64.b64encode(payload).decode()}
+
+        out = io.StringIO()
+        with patch("verify_browser_candidate_sources.candidate_lock", return_value=lock):
+            with contextlib.redirect_stdout(out):
+                with self.assertRaisesRegex(ValueError, "verified 1/4; 3 failed or not checked"):
+                    verify_candidate_sources(fetch)
+        self.assertEqual(len(calls), 3)
+        self.assertNotIn("/NOTICE?", " ".join(calls))
+        self.assertIn("http-404", out.getvalue())
+        self.assertIn("verified=1/1 status=complete", out.getvalue())
+        self.assertIn("invalid-source-response-or-identity", out.getvalue())
+        self.assertNotIn("DO_NOT_LOG", out.getvalue())
+
+    def test_transport_error_categories_do_not_expose_details(self):
+        for error, expected in (
+            (subprocess.TimeoutExpired(["gh", "api"], 45), "api-timeout"),
+            (subprocess.CalledProcessError(1, ["gh"], stderr=b"HTTP 403"), "http-403"),
+            (subprocess.CalledProcessError(1, ["gh"], stderr="private details"), "api-command-failed"),
+            (OSError("private details"), "api-unavailable"),
+            (ValueError("private details"), "invalid-source-response-or-identity"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(source_failure_kind(error), expected)
 
 
 if __name__ == "__main__":
