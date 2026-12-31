@@ -16,6 +16,30 @@ import {MAX_WORLD_FACETS,auditNative3mfWorldFacetGroups,auditNative3mfWorldFacet
 import * as THREE from "three";
 import {validatePrepareRelativeLinear} from "./prepare-relative-linear.mjs";
 
+// Pinned PrintConfig.cpp:777-795,6271-6324 and PresetBundle.cpp:5246-5251.
+// Compare only explicitly declared single-slot defaults. Native selection uses
+// effective extruder/nozzle state, which this local source inspection lacks.
+// In particular, missing raw keys are not proof of native default values.
+function inspectDeclaredMachineVariant(full, selected) {
+  if(!selected)return null;
+  const read=(key,allowed)=>{
+    if(!Object.hasOwn(full.settings,key))return {status:'not-declared',value:null,source:null};
+    const raw=full.settings[key], value=Array.isArray(raw)&&raw.length===1?raw[0]:raw;
+    const source=full.sourceIdentityByKey[key]??null;
+    return typeof value==='string'&&allowed.includes(value)
+      ? {status:'explicit',value,source}
+      : {status:'unresolved',value:null,source};
+  };
+  const extruderType=read('extruder_type',['Direct Drive','Bowden']);
+  const defaultNozzleVolumeType=read('default_nozzle_volume_type',
+    ['Standard','High Flow','Hybrid','TPU High Flow','E3D High Flow','Extra High Flow']);
+  const declaredVariant=extruderType.value&&defaultNozzleVolumeType.value
+    ? extruderType.value+' '+defaultNozzleVolumeType.value:null;
+  return {selectedVariant:selected,extruderType,defaultNozzleVolumeType,declaredVariant,
+    comparison:declaredVariant===null?'unknown':declaredVariant===selected?'matches-declared-default':'differs-from-declared-default',
+    requiresNativeSelectionResolution:true,usableForPrinting:false};
+}
+
 // Only the opt-in isolated viewer uses this bounded geometry witness. The
 // importer applies a *translation-only* -128 mm root mapping. Undo exactly
 // that mapping before comparing with native Core 3MF world millimeters.
@@ -148,7 +172,7 @@ function installLocalProfileIndexPicker(root, isBusy) {
     <p id="lab-index-set-stage-status" role="status">No transfer requested.</p>
     <small>Explicit local copy into empty slice input fields only; no slicing or native compatibility decision. The staged copy remains separate when inspection changes. Clear the slice inputs manually before staging another set. Not print-ready.</small>
     <small>Declared printer defaults are looked up only in the supplied index for the corresponding selected family. Missing from this index does not mean absent upstream; a declared default is not a native selection or a compatibility result.</small>
-    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility. An exact extruder variant selects a native volumetric speed vector entry, not verified machine compatibility. Changing either clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
+    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility. An exact extruder variant selects a native volumetric speed vector entry. The declared machine default comparison is advisory, not verified machine compatibility. Changing either clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
@@ -242,7 +266,7 @@ function installLocalProfileIndexPicker(root, isBusy) {
           filamentVariant:filamentVariant||undefined});
       // Attribute raw keys absent from the restricted settings to the exact
       // winning inherited record. This is not the engine's effective config.
-      let machineDeclaredDefaults=null;
+      let machineDeclaredDefaults=null, machineDeclaredVariant=null;
       const inspected=Object.fromEntries(types.map(type=>{
         const {index,files}=raw.sources[type];
         const full=resolveFullSparseIndexedOrcaFamily(index,files,type,raw.selection[type]);
@@ -250,6 +274,7 @@ function installLocalProfileIndexPicker(root, isBusy) {
         if(type==='machine'){
           // Each family is explicitly supplied by the user; do not merge or
           // guess across same-vendor partial indices, or select a default.
+          machineDeclaredVariant=inspectDeclaredMachineVariant(full,filamentVariant);
           const processIndex=raw.sources.process.index, filamentIndex=raw.sources.filament.index;
           const p=inspectIndexedOrcaMachineDefaults(full,[processIndex]);
           const f=inspectIndexedOrcaMachineDefaults(full,[filamentIndex]);
@@ -274,7 +299,7 @@ function installLocalProfileIndexPicker(root, isBusy) {
           ...(type==='filament'?{selectedBed:restricted.selectedBed,selectedFilamentVariant:restricted.selectedFilamentVariant}:{}),
           fullRawKeyCount:Object.keys(full.settings).length,missingFromRestrictedSettings}];
       }));
-      setDetail.textContent=JSON.stringify({...inspected,machineDeclaredDefaults},null,2);
+      setDetail.textContent=JSON.stringify({...inspected,machineDeclaredDefaults,machineDeclaredVariant},null,2);
       setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
       stageCandidate={file:selected,selection:raw.selection,plateType:setPlate.value,filamentVariant};
       stage.disabled=false;

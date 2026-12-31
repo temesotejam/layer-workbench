@@ -283,6 +283,43 @@ try {
     await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
     await clearStaged();
     console.log('PASS: explicit local slice input staging preserves selected names and original bytes; conflicts refused');
+    // Compare explicitly declared raw machine defaults, without treating
+    // them as active native extruder state or silently selecting a variant.
+    const variantBundle=structuredClone(bundle);
+    const baseMachine=variantBundle.sources.machine.files['machine/base.json'];
+    Object.assign(baseMachine,{extruder_type:['Bowden'],default_nozzle_volume_type:['Standard']});
+    Object.assign(variantBundle.sources.filament.files['filament/test.json'],{
+      filament_extruder_variant:['Bowden Standard','Direct Drive High Flow'],
+      filament_max_volumetric_speed:['12','21']
+    });
+    await setVariant.fill('Bowden Standard');
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    let declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.declaredVariant,'Bowden Standard');
+    assert.equal(declaredVariant.extruderType.source.name,'Base Printer');
+    assert.equal(declaredVariant.comparison,'matches-declared-default');
+    assert.equal(declaredVariant.usableForPrinting,false);
+    await setVariant.fill('Direct Drive High Flow');
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.comparison,'differs-from-declared-default');
+    assert.equal(declaredVariant.requiresNativeSelectionResolution,true);
+    // Multiple slots or unrecognized raw values cannot be inferred.
+    baseMachine.extruder_type=['Bowden','Direct Drive'];
+    baseMachine.default_nozzle_volume_type=['DO_NOT_DISPLAY_RAW_VARIANT'];
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.comparison,'unknown');
+    assert.equal(declaredVariant.extruderType.status,'unresolved');
+    assert.equal(declaredVariant.defaultNozzleVolumeType.value,null);
+    assert.equal((await setDetail.textContent()).includes('DO_NOT_DISPLAY_RAW_VARIANT'),false);
+    assert.equal(await sliceVariant.inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await setVariant.fill('');
+    console.log('PASS: declared machine variant comparison is advisory; malformed/multi-slot defaults stay unknown');
     for(const type of ['filament','process']){
       const bad=structuredClone(bundle);
       bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
@@ -461,6 +498,10 @@ try {
       });
       assert.deepEqual(variantMapped.filament.settings.filament_max_volumetric_speed,['21']);
       assert.equal(variantMapped.filament.selectedBed.bed_temperature,'55');
+      assert.equal(variantMapped.machineDeclaredVariant.comparison,'unknown');
+      assert.equal(variantMapped.machineDeclaredVariant.extruderType.status,'not-declared');
+      assert.equal(variantMapped.machineDeclaredVariant.defaultNozzleVolumeType.status,'not-declared');
+      assert.equal(variantMapped.machineDeclaredVariant.usableForPrinting,false);
       assert.equal(await sliceVariant.inputValue(),'');
       await sliceVariant.fill('Existing variant');
       await stageSet.click();
