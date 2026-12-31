@@ -82,6 +82,35 @@ def verify_vendored_api_declarations(path, data):
             raise ValueError("unexpected vendored API generated-file notice")
 
 
+def verify_vendored_abi_exports(header, cmake):
+    """Compare declared C ABI names to configured exports, not binary capabilities.
+
+    Intentionally limited to the pinned header and literal CMake list syntax.
+    No C preprocessor or CMake evaluation; reject unsupported list syntax.
+    """
+    header = re.sub(rb"/\*.*?\*/|//[^\r\n]*", b"", header, flags=re.S)
+    declared = re.findall(
+        rb"(?m)^[ \t]*(?:oneslicer_session_t|oneslicer_status_t|void|const char\*)"
+        rb"[ \t]+(oneslicer_[a-z0-9_]+)[ \t]*\(", header)
+    cmake = re.sub(rb"(?m)^[ \t]*#[^\r\n]*", b"", cmake)
+    lists = re.findall(rb'"-sEXPORTED_FUNCTIONS=\[([^\]]*)\]"', cmake)
+    if len(lists) != 1 or not declared or len(set(declared)) != len(declared):
+        raise ValueError("unexpected vendored ABI declarations or export list")
+    entries = lists[0].replace(b"\\\n", b"\n").replace(b"\\\r\n", b"\n").split(b",")
+    exported = []
+    for entry in entries:
+        match = re.fullmatch(rb"'(_[a-zA-Z0-9_]+)'", entry.strip())
+        if not match:
+            raise ValueError("unexpected vendored ABI export syntax")
+        exported.append(match.group(1))
+    if len(exported) != len(set(exported)):
+        raise ValueError("duplicate vendored ABI export")
+    public = {name[1:] for name in exported if name.startswith(b"_oneslicer_")}
+    if public != set(declared):
+        raise ValueError("vendored ABI declaration/export mismatch")
+    return len(public)
+
+
 def verify_candidate_sources(fetch=api):
     count = 0
     incomplete = 0
@@ -89,11 +118,19 @@ def verify_candidate_sources(fetch=api):
     for repo, ref, files in candidate_lock():
         total += len(files)
         passed = 0
+        abi_sources = {}
         for path, expected in files.items():
             try:
                 data = verify_blob(fetch(f"repos/{repo}/contents/{path}?ref={ref}"), path, expected)
                 if repo == "Hiosdra/OrcaWasm":
                     verify_vendored_api_declarations(path, data)
+                    if path in ("bridge/oneslicer_api.h", "wasm/CMakeLists.txt"):
+                        abi_sources[path] = data
+                        if len(abi_sources) == 2:
+                            abi_count = verify_vendored_abi_exports(
+                                abi_sources["bridge/oneslicer_api.h"], abi_sources["wasm/CMakeLists.txt"])
+                            print(f"VENDORED_ABI {abi_count} declared C symbols match configured exports; "
+                                  "NOT binary exports or runtime capability proof", flush=True)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError) as error:
                 # A repository may be unavailable to this runner. Keep the
                 # immutable lock, stop requests to that repository and inspect

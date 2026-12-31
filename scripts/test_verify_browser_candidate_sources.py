@@ -5,7 +5,7 @@ import unittest
 import subprocess
 from unittest.mock import patch
 from verify_accepted_wasm_sources import blob_id, LOCK
-from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources, source_failure_kind, verify_vendored_api_declarations
+from verify_browser_candidate_sources import SOURCE, candidate_lock, verify_candidate_sources, source_failure_kind, verify_vendored_api_declarations, verify_vendored_abi_exports
 
 
 class BrowserCandidateSourcesTests(unittest.TestCase):
@@ -41,6 +41,31 @@ class BrowserCandidateSourcesTests(unittest.TestCase):
                         notice.replace(b"0.7.0", b"0.8.0")):
                 with self.assertRaises(ValueError):
                     verify_vendored_api_declarations(path, bad)
+
+    def test_vendored_abi_export_list_matches_declarations(self):
+        header = (b"oneslicer_session_t oneslicer_session_create(void);\n"
+                  b"/* void oneslicer_comment_only(void); */\n"
+                  b"oneslicer_status_t oneslicer_project_get_preview(\n"
+                  b"    oneslicer_session_t session);\n")
+        cmake = (b'# "-sEXPORTED_FUNCTIONS=[\\\n'
+                 b'  # ignored comment\n'
+                 b'"-sEXPORTED_FUNCTIONS=[\\\n'
+                 b"'_oneslicer_session_create',\\\n"
+                 b"'_oneslicer_project_get_preview',\\\n"
+                 b"'_orcawasm_async_start','_malloc','_free'\\\n"
+                 b']"\n')
+        self.assertEqual(verify_vendored_abi_exports(header, cmake), 2)
+        for bad in (
+            cmake.replace(b"'_oneslicer_project_get_preview',", b"'_oneslicer_wrong',"),
+            cmake.replace(b"'_malloc'", b"'_oneslicer_extra'"),
+            cmake.replace(b"'_malloc'", b"'_oneslicer_session_create'"),
+            cmake.replace(b"'_malloc'", b"${EXTRA}"),
+            cmake + cmake,
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_vendored_abi_exports(header, bad)
+        with self.assertRaises(ValueError):
+            verify_vendored_abi_exports(header + header, cmake)
 
     def test_fetch_is_ref_pinned_and_hashes_bytes(self):
         data = b"notice\n"
