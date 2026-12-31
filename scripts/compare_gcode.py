@@ -65,10 +65,34 @@ def exact_decimal_word(value):
         return None
 
 
+def before_semicolon_comment(line):
+    """Keep parenthesized text opaque; remove only an unambiguous line comment.
+
+    A semicolon inside balanced parentheses cannot hide a subsequent command
+    parameter. Nested or unmatched parentheses are not interpreted; retain
+    the whole line in that case so differences are not silently discarded.
+    """
+    if '(' not in line and ')' not in line:
+        return line.split(';', 1)[0]
+    inside = False
+    for index, char in enumerate(line):
+        if char == '(':
+            if inside:
+                return line
+            inside = True
+        elif char == ')':
+            if not inside:
+                return line
+            inside = False
+        elif char == ';' and not inside:
+            return line[:index]
+    return line
+
+
 def canonical(path):
     commands = []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig', errors='strict').splitlines(), 1):
-        text = line.split(';', 1)[0].strip()
+        text = before_semicolon_comment(line).strip()
         if not text:
             continue
         normalized = []
@@ -117,7 +141,7 @@ def gcode_feature_context(path):
             tag = FEATURE_VALUE.fullmatch(stripped)
             label = ' '.join(tag[1].lower().split()) if tag else None
             active = label if label in KNOWN_FEATURE_TAGS else None
-        elif line.split(';', 1)[0].strip():
+        elif before_semicolon_comment(line).strip():
             context[line_no] = active
     return context
 
