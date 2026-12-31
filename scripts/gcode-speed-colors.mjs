@@ -157,3 +157,24 @@ export function commandedBedTemperatureLegend() {
   return COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
     " (explicit bed setpoint; commanded only, not measured)";
 }
+
+// Fixed bands for the last explicit unaddressed M221 S command.
+// Distinguish unknown, zero, and exactly 100%; this is not nozzle throughput.
+export const GLOBAL_FLOW_OVERRIDE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Override unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"zero",label:"0%",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–90%",color:"#67b7dc"}),
+  Object.freeze({id:"below",label:"> 90–< 100%",color:"#78cfaa"}),
+  Object.freeze({id:"normal",label:"100%",color:"#f0d66e"}),
+  Object.freeze({id:"above",label:"> 100–110%",color:"#ff9a61"}),
+  Object.freeze({id:"high",label:"> 110–1000%",color:"#dc7198"}),
+]);
+export function globalFlowOverrideBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<0 || value>1000)
+    return GLOBAL_FLOW_OVERRIDE_BANDS[0];
+  return GLOBAL_FLOW_OVERRIDE_BANDS[value===0?1:value<=90?2:value<100?3:value===100?4:value<=110?5:6];
+}
+export function globalFlowOverrideLegend() {
+  return GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.label).join(" · ")+
+    " (last explicit global M221 S; not effective per-tool flow or measured throughput)";
+}

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
+import {bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
+import {GLOBAL_FLOW_OVERRIDE_BANDS,globalFlowOverrideBand,globalFlowOverrideLegend} from "./gcode-speed-colors.mjs";
 import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
@@ -110,3 +113,26 @@ assert.equal(new Set(COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMA
 assert.ok(COMMANDED_BED_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(commandedBedTemperatureLegend(),/explicit bed setpoint.*not measured/);
 console.log("PASS: commanded bed setpoint palette, unknown distinct from zero, exact bucket boundaries");
+
+const overrideCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["100","unknown"],[false,"unknown"],[-0.01,"unknown"],[1000.01,"unknown"],
+  [0,"zero"],[0.001,"low"],[90,"low"],[90.001,"below"],[99.999,"below"],
+  [100,"normal"],[100.001,"above"],[110,"above"],[110.001,"high"],[1000,"high"],
+];
+for(const [value,id] of overrideCases)assert.equal(globalFlowOverrideBand(value).id,id,String(value));
+assert.equal(new Set(GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.id)).size,GLOBAL_FLOW_OVERRIDE_BANDS.length);
+assert.equal(new Set(GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.color)).size,GLOBAL_FLOW_OVERRIDE_BANDS.length);
+assert.ok(GLOBAL_FLOW_OVERRIDE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(globalFlowOverrideLegend(),/last explicit global M221 S.*not effective per-tool flow or measured throughput/);
+const overrideFixture=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M221 S0","G1 X20 E1","G0 X25",
+  "M221 S100","G1 X30 E1","M221 S110","G1 X40 E1","M221 S90 T1","G1 X50 E1"
+].join("\n"),{includeSourceLine:true});
+const overrideLayer=overrideFixture.layers[0];
+const overrideBuckets=bucketGcodeLayerSegments(overrideLayer.segments,"all",
+  GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.id),s=>globalFlowOverrideBand(s.lastGlobalFlowOverridePercent).id);
+assert.deepEqual([...overrideBuckets.extrusion].map(([id,strokes])=>[id,strokes.map(s=>s.x2)]),
+  [["unknown",[10,50]],["zero",[20]],["low",[]],["below",[]],["normal",[30]],["above",[40]],["high",[]]]);
+assert.deepEqual(overrideBuckets.travel.get(null).map(s=>s.x2),[25]);
+console.log("PASS: explicit M221 S palette boundaries and parsed extrusion buckets; travel unchanged");
