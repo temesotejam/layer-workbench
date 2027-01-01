@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList,inspectOrcaLibraryPrinterExclusion} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList,inspectOrcaLibraryPrinterExclusion,inspectOrcaLibraryAliasExclusionCandidates} from "./orca-full-profile.mjs";
 
 const records = [
   {type:"machine",name:"base",nozzle_diameter:["0.4"],machine_start_gcode:"M117 base",settings_map:{nested:[true,12]},retract_length:["0.8"]},
@@ -143,3 +143,30 @@ assert.throws(()=>exclusion("Printer 0.4","","Printer 0.4"),/Invalid native excl
 assert.throws(()=>exclusion("Printer 0.4","",[" "]),/Invalid Orca profile name/);
 assert.throws(()=>inspectOrcaLibraryPrinterExclusion(parentProfile,{name:"Printer 0.4",parentName:""},{vendorName:library}),/explicit Orca exclusion metadata/);
 console.log("PASS: explicit library exclusion witness, direct parent even for system printer, unknown set and no compatibility approval");
+
+const aliasRecords=[
+  {name:"Generic",vendorName:library,alias:"PLA",compatiblePrinters:[]},
+  {name:"Vendor variant",vendorName:"Creality",alias:"PLA",compatiblePrinters:["Printer 0.4","Printer 0.6"]},
+  {name:"Library variant",vendorName:library,alias:"PLA",compatiblePrinters:["Printer 0.6","Printer 0.8"]},
+  {name:"User variant",vendorName:null,alias:"PLA",compatiblePrinters:["User printer"]},
+  {name:"Other alias",vendorName:"Creality",alias:"pla",compatiblePrinters:["Other printer"]},
+  {name:"Other generic",vendorName:"Creality",alias:"PLA",compatiblePrinters:null}
+];
+const beforeAliases=JSON.stringify(aliasRecords);
+const candidates=inspectOrcaLibraryAliasExclusionCandidates(aliasRecords,"Generic");
+assert.deepEqual(candidates,{status:"snapshot-candidates",candidatePrinters:["Printer 0.4","Printer 0.6","Printer 0.8"],
+  contributingProfiles:["Library variant","Vendor variant"],nativeExclusionSetVerified:false,
+  nativeCompatibilityVerified:false,usableForPrinting:false});
+assert.equal(JSON.stringify(aliasRecords),beforeAliases);
+assert.deepEqual(inspectOrcaLibraryAliasExclusionCandidates([...aliasRecords].reverse(),"Generic"),candidates);
+assert.equal(inspectOrcaLibraryAliasExclusionCandidates(aliasRecords,"Vendor variant").status,"not-library-generic");
+assert.equal(inspectOrcaLibraryAliasExclusionCandidates(aliasRecords,"Library variant").status,"not-library-generic");
+assert.equal(inspectOrcaLibraryAliasExclusionCandidates([...aliasRecords,
+  {name:"Another generic",vendorName:library,alias:"PLA",compatiblePrinters:null}],"Generic").status,"ambiguous-generic-alias");
+assert.equal(inspectOrcaLibraryAliasExclusionCandidates([{...aliasRecords[0],alias:""}],"Generic").status,"ambiguous-generic-alias");
+assert.deepEqual(inspectOrcaLibraryAliasExclusionCandidates([{...aliasRecords[0],compatiblePrinters:null}],"Generic").candidatePrinters,[]);
+assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates(aliasRecords,"Missing"),/Missing runtime generic/);
+assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([...aliasRecords,aliasRecords[0]],"Generic"),/Duplicate runtime filament/);
+assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([{name:"Generic",alias:"PLA",vendorName:library}],"Generic"),/explicit runtime filament metadata/);
+assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([{...aliasRecords[0],compatiblePrinters:"Printer"}],"Generic"),/Invalid runtime compatible printer list/);
+console.log("PASS: snapshot alias-shadow candidates across vendor and library, deduplication, ambiguity and no native approval");
