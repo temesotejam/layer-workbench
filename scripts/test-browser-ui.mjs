@@ -181,9 +181,23 @@ try {
 
     const setFile=page.locator('#lab-index-set-file');
     const setPlate=page.locator('#lab-index-set-plate');
+    const setVariant=page.locator('#lab-index-set-variant');
+    const sliceVariant=page.locator('#lab-orca-filament-variant');
     assert.equal(await setPlate.inputValue(),'none');
     const setStatus=page.locator('#lab-index-set-status');
     const setDetail=page.locator('#lab-index-set-detail');
+    const stageSet=page.locator('#lab-index-set-stage');
+    const stageStatus=page.locator('#lab-index-set-stage-status');
+    const sliceProfiles=page.locator('#lab-orca-profiles');
+    const sliceNames=Object.fromEntries(['machine','filament','process'].map(type=>
+      [type,page.locator('#lab-orca-'+type)]));
+    const clearStaged=async()=>{
+      await sliceProfiles.setInputFiles([]);
+      for(const input of Object.values(sliceNames))await input.fill('');
+      await page.locator('#lab-orca-plate').selectOption('none');
+      await sliceVariant.fill('');
+    };
+    assert.equal(await stageSet.isDisabled(),true);
     const selection={machine:'Test Printer',filament:'Generic PLA',process:'Fine'};
     const source=(type,vendor,record)=>({
       index:{name:vendor,version:'01.02.03.04',
@@ -212,6 +226,7 @@ try {
     assert.equal(profileSet.machine.settings.nozzle_diameter,'0.4');
     assert.equal(profileSet.filament.settings.nozzle_temperature,'210');
     assert.equal(profileSet.filament.selectedBed,null);
+    assert.equal(profileSet.filament.selectedFilamentVariant,null);
     assert.equal(profileSet.filament.source.vendor,'Filament Library');
     assert.equal(profileSet.process.settings.layer_height,'0.16');
     assert.deepEqual(profileSet.process.chain,['Fine']);
@@ -229,12 +244,89 @@ try {
       {key:'compatible_printers',source:{vendor:'Printer Vendor',version:'01.02.03.04',
         name:'Fine',path:'process/test.json'},flaggedUnsupported:false}
     ]);
+    assert.equal(profileSet.machineDeclaredDefaults.process.reference,null);
+    assert.equal(profileSet.machineDeclaredDefaults.filament.references,null);
+    const declared=structuredClone(bundle);
+    Object.assign(declared.sources.machine.files['machine/base.json'],{
+      default_print_profile:'Fine',default_filament_profile:['Vendor PLA','Generic PLA']
+    });
+    await uploadSet(declared);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    const defaults=JSON.parse(await setDetail.textContent()).machineDeclaredDefaults;
+    assert.equal(defaults.process.reference.status,'indexed');
+    assert.equal(defaults.process.source,'Base Printer');
+    assert.equal(defaults.process.matchesSelectedName,true);
+    assert.deepEqual(defaults.filament.references.map(x=>[x.name,x.status]),[
+      ['Vendor PLA','not-in-supplied-indices'],['Generic PLA','indexed']
+    ]);
+    assert.equal(defaults.filament.matchesFirstDeclaredName,false);
+    assert.equal(defaults.requiresNativeSelectionResolution,true);
+    assert.equal(defaults.usableForPrinting,false);
+    assert.equal(await page.locator('#lab-orca-machine').inputValue(),'');
+    assert.equal(await page.locator('#lab-orca-filament').inputValue(),'');
+    assert.equal(await page.locator('#lab-orca-process').inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    console.log('PASS: inherited machine default references scoped to supplied family indices, no automatic selection');
+    await sliceNames.process.fill('Existing choice');
+    await stageSet.click();
+    await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+    assert.equal(await sliceNames.process.inputValue(),'Existing choice');
+    assert.equal(await sliceProfiles.inputValue(),'');
+    await sliceNames.process.fill('');
+    await stageSet.click();
+    await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+    for(const type of Object.keys(selection))assert.equal(await sliceNames[type].inputValue(),selection[type]);
+    const staged=await sliceProfiles.evaluate(async input=>JSON.parse(await input.files[0].text()));
+    assert.deepEqual(staged,declared);
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await stageSet.click();
+    await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+    await clearStaged();
+    console.log('PASS: explicit local slice input staging preserves selected names and original bytes; conflicts refused');
+    // Compare explicitly declared raw machine defaults, without treating
+    // them as active native extruder state or silently selecting a variant.
+    const variantBundle=structuredClone(bundle);
+    const baseMachine=variantBundle.sources.machine.files['machine/base.json'];
+    Object.assign(baseMachine,{extruder_type:['Bowden'],default_nozzle_volume_type:['Standard']});
+    Object.assign(variantBundle.sources.filament.files['filament/test.json'],{
+      filament_extruder_variant:['Bowden Standard','Direct Drive High Flow'],
+      filament_max_volumetric_speed:['12','21']
+    });
+    await setVariant.fill('Bowden Standard');
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    let declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.declaredVariant,'Bowden Standard');
+    assert.equal(declaredVariant.extruderType.source.name,'Base Printer');
+    assert.equal(declaredVariant.comparison,'matches-declared-default');
+    assert.equal(declaredVariant.usableForPrinting,false);
+    await setVariant.fill('Direct Drive High Flow');
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.comparison,'differs-from-declared-default');
+    assert.equal(declaredVariant.requiresNativeSelectionResolution,true);
+    // Multiple slots or unrecognized raw values cannot be inferred.
+    baseMachine.extruder_type=['Bowden','Direct Drive'];
+    baseMachine.default_nozzle_volume_type=['DO_NOT_DISPLAY_RAW_VARIANT'];
+    await uploadSet(variantBundle);
+    await setStatus.getByText(/Profile set resolved/).waitFor();
+    declaredVariant=JSON.parse(await setDetail.textContent()).machineDeclaredVariant;
+    assert.equal(declaredVariant.comparison,'unknown');
+    assert.equal(declaredVariant.extruderType.status,'unresolved');
+    assert.equal(declaredVariant.defaultNozzleVolumeType.value,null);
+    assert.equal((await setDetail.textContent()).includes('DO_NOT_DISPLAY_RAW_VARIANT'),false);
+    assert.equal(await sliceVariant.inputValue(),'');
+    assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+    await setVariant.fill('');
+    console.log('PASS: declared machine variant comparison is advisory; malformed/multi-slot defaults stay unknown');
     for(const type of ['filament','process']){
       const bad=structuredClone(bundle);
       bad.sources[type].files[type+'/test.json'].compatible_printers=['Other Printer'];
       await uploadSet(bad);
       await setStatus.getByText(/Profile set rejected:.*not compatible/).waitFor();
       assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
       await uploadSet(bundle);
       await setStatus.getByText(/Profile set resolved/).waitFor();
     }
@@ -297,6 +389,17 @@ try {
           [...rawSources.keys()].sort().filter(key=>!Object.hasOwn(expected.settings,key))
             .map(key=>({key,source:rawSources.get(key),flaggedUnsupported:expected.unsupported.includes(key)})));
       }
+      const realDefaults=inspectedReal.machineDeclaredDefaults;
+      assert.equal(realDefaults.process.reference.name,realSelection.process);
+      assert.equal(realDefaults.process.reference.status,'indexed');
+      assert.equal(realDefaults.process.matchesSelectedName,true);
+      assert.equal(realDefaults.filament.index.vendor,'OrcaFilamentLibrary');
+      assert.deepEqual(realDefaults.filament.references.map(x=>[x.name,x.status]),[
+        ['CR-PLA @CR-10-all','not-in-supplied-indices']
+      ]);
+      assert.equal(realDefaults.filament.matchesFirstDeclaredName,false);
+      assert.equal(realDefaults.usableForPrinting,false);
+      console.log('PASS: pinned CR-10 declared defaults distinguished from selected Generic PLA in actual Chrome');
       assert.equal(inspectedReal.machine.settings.nozzle_diameter,'0.4');
       assert.equal(inspectedReal.filament.settings.nozzle_temperature,'220');
       assert.deepEqual(inspectedReal.filament.settings.filament_flow_ratio,['0.98']);
@@ -343,6 +446,25 @@ try {
         assert.deepEqual(mapped.process,inspectedReal.process);
         assert.equal(await slicePlate.inputValue(),originalSlicePlate);
         assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+        if(plate==='hot'){
+          await stageSet.click();
+          await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+          const actual=await page.evaluate(async ()=>{
+            const {readOrcaProfileCollection}=await import('./scripts/orca-profile-collection.mjs');
+            const get=id=>document.getElementById(id);
+            const selection=Object.fromEntries(['machine','filament','process'].map(t=>
+              [t,get('lab-orca-'+t).value]));
+            const result=await readOrcaProfileCollection(get('lab-orca-profiles').files[0],selection,
+              {plateType:get('lab-orca-plate').value});
+            return Object.fromEntries(['machine','filament','process'].map(t=>[t,result[t].settings]));
+          });
+          for(const type of Object.keys(realSelection))
+            assert.ok(isDeepStrictEqual(actual[type],mapped[type].settings),type+' staged settings differ');
+          assert.equal(await slicePlate.inputValue(),'hot');
+          assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+          await clearStaged();
+          console.log('PASS: pinned CR-10 staged file and explicit hot bed reach actual restricted slice reader, no engine invocation');
+        }
       }
       for(const [plate,error] of [
         ['engineering',/Profile set rejected:.*unsupported by filament/],
@@ -359,6 +481,64 @@ try {
       await setStatus.getByText(/Profile set resolved/).waitFor();
       assert.deepEqual(JSON.parse(await setDetail.textContent()),inspectedReal);
       console.log('PASS: four pinned explicit bed mappings, two rejected plates, reset and no slice application');
+      // Real Generic PLA contains six flow limits. Select one explicitly;
+      // never infer a CR-10 hardware variant from a matching material name.
+      assert.equal(inspectedReal.filament.selectedFilamentVariant,null);
+      assert.ok(!Object.hasOwn(inspectedReal.filament.settings,'filament_max_volumetric_speed'));
+      await setVariant.fill('Direct Drive High Flow');
+      assert.equal(await setFile.inputValue(),'');
+      assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
+      await setPlate.selectOption('hot');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+      const variantMapped=JSON.parse(await setDetail.textContent());
+      assert.deepEqual(variantMapped.filament.selectedFilamentVariant,{
+        name:'Direct Drive High Flow',index:1,source:'Generic PLA @System',maxVolumetricSpeed:'21'
+      });
+      assert.deepEqual(variantMapped.filament.settings.filament_max_volumetric_speed,['21']);
+      assert.equal(variantMapped.filament.selectedBed.bed_temperature,'55');
+      assert.equal(variantMapped.machineDeclaredVariant.comparison,'unknown');
+      assert.equal(variantMapped.machineDeclaredVariant.extruderType.status,'not-declared');
+      assert.equal(variantMapped.machineDeclaredVariant.defaultNozzleVolumeType.status,'not-declared');
+      assert.equal(variantMapped.machineDeclaredVariant.usableForPrinting,false);
+      assert.equal(await sliceVariant.inputValue(),'');
+      await sliceVariant.fill('Existing variant');
+      await stageSet.click();
+      await stageStatus.getByText(/Transfer refused: clear existing/).waitFor();
+      assert.equal(await sliceVariant.inputValue(),'Existing variant');
+      assert.equal(await sliceProfiles.inputValue(),'');
+      await sliceVariant.fill('');
+      await stageSet.click();
+      await stageStatus.getByText(/Staged restricted slice inputs only/).waitFor();
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      const stagedVariant=await page.evaluate(async ()=>{
+        const {readOrcaProfileCollection}=await import('./scripts/orca-profile-collection.mjs');
+        const get=id=>document.getElementById(id);
+        const selection=Object.fromEntries(['machine','filament','process'].map(t=>[t,get('lab-orca-'+t).value]));
+        const result=await readOrcaProfileCollection(get('lab-orca-profiles').files[0],selection,
+          {plateType:get('lab-orca-plate').value,filamentVariant:get('lab-orca-filament-variant').value});
+        return {settings:result.filament.settings,variant:result.filament.selectedFilamentVariant};
+      });
+      assert.deepEqual(stagedVariant.settings,variantMapped.filament.settings);
+      assert.deepEqual(stagedVariant.variant,variantMapped.filament.selectedFilamentVariant);
+      // Changing inspection must not overwrite the already-staged copy.
+      await setVariant.fill('Nonexistent variant');
+      assert.equal(await stageSet.isDisabled(),true);
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set rejected:.*variant not found/).waitFor();
+      assert.equal(await setDetail.textContent(),'');
+      assert.equal(await stageSet.isDisabled(),true);
+      assert.equal(await sliceVariant.inputValue(),'Direct Drive High Flow');
+      assert.equal(await page.locator('#lab-slice').isDisabled(),true);
+      await clearStaged();
+      await setVariant.fill('');
+      await setPlate.selectOption('none');
+      await uploadSet(realBundle);
+      await setStatus.getByText(/Profile set resolved/).waitFor();
+      assert.deepEqual(JSON.parse(await setDetail.textContent()),inspectedReal);
+      console.log('PASS: pinned explicit filament variant and bed staged together, unknown variant rejected, no engine invocation');
       // Remove a genuine inherited record; a previous successful result must
       // not remain visible and the engine controls must stay untouched.
       const incomplete=structuredClone(realBundle);

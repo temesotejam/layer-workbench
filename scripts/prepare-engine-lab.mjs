@@ -7,7 +7,7 @@ import { sliceMultiStlWithEngine } from "./slice-stl.mjs";
 import {readTestProcessFile} from "./test-process-profile.mjs";
 import {readProcessPresetBundle} from "./process-preset-inheritance.mjs";
 import {readOrcaProfileCollection} from "./orca-profile-collection.mjs";
-import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,resolveFullSparseIndexedOrcaFamily} from "./orca-vendor-index.mjs";
+import {listVendorProfileEntries,resolveSparseIndexedOrcaFamily,resolveSparseIndexedOrcaProfiles,resolveFullSparseIndexedOrcaFamily,inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 import {createLayerPreview} from "./gcode-layer-preview.mjs";
 import {objToBinaryStl} from "./obj-to-stl.mjs";
 import {inspectNative3mf} from "./inspect-native-3mf.mjs";
@@ -15,6 +15,30 @@ import {openPrivateViewerEditSession} from "./bridge-viewer-centered-transform.m
 import {MAX_WORLD_FACETS,auditNative3mfWorldFacetGroups,auditNative3mfWorldFacetWinding} from "./audit-native-3mf-world-facets.mjs";
 import * as THREE from "three";
 import {validatePrepareRelativeLinear} from "./prepare-relative-linear.mjs";
+
+// Pinned PrintConfig.cpp:777-795,6271-6324 and PresetBundle.cpp:5246-5251.
+// Compare only explicitly declared single-slot defaults. Native selection uses
+// effective extruder/nozzle state, which this local source inspection lacks.
+// In particular, missing raw keys are not proof of native default values.
+function inspectDeclaredMachineVariant(full, selected) {
+  if(!selected)return null;
+  const read=(key,allowed)=>{
+    if(!Object.hasOwn(full.settings,key))return {status:'not-declared',value:null,source:null};
+    const raw=full.settings[key], value=Array.isArray(raw)&&raw.length===1?raw[0]:raw;
+    const source=full.sourceIdentityByKey[key]??null;
+    return typeof value==='string'&&allowed.includes(value)
+      ? {status:'explicit',value,source}
+      : {status:'unresolved',value:null,source};
+  };
+  const extruderType=read('extruder_type',['Direct Drive','Bowden']);
+  const defaultNozzleVolumeType=read('default_nozzle_volume_type',
+    ['Standard','High Flow','Hybrid','TPU High Flow','E3D High Flow','Extra High Flow']);
+  const declaredVariant=extruderType.value&&defaultNozzleVolumeType.value
+    ? extruderType.value+' '+defaultNozzleVolumeType.value:null;
+  return {selectedVariant:selected,extruderType,defaultNozzleVolumeType,declaredVariant,
+    comparison:declaredVariant===null?'unknown':declaredVariant===selected?'matches-declared-default':'differs-from-declared-default',
+    requiresNativeSelectionResolution:true,usableForPrinting:false};
+}
 
 // Only the opt-in isolated viewer uses this bounded geometry witness. The
 // importer applies a *translation-only* -128 mm root mapping. Undo exactly
@@ -109,7 +133,7 @@ function collectUnedited3mfLocalBuilds(entries, geometry) {
 
  // Explicit localhost-only index browser: metadata selection, not a preset
  // installation. Inspect only explicit local payload maps; never fetch paths or modify slice fields.
-function installLocalProfileIndexPicker(root) {
+function installLocalProfileIndexPicker(root, isBusy) {
   if(!checkIsolation() || !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ||
      new URLSearchParams(location.search).get('engineLab')!=='1' ||
      new URLSearchParams(location.search).get('profileIndex')!=='1') return;
@@ -140,10 +164,15 @@ function installLocalProfileIndexPicker(root) {
       <option value="textured-cool">Textured Cool Plate</option>
       <option value="supertack">Supertack Plate</option>
     </select></label>
+    <label>Inspect exact filament extruder variant (optional) <input id="lab-index-set-variant" type="text" maxlength="120" placeholder="Direct Drive Standard"></label>
     <label>Explicit sources and selection JSON <input id="lab-index-set-file" type="file" accept=".json"></label>
     <p id="lab-index-set-status" role="status">No profile set loaded.</p>
     <pre id="lab-index-set-detail"></pre>
-    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility; changing the bed clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
+    <button id="lab-index-set-stage" type="button" disabled>Stage inspected set for restricted slice test</button>
+    <p id="lab-index-set-stage-status" role="status">No transfer requested.</p>
+    <small>Explicit local copy into empty slice input fields only; no slicing or native compatibility decision. The staged copy remains separate when inspection changes. Clear the slice inputs manually before staging another set. Not print-ready.</small>
+    <small>Declared printer defaults are looked up only in the supplied index for the corresponding selected family. Missing from this index does not mean absent upstream; a declared default is not a native selection or a compatibility result.</small>
+    <small>Supply machine, filament and process sources (index and files) and selected names in one JSON object. Restricted compatible_printers list check only. Missing raw keys include metadata; source attribution is not effective engine configuration. Explicit bed mapping inspects filament temperatures only, not printer bed compatibility. An exact extruder variant selects a native volumetric speed vector entry. The declared machine default comparison is advisory, not verified machine compatibility. Changing either clears the loaded set. No conditional compatibility, variant inference, installation or engine application.</small>`;
   root.querySelector('h3').after(section);
   const file=section.querySelector('#lab-index-file');
   const family=section.querySelector('#lab-index-family');
@@ -158,15 +187,65 @@ function installLocalProfileIndexPicker(root) {
   const setStatus=section.querySelector('#lab-index-set-status');
   const setDetail=section.querySelector('#lab-index-set-detail');
   const setPlate=section.querySelector('#lab-index-set-plate');
-  let setGeneration=0;
-  setPlate.addEventListener('change',()=>{
+  const setVariant=section.querySelector('#lab-index-set-variant');
+  const stage=section.querySelector('#lab-index-set-stage');
+  const stageStatus=section.querySelector('#lab-index-set-stage-status');
+  let setGeneration=0, stageCandidate=null;
+  function invalidateStageCandidate(){
+    stageCandidate=null;
+    stage.disabled=true;
+  }
+  stage.addEventListener('click',()=>{
+    if(!stageCandidate||isBusy()) {
+      stageStatus.textContent='Transfer refused: no current inspected set or slice operation busy.';
+      return;
+    }
+    const target=root.querySelector('#lab-orca-profiles');
+    const names=Object.fromEntries(['machine','filament','process'].map(type=>
+      [type,root.querySelector('#lab-orca-'+type)]));
+    const plate=root.querySelector('#lab-orca-plate');
+    const variant=root.querySelector('#lab-orca-filament-variant');
+    if(target.files?.length||root.querySelector('#lab-process').files?.length||
+       root.querySelector('#lab-preset-bundle').files?.length||
+       root.querySelector('#lab-preset-name').value||variant.value||plate.value!=='none'||
+       Object.values(names).some(input=>input.value)) {
+      stageStatus.textContent='Transfer refused: clear existing slice profile inputs first.';
+      return;
+    }
+    const {file,selection,plateType,filamentVariant}=stageCandidate;
+    // The actual slice reader trims names and requires exact explicit selection.
+    if(Object.entries(names).some(([type,input])=>
+       selection[type]!==selection[type].trim()||selection[type].length>input.maxLength)||
+       filamentVariant.length>variant.maxLength||
+       !Array.from(plate.options).some(option=>option.value===plateType)){
+      stageStatus.textContent='Transfer refused: selection cannot be represented by slice controls.';
+      return;
+    }
+    try{
+      const transfer=new DataTransfer();
+      // Copy the original local bytes, not a flattened or modified profile.
+      transfer.items.add(new File([file],'inspected-set.json',{type:'application/json'}));
+      target.files=transfer.files;
+      for(const [type,input] of Object.entries(names))input.value=selection[type];
+      plate.value=plateType;
+      variant.value=filamentVariant;
+      stageStatus.textContent='Staged restricted slice inputs only. No engine invoked.';
+    }catch(error){
+      stageStatus.textContent='Transfer failed: '+String(error.message);
+    }
+  });
+  function resetInspectedSet(){
+    invalidateStageCandidate();
     ++setGeneration;
     setFile.value='';
     setDetail.textContent='';
     setStatus.textContent='No profile set loaded.';
-  });
+  }
+  setPlate.addEventListener('change',resetInspectedSet);
+  setVariant.addEventListener('input',resetInspectedSet);
   setFile.addEventListener('change',async()=>{
     const current=++setGeneration, selected=setFile.files?.[0];
+    invalidateStageCandidate();
     setDetail.textContent='';
     setStatus.textContent=selected?'Reading local profile set…':'No profile set loaded.';
     if(!selected)return;
@@ -181,14 +260,33 @@ function installLocalProfileIndexPicker(root) {
       if(!exactKeys(raw,['sources','selection'])||!exactKeys(raw.selection,types)||
          !exactKeys(raw.sources,types)||!types.every(type=>exactKeys(raw.sources[type],['index','files'])))
         throw new Error('Expected explicit machine/filament/process sources and selection');
+      const filamentVariant=setVariant.value.trim();
       const resolved=resolveSparseIndexedOrcaProfiles(raw.sources,raw.selection,
-        {plateType:setPlate.value==='none'?undefined:setPlate.value});
+        {plateType:setPlate.value==='none'?undefined:setPlate.value,
+          filamentVariant:filamentVariant||undefined});
       // Attribute raw keys absent from the restricted settings to the exact
       // winning inherited record. This is not the engine's effective config.
+      let machineDeclaredDefaults=null, machineDeclaredVariant=null;
       const inspected=Object.fromEntries(types.map(type=>{
         const {index,files}=raw.sources[type];
         const full=resolveFullSparseIndexedOrcaFamily(index,files,type,raw.selection[type]);
         const restricted=resolved[type];
+        if(type==='machine'){
+          // Each family is explicitly supplied by the user; do not merge or
+          // guess across same-vendor partial indices, or select a default.
+          machineDeclaredVariant=inspectDeclaredMachineVariant(full,filamentVariant);
+          const processIndex=raw.sources.process.index, filamentIndex=raw.sources.filament.index;
+          const p=inspectIndexedOrcaMachineDefaults(full,[processIndex]);
+          const f=inspectIndexedOrcaMachineDefaults(full,[filamentIndex]);
+          const scope=index=>({vendor:index.name,version:index.version});
+          machineDeclaredDefaults={
+            process:{index:scope(processIndex),reference:p.process,source:p.processSource,
+              selectedName:raw.selection.process,matchesSelectedName:p.process===null?null:p.process.name===raw.selection.process},
+            filament:{index:scope(filamentIndex),references:f.filaments,source:f.filamentSource,
+              selectedName:raw.selection.filament,matchesFirstDeclaredName:f.filaments?.length?f.filaments[0].name===raw.selection.filament:null},
+            requiresNativeSelectionResolution:true,usableForPrinting:false
+          };
+        }
         if(full.chain.length!==restricted.chain.length ||
            full.chain.some((name,i)=>name!==restricted.chain[i]))
           throw new Error('Full and restricted profile chains differ');
@@ -198,11 +296,13 @@ function installLocalProfileIndexPicker(root) {
           .map(key=>({key,source:full.sourceIdentityByKey[key],flaggedUnsupported:excluded.has(key)}));
         return [type,{name:restricted.name,source:resolved.sources[type],chain:restricted.chain,
           settings:restricted.settings,unsupportedCount:excluded.size,
-          ...(type==='filament'?{selectedBed:restricted.selectedBed}:{}),
+          ...(type==='filament'?{selectedBed:restricted.selectedBed,selectedFilamentVariant:restricted.selectedFilamentVariant}:{}),
           fullRawKeyCount:Object.keys(full.settings).length,missingFromRestrictedSettings}];
       }));
-      setDetail.textContent=JSON.stringify(inspected,null,2);
+      setDetail.textContent=JSON.stringify({...inspected,machineDeclaredDefaults,machineDeclaredVariant},null,2);
       setStatus.textContent='Profile set resolved (restricted list check only; not applied).';
+      stageCandidate={file:selected,selection:raw.selection,plateType:setPlate.value,filamentVariant};
+      stage.disabled=false;
     }catch(error){
       if(current!==setGeneration)return;
       setDetail.textContent='';
@@ -328,7 +428,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     <p id="lab-status" role="status" aria-live="polite">No engine loaded.</p>
   `;
   panel.appendChild(root);
-  installLocalProfileIndexPicker(root);
+  installLocalProfileIndexPicker(root,()=>busy);
   const preview=createLayerPreview(root);
   // Separate explicit diagnostic gate; no edit controls in the ordinary lab.
   const privateEnabled=checkIsolation() &&
@@ -820,6 +920,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       // requests an Orca bed; it would ignore the selected heater profile.
       if (rawPlate.value!=="none" && !rawProfiles.files?.length)
         throw new Error("Explicit bed selection requires a raw Orca profile collection.");
+      if (rawVariant.value.trim() && !rawProfiles.files?.length)
+        throw new Error("Explicit filament variant requires a raw Orca profile collection.");
       const nativeCollection = rawProfiles.files?.length
         ? await readOrcaProfileCollection(rawProfiles.files[0],{
           machine:rawMachine.value.trim(),filament:rawFilament.value.trim(),process:rawProcess.value.trim(),

@@ -1,6 +1,17 @@
+import {inspectIndexedOrcaRestoreStages} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedFlushSettings} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedFilamentColors} from "./orca-vendor-index.mjs";
+import {inspectIndexedOrcaSavedFilamentCount} from "./orca-vendor-index.mjs";
+import {inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
+import {inspectIndexedOrcaSavedSelectionEvidence,inspectIndexedOrcaStrictSelectionEvidence,inspectIndexedOrcaSavedFilamentSlots} from "./orca-vendor-index.mjs";
+import {inspectOrcaVendorFilamentAliasEvidence,inspectOrcaVendorLibraryExclusionEvidence} from "./orca-full-profile.mjs";
+import {inspectOrcaPrinterCompatibilityEvidence,inspectOrcaProcessCompatibilityEvidence} from "./orca-full-profile.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
+import {argv} from "node:process";
+import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {inspectIndexedOrcaMachineDefaults,inspectIndexedOrcaInitialDefaultEvidence,resolveFullSparseIndexedFilament} from "./orca-vendor-index.mjs";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily,resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
@@ -884,3 +895,341 @@ for(const [key,expected] of Object.entries({
 assert.equal(process.record.flush_into_objects,"0");
 assert.ok(process.unsupported.includes("flush_into_objects"),"Per-object flush must remain outside the restricted global process adapter");
 console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled ancestors; global dormant flush tokens retained");
+
+
+// The source-pinned CR-10 machine explicitly prefers CR-PLA, not the
+// generic PLA fixture. The fixture index is partial, so absence is not
+// evidence that the real vendor has no such filament.
+{
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const defaults=inspectIndexedOrcaMachineDefaults(full,[fixture.vendor_index]);
+  assert.equal(defaults.process.name,"0.20mm Standard @Creality CR-10 0.4 nozzle");
+  assert.equal(defaults.process.status,"indexed");
+  assert.equal(defaults.processSource,full.name);
+  assert.deepEqual(defaults.filaments.map(f=>[f.name,f.status]),[["CR-PLA @CR-10-all","not-in-supplied-indices"]]);
+  assert.equal(defaults.filamentSource,full.name);
+  assert.equal(defaults.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 default process indexed; declared CR-PLA absent from partial fixture, no generic substitution");
+}
+
+
+// Opt-in source-pinned witness for the actual default, independently of the
+// existing Generic PLA diagnostic. Local vendor ancestors take precedence;
+// no native preset selection, executable G-code or WASM settings application.
+if(argv.includes("--creality-default-filament")) {
+  const input=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  assert.equal(input.upstream_commit,fixture.upstream_commit);
+  assert.equal(input.vendor_index.name,fixture.vendor_index.name);
+  assert.equal(input.vendor_index.version,fixture.vendor_index.version);
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:input.vendor_index.filament_list};
+  const defaults=inspectIndexedOrcaMachineDefaults(full,[combined]);
+  assert.equal(defaults.filaments.length,1);
+  const reference=defaults.filaments[0];
+  assert.equal(reference.status,"indexed");
+  assert.equal(reference.name,"CR-PLA @CR-10-all");
+  const material=resolveFullSparseIndexedFilament({index:input.vendor_index,files:input.files},null,reference.name);
+  assert.deepEqual(material.chain,["fdm_filament_common","fdm_filament_pla","CR-PLA @CR-10-all"]);
+  assert.ok(material.sourceChain.every(item=>item.vendor==="Creality"));
+  assert.deepEqual(material.settings.compatible_printers,[full.name]);
+  assert.deepEqual(material.settings.nozzle_temperature,["200"]);
+  assert.deepEqual(material.settings.hot_plate_temp,["60"]);
+  assert.deepEqual(material.settings.filament_type,["PLA"]);
+  assert.deepEqual(material.settings.filament_retraction_length,["nil"]);
+  assert.equal(material.sourceIdentityByKey.nozzle_temperature.name,reference.name);
+  assert.equal(material.sourceIdentityByKey.hot_plate_temp.name,"fdm_filament_pla");
+  assert.equal(material.sourceIdentityByKey.filament_type.name,"fdm_filament_pla");
+  assert.equal(material.usableForPrinting,false);
+  const standard=resolveFullOrcaProfileFamily(indexed.records,"process",defaults.process.name);
+  for(const preset of [standard,material]){
+    const evidence=inspectOrcaPrinterCompatibilityEvidence(full,preset);
+    assert.equal(evidence.listState,"exact-name-listed");
+    assert.equal(evidence.immediateParent,"fdm_creality_common");
+    assert.equal(evidence.immediateParentListState,"immediate-parent-not-listed");
+    assert.deepEqual(evidence.declaredNames,[full.name]);
+    assert.equal(evidence.listSource,preset.name);
+    assert.equal(evidence.requiresNativeCompatibilityResolution,true);
+    assert.equal(evidence.usableForPrinting,false);
+  }
+  const processEvidence=inspectOrcaProcessCompatibilityEvidence(standard,material);
+  assert.equal(processEvidence.listState,"missing");
+  assert.equal(processEvidence.conditionState,"missing");
+  assert.equal(processEvidence.listSource,null);
+  assert.equal(processEvidence.conditionSource,null);
+  assert.equal(processEvidence.requiresNativeCompatibilityResolution,true);
+  assert.equal(processEvidence.usableForPrinting,false);
+  console.log("PASS: pinned CR-PLA chain has no explicit compatible_prints declaration or condition; no compatibility promotion");
+  console.log("PASS: pinned declared CR-10 process and CR-PLA both explicitly list the same machine; native resolution still required");
+  console.log("PASS: pinned CR-10 declared CR-PLA local three-level chain; inherited and overridden tokens verified");
+}
+
+
+// Pinned source-only alias witness for the two independently fetched chains.
+// These different logical names must not be treated as a shadowing pair.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  for(const [input,name,expected] of [
+    [local,"CR-PLA @CR-10-all","CR-PLA"],
+    [generic,"Generic PLA @System","Generic PLA"]
+  ]){
+    const evidence=inspectOrcaVendorFilamentAliasEvidence(Object.values(input.files),name);
+    assert.equal(evidence.candidateAlias,expected);
+    assert.equal(evidence.basis,"name-prefix");
+    assert.equal(evidence.requiresNativeAliasResolution,true);
+    assert.equal(evidence.usableForPrinting,false);
+  }
+  console.log("PASS: pinned CR-PLA and Generic PLA have distinct offline alias candidates; no runtime selection");
+}
+
+
+// Compose actual independently pinned vendor chains. Different aliases
+// must not cause a false exclusion even if CR-PLA lists this machine.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  assert.equal(local.vendor_index.name,"Creality");
+  assert.equal(generic.vendor_index.name,"OrcaFilamentLibrary");
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const source=(input,selected)=>({vendor:input.vendor_index.name,records:Object.values(input.files),selected});
+  const result=inspectOrcaVendorLibraryExclusionEvidence(full,
+    source(generic,"Generic PLA @System"),[source(local,"CR-PLA @CR-10-all")]);
+  assert.equal(result.state,"no-exclusion-in-supplied-peers");
+  assert.deepEqual(result.excludedNames,[]);
+  assert.equal(result.aliasEvidence.candidateAlias,"Generic PLA");
+  assert.equal(result.peerAliasEvidence[0].candidateAlias,"CR-PLA");
+  assert.equal(result.requiresCompleteInstalledCollection,true);
+  assert.equal(result.requiresNativeAliasResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-PLA does not shadow Generic PLA in supplied chains; installed collection still required");
+}
+
+
+// Positive source-pinned exclusion witness; the same exact vendor peer
+// must not exclude the generic preset for the independent CR-10 machine.
+// Preset.cpp:4432-4466, PresetBundle.cpp:7938-7947. Offline evidence only.
+if(argv.includes("--creality-default-filament")) {
+  const input=JSON.parse(readFileSync("upstream-v250-creality-exclusion-fixture.json","utf8"));
+  const generic=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(input.upstream_commit,fixture.upstream_commit);
+  assert.equal(generic.upstream_commit,fixture.upstream_commit);
+  assert.equal(input.vendor_index.name,"Creality");
+  assert.equal(generic.vendor_index.name,"OrcaFilamentLibrary");
+  const records=extractVendorProfileRecords(input.vendor_index,input.files).records;
+  const machineName="Creality Ender-5 Max 0.4 nozzle";
+  const peerName="Generic PLA @Creality Ender-5Max-all";
+  const ender=resolveFullOrcaProfileFamily(records,"machine",machineName);
+  const peer=resolveFullOrcaProfileFamily(records,"filament",peerName);
+  assert.deepEqual(ender.chain,["fdm_machine_common","fdm_creality_common",machineName]);
+  assert.deepEqual(peer.chain,["fdm_filament_common",peerName]);
+  assert.deepEqual(peer.settings.compatible_printers,[machineName]);
+  const target={vendor:generic.vendor_index.name,records:Object.values(generic.files),selected:"Generic PLA @System"};
+  const local={vendor:input.vendor_index.name,records,selected:peerName};
+  const result=inspectOrcaVendorLibraryExclusionEvidence(ender,target,[local]);
+  assert.equal(result.state,"exclusion-witness");
+  assert.equal(result.aliasEvidence.candidateAlias,"Generic PLA");
+  assert.equal(result.peerAliasEvidence[0].candidateAlias,"Generic PLA");
+  assert.equal(result.exactNameExcluded,true);
+  assert.equal(result.immediateParentExcluded,false);
+  assert.deepEqual(result.excludedNames,[machineName]);
+  assert.deepEqual(result.witnesses,[{vendor:"Creality",profile:peerName,listSource:peerName,declaredNames:[machineName]}]);
+  assert.equal(result.requiresCompleteInstalledCollection,true);
+  assert.equal(result.requiresNativeAliasResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  const cr10=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const control=inspectOrcaVendorLibraryExclusionEvidence(cr10,target,[local]);
+  assert.equal(control.state,"no-exclusion-in-supplied-peers");
+  assert.equal(control.exactNameExcluded,false);
+  assert.equal(control.immediateParentExcluded,false);
+  assert.deepEqual(control.excludedNames,[machineName]);
+  assert.equal(control.usableForPrinting,false);
+  console.log("PASS: pinned same-alias Ender-5 Max Generic PLA exclusion witness; CR-10 negative control; no runtime selection");
+}
+
+
+// Connect actual default reference identities to the existing pinned CR-10
+// process and CR-PLA chains, without selecting a runtime preset.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  assert.equal(local.upstream_commit,fixture.upstream_commit);
+  const machine=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const processFiles=Object.fromEntries(Object.entries(fixture.files).filter(([path])=>path.startsWith("process/")));
+  const result=inspectIndexedOrcaInitialDefaultEvidence(machine,[combined],{
+    process:{index:fixture.vendor_index,files:processFiles},
+    filament:{index:local.vendor_index,files:local.files}
+  });
+  assert.equal(result.initialFilamentReference.name,"CR-PLA @CR-10-all");
+  assert.equal(result.processPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentPrinterEvidence.listState,"exact-name-listed");
+  assert.equal(result.filamentProcessEvidence.listState,"missing");
+  assert.equal(result.requiresNativeVisibilityResolution,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned initial CR-10 default reference identities connected to compatibility evidence; no runtime selection");
+}
+
+
+// A pinned real selected leaf must not hide a missing declared ancestor.
+// The reference-only diagnostic still works with a partial index.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const incomplete={...combined,filament_list:combined.filament_list.filter(entry=>entry.name!=="fdm_filament_pla")};
+  assert.equal(inspectIndexedOrcaInitialDefaultEvidence(full,[incomplete]).initialFilamentReference.status,"indexed");
+  assert.throws(()=>inspectIndexedOrcaInitialDefaultEvidence(full,[incomplete],{
+    filament:{index:local.vendor_index,files:local.files}
+  }),/ancestor index identity mismatch/);
+  console.log("PASS: pinned CR-10 initial default rejects incomplete declared ancestor identity; reference-only remains valid");
+}
+
+
+// Source-pinned CR-10 default names, with simulated visibility observations;
+// not evidence of the actual native installed preset visibility.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament"};
+  const check=(extra={})=>inspectIndexedOrcaSavedSelectionEvidence(full,[combined],{...context,...extra});
+  assert.equal(check().process.name,"0.20mm Standard @Creality CR-10 0.4 nozzle");
+  assert.equal(check().filament.reason,"visibility-unresolved");
+  assert.equal(check({firstFilamentVisibility:{name:"CR-PLA @CR-10-all",state:"visible"}}).filament.name,"CR-PLA @CR-10-all");
+  assert.equal(check({firstFilamentVisibility:{name:"CR-PLA @CR-10-all",state:"not-visible"}}).filament.name,"Default Filament");
+  assert.equal(check({savedFilament:"Generic PLA @System"}).filament.name,"Generic PLA @System");
+  assert.equal(check({preferredPrinter:false}).process.name,"Default Setting");
+  assert.equal(check().usableForPrinting,false);
+  console.log("PASS: pinned CR-10 saved-name/default substitution evidence with simulated visibility; no runtime selection");
+}
+
+// Real default names from the pinned fixture, with simulated native lookup
+// observations. This is not a native visibility or selection capture.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const process="0.20mm Standard @Creality CR-10 0.4 nozzle",filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const check=(observations={})=>inspectIndexedOrcaStrictSelectionEvidence(full,[combined],context,observations);
+  assert.equal(check().process.state,"unresolved");
+  const observed={process:{requestedName:process,canonicalName:process,state:"visible"},
+    filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  assert.equal(check(observed).process.state,"would-select");
+  assert.equal(check(observed).filament.state,"would-select");
+  assert.equal(check({...observed,filament:{...observed.filament,state:"not-visible"}}).filament.state,"would-remain-unselected");
+  assert.equal(check(observed).usableForPrinting,false);
+  console.log("PASS: pinned CR-10 strict lookup evidence with simulated observations; no native selection");
+}
+
+
+// Actual pinned CR-10 primary names; secondary slot settings and native
+// visibility are simulated, NOT evidence of multi-material printer support.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const result=inspectIndexedOrcaSavedFilamentSlots(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI",filament_03:"ignored"});
+  assert.deepEqual(result.namesBeforeCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(result.stopAt,"filament_02");
+  assert.equal(result.requiresNativeFilamentCountAdjustment,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 primary with simulated secondary saved names before native count adjustment");
+}
+
+
+// The real CR-10 fixture supplies a single nozzle declaration, while the
+// edited native config and selected filament observations remain simulated.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const nozzle=inspectOrcaNozzleVector(full);
+  assert.equal(nozzle.toolCount,1);
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const result=inspectIndexedOrcaSavedFilamentCount(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI"},
+    {technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:nozzle.toolCount});
+  assert.equal(result.minimumFilamentCount,1);
+  assert.deepEqual(result.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(result.appendedSlots,0);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 single-nozzle declaration with simulated native count evidence; saved extras preserved");
+}
+
+
+// Real CR-10 identity and nozzle vector; saved AppConfig colors and native
+// lookup observations are deliberately synthetic, not captured desktop state.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const context={preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+    firstFilamentVisibility:{name:filament,state:"visible"}};
+  const observed={filament:{requestedName:filament,canonicalName:filament,state:"visible"}};
+  const count={technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:inspectOrcaNozzleVector(full).toolCount};
+  const result=inspectIndexedOrcaSavedFilamentColors(full,[combined],context,observed,
+    {filament_01:"Generic PLA @System.INI"},count,{filament_colors:"#112233",filament_multi_colors:"x,y,z"});
+  assert.deepEqual(result.count.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.deepEqual(result.filamentColour,["#112233","#26A69A"]);
+  assert.deepEqual(result.filamentMultiColour,["x","y","z"]);
+  assert.deepEqual(result.filamentMap,[1,1]);
+  assert.deepEqual(result.filamentNozzleMap,[0,0]);
+  assert.deepEqual(result.filamentVolumeMap,[0,0]);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 with simulated saved color vectors and initial default maps; no runtime assignment");
+}
+
+
+// The pinned CR-10 fixture is exercised by the same CI invocation; these
+// AppConfig purge strings are synthetic, not official printer purge values.
+if(argv.includes("--creality-default-filament")) {
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  assert.equal(full.name,"Creality CR-10 0.4 nozzle");
+  const result=inspectIndexedOrcaSavedFlushSettings({flush_volumes_matrix:"0|100|125|0",flush_multiplier:"1"});
+  assert.deepEqual(result.matrix,[0,100,125,0]);
+  assert.equal(result.vector,null);
+  assert.deepEqual(result.multiplier,[1]);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 fixture with synthetic saved purge settings; no native flush application");
+}
+
+
+// Real pinned machine identity + simulated native observations. The
+// compatibility update may remove saved slots; no final maps are inferred.
+if(argv.includes("--creality-default-filament")) {
+  const local=JSON.parse(readFileSync("upstream-v250-creality-default-filament-fixture.json","utf8"));
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const combined={...fixture.vendor_index,filament_list:local.vendor_index.filament_list};
+  const filament="CR-PLA @CR-10-all";
+  const input={context:{preferredPrinter:true,savedProcess:"Default Setting",savedFilament:"Default Filament",
+      firstFilamentVisibility:{name:filament,state:"visible"}},
+    strictObservations:{filament:{requestedName:filament,canonicalName:filament,state:"visible"}},
+    secondarySlots:{filament_01:"Generic PLA @System.INI"},
+    countEvidence:{technology:"FFF",singleExtruderMultiMaterial:false,nozzleVectorLength:inspectOrcaNozzleVector(full).toolCount},
+    colorSettings:{filament_colors:"#112233"},flushSettings:{flush_multiplier:"1"},
+    afterCompatibility:null,nozzleRestore:null};
+  const partial=inspectIndexedOrcaRestoreStages(full,[combined],input);
+  assert.deepEqual(partial.beforeCompatibility.filaments.count.namesAfterCountAdjustment,[filament,"Generic PLA @System"]);
+  assert.equal(partial.afterCompatibility,null);
+  const result=inspectIndexedOrcaRestoreStages(full,[combined],{...input,
+    afterCompatibility:{names:[filament],observations:[{name:filament,state:"visible-compatible"}],firstCompatibleName:null}});
+  assert.equal(result.afterCompatibility.countChanged,true);
+  assert.deepEqual(result.afterCompatibility.fallback.namesAfterFallback,[filament]);
+  assert.equal(result.requiresNativeMaterialAssignment,true);
+  assert.equal(result.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 restore stage composition with synthetic post-update observations; no native parity");
+}
