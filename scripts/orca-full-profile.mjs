@@ -240,3 +240,40 @@ export function inspectOrcaPrinterParentList(profile, identity) {
     usableForPrinting: false
   };
 }
+
+// Read-only witness for the exclusion branch of pinned OrcaSlicer v2.5.0
+// Preset.cpp (40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19), with the library
+// name from PresetBundle.cpp. The native m_excluded_from is runtime metadata,
+// NOT a JSON preset setting; null means no verified set was supplied.
+// Unlike the positive parent list check, exclusion is not gated by is_system.
+export function inspectOrcaLibraryPrinterExclusion(profile, identity, metadata) {
+  if (!profile || !["filament","process"].includes(profile.type) ||
+      !isObject(profile.settings) || !isObject(profile.sourceByKey))
+    throw new Error("Expected resolved filament or process profile");
+  if (!isObject(identity) || typeof identity.parentName !== "string")
+    throw new Error("Expected explicit Orca printer identity");
+  checkedName(identity.name);
+  if (identity.parentName !== "") checkedName(identity.parentName);
+  if (!isObject(metadata) || !Object.hasOwn(metadata,"vendorName") ||
+      !Object.hasOwn(metadata,"excludedPrinters"))
+    throw new Error("Expected explicit Orca exclusion metadata");
+  const {vendorName,excludedPrinters} = metadata;
+  if (vendorName !== null) checkedName(vendorName);
+  if (excludedPrinters !== null) {
+    if (!Array.isArray(excludedPrinters) || excludedPrinters.length > MAX_COLLECTION_SIZE)
+      throw new Error("Invalid native exclusion list");
+    for (const name of excludedPrinters) checkedName(name);
+  }
+  const applicable = profile.type === "filament" && vendorName === "OrcaFilamentLibrary";
+  const known = excludedPrinters !== null;
+  const activeMatch = applicable && known && excludedPrinters.includes(identity.name);
+  const parentMatch = applicable && known && identity.parentName !== "" &&
+    excludedPrinters.includes(identity.parentName);
+  return {
+    status: !applicable ? "not-applicable" : !known ? "exclusion-set-unavailable" :
+      activeMatch || parentMatch ? "exclusion-match" : "no-exclusion-match",
+    activeMatch, parentMatch,
+    nativeCompatibilityVerified: false,
+    usableForPrinting: false
+  };
+}
