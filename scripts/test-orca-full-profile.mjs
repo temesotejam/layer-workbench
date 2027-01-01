@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList} from "./orca-full-profile.mjs";
 
 const records = [
   {type:"machine",name:"base",nozzle_diameter:["0.4"],machine_start_gcode:"M117 base",settings_map:{nested:[true,12]},retract_length:["0.8"]},
@@ -48,3 +48,28 @@ for (const oversizedText of ["あ".repeat(350_000),"😀".repeat(270_000)]) {
 }
 console.log("PASS: UTF-8 byte bound for multilingual full-profile records");
 console.log("PASS: full Orca option inheritance, four-nozzle vector, provenance and fail-closed safety");
+
+const compatibilityRecords = [
+  {type:"filament",name:"basePLA",compatible_printers:["Printer 0.4"],compatible_printers_condition:"unparsed expression"},
+  {type:"filament",name:"inheritedPLA",inherits:"basePLA"},
+  {type:"filament",name:"clearedPLA",inherits:"basePLA",compatible_printers:[]},
+  {type:"filament",name:"unrestrictedPLA"},
+  {type:"process",name:"process0.4",compatible_printers:["Printer 0.4"]},
+  {type:"filament",name:"badList",compatible_printers:"Printer 0.4"},
+  {type:"filament",name:"badCondition",compatible_printers_condition:["expression"]}
+];
+const inspect=(name,printer,type="filament")=>inspectOrcaExplicitPrinterList(
+  resolveFullOrcaProfileFamily(compatibilityRecords,type,name),printer);
+assert.deepEqual(inspect("inheritedPLA","Printer 0.4"),{
+  status:"exact-list-match",source:"basePLA",conditionPresent:true,
+  nativeCompatibilityVerified:false,usableForPrinting:false});
+assert.equal(inspect("inheritedPLA","Printer 0.6").status,"exact-list-miss");
+assert.equal(inspect("inheritedPLA","printer 0.4").status,"exact-list-miss");
+assert.equal(inspect("clearedPLA","Printer 0.4").status,"condition-unresolved");
+assert.equal(inspect("clearedPLA","Printer 0.4").source,"clearedPLA");
+assert.equal(inspect("unrestrictedPLA","Printer 0.4").status,"no-explicit-list");
+assert.equal(inspect("process0.4","Printer 0.4","process").status,"exact-list-match");
+assert.throws(()=>inspect("badList","Printer 0.4"),/Invalid compatible_printers/);
+assert.throws(()=>inspect("badCondition","Printer 0.4"),/Invalid compatible_printers_condition/);
+assert.throws(()=>inspect("inheritedPLA",""),/Invalid Orca profile name/);
+console.log("PASS: explicit printer list inspection, inherited/cleared list, exact match and unresolved conditions");
