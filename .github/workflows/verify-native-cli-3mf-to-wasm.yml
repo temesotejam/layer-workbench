@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
       - "scripts/edit_native_3mf_build_transform.py"
       - "scripts/verify_native_3mf_edit_effect.py"
       - "scripts/test_edit_native_3mf_build_transform.py"
@@ -24,10 +26,24 @@ on:
       - "scripts/prepare-relative-linear.mjs"
       - "scripts/test-prepare-relative-linear.mjs"
       - "scripts/test-prepare-source-translation-save.mjs"
+      - "scripts/test-prepare-native-v250-presets.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/verify_native_3mf_package.py"
+      - "scripts/serve-isolated.py"
+      - "scripts/test_compare_native_3mf_world_facets.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-config-array-semantics.mjs"
+      - "scripts/orca-profile-collection.mjs"
+      - "scripts/test-process-profile.mjs"
       - ".github/workflows/verify-native-cli-3mf-to-wasm.yml"
   push:
     branches: [main]
     paths:
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
       - "scripts/edit_native_3mf_build_transform.py"
       - "scripts/verify_native_3mf_edit_effect.py"
       - "scripts/test_edit_native_3mf_build_transform.py"
@@ -49,15 +65,29 @@ on:
       - "scripts/prepare-relative-linear.mjs"
       - "scripts/test-prepare-relative-linear.mjs"
       - "scripts/test-prepare-source-translation-save.mjs"
+      - "scripts/test-prepare-native-v250-presets.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/verify_native_3mf_package.py"
+      - "scripts/serve-isolated.py"
+      - "scripts/test_compare_native_3mf_world_facets.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-config-array-semantics.mjs"
+      - "scripts/orca-profile-collection.mjs"
+      - "scripts/test-process-profile.mjs"
       - ".github/workflows/verify-native-cli-3mf-to-wasm.yml"
 permissions:
   contents: read
   actions: read
 jobs:
-  native-project-browser:
+  offline-regression:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,12 +101,52 @@ jobs:
           node --check scripts/test-prepare-source-translation-save.mjs
           node scripts/test-audit-native-3mf-world-facets.mjs
           node scripts/test-prepare-relative-linear.mjs
+          node scripts/test-prepare-native-v250-presets.mjs
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
           python3 -m unittest discover -s scripts -p test_edit_native_3mf_build_transform.py -v
           python3 -m unittest discover -s scripts -p test_verify_native_3mf_edit_effect.py -v
           python3 -m unittest discover -s scripts -p test_compare_native_3mf_world_facets.py -v
           python3 -m unittest discover -s scripts -p test_audit_native_3mf_metadata_loss.py -v
           python3 -m unittest discover -s scripts -p test_verify_native_gcode_repeatability.py -v
-          npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2 three@0.180.0
+
+  native-project-browser:
+    needs: offline-regression
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fail closed before downloading the AppImage, installing OS packages,
+      # fetching profiles or generating projects. The separate offline job
+      # remains independently useful after the exact historical ZIP expires.
+      - name: Fetch and verify exact accepted WASM archive before extraction (no rebuild)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="${RUNNER_TEMP}/accepted-wasm-14871278509.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --max-filesize 65536 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509" \
+            -o "${metadata}"
+          python3 scripts/verify_accepted_wasm_archive.py --metadata-only "${metadata}"
+          archive="${RUNNER_TEMP}/accepted-wasm-14871278509.zip"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 \
+            --max-filesize 12000000 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14871278509/zip" \
+            -o "${archive}"
+          python3 scripts/verify_accepted_wasm_archive.py \
+            "${archive}" engine-test-artifacts
+      - name: Install browser test dependencies
+        run: npm install --no-save --no-package-lock playwright@1.56.1 fflate@0.8.2 three@0.180.0
       - name: Download the official v2.5.0 Linux AppImage only inside CI
         shell: bash
         run: |
@@ -127,7 +197,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/test-prepare-native-v250-presets.mjs
           # Upstream JSON stays ephemeral on the runner. Source revision is
           # pinned in the fetcher and asserted again during materialization.
           python3 scripts/fetch-upstream-v250-fixture.py
@@ -232,14 +301,6 @@ jobs:
             --input native-cli-output/native-v250-project-composite-intermediate.3mf \
             --output native-cli-output/native-v250-project-composite.3mf \
             --build-index 0 --translate-mm 12 -7 0
-      - name: Fetch accepted WASM candidate (no rebuild)
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          run-id: 45284215349
-          github-token: ${{ github.token }}
-          path: engine-test-artifacts
       - name: Native CLI project to isolated Chrome WASM
         shell: bash
         run: |
