@@ -1434,3 +1434,32 @@ console.log("PASS: explicit global M221 S override, malformed/addressed guards a
   assert.deepEqual(strip(parseGcodeToolpaths(geometry)),strip(parseGcodeToolpaths(decorated)));
 }
 console.log("PASS: explicit M141/M191 chamber setpoint witness, independent heater state and unchanged motion");
+
+
+// Pinned Orca v2.5.0 process_T lists T65279/T65535 as AMS unload
+// virtual tool selects, distinct from T1001 hotend detection. Follow the
+// existing T255 preview policy without asserting firmware E semantics.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  for(const sentinel of ["T255","T65279","T65535","N17 T65535"]){
+    const p=parseGcodeToolpaths([
+      "T0","M104 S200","M82","G1 X10 E1 F600",sentinel,
+      "G1 X20 E2","T0","G1 X30 E3","M104 S205","G1 X40 E4"
+    ].join("\n"));
+    assert.deepEqual(p.selectedToolIds,[0],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.toolId),[0,null,0,0],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[200,null,null,205],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.commandedPositiveEMm),[1,1,1,1],sentinel);
+    assert.equal(p.skippedUnlocatedMotions,0,sentinel);
+    const switched=parseGcodeToolpaths(["T0","G1 X10 E1",sentinel,"T1","G1 X20 E100","G1 X30 E101"].join("\n"));
+    assert.deepEqual(strokes(switched).map(s=>[s.x2,s.toolId]),[[10,0],[30,1]],sentinel);
+    const relative=parseGcodeToolpaths(["T0","M83","G1 X10 E1",sentinel,"G1 X20 E1","T0","G1 X30 E1"].join("\n"));
+    assert.deepEqual(strokes(relative).map(s=>s.toolId),[0,null,0],sentinel);
+  }
+  for(const opcode of ["T1000","T1001","T1100","T65534","; T65535"]){
+    const p=parseGcodeToolpaths("T0\nM104 S200\nG1 X10 E1\n"+opcode+"\nG1 X20 E2");
+    assert.deepEqual(strokes(p).map(s=>s.toolId),[0,0],opcode);
+    assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[200,200],opcode);
+  }
+}
+console.log("PASS: extended AMS unload sentinels clear diagnostic material/temperature context without inventing E motion");

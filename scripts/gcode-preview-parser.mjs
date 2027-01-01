@@ -311,7 +311,11 @@ export function parseGcodeToolpaths(source, options={}) {
     const toolMatch=/^(?:N\d+\s*)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
-      if(id===255){
+      if(id===255||id===65279||id===65535){
+        // Pinned Orca v2.5.0 process_T identifies these as Bambu firmware
+        // unload opcodes, not physical tool IDs. Match the existing T255
+        // diagnostic policy: drop material/temperature context, invalidate
+        // cached positions, but do not invent an E-register change.
         commandedNozzleTempC=null;
         repetierPositionCache=null;
         activeTool=null; // vendor unload sentinel, not a material path
