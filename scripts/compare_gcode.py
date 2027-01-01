@@ -65,11 +65,78 @@ def exact_decimal_word(value):
         return None
 
 
+def before_semicolon_comment(line):
+    """Remove only an unambiguous semicolon comment.
+
+    Preserve parenthesized text and double-quoted payloads; a semicolon
+    within either cannot hide a later command word or string difference.
+    Nested/unmatched delimiters remain opaque. This is a conservative
+    comparison policy, not a firmware-specific comment grammar.
+    """
+    # Klipper extended commands accept shell-style single quotes and escaped
+    # semicolons. Limit that grammar to named commands: an apostrophe in an
+    # ordinary M117 message is not necessarily a quote.
+    named = NAMED_COMMAND.match(line.lstrip())
+    extended = bool(named and not CODE.fullmatch(named[1])
+                    and not COMPACT_MOTION_HEAD.match(line.lstrip()))
+    inside = escaped = False
+    quote = None
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            if char == '\\' and quote == '"':
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char == '\\' and extended and not inside:
+            escaped = True
+        elif (char == '"' or (char == "'" and extended)) and not inside:
+            quote = char
+        elif char == '(':
+            if inside:
+                return line
+            inside = True
+        elif char == ')':
+            if not inside:
+                return line
+            inside = False
+        elif char == ';' and not inside:
+            return line[:index]
+    return line
+
+
+# Text or filename arguments are not machine parameters. Marlin gcode.h
+# documents M0/M1 prompts and M23/M28/M30/M32/M33/M928 file operations.
+# Named firmware commands (e.g. Orca v2.5.0 SET_PRESSURE_ADVANCE) also
+# have their own argument grammar; preserve them rather than guessing.
+OPAQUE_MESSAGE = re.compile(
+    r'^(?:N[0-9]+\s*)?M0*(?:0|1|23|28|30|32|33|117|118|928)(?:\.0+)?(?=[^0-9.]|$)',
+    re.I | re.ASCII)
+NAMED_COMMAND = re.compile(
+    r'^(?:N[0-9]+\s+)?([A-Za-z_][A-Za-z0-9_]*)(?=\s|$)', re.I | re.ASCII)
+
+
+def is_opaque_command(text):
+    if '"' in text or OPAQUE_MESSAGE.match(text):
+        return True
+    if COMPACT_MOTION_HEAD.match(text):
+        return False
+    named = NAMED_COMMAND.match(text)
+    # Preserve ordinary G/M/T/N opcodes; compact motion is parsed separately.
+    return bool(named and not CODE.fullmatch(named[1]))
+
+
 def canonical(path):
     commands = []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig', errors='strict').splitlines(), 1):
-        text = line.split(';', 1)[0].strip()
+        text = before_semicolon_comment(line).strip()
         if not text:
+            continue
+        # Quoted payloads may contain significant whitespace and words
+        # resembling numeric parameters. Do not tokenize or normalize them.
+        if is_opaque_command(text):
+            commands.append((n, text))
             continue
         normalized = []
         for token in split_motion_words(text):
@@ -117,7 +184,7 @@ def gcode_feature_context(path):
             tag = FEATURE_VALUE.fullmatch(stripped)
             label = ' '.join(tag[1].lower().split()) if tag else None
             active = label if label in KNOWN_FEATURE_TAGS else None
-        elif line.split(';', 1)[0].strip():
+        elif before_semicolon_comment(line).strip():
             context[line_no] = active
     return context
 

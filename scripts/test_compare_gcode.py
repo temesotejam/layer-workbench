@@ -788,6 +788,140 @@ class ComparatorTests(unittest.TestCase):
             '; at 12:00\nG1 X1.00 Y2.0 E.500 ; original\n',
             '; at 12:01\nG1 X1 Y2 E0.5\n')['match'])
 
+    def test_semicolon_inside_parentheses_does_not_hide_command_words(self):
+        from compare_gcode import before_semicolon_comment
+        self.assertEqual(before_semicolon_comment('M104 (note; inside) S200 ; end'),
+                         'M104 (note; inside) S200 ')
+        self.assertEqual(before_semicolon_comment('G1 X1 ; ignored (unclosed'),
+                         'G1 X1 ')
+        self.assertEqual(before_semicolon_comment('; comment (unclosed'), '')
+        for opaque in ('M104 (note; S200', 'M104 (outer (inner; S200)',
+                       'M104 ) ; S200'):
+            self.assertEqual(before_semicolon_comment(opaque), opaque)
+        # Include a valid deposition fixture so the difference, not absence
+        # of motion, causes the strict comparison to fail.
+        native = 'M104 (note; inside) S200\nM83\nG1 X10 E1\n'
+        wasm = native.replace('S200', 'S210')
+        report = self.run_compare(native, wasm, min_extrusion_moves=1)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['mismatched_commands'], 1)
+        self.assertEqual(report['native_extrusion_moves'], 1)
+        self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertEqual(self.run_compare(native + '; comment\n', native)
+                         ['mismatched_commands'], 0)
+
+    def test_unquoted_display_and_host_messages_remain_opaque(self):
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('M117 Extruder X1.00', 'M117 Extruder X1'),
+            ('M117 A  B', 'M117 A B'),
+            ('M118 x1', 'M118 X1'),
+            ('N42 M117 A  B', 'N42 M117 A B'),
+            ('M0118.0 A  B', 'M0118.0 A B'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertTrue(self.run_compare(
+            'M117 Layer 1 ; comment\n' + fixture,
+            'M117 Layer 1\n' + fixture, min_extrusion_moves=1)['match'])
+        self.assertTrue(self.run_compare(
+            'M104 S200.0\n' + fixture,
+            'M104 S200\n' + fixture, min_extrusion_moves=1)['match'])
+
+    def test_file_prompt_and_named_command_payloads_remain_opaque(self):
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('M0 X1.00', 'M0 X1'),
+            ('M1 Click  to resume', 'M1 Click to resume'),
+            ('M23 X1.00', 'M23 X1'),
+            ('N4 M028 X1.00', 'N4 M028 X1'),
+            ('M30 x1', 'M30 X1'),
+            ('M32 A  B.g', 'M32 A B.g'),
+            ('M33 X1.00', 'M33 X1'),
+            ('M928 X1.00', 'M928 X1'),
+            ('SET_DISPLAY_TEXT X1.00', 'SET_DISPLAY_TEXT X1'),
+            ('N42 CUSTOM_MACRO A  B', 'N42 CUSTOM_MACRO A B'),
+            ('SET_PRESSURE_ADVANCE ADVANCE=0.04', 'SET_PRESSURE_ADVANCE ADVANCE=0.05'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        for command in ('M23 file.g', 'M0 Wait', 'SET_PRESSURE_ADVANCE ADVANCE=0.04'):
+            self.assertTrue(self.run_compare(
+                command + ' ; comment\n' + fixture, command + '\n' + fixture,
+                min_extrusion_moves=1)['match'])
+        self.assertTrue(self.run_compare(
+            'M104 S200.0\nG1X1.00\nG1X2Y3\nN42G1X4Y5\n' + fixture,
+            'M104 S200\nG1 X1\nG1 X2 Y3\nN42 G1 X4 Y5\n' + fixture, min_extrusion_moves=1)['match'])
+
+
+        from compare_gcode import before_semicolon_comment
+        line = 'SET_DISPLAY_TEXT MSG="A;B" ; ordinary comment'
+        self.assertEqual(before_semicolon_comment(line),
+                         'SET_DISPLAY_TEXT MSG="A;B" ')
+        escaped = r'M118 "A\";B" ; tail'
+        self.assertEqual(before_semicolon_comment(escaped),
+                         r'M118 "A\";B" ')
+        for opaque in ('M118 "unclosed; A', 'M118 "unclosed; B'):
+            self.assertEqual(before_semicolon_comment(opaque), opaque)
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('SET_DISPLAY_TEXT MSG="A;B"', 'SET_DISPLAY_TEXT MSG="A;C"'),
+            ('M118 "A  B"', 'M118 "A B"'),
+            ('M118 "A X1.00 B"', 'M118 "A X1 B"'),
+            ('M118 "unclosed; A', 'M118 "unclosed; B'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        self.assertTrue(self.run_compare(
+            line + '\n' + fixture,
+            'SET_DISPLAY_TEXT MSG="A;B"\n' + fixture,
+            min_extrusion_moves=1)['match'])
+
+    def test_extended_shell_quoted_and_escaped_semicolons(self):
+        from compare_gcode import before_semicolon_comment
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ("SET_DISPLAY_TEXT MSG='A;B'", "SET_DISPLAY_TEXT MSG='A;C'"),
+            (r'CUSTOM_MACRO MSG=A\;B', r'CUSTOM_MACRO MSG=A\;C'),
+            ("N42 SET_DISPLAY_TEXT MSG='A;B'", "N42 SET_DISPLAY_TEXT MSG='A;C'"),
+            ("CUSTOM_MACRO MSG='unclosed; A", "CUSTOM_MACRO MSG='unclosed; B"),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+        for command in ("SET_DISPLAY_TEXT MSG='A;B'",
+                        r'CUSTOM_MACRO MSG=A\;B',
+                        "M117 Don't pause",
+                        "G1 X1"):
+            with self.subTest(command=command):
+                self.assertEqual(before_semicolon_comment(command + ' ; tail'),
+                                 command + ' ')
+                self.assertTrue(self.run_compare(
+                    command + ' ; tail\n' + fixture, command + '\n' + fixture,
+                    min_extrusion_moves=1)['match'])
+
     def test_extrusion_mismatch_fails(self):
         self.assertFalse(self.run_compare('G1 X1 E0.500\n', 'G1 X1 E0.501\n')['match'])
 
