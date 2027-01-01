@@ -198,11 +198,19 @@ export function inspectOrcaExplicitPrinterList(profile, printerName) {
     ? profile.settings[conditionKey] : "";
   if (typeof condition !== "string")
     throw new Error("Invalid compatible_printers_condition");
+  // Native Preset.cpp tests string emptiness, not trimmed emptiness.
+  // An explicit nonempty list shadows the condition branch. Retain the
+  // inherited origin even for an explicitly cleared condition.
+  const conditionPresent = condition.length !== 0;
   return {
     status: list.length ? (list.includes(printerName) ? "exact-list-match" : "exact-list-miss")
-      : condition.trim() ? "condition-unresolved" : "no-explicit-list",
+      : conditionPresent ? "condition-unresolved" : "no-explicit-list",
     source: present ? profile.sourceByKey[key] ?? null : null,
-    conditionPresent: Boolean(condition.trim()),
+    conditionPresent,
+    conditionSource: Object.hasOwn(profile.settings, conditionKey)
+      ? profile.sourceByKey[conditionKey] ?? null : null,
+    conditionRole: !conditionPresent ? "absent-or-empty"
+      : list.length ? "shadowed-by-explicit-list" : "requires-native-evaluation",
     nativeCompatibilityVerified: false,
     usableForPrinting: false
   };
