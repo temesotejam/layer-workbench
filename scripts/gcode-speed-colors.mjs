@@ -157,3 +157,65 @@ export function commandedBedTemperatureLegend() {
   return COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
     " (explicit bed setpoint; commanded only, not measured)";
 }
+
+// Fixed bands for the last explicit unaddressed M221 S command.
+// Distinguish unknown, zero, and exactly 100%; this is not nozzle throughput.
+export const GLOBAL_FLOW_OVERRIDE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Override unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"zero",label:"0%",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–90%",color:"#67b7dc"}),
+  Object.freeze({id:"below",label:"> 90–< 100%",color:"#78cfaa"}),
+  Object.freeze({id:"normal",label:"100%",color:"#f0d66e"}),
+  Object.freeze({id:"above",label:"> 100–110%",color:"#ff9a61"}),
+  Object.freeze({id:"high",label:"> 110–1000%",color:"#dc7198"}),
+]);
+export function globalFlowOverrideBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<0 || value>1000)
+    return GLOBAL_FLOW_OVERRIDE_BANDS[0];
+  return GLOBAL_FLOW_OVERRIDE_BANDS[value===0?1:value<=90?2:value<100?3:value===100?4:value<=110?5:6];
+}
+export function globalFlowOverrideLegend() {
+  return GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.label).join(" · ")+
+    " (last explicit global M221 S; not effective per-tool flow or measured throughput)";
+}
+
+// Last explicit scalar M204 S only. These diagnostic bands do not model
+// firmware clamping, separate print/travel limits, or achieved acceleration.
+export const SCALAR_ACCELERATION_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Acceleration unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"low",label:"≤ 500 mm/s²",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 500–1000 mm/s²",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 1000–2500 mm/s²",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 2500–5000 mm/s²",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 5000 mm/s²",color:"#dc7198"}),
+]);
+export function scalarAccelerationBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<=0 || value>1_000_000)
+    return SCALAR_ACCELERATION_BANDS[0];
+  return SCALAR_ACCELERATION_BANDS[value<=500?1:value<=1000?2:value<=2500?3:value<=5000?4:5];
+}
+export function scalarAccelerationLegend() {
+  return SCALAR_ACCELERATION_BANDS.map(b=>b.label).join(" · ")+
+    " (last explicit scalar M204 S; not effective or measured acceleration)";
+}
+
+// Fixed visualization bands for the explicit chamber command, not measured
+// chamber heat, heating time, or recommendations for a printer/material.
+export const COMMANDED_CHAMBER_TEMPERATURE_BANDS=Object.freeze([
+  Object.freeze({id:"unknown",label:"Chamber setpoint unknown",color:"#8e9aa8"}),
+  Object.freeze({id:"zero",label:"0 °C",color:"#526bb8"}),
+  Object.freeze({id:"low",label:"> 0–30 °C",color:"#67b7dc"}),
+  Object.freeze({id:"medium",label:"> 30–45 °C",color:"#78cfaa"}),
+  Object.freeze({id:"high",label:"> 45–60 °C",color:"#f0d66e"}),
+  Object.freeze({id:"very-high",label:"> 60–80 °C",color:"#ff9a61"}),
+  Object.freeze({id:"highest",label:"> 80–300 °C",color:"#dc7198"}),
+]);
+export function commandedChamberTemperatureBand(value) {
+  if(typeof value!=="number" || !Number.isFinite(value) || value<0 || value>300)
+    return COMMANDED_CHAMBER_TEMPERATURE_BANDS[0];
+  return COMMANDED_CHAMBER_TEMPERATURE_BANDS[value===0?1:value<=30?2:value<=45?3:value<=60?4:value<=80?5:6];
+}
+export function commandedChamberTemperatureLegend() {
+  return COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.label).join(" · ")+
+    " (explicit chamber M141/M191 S setpoint; commanded only, not measured)";
+}

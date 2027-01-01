@@ -1372,3 +1372,94 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+ 
+// Pinned Orca v2.5.0 process_M221 records unaddressed S for time estimation.
+// This preview keeps the explicit global percentage separate from geometry/E.
+const globalOverrideOptions={assumedLinearFilamentDiameterMm:1.75};
+const globalOverride=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M221 S95","X20 E1","N17M221S0",
+  "X30 E1","M221 S110","X40 E1","; M221 S50","X50 E1"
+].join("\n"),globalOverrideOptions);
+const globalOverrideStrokes=globalOverride.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+assert.deepEqual(globalOverrideStrokes.map(s=>s.lastGlobalFlowOverridePercent),[null,95,0,110,110]);
+assert.ok(globalOverrideStrokes.every(s=>s.commandedPositiveEMm===1));
+assert.ok(globalOverrideStrokes.every(s=>s.estimatedCommandedFlowMm3S===globalOverrideStrokes[0].estimatedCommandedFlowMm3S));
+for(const invalid of ["M221","M221 S95 T1","M221 T0","M221 S-1","M221 S1001","M221 S50 S80","M221 Sbad"]){
+  const p=parseGcodeToolpaths("M83\nM221 S95\nG1 X10 E1\n"+invalid+"\nX20 E1\nM221 S100\nX30 E1");
+  assert.deepEqual(p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion).map(s=>s.lastGlobalFlowOverridePercent),[95,null,100],invalid);
+}
+const inchGlobalOverride=parseGcodeToolpaths("G20\nM83\nM221 S90\nG1 X1 E1");
+assert.equal(inchGlobalOverride.layers[0].segments[0].lastGlobalFlowOverridePercent,90);
+console.log("PASS: explicit global M221 S override, malformed/addressed guards and unchanged nominal E flow");
+
+// Pinned Orca v2.5.0 M204 S: a command witness, not firmware simulation.
+{
+  const strokes=source=>parseGcodeToolpaths(source,{assumedLinearFilamentDiameterMm:1.75}).layers.flatMap(layer=>layer.segments).filter(s=>s.extrusion);
+  const source=["M83","G1 X10 E1 F600","M204 S500","X20 E1",
+    "N17M0204S1250.5","X30 E1","; M204 S7","X40 E1"].join("\n");
+  const actual=strokes(source);
+  assert.deepEqual(actual.map(s=>s.lastScalarAccelerationCommandMmS2),[null,500,1250.5,1250.5]);
+  const baseline=strokes("M83\nG1 X10 E1 F600\nX20 E1\nX30 E1\nX40 E1");
+  assert.deepEqual(actual.map(({lastScalarAccelerationCommandMmS2,...s})=>s),baseline.map(({lastScalarAccelerationCommandMmS2,...s})=>s));
+  for(const invalid of ["M204","M204 P500 T1000","M204 S500 T1000","M204 R500","M204 S0","M204 S-1","M204 S1000001","M204 S10 S20","M204 Sbad"]){
+    const observed=strokes("M83\nM204 S500\nG1 X10 E1\n"+invalid+"\nX20 E1\nM204 S700\nX30 E1");
+    assert.deepEqual(observed.map(s=>s.lastScalarAccelerationCommandMmS2),[500,null,700],invalid);
+  }
+  assert.equal(strokes("G20\nM83\nM204 S500\nG1 X1 E1 F60")[0].lastScalarAccelerationCommandMmS2,500);
+  console.log("PASS: scalar M204 S witness, ambiguous forms and unchanged nominal geometry/flow");
+}
+
+// Explicit chamber command witness: pinned writer emits M141/M191 S.
+// Do not infer temperature, wait time, or tool-specific chamber control.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G1 X10 E1","M140 S60","M104 S200","M141 S45","X20 E1",
+    "M106 P2 S255","N17M191S55","M106 P2 S0","X30 E1",
+    "T1","X40 E1","; M141 S99","M141 S0","X50 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedChamberTempC),[null,45,55,55,0]);
+  assert.deepEqual(strokes(p).map(s=>s.commandedBedTempC),[null,60,60,60,60]);
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[null,200,200,null,null]);
+  for(const cmd of ["M141","M191 R55","M141 S50 T1","M191 S50 P1","M141 S-1","M191 S301","M141 S50 S60","M191 Sbad"]){
+    const q=parseGcodeToolpaths("M83\nM141 S45\nG1 X10 E1\n"+cmd+"\nX20 E1\nM191 S50\nX30 E1");
+    assert.deepEqual(strokes(q).map(s=>s.commandedChamberTempC),[45,null,50],cmd);
+  }
+  const inch=parseGcodeToolpaths("G20\nM83\nM191 S45\nG1 X1 E0.1");
+  assert.equal(strokes(inch)[0].commandedChamberTempC,45);
+  const geometry="M83\nG1 X10 E1 F600\nG1 X20 E1";
+  const decorated="M83\nG1 X10 E1 F600\nM191 S55\nG1 X20 E1";
+  const strip=p=>strokes(p).map(({commandedChamberTempC,...s})=>s);
+  assert.deepEqual(strip(parseGcodeToolpaths(geometry)),strip(parseGcodeToolpaths(decorated)));
+}
+console.log("PASS: explicit M141/M191 chamber setpoint witness, independent heater state and unchanged motion");
+
+
+// Pinned Orca v2.5.0 process_T lists T65279/T65535 as AMS unload
+// virtual tool selects, distinct from T1001 hotend detection. Follow the
+// existing T255 preview policy without asserting firmware E semantics.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  for(const sentinel of ["T255","T65279","T65535","N17 T65535"]){
+    const p=parseGcodeToolpaths([
+      "T0","M104 S200","M82","G1 X10 E1 F600",sentinel,
+      "G1 X20 E2","T0","G1 X30 E3","M104 S205","G1 X40 E4"
+    ].join("\n"));
+    assert.deepEqual(p.selectedToolIds,[0],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.toolId),[0,null,0,0],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[200,null,null,205],sentinel);
+    assert.deepEqual(strokes(p).map(s=>s.commandedPositiveEMm),[1,1,1,1],sentinel);
+    assert.equal(p.skippedUnlocatedMotions,0,sentinel);
+    const switched=parseGcodeToolpaths(["T0","G1 X10 E1",sentinel,"T1","G1 X20 E100","G1 X30 E101"].join("\n"));
+    assert.deepEqual(strokes(switched).map(s=>[s.x2,s.toolId]),[[10,0],[30,1]],sentinel);
+    const relative=parseGcodeToolpaths(["T0","M83","G1 X10 E1",sentinel,"G1 X20 E1","T0","G1 X30 E1"].join("\n"));
+    assert.deepEqual(strokes(relative).map(s=>s.toolId),[0,null,0],sentinel);
+  }
+  for(const opcode of ["T1000","T1001","T1100","T65534","; T65535"]){
+    const p=parseGcodeToolpaths("T0\nM104 S200\nG1 X10 E1\n"+opcode+"\nG1 X20 E2");
+    assert.deepEqual(strokes(p).map(s=>s.toolId),[0,0],opcode);
+    assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),[200,200],opcode);
+  }
+}
+console.log("PASS: extended AMS unload sentinels clear diagnostic material/temperature context without inventing E motion");

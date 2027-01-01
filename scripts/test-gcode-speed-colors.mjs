@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
+import {parseGcodeToolpaths} from "./gcode-preview-parser.mjs";
+import {bucketGcodeLayerSegments} from "./gcode-feature-filter.mjs";
+import {GLOBAL_FLOW_OVERRIDE_BANDS,globalFlowOverrideBand,globalFlowOverrideLegend,SCALAR_ACCELERATION_BANDS,scalarAccelerationBand,scalarAccelerationLegend} from "./gcode-speed-colors.mjs";
+import {COMMANDED_SPEED_BANDS,commandedSpeedBand,commandedSpeedLegend,COMMANDED_FAN_BANDS,commandedFanBand,commandedFanLegend,COMMANDED_TEMPERATURE_BANDS,commandedTemperatureBand,commandedTemperatureLegend,COMMANDED_BED_TEMPERATURE_BANDS,commandedBedTemperatureBand,commandedBedTemperatureLegend,COMMANDED_CHAMBER_TEMPERATURE_BANDS,commandedChamberTemperatureBand,commandedChamberTemperatureLegend,COMMANDED_PA_BANDS,commandedPABand,commandedPALegend,ANNOTATED_WIDTH_BANDS,annotatedWidthBand,annotatedWidthLegend,ANNOTATED_HEIGHT_BANDS,annotatedHeightBand,annotatedHeightLegend,NOMINAL_FLOW_BANDS,nominalFlowBand,nominalFlowLegend} from "./gcode-speed-colors.mjs";
 const cases=[
   [null,"unknown"],[undefined,"unknown"],[0,"unknown"],[-30,"unknown"],
   [NaN,"unknown"],[Infinity,"unknown"],["120","unknown"],
@@ -110,3 +113,74 @@ assert.equal(new Set(COMMANDED_BED_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMA
 assert.ok(COMMANDED_BED_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
 assert.match(commandedBedTemperatureLegend(),/explicit bed setpoint.*not measured/);
 console.log("PASS: commanded bed setpoint palette, unknown distinct from zero, exact bucket boundaries");
+
+const overrideCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["100","unknown"],[false,"unknown"],[-0.01,"unknown"],[1000.01,"unknown"],
+  [0,"zero"],[0.001,"low"],[90,"low"],[90.001,"below"],[99.999,"below"],
+  [100,"normal"],[100.001,"above"],[110,"above"],[110.001,"high"],[1000,"high"],
+];
+for(const [value,id] of overrideCases)assert.equal(globalFlowOverrideBand(value).id,id,String(value));
+assert.equal(new Set(GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.id)).size,GLOBAL_FLOW_OVERRIDE_BANDS.length);
+assert.equal(new Set(GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.color)).size,GLOBAL_FLOW_OVERRIDE_BANDS.length);
+assert.ok(GLOBAL_FLOW_OVERRIDE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(globalFlowOverrideLegend(),/last explicit global M221 S.*not effective per-tool flow or measured throughput/);
+const overrideFixture=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M221 S0","G1 X20 E1","G0 X25",
+  "M221 S100","G1 X30 E1","M221 S110","G1 X40 E1","M221 S90 T1","G1 X50 E1"
+].join("\n"),{includeSourceLine:true});
+const overrideLayer=overrideFixture.layers[0];
+const overrideBuckets=bucketGcodeLayerSegments(overrideLayer.segments,"all",
+  GLOBAL_FLOW_OVERRIDE_BANDS.map(b=>b.id),s=>globalFlowOverrideBand(s.lastGlobalFlowOverridePercent).id);
+assert.deepEqual([...overrideBuckets.extrusion].map(([id,strokes])=>[id,strokes.map(s=>s.x2)]),
+  [["unknown",[10,50]],["zero",[20]],["low",[]],["below",[]],["normal",[30]],["above",[40]],["high",[]]]);
+assert.deepEqual(overrideBuckets.travel.get(null).map(s=>s.x2),[25]);
+console.log("PASS: explicit M221 S palette boundaries and parsed extrusion buckets; travel unchanged");
+
+const accelerationCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["500","unknown"],[false,"unknown"],[0,"unknown"],[-1,"unknown"],[1_000_001,"unknown"],
+  [0.01,"low"],[500,"low"],[500.01,"medium"],[1000,"medium"],
+  [1000.01,"high"],[2500,"high"],[2500.01,"very-high"],[5000,"very-high"],
+  [5000.01,"highest"],[1_000_000,"highest"],
+];
+for(const [value,id] of accelerationCases)assert.equal(scalarAccelerationBand(value).id,id,String(value));
+assert.equal(new Set(SCALAR_ACCELERATION_BANDS.map(b=>b.id)).size,SCALAR_ACCELERATION_BANDS.length);
+assert.equal(new Set(SCALAR_ACCELERATION_BANDS.map(b=>b.color)).size,SCALAR_ACCELERATION_BANDS.length);
+assert.ok(SCALAR_ACCELERATION_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(scalarAccelerationLegend(),/last explicit scalar M204 S.*not effective or measured acceleration/);
+const accelerationFixture=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M204 S500","G1 X20 E1","G0 X25",
+  "M204 S1250.5","G1 X30 E1","M204 P500 T1000","G1 X40 E1",
+  "M204 S6000","G1 X50 E1","M204 S0","G1 X60 E1"
+].join("\n"),{includeSourceLine:true});
+const accelerationBuckets=bucketGcodeLayerSegments(accelerationFixture.layers[0].segments,"all",
+  SCALAR_ACCELERATION_BANDS.map(b=>b.id),s=>scalarAccelerationBand(s.lastScalarAccelerationCommandMmS2).id);
+assert.deepEqual([...accelerationBuckets.extrusion].map(([id,strokes])=>[id,strokes.map(s=>s.x2)]),
+  [["unknown",[10,40,60]],["low",[20]],["medium",[]],["high",[30]],["very-high",[]],["highest",[50]]]);
+assert.deepEqual(accelerationBuckets.travel.get(null).map(s=>s.x2),[25]);
+console.log("PASS: explicit scalar M204 S palette, ambiguous reset, and parsed extrusion buckets; travel unchanged");
+
+const chamberCases=[
+  [null,"unknown"],[undefined,"unknown"],[NaN,"unknown"],[Infinity,"unknown"],
+  ["45","unknown"],[false,"unknown"],[-0.01,"unknown"],[300.01,"unknown"],
+  [0,"zero"],[0.01,"low"],[30,"low"],[30.01,"medium"],[45,"medium"],
+  [45.01,"high"],[60,"high"],[60.01,"very-high"],[80,"very-high"],
+  [80.01,"highest"],[300,"highest"],
+];
+for(const [value,id] of chamberCases)assert.equal(commandedChamberTemperatureBand(value).id,id,String(value));
+assert.equal(new Set(COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.id)).size,COMMANDED_CHAMBER_TEMPERATURE_BANDS.length);
+assert.equal(new Set(COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.color)).size,COMMANDED_CHAMBER_TEMPERATURE_BANDS.length);
+assert.ok(COMMANDED_CHAMBER_TEMPERATURE_BANDS.every(b=>/^#[0-9a-f]{6}$/.test(b.color)));
+assert.match(commandedChamberTemperatureLegend(),/explicit chamber M141\/M191 S setpoint.*not measured/);
+const chamberFixture=parseGcodeToolpaths([
+  "M83","G1 X10 E1 F600","M141 S0","G1 X20 E1","G0 X25",
+  "M141 S45","G1 X30 E1","M104 S220","M140 S70","G1 X40 E1",
+  "M191 S55","G1 X50 E1","M141 S301","G1 X60 E1"
+].join("\n"),{includeSourceLine:true});
+const chamberBuckets=bucketGcodeLayerSegments(chamberFixture.layers[0].segments,"all",
+  COMMANDED_CHAMBER_TEMPERATURE_BANDS.map(b=>b.id),s=>commandedChamberTemperatureBand(s.commandedChamberTempC).id);
+assert.deepEqual([...chamberBuckets.extrusion].map(([id,strokes])=>[id,strokes.map(s=>s.x2)]),
+  [["unknown",[10,60]],["zero",[20]],["low",[]],["medium",[30,40]],["high",[50]],["very-high",[]],["highest",[]]]);
+assert.deepEqual(chamberBuckets.travel.get(null).map(s=>s.x2),[25]);
+console.log("PASS: explicit chamber setpoint palette, independent thermal commands and parsed extrusion buckets; travel unchanged");

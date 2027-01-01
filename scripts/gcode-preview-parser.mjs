@@ -123,8 +123,15 @@ export function parseGcodeToolpaths(source, options={}) {
   // Explicit, unaddressed bed setpoint from the pinned writer's M140/M190 S form.
   // It is independent of the nozzle/filament selector and is not measured heat.
   let commandedBedTempC=null;
+  // Last explicit chamber setpoint, independent of bed/nozzle heat.
+  let commandedChamberTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
+  // Last explicit global M221 S command only, not effective per-tool flow.
+  // Start unknown: firmware state or a profile can supply a different value.
+  let lastGlobalFlowOverridePercent=null;
+  // Last explicit scalar M204 S only, not effective acceleration or time.
+  let lastScalarAccelerationCommandMmS2=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
   let annotatedWidthMm=null,annotatedHeightMm=null;
   // G92 changes the logical origin, not the located physical XYZ point.
@@ -168,7 +175,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,commandedChamberTempC,lastPressureAdvanceCommand,lastGlobalFlowOverridePercent,lastScalarAccelerationCommandMmS2,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -304,7 +311,11 @@ export function parseGcodeToolpaths(source, options={}) {
     const toolMatch=/^(?:N\d+\s*)?T(\d+)(?=\s|$)/.exec(line) || legacyTool;
     if(toolMatch){
       const id=Number(toolMatch[1]);
-      if(id===255){
+      if(id===255||id===65279||id===65535){
+        // Pinned Orca v2.5.0 process_T identifies these as Bambu firmware
+        // unload opcodes, not physical tool IDs. Match the existing T255
+        // diagnostic policy: drop material/temperature context, invalidate
+        // cached positions, but do not invent an E-register change.
         commandedNozzleTempC=null;
         repetierPositionCache=null;
         activeTool=null; // vendor unload sentinel, not a material path
@@ -422,6 +433,39 @@ export function parseGcodeToolpaths(source, options={}) {
       commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
         Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
         bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
+    // Pinned v2.5.0 GCodeWriter::set_chamber_temperature emits M141 S
+    // or M191 S (wait). Witness the explicit unaddressed setpoint only;
+    // do not simulate chamber heating or the native wait-time heuristic.
+    // The display bound is diagnostic, not a printer safety limit.
+    if(cmd==="M141"||cmd==="M191"){
+      const chamber=parseMovementWords(movementArgs,1);
+      commandedChamberTempC=chamber!==null && Object.keys(chamber).length===1 &&
+        Object.hasOwn(chamber,"S") && Number.isFinite(chamber.S) &&
+        chamber.S>=0 && chamber.S<=300 ? chamber.S : null;
+      continue;
+    }
+    // Pinned Orca v2.5.0 process_M221 applies S without T to its
+    // time processor. Record only that explicit global percentage; never
+    // change E geometry, nominal linear-E flow or simulated time here.
+    // Addressed or opaque forms clear this witness instead of guessing.
+    if(cmd==="M221"){
+      const flow=parseMovementWords(movementArgs,1);
+      lastGlobalFlowOverridePercent=flow!==null && Object.keys(flow).length===1 &&
+        Object.hasOwn(flow,"S") && Number.isFinite(flow.S) &&
+        flow.S>=0 && flow.S<=1000 ? flow.S : null;
+      continue;
+    }
+    // Pinned Orca v2.5.0 process_M204 uses S for print/travel in both
+    // Klipper and legacy formats. P/R/T semantics differ by firmware.
+    // Keep only the unambiguous scalar command, not a simulated limit.
+    // The finite display bound is not a firmware safety range.
+    if(/^M0*204$/.test(cmd)){
+      const accel=parseMovementWords(movementArgs,1);
+      lastScalarAccelerationCommandMmS2=accel!==null && Object.keys(accel).length===1 &&
+        Object.hasOwn(accel,"S") && Number.isFinite(accel.S) &&
+        accel.S>0 && accel.S<=1_000_000 ? accel.S : null;
       continue;
     }
     if(cmd==="M106"||cmd==="M107"){
