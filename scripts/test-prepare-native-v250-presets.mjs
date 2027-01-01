@@ -45,3 +45,30 @@ const cycle=structuredClone(creality);
 cycle.files["machine/0.json"].inherits=machineNames[2];
 assert.throws(()=>buildNativeSettings(cycle,library),/cycle/);
 console.log("PASS: native CLI preset exporter retains complete vectors, rejects unpinned/missing/cyclic official fixture");
+
+// Native CLI input must not silently flatten unsupported include semantics,
+// even when a child's explicit empty include list masks its ancestor.
+const included=structuredClone(creality);
+included.files["machine/0.json"].includes=["other"];
+included.files["machine/2.json"].includes=[];
+assert.throws(()=>buildNativeSettings(included,library),/Unsupported native fixture includes: Creality\/fdm_machine_common/);
+for(const invalid of [null,"other",{},[null]]){
+  const bad=structuredClone(library);
+  bad.files["filament/1.json"].includes=invalid;
+  assert.throws(()=>buildNativeSettings(creality,bad),/Unsupported native fixture includes/);
+}
+const emptyIncludes=structuredClone(creality);
+emptyIncludes.files["process/0.json"].includes=[];
+assert.deepEqual(buildNativeSettings(emptyIncludes,library).chains.process,processNames);
+
+// A foreign namespace may contain the same record name. It is neither a
+// duplicate of a local record nor a valid replacement for a missing one.
+const foreign=structuredClone(library);
+foreign.vendor_index.machine_list.push({name:machineNames[0],sub_path:"machine/foreign.json"});
+foreign.files["machine/foreign.json"]={...creality.files["machine/0.json"],nozzle_diameter:["0.8"]};
+assert.deepEqual(buildNativeSettings(creality,foreign).output.machine.nozzle_diameter,["0.4"]);
+const missingLocal=structuredClone(creality);
+missingLocal.vendor_index.machine_list.shift();
+delete missingLocal.files["machine/0.json"];
+assert.throws(()=>buildNativeSettings(missingLocal,foreign),/Missing Orca profile ancestor/);
+console.log("PASS: native CLI fixture rejects unsupported includes throughout ancestry and isolates source namespaces");

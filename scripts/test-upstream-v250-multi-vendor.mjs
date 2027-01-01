@@ -2,7 +2,7 @@
 // This test does not claim that four-tool U1 slicing is implemented.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractOrcaVendorCatalog,selectOrcaFilamentPreset} from "./orca-vendor-catalog.mjs";
+import {extractOrcaVendorCatalog,selectOrcaFilamentPreset,inspectOrcaMachineModelVariant,inspectIndexedOrcaMachineSelection,inspectIndexedOrcaProcessSelection,inspectIndexedOrcaPresetSelection} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
 import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
@@ -67,15 +67,29 @@ assertAncestry(prusa,"filament",["fdm_filament_common","fdm_filament_pla",
 assertAncestry(prusa,"process",["fdm_process_common","process_common_mk4s",
   "0.20mm STRUCTURAL @MK4S 0.4"]);
 
-const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle");
+// Real upstream U1 config-only material base shares its leaf alias.
+const u1Base=snap.records.find(r=>r.name==="Snapmaker PLA Basic @U1 base");
+assert.equal(u1Base.instantiation,"false");
+assert.equal(snapFilament.instantiation,"true");
+const strictIdentity={requireFilamentId:true};
+const selectedU1=selectOrcaFilamentPreset(catalog,"Snapmaker PLA Basic","Snapmaker U1 (0.4 nozzle)",strictIdentity);
+assert.equal(selectedU1.name,snapFilament.name);
+assert.equal(selectedU1.filamentId,"OFhmxnYw");
+assert.deepEqual(selectedU1.filamentIdSource,{vendor:"Snapmaker",name:u1Base.name});
+const specialized=selectOrcaFilamentPreset(catalog,"Generic PLA","Prusa MK4S 0.4 nozzle",strictIdentity);
 assert.equal(specialized.vendor,"Prusa");
 assert.equal(specialized.name,"Generic PLA @Prusa MK4S");
 assert.equal(specialized.selectionReason,"printer-specific alias override");
+assert.equal(specialized.filamentId,"OFDSrzZ8");
+assert.deepEqual(specialized.filamentIdSource,{vendor:"Prusa",name:specialized.name});
 
-const fallback=selectOrcaFilamentPreset(catalog,"Generic PLA","Snapmaker U1 (0.4 nozzle)");
+const fallback=selectOrcaFilamentPreset(catalog,"Generic PLA","Snapmaker U1 (0.4 nozzle)",strictIdentity);
 assert.equal(fallback.vendor,"OrcaFilamentLibrary");
 assert.equal(fallback.name,"Generic PLA @System");
 assert.equal(fallback.selectionReason,"global @System fallback");
+assert.equal(fallback.filamentId,"OFDSrzZ8");
+assert.deepEqual(fallback.filamentIdSource,{vendor:"OrcaFilamentLibrary",name:fallback.name});
+console.log("PASS: strict system identity on pinned U1, MK4S and Generic PLA fallback");
 
 // Original multi-extruder shape must remain intact: this is not an approved
 // one-extruder nozzle diameter or printer-specific G-code configuration.
@@ -148,3 +162,91 @@ const mk4sDefault=inspectOrcaMachineDefaultBedEvidence(prusaFull,prusa.models[0]
 assert.equal(mk4sDefault.declaration,"missing");
 assert.equal(mk4sDefault.plateEvidence,null,"Do not invent a model-dependent native fallback");
 console.log("PASS: pinned U1 inherited textured plate default and absent MK4S default; no effective selection or printing inferred");
+
+
+// Pinned U1 uses four equal-diameter physical nozzles; MK4S inherits
+// printer_variant from fdm_machine_common rather than stating it on the leaf.
+const u1ModelVariant=inspectOrcaMachineModelVariant(snapFull,snap.models[0]);
+assert.equal(u1ModelVariant.variant,"0.4");
+assert.equal(u1ModelVariant.physicalNozzleCount,4);
+assert.equal(u1ModelVariant.usableForPrinting,false);
+const mk4sModelVariant=inspectOrcaMachineModelVariant(prusaFull,prusa.models[0]);
+assert.equal(mk4sModelVariant.variant,"0.4");
+assert.equal(mk4sModelVariant.physicalNozzleCount,1);
+assert.equal(mk4sModelVariant.variantSource,"fdm_machine_common");
+assert.equal(mk4sModelVariant.usableForPrinting,false);
+console.log("PASS: pinned U1 and MK4S indexed model/variant and diameter set evidence");
+
+
+// Bind the actual indexed machine to its own vendor before model inspection.
+const selectedU1Machine=inspectIndexedOrcaMachineSelection(catalog,"Snapmaker",u1.name);
+assert.deepEqual(selectedU1Machine.chain,snapFull.chain);
+assert.equal(selectedU1Machine.physicalNozzleCount,4);
+assert.equal(selectedU1Machine.usableForPrinting,false);
+const selectedMK4SMachine=inspectIndexedOrcaMachineSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle");
+assert.deepEqual(selectedMK4SMachine.chain,prusaFull.chain);
+assert.equal(selectedMK4SMachine.variantSource,"fdm_machine_common");
+assert.equal(selectedMK4SMachine.physicalNozzleCount,1);
+assert.throws(()=>inspectIndexedOrcaMachineSelection(catalog,"Prusa",u1.name),/not indexed/);
+console.log("PASS: pinned U1 and MK4S source-qualified indexed machine selection");
+
+
+// The U1 process explicitly lists its machine; the pinned MK4S process
+// instead uses a native expression. Do not infer its result without the
+// native expression evaluator or confuse the two compatibility mechanisms.
+const u1ProcessEvidence=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  "0.20 Standard @Snapmaker U1 (0.4 nozzle)");
+assert.equal(u1ProcessEvidence.compatibility,"explicit-match");
+assert.equal(u1ProcessEvidence.listSource,u1ProcessEvidence.processName);
+assert.deepEqual(u1ProcessEvidence.chain,snapProcess.chain);
+assert.equal(u1ProcessEvidence.usableForPrinting,false);
+const mk4sProcessEvidence=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  "0.20mm STRUCTURAL @MK4S 0.4");
+assert.equal(mk4sProcessEvidence.compatibility,"condition-unresolved");
+assert.equal(mk4sProcessEvidence.conditionSource,mk4sProcessEvidence.processName);
+assert.equal(mk4sProcessEvidence.usableForPrinting,false);
+console.log("PASS: pinned U1 explicit process compatibility and MK4S unresolved native condition");
+
+// Native permits cross-vendor compatibility checks, not automatic acceptance.
+// U1's real explicit list excludes MK4S; MK4S's native condition remains
+// unresolved on U1. Neither cross-vendor result authorizes slicing.
+const crossU1Process=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  u1ProcessEvidence.processName,{processVendor:"Snapmaker"});
+assert.equal(crossU1Process.compatibility,"explicit-mismatch");
+assert.equal(crossU1Process.machine.vendor,"Prusa");
+assert.equal(crossU1Process.processVendor,"Snapmaker");
+assert.equal(crossU1Process.usableForPrinting,false);
+const crossMK4SProcess=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  mk4sProcessEvidence.processName,{processVendor:"Prusa"});
+assert.equal(crossMK4SProcess.compatibility,"condition-unresolved");
+assert.equal(crossMK4SProcess.processVendor,"Prusa");
+assert.equal(crossMK4SProcess.usableForPrinting,false);
+console.log("PASS: pinned cross-vendor U1/MK4S process namespace and incompatible/unresolved evidence");
+
+const mk4sRestricted=inspectIndexedOrcaProcessSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  mk4sProcessEvidence.processName,{evaluateRestrictedCondition:true});
+assert.equal(mk4sRestricted.compatibility,"condition-unresolved");
+assert.equal(mk4sRestricted.conditionEvidence.status,"match");
+assert.equal(mk4sRestricted.conditionEvidence.notesSource,"fdm_machine_common_mk4s");
+assert.equal(mk4sRestricted.conditionEvidence.nozzleMatch,true);
+assert.equal(mk4sRestricted.usableForPrinting,false);
+const u1Restricted=inspectIndexedOrcaProcessSelection(catalog,"Snapmaker",u1.name,
+  mk4sProcessEvidence.processName,{processVendor:"Prusa",evaluateRestrictedCondition:true});
+assert.equal(u1Restricted.conditionEvidence.status,"unresolved",
+  "do not synthesize native default notes when source chain lacks them");
+console.log("PASS: pinned MK4S restricted condition source witness; missing U1 notes unresolved");
+
+const u1Triple=inspectIndexedOrcaPresetSelection(catalog,"Snapmaker",u1.name,
+  u1ProcessEvidence.processName,"Snapmaker PLA Basic");
+assert.equal(u1Triple.filament.name,snapFilament.name);
+assert.equal(u1Triple.filament.filamentId,"OFhmxnYw");
+assert.equal(u1Triple.process.compatibility,"explicit-match");
+assert.equal(u1Triple.machine.physicalNozzleCount,4);
+assert.equal(u1Triple.usableForPrinting,false);
+const mk4sTriple=inspectIndexedOrcaPresetSelection(catalog,"Prusa","Prusa MK4S 0.4 nozzle",
+  mk4sProcessEvidence.processName,"Generic PLA",{evaluateRestrictedCondition:true});
+assert.equal(mk4sTriple.filament.name,specialized.name);
+assert.equal(mk4sTriple.process.conditionEvidence.status,"match");
+assert.equal(mk4sTriple.sourceStatus,"condition-unresolved");
+assert.equal(mk4sTriple.usableForPrinting,false);
+console.log("PASS: pinned U1 and MK4S combined machine/process/filament selection; source evidence only");

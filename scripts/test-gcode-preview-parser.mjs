@@ -1190,7 +1190,7 @@ assert.equal(paWitness.extrusions,6);
 assert.ok(paWitness.layers[0].segments.every(s=>s.feedrateMmMin===600));
 const paInch=parseGcodeToolpaths("G20\nM900 K0.045\nG1 X1 E1\nM900\nX2 E2");
 assert.deepEqual(paInch.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.045,0.045]);
-for(const bad of ["M900 K-1","M900 K1001","M900 K1E+999","M900 K0.1 K0.2","M900 K0.1junk","M572 D0:1 S0.2","M572 Sfoo","SET_PRESSURE_ADVANCE ADVANCE=0.1 ADVANCE=0.2","SET_PRESSURE_ADVANCE ADVANCE=0.1 SMOOTH_TIME=0.04","M233 X0.1 Y0.1"]){
+for(const bad of ["M900 K-1","M900 K1001","M900 K1E+999","M900 K0.1 K0.2","M900 K0.1junk","M572 D0:1 S0.2","M572 Sfoo","SET_PRESSURE_ADVANCE ADVANCE=0.1 ADVANCE=0.2","SET_PRESSURE_ADVANCE ADVANCE=0.1 SMOOTH_TIME=-0.04","M233 X0.1 Y0.1"]){
   const p=parseGcodeToolpaths("M900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E2\nM572 S0\nX3 E3");
   assert.deepEqual(p.layers[0].segments.map(s=>s.lastPressureAdvanceCommand),[0.05,null,0],bad);
 }
@@ -1279,6 +1279,31 @@ for(const bad of ["M140","M190 R60","M140 S60 P1","M140 S60 S70",
   assert.deepEqual(strokes.map(s=>s.feedrateMmMin),[600,600,600],bad);
 }
 console.log("PASS: bounded explicit bed setpoints, independent tool/units, zero and unknown, modal motion preserved");
+
+ // Chamber S is an independent command witness, including the pinned
+ // writer's auxiliary fan on/off surrounding M191. No thermal simulation.
+ {
+   const p=parseGcodeToolpaths([
+     "M83","T0","M140 S65","M104 S220","M106 S128","G1 X1 E1 F600",
+     "M141 S45","X2 E1","M106 P2 S255","M191 S50","M106 P2 S0","T1",
+     "G20","G1 X1 E0.1 F60","G21","M141 S0","G1 X30 E1"
+   ].join("\n"));
+   const strokes=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+   assert.deepEqual(strokes.map(s=>s.commandedChamberTempC),[null,45,50,0]);
+   assert.deepEqual(strokes.map(s=>s.commandedBedTempC),[65,65,65,65]);
+   assert.deepEqual(strokes.map(s=>s.commandedNozzleTempC),[220,220,null,null]);
+   assert.ok(strokes.every(s=>s.commandedPartFanPercent===strokes[0].commandedPartFanPercent));
+   assert.equal(p.extrusions,4);
+ }
+ for(const bad of ["M141","M191 R60","M141 S45 P1","M141 S45 S50",
+   "M191 S-1","M141 S301","M141 SNaN","M191 S45junk","M141 S45 H0"]){
+   const p=parseGcodeToolpaths(["M83","M141 S45","G1 X1 E1 F600",bad,
+     "X2 E1","N12 M191S50 ; valid","X3 E1"].join("\n"));
+   const strokes=p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+   assert.deepEqual(strokes.map(s=>s.commandedChamberTempC),[45,null,50],bad);
+   assert.deepEqual(strokes.map(s=>s.feedrateMmMin),[600,600,600],bad);
+ }
+ console.log("PASS: independent M141/M191 chamber setpoints, auxiliary fan isolation and malformed forms");
 
 // Unsupported feed modes must never give the speed color legend a plausible
 // mm/min number. The existing geometry and optional flow refusal remain
@@ -1372,3 +1397,145 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+// Native v2.5.0 M109/VM109 R with T targets a filament label. Only the
+// current explicit label is witnessed; addressed other tools are not
+// cached or mapped to physical heaters. R takes precedence over S.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","T0","M104 S200","G1 X1 E1 F600",
+    "M109 R215 T1","X2 E1",
+    "M109 S199 R220 T0","X3 E1",
+    "VM109 T0 R225","X4 E1",
+    "T1","G1 X5 E1","M109 R230 T1","X6 E1",
+    "T0","G1 X7 E1","M109 R240 T0","X8 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),
+    [200,200,220,225,null,230,null,240]);
+  assert.ok(strokes(p).every(s=>s.feedrateMmMin===600));
+  const unknown=parseGcodeToolpaths("M83\nM104 S200\nG1 X1 E1\nM109 R220 T0\nX2 E1");
+  assert.deepEqual(strokes(unknown).map(s=>s.commandedNozzleTempC),[200,null]);
+  for(const bad of ["M109 R220 T255","M109 R220 T-1","M109 R220 T0.5",
+    "M109 R220 T0 T1","M109 R220 Tfoo","M109 S220 T1","M104 S220 T1",
+    "VM109 R220 T0 X1"]){
+    const result=parseGcodeToolpaths("M83\nT0\nM104 S200\nG1 X1 E1\n"+bad+"\nX2 E1");
+    assert.deepEqual(strokes(result).map(s=>s.commandedNozzleTempC),[200,null],bad);
+  }
+  const inch=parseGcodeToolpaths("M83\nT1\nG20\nN10 M109R210T1\nG1 X1 E0.01");
+  assert.equal(strokes(inch)[0].commandedNozzleTempC,210);
+}
+console.log("PASS: native addressed M109/VM109 R current-filament temperature witness, no physical routing");
+
+
+// Klipper documents EXTRUDER before ADVANCE, whereas the pinned Orca
+// writer emits ADVANCE first. Both are last-command metadata only.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G20","M900 K0.01","G1 X1 E1 F60",
+    "N17 SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=.12 ; custom start",
+    "X2 E1","SET_PRESSURE_ADVANCE ADVANCE=0.08 EXTRUDER=extruder",
+    "X3 E1","SET_PRESSURE_ADVANCE EXTRUDER=extruder ADVANCE=0","X4 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.lastPressureAdvanceCommand),[0.01,0.12,0.08,0]);
+  assert.ok(strokes(p).every(s=>Math.abs(s.feedrateMmMin-1524)<1e-9));
+  for(const bad of [
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 EXTRUDER=extruder",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 ADVANCE=0.2",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1 SMOOTH_TIME=0.201",
+    "SET_PRESSURE_ADVANCE EXTRUDER=arbitrary ADVANCE=0.1",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=0.1junk",
+    "SET_PRESSURE_ADVANCE EXTRUDER=extruder1 ADVANCE=-0.1"
+  ]){
+    const result=parseGcodeToolpaths("M83\nM900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E1\nM900 K0.02\nX3 E1");
+    assert.deepEqual(strokes(result).map(s=>s.lastPressureAdvanceCommand),[0.05,null,0.02],bad);
+  }
+}
+console.log("PASS: Klipper EXTRUDER-first pressure advance command witness, bounded grammar");
+
+
+// Pinned GCodeProcessor.cpp:6622-6635 extracts K/S without depending
+// on address order. This is still a scalar last-command witness;
+// Marlin slots and RRF multi-drive/dual-value models remain unsupported.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "M83","G20","M900 K0.01","G1 X1 E1 F60",
+    "N19M900T2K0.22","X2 E1","M572 S.08 D0","X3 E1",
+    "M900 T 1 K0","X4 E1","M572 S8E-2D 1","X5 E1",
+    "M900 K0.05 T 2","X6 E1","M572 D 2 S0.09","X7 E1"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.lastPressureAdvanceCommand),[0.01,0.22,0.08,0,0.08,0.05,0.09]);
+  for(const bad of [
+    "M900 T2 K0.22 L0.4","M900 T2 S1","M900 T2 T1 K0.1",
+    "M900 T-1 K0.1","M900 T2 K0.1 K0.2","M900 T2 K-1",
+    "M572 S0.1 D0:1","M572 S0.1:0.2 D0 L5",
+    "M572 S0.1 D0 D1","M572 S0.1 S0.2 D1","M572 S0.1 D1 W0.04",
+    "M572 S0.1 D-1","M572 S1001 D1"
+  ]){
+    const result=parseGcodeToolpaths("M83\nM900 K0.05\nG1 X1 E1\n"+bad+"\nX2 E1\nM572 D0 S0\nX3 E1");
+    assert.deepEqual(strokes(result).map(s=>s.lastPressureAdvanceCommand),[0.05,null,0],bad);
+  }
+}
+console.log("PASS: addressed M900/M572 scalar witnesses in either word order");
+
+
+// Klipper's optional smoothing parameter is independent of the scalar PA
+// witness. Accept bounded standard parameters in any order, not arbitrary
+// extruder names, malformed parameters or firmware simulation.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const witness=block=>strokes(parseGcodeToolpaths(
+    "M83\nM900 K0.05\nG1 X1 E1 F600\n"+block+"\nX2 E1"))
+    .map(s=>[s.lastPressureAdvanceCommand,s.feedrateMmMin]);
+  for(const words of [
+    "ADVANCE=.12 EXTRUDER=extruder1 SMOOTH_TIME=.04",
+    "ADVANCE=.12 SMOOTH_TIME=.04 EXTRUDER=extruder1",
+    "EXTRUDER=extruder1 ADVANCE=.12 SMOOTH_TIME=.04",
+    "EXTRUDER=extruder1 SMOOTH_TIME=.04 ADVANCE=.12",
+    "SMOOTH_TIME=.04 ADVANCE=.12 EXTRUDER=extruder1",
+    "SMOOTH_TIME=.04 EXTRUDER=extruder1 ADVANCE=.12",
+    "SMOOTH_TIME=0 ADVANCE=.12",
+    "ADVANCE=.12 SMOOTH_TIME=.200"
+  ])assert.deepEqual(witness("N21 SET_PRESSURE_ADVANCE "+words),[[0.05,600],[0.12,600]],words);
+  for(const words of ["SMOOTH_TIME=.04","EXTRUDER=extruder1 SMOOTH_TIME=0","EXTRUDER=extruder"]){
+    assert.deepEqual(witness("SET_PRESSURE_ADVANCE "+words),[[0.05,600],[0.05,600]],words);
+  }
+  assert.deepEqual(witness("SET_PRESSURE_ADVANCE SMOOTH_TIME=.2 ADVANCE=0"),[[0.05,600],[0,600]]);
+  for(const words of [
+    "SMOOTH_TIME=.201 ADVANCE=.12","SMOOTH_TIME=-.01 ADVANCE=.12",
+    "SMOOTH_TIME=.04 SMOOTH_TIME=.05 ADVANCE=.12",
+    "SMOOTH_TIME=NaN ADVANCE=.12","SMOOTH_TIME=.04 ADVANCE=.12junk",
+    "SMOOTH_TIME=.04 ADVANCE=.12 UNKNOWN=1",
+    "SMOOTH_TIME=.04 EXTRUDER=unknown ADVANCE=.12",
+    "SMOOTH_TIME=.04ADVANCE=.12","SMOOTH_TIME="
+  ])assert.deepEqual(witness("SET_PRESSURE_ADVANCE "+words),[[0.05,600],[null,600]],words);
+}
+console.log("PASS: bounded Klipper smooth-time parameters in arbitrary order, scalar PA retained for smoothing-only commands");
+
+// Native v2.5.0 process_M104/VM104 and the S fallback in M109/VM109
+// assign the current filament. An explicit matching T is unambiguous
+// even on firmware interpreting T as an address; other S/T pairs are not.
+{
+  const strokes=p=>p.layers.flatMap(l=>l.segments).filter(s=>s.extrusion);
+  const p=parseGcodeToolpaths([
+    "G20","M83","T1","M104 S200","G1 X1 E.01 F60",
+    "N23M104T1S210","X2 E.01","VM104 S215 T1","X3 E.01",
+    "M109 T1 S220","X4 E.01","VM109 S225 T1","X5 E.01",
+    "M109 T1 S230 R235","X6 E.01","M109 R250 T2","X7 E.01",
+    "M104 S240 T2","X8 E.01","M104 T1 S0","X9 E.01"
+  ].join("\n"));
+  assert.deepEqual(strokes(p).map(s=>s.commandedNozzleTempC),
+    [200,210,215,220,225,235,235,null,0]);
+  assert.ok(strokes(p).every(s=>Math.abs(s.feedrateMmMin-1524)<1e-9));
+  for(const bad of ["M104 T1","M109 T1","M104 S220 T255",
+    "M109 S220 T1.5","M104 T1 T2 S220","VM104 T1 R220",
+    "M104 S220 T2","VM109 S220 T2","M104 T1 Sfoo"]){
+    const result=parseGcodeToolpaths("M83\nT1\nM104 S200\nG1 X1 E1\n"+bad+"\nX2 E1");
+    assert.deepEqual(strokes(result).map(s=>s.commandedNozzleTempC),[200,null],bad);
+  }
+  const unknown=parseGcodeToolpaths("M83\nM104 S200\nG1 X1 E1\nM104 T1 S220\nX2 E1");
+  assert.deepEqual(strokes(unknown).map(s=>s.commandedNozzleTempC),[200,null]);
+}
+console.log("PASS: matching explicit T with M104/VM104/M109/VM109 S temperature witnesses");

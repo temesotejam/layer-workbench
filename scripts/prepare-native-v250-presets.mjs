@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
-import {resolveFullOrcaProfileFamily, inspectOrcaNozzleVector} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily, inspectOrcaNozzleVector, UnsupportedOrcaProfileIncludesError} from "./orca-full-profile.mjs";
 
 export const PIN="40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19";
 const NAMES=Object.freeze({
@@ -22,12 +22,29 @@ export function buildNativeSettings(creality, library) {
   assert.equal(library.vendor_index.name,"OrcaFilamentLibrary");
   const crealityRecords=extractVendorProfileRecords(creality.vendor_index,creality.files).records;
   const libraryRecords=extractVendorProfileRecords(library.vendor_index,library.files).records;
-  const records=[...crealityRecords,...libraryRecords];
+  // Keep the exact source namespace for this fixed CR-10/Generic PLA witness.
+  // Native PresetBundle.cpp resolves local ancestry before any base bundle
+  // lookup. The fixed fixture has no cross-bundle ancestry; do not repair a
+  // missing machine/process ancestor with a record from the filament library.
+  const recordsByKind={machine:crealityRecords,process:crealityRecords,filament:libraryRecords};
+  const vendorByKind={machine:"Creality",process:"Creality",filament:"OrcaFilamentLibrary"};
+  const resolvedByKind=Object.create(null);
   const output=Object.create(null);
   const chains=Object.create(null);
   const counts=Object.create(null);
   for(const kind of ["machine","process","filament"]){
-    const full=resolveFullOrcaProfileFamily(records,kind,NAMES[kind]);
+    const family=recordsByKind[kind].filter(record=>record.type===kind);
+    let full;
+    try {
+      full=resolveFullOrcaProfileFamily(family,kind,NAMES[kind]);
+    } catch(error) {
+      // Keep vendor-qualified diagnostics while using the shared fail-closed
+      // resolver; do not reimplement traversal or swallow other failures.
+      if(error instanceof UnsupportedOrcaProfileIncludesError)
+        throw new Error("Unsupported native fixture includes: "+vendorByKind[kind]+"/"+error.profileName,{cause:error});
+      throw error;
+    }
+    resolvedByKind[kind]=full;
     output[kind]={type:kind,name:NAMES[kind],...full.settings};
     chains[kind]=full.chain;
     counts[kind]=Object.keys(full.settings).length;
@@ -39,7 +56,7 @@ export function buildNativeSettings(creality, library) {
   assert.deepEqual(chains.filament,[
     "fdm_filament_common","fdm_filament_pla",NAMES.filament]);
   assert.deepEqual(inspectOrcaNozzleVector(
-    resolveFullOrcaProfileFamily(records,"machine",NAMES.machine)).nozzleDiametersMm,[0.4]);
+    resolvedByKind.machine).nozzleDiametersMm,[0.4]);
   assert.equal(String(output.process.layer_height),"0.2");
   assert.equal(String(output.process.wall_loops),"2");
   assert.ok(counts.machine>30 && counts.process>40 && counts.filament>20,

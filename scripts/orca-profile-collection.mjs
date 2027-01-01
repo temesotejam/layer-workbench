@@ -223,7 +223,7 @@ const PLATE_OPTIONS=Object.freeze({
   supertack:{name:"Supertack Plate",temperature:"supertack_plate_temp"}
 });
 
-const META=new Set(['type','name','inherits','instantiation','from','compatible_printers','setting_id','filament_id','alias']);
+const META=new Set(['type','name','inherits','includes','instantiation','from','compatible_printers','setting_id','filament_id','alias']);
 // A malformed compatible_printers record must not bypass machine selection.
 // Check this in the family resolver too: it is also used directly by callers
 // that do not pass through resolveOrcaProfileCollection.
@@ -369,6 +369,16 @@ export function resolveOrcaProfileFamily(records,type,selected,options={}) {
       chain.push(rec);
     }
     walk(name(selected),0);
+    // Pinned v2.5.0 PresetBundle.cpp resolve_vendor_preset applies native
+    // include diffs between the inherited/default config and each own config.
+    // Until that semantics is ported, reject any nonempty or malformed include
+    // declaration in the selected ancestry, even if a child declares [].
+    // An unrelated profile's includes must not invalidate this selection.
+    for(const rec of chain){
+      if(Object.hasOwn(rec,'includes') &&
+          (!Array.isArray(rec.includes)||rec.includes.length!==0))
+        throw new Error("Unsupported Orca profile includes: "+type+":"+rec.name);
+    }
     const settings=Object.create(null);
     const unsupported=new Set();
     for(const rec of chain){

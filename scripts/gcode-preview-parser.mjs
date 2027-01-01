@@ -36,7 +36,7 @@ function executableBlock(raw) {
 // Read numeric words in order; allow common compact forms like G1X10Y20.
 // For compact X1E2, E2 is a separate extrusion word. Exponents require a sign
 // (X1E+2), avoiding that ambiguity in diagnostic input.
-function parseMovementWords(body, units, allowResetAuxAxes=false) {
+function parseMovementWords(body, units, allowResetAuxAxes=false, allowTemperatureTool=false) {
   const words={};
   const seen=new Set();
   const pattern=/\s*([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)/y;
@@ -51,7 +51,8 @@ function parseMovementWords(body, units, allowResetAuxAxes=false) {
     // not actual toolhead velocity; S/P remain uninterpreted auxiliary words.
     // Unrecognised axes and repeated words are not safe to infer.
     if(seen.has(key)||!("XYZEIJKRFSP".includes(key)||
-      (allowResetAuxAxes && "AB".includes(key))))return null;
+      (allowResetAuxAxes && "AB".includes(key)) ||
+      (allowTemperatureTool && key==="T")))return null;
     const value=Number(match[2]);
     if(!Number.isFinite(value))return null;
     seen.add(key);
@@ -123,6 +124,8 @@ export function parseGcodeToolpaths(source, options={}) {
   // Explicit, unaddressed bed setpoint from the pinned writer's M140/M190 S form.
   // It is independent of the nozzle/filament selector and is not measured heat.
   let commandedBedTempC=null;
+  // Independent unaddressed chamber setpoint, not measured heat.
+  let commandedChamberTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
@@ -168,7 +171,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,commandedChamberTempC,lastPressureAdvanceCommand,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -369,11 +372,46 @@ export function parseGcodeToolpaths(source, options={}) {
       const args=line.slice(paCommand[0].length);
       let match=null;
       if(paCommand[1]==="M900"){
-        match=/^\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)(?:\s*T\d{1,3}|\s*L1000\s*M10)?\s*$/.exec(args);
+        // Native v2.5.0 reads K independently of its word position.
+        // Accept both orders of the single bounded T selector. Keep
+        // slot changes and arbitrary secondary K factors unsupported.
+        match=/^\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)(?:\s*T\s*\d{1,3}|\s*L1000\s*M10)?\s*$/.exec(args)
+          ?? /^\s*T\s*\d{1,3}\s*K\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
       }else if(paCommand[1]==="M572"){
-        match=/^\s*(?:D\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
+        // Native reads S independently of D. A single drive selector
+        // is supported in either order, not drive lists or dual values.
+        match=/^\s*(?:D\s*\d{1,3}\s*)?S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args)
+          ?? /^\s*S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*D\s*\d{1,3}\s*$/.exec(args);
       }else if(paCommand[1]==="SET_PRESSURE_ADVANCE"){
-        match=/^\s+ADVANCE\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+EXTRUDER=EXTRUDER\d{0,3})?\s*$/.exec(args);
+        // Klipper permits ADVANCE, EXTRUDER and SMOOTH_TIME in any order.
+        // Orca's preview records ADVANCE only. Validate the entire bounded
+        // command; smoothing-only changes do not overwrite that scalar.
+        const fields=new Map();
+        const word=/\s+([A-Z_]+)\s*=\s*([^\s]+)/y;
+        let offset=0,valid=true;
+        while(args.slice(offset).trim()){
+          word.lastIndex=offset;
+          const field=word.exec(args);
+          if(!field || fields.has(field[1]) ||
+             !["ADVANCE","EXTRUDER","SMOOTH_TIME"].includes(field[1])){
+            valid=false;
+            break;
+          }
+          fields.set(field[1],field[2]);
+          offset=word.lastIndex;
+        }
+        for(const [key,token] of fields){
+          if(key==="EXTRUDER"){
+            if(!/^EXTRUDER\d{0,3}$/.test(token))valid=false;
+          }else{
+            const value=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)?Number(token):NaN;
+            if(!Number.isFinite(value)||value<0||
+               value>(key==="SMOOTH_TIME"?0.2:1000))valid=false;
+          }
+        }
+        if(!valid)lastPressureAdvanceCommand=null;
+        else if(fields.has("ADVANCE"))lastPressureAdvanceCommand=Number(fields.get("ADVANCE"));
+        continue;
       }
       if(match){
         const value=Number(match[1]);
@@ -396,16 +434,37 @@ export function parseGcodeToolpaths(source, options={}) {
     // Accept leading-zero G-codes, e.g. G02/G03, without rewriting G90.1.
     if(/^G\d+$/.test(cmd))cmd="G"+String(Number(cmd.slice(1)));
     // Pinned Orca process_M104/VM104 and M109/VM109 track a filament
-    // temperature setpoint (M109 gives R precedence over S). Support the
-    // unaddressed subset only: T-addressed forms, other words and malformed
-    // values invalidate the witness rather than guessing filament routing.
-    // The value is in Celsius, independently of the linear unit mode.
+    // temperature setpoint (M109 gives R precedence over S).
+    // Pinned GCodeProcessor.cpp:6671-6693 applies M109/VM109 R with T
+    // to the addressed filament, rather than the current filament.
+    // Only a previously established explicit selector can identify the
+    // current diagnostic label. Never infer physical heater routing or
+    // remember other filaments' temperatures across tool changes.
+    // For S-only commands with T, the pinned processor uses the current
+    // filament, while some firmware uses T as an address. Accept only the
+    // intersection: an explicit T that matches the known active label.
+    // Values are in Celsius independently of the linear unit mode.
     if(["M104","M109","VM104","VM109"].includes(cmd)){
       const wait=cmd.endsWith("109");
-      const temp=parseMovementWords(movementArgs,1);
-      if(temp===null || Object.keys(temp).some(key=>!(wait?"SR":"S").includes(key)) ||
-         Object.values(temp).some(value=>value<0||value>1000)){
+      const temp=parseMovementWords(movementArgs,1,false,true);
+      if(temp===null || Object.keys(temp).some(key=>!(wait?"SRT":"ST").includes(key)) ||
+         Object.entries(temp).some(([key,value])=>key==="T"
+           ? !Number.isSafeInteger(value)||value<0||value>=255
+           : value<0||value>1000)){
         commandedNozzleTempC=null;
+      }else if("T" in temp){
+        if(activeTool===null)commandedNozzleTempC=null;
+        else if("R" in temp){
+          if(temp.T===activeTool)commandedNozzleTempC=temp.R;
+          // A valid R command addressed to another explicit filament does
+          // not change the current context's commanded setpoint.
+        }else if("S" in temp && temp.T===activeTool){
+          commandedNozzleTempC=temp.S;
+        }else{
+          // Native S and firmware-addressed S can disagree for another
+          // label. Do not infer a heater mapping or a current setpoint.
+          commandedNozzleTempC=null;
+        }
       }else if("R" in temp || "S" in temp){
         commandedNozzleTempC=temp.R??temp.S;
       }
@@ -422,6 +481,15 @@ export function parseGcodeToolpaths(source, options={}) {
       commandedBedTempC=bed!==null && Object.keys(bed).length===1 &&
         Object.hasOwn(bed,"S") && Number.isFinite(bed.S) &&
         bed.S>=0 && bed.S<=300 ? bed.S : null;
+      continue;
+    }
+    // Pinned v2.5.0 GCodeWriter.cpp:400-419 emits M141 S and M191 S.
+    // Auxiliary fan commands surrounding M191 are separate; do not infer heat.
+    if(cmd==="M141"||cmd==="M191"){
+      const chamber=parseMovementWords(movementArgs,1);
+      commandedChamberTempC=chamber!==null && Object.keys(chamber).length===1 &&
+        Object.hasOwn(chamber,"S") && Number.isFinite(chamber.S) &&
+        chamber.S>=0 && chamber.S<=300 ? chamber.S : null;
       continue;
     }
     if(cmd==="M106"||cmd==="M107"){

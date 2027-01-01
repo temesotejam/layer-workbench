@@ -56,6 +56,14 @@ function checkedRecord(rec) {
   return copy;
 }
 
+export class UnsupportedOrcaProfileIncludesError extends Error {
+  constructor(type, profileName) {
+    super("Unsupported full Orca profile includes: " + type + ":" + profileName);
+    this.name = "UnsupportedOrcaProfileIncludesError";
+    this.profileName = profileName;
+  }
+}
+
 export function resolveFullOrcaProfileFamily(records, type, selected) {
   if (!KINDS.has(type)) throw new Error("Invalid Orca family type");
   checkedName(selected);
@@ -75,6 +83,14 @@ export function resolveFullOrcaProfileFamily(records, type, selected) {
     if (visiting.has(key)) throw new Error("Orca profile inheritance cycle: " + key);
     const rec = registry.get(key);
     if (!rec) throw new Error("Missing Orca profile ancestor: " + key);
+    // Native v2.5.0 applies included config diffs between the parent and
+    // this record's own keys (PresetBundle.cpp, resolve_vendor_preset).
+    // A raw inheritance-only merge cannot reconstruct these diffs against
+    // native defaults. Refuse incomplete "full" results, even when a child
+    // has an empty includes array; unrelated records remain inspectable.
+    if (Object.hasOwn(rec, "includes") &&
+        (!Array.isArray(rec.includes) || rec.includes.length !== 0))
+      throw new UnsupportedOrcaProfileIncludesError(type, name);
     visiting.add(key);
     if (rec.inherits) visit(rec.inherits, depth + 1);
     chain.push(rec);

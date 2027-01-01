@@ -48,3 +48,24 @@ for (const oversizedText of ["あ".repeat(350_000),"😀".repeat(270_000)]) {
 }
 console.log("PASS: UTF-8 byte bound for multilingual full-profile records");
 console.log("PASS: full Orca option inheritance, four-nozzle vector, provenance and fail-closed safety");
+
+ // A full-token inspection must not imply effective inheritance when
+ // native include diffs were not applied. Exercise every preset family.
+ for (const type of ["machine","filament","process"]) {
+   const parent={type,name:"parent",sample_value:"parent"};
+   const leaf={type,name:"leaf",inherits:"parent",sample_value:"child"};
+   const baseline=resolveFullOrcaProfileFamily([parent,leaf],type,"leaf");
+   assert.equal(baseline.settings.sample_value,"child");
+   for (const includes of [["shared"],["a","b"],"shared",null,{},false]) {
+     assert.throws(()=>resolveFullOrcaProfileFamily([{...parent,includes}, {...leaf,includes:[]}],type,"leaf"),
+       /Unsupported full Orca profile includes/);
+     assert.throws(()=>resolveFullOrcaProfileFamily([parent,{...leaf,includes}],type,"leaf"),
+       /Unsupported full Orca profile includes/);
+   }
+   const empty=resolveFullOrcaProfileFamily([{...parent,includes:[]},{...leaf,includes:[]}],type,"leaf");
+   assert.deepEqual(empty.settings.includes,[]);
+   assert.equal(empty.settings.sample_value,baseline.settings.sample_value);
+   assert.equal(empty.usableForPrinting,false);
+   assert.deepEqual(resolveFullOrcaProfileFamily([parent,leaf,{type,name:"unused",includes:["shared"]}],type,"leaf"),baseline);
+ }
+ console.log("PASS: full-token inspection refuses unimplemented selected include diffs in every family");
