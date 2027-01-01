@@ -99,11 +99,11 @@ jobs:
           node scripts/test-orca-variant-input-inspection.mjs
           node scripts/test-orca-variant-slot-resolver.mjs
       - name: Fetch pinned actual v2.5.0 upstream profile records
-        run: python3 scripts/fetch-upstream-v250-fixture.py
+        run: python3 scripts/fetch-upstream-v250-fixture.py --cr10-default-filament
       - name: Validate real index and three-level PLA inheritance
         run: node scripts/test-upstream-v250-profiles.mjs
       - name: Validate real Creality machine and process inheritance
-        run: node scripts/test-upstream-v250-creality.mjs
+        run: node scripts/test-upstream-v250-creality.mjs --cr10-default-filament
       - name: Inventory full native vs restricted WASM preset option gaps
         run: |
           set -euo pipefail
