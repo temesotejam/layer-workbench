@@ -16,7 +16,7 @@ const input=[
 const parsed=parseGcodeToolpaths(input);
 const options=gcodeFeatureOptions(parsed);
 assert.deepEqual(options,[
-  {value:"all",label:"All paths",count:5},
+  {value:"all",label:"All paths",count:9},
   {value:"feature:gap infill",label:"gap infill",count:2},
   {value:"feature:inner wall",label:"inner wall",count:1},
   {value:"feature:outer wall",label:"outer wall",count:1},
@@ -35,7 +35,7 @@ assert.equal(segments.filter(s=>visibleGcodeSegment(s,"unclassified")).length,0)
 // A literal feature named "unclassified" must not collide with the unlabelled bucket.
 const untagged=parseGcodeToolpaths("G90\nM82\nG0 X10\nG1 X20 E1\n;TYPE:unclassified\nG1 X30 E2");
 assert.deepEqual(gcodeFeatureOptions(untagged),[
-  {value:"all",label:"All paths",count:2},
+  {value:"all",label:"All paths",count:3},
   {value:"feature:unclassified",label:"unclassified",count:1},
   {value:"unclassified",label:"Unclassified deposition",count:1},
   {value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:1},
@@ -43,7 +43,7 @@ assert.deepEqual(gcodeFeatureOptions(untagged),[
 const untaggedSegments=untagged.layers.flatMap(layer=>layer.segments);
 assert.deepEqual(untaggedSegments.filter(s=>visibleGcodeSegment(s,"unclassified")).map(s=>s.x2),[20]);
 assert.deepEqual(untaggedSegments.filter(s=>visibleGcodeSegment(s,"feature:unclassified")).map(s=>s.x2),[30]);
-assert.deepEqual(gcodeFeatureOptions(parseGcodeToolpaths("G0 X10")),[{value:"all",label:"All paths",count:0},{value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:1}]);
+assert.deepEqual(gcodeFeatureOptions(parseGcodeToolpaths("G0 X10")),[{value:"all",label:"All paths",count:1},{value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:1}]);
 
 console.log("PASS: feature choices and read-only 2D/3D filtering separate explicit tags, unclassified extrusion and travel");
 
@@ -55,7 +55,7 @@ const wipeFixture=parseGcodeToolpaths([
 ].join("\n"));
 const wipePaths=wipeFixture.layers.flatMap(layer=>layer.segments);
 assert.deepEqual(gcodeFeatureOptions(wipeFixture),[
-  {value:"all",label:"All paths",count:2},
+  {value:"all",label:"All paths",count:6},
   {value:"feature:wipe",label:"wipe",count:2},
   {value:TRAVEL_GCODE_PATHS,label:"Travel paths",count:2},
   {value:WIPE_GCODE_PATHS,label:"Wipe paths",count:2}
@@ -197,3 +197,18 @@ console.log("PASS: destination-Z source command index groups arc chords, include
   assert.equal(canPlayGcodeLayersInOrder(legacy,groupRetractionEvents(legacy)),false);
   console.log("PASS: cross-Z playback requires strictly ordered complete represented command groups");
 }
+
+// All paths must equal the represented segment count and the disjoint
+// path-filter partition, even for arc chords and stationary point events.
+for (const fixture of [parsed,untagged,wipeFixture,pointFixture,unmatched,commandParsed,
+  parseGcodeToolpaths("G0 X10"),parseGcodeToolpaths(""),
+  {layers:[{z:0.2,segments:[]}],retractionEvents:[{type:"retract",x:0,y:0,z:0.2}]}]) {
+  const choices=gcodeFeatureOptions(fixture);
+  const paths=fixture.layers.flatMap(layer=>layer.segments);
+  assert.equal(choices[0].value,ALL_GCODE_PATHS);
+  assert.equal(choices[0].count,paths.length);
+  assert.equal(choices.slice(1).filter(o=>!o.value.startsWith("event:")).reduce((sum,o)=>sum+o.count,0),paths.length);
+  for(const choice of choices.filter(o=>!o.value.startsWith("event:")))
+    assert.equal(choice.count,paths.filter(s=>visibleGcodeSegment(s,choice.value)).length);
+}
+console.log("PASS: All paths counts the represented segment partition including travel, wipe and arc chords, excluding stationary point events");

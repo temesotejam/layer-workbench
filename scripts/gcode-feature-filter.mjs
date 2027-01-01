@@ -26,7 +26,8 @@ export function gcodeFeatureOptions(parsed) {
       counts.set(feature, (counts.get(feature) ?? 0) + 1);
     }
   }
-  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition}];
+  // Count represented line segments, not stationary events or source commands.
+  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition + travels + wipes}];
   const sorted = [...counts].sort(([a],[b])=>{
     if(a === null) return 1;
     if(b === null) return -1;
