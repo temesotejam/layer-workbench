@@ -215,3 +215,28 @@ export function inspectOrcaExplicitPrinterList(profile, printerName) {
     usableForPrinting: false
   };
 }
+
+// Read-only witness for the direct-parent branch in pinned OrcaSlicer v2.5.0
+// Preset.cpp (40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19).
+// The caller must supply native-style identity metadata explicitly. A resolved
+// inheritance chain alone cannot establish whether the active printer is system.
+// Exclusions, default presets and condition execution remain outside this check.
+export function inspectOrcaPrinterParentList(profile, identity) {
+  if (!isObject(identity) || typeof identity.isSystem !== "boolean" ||
+      typeof identity.parentName !== "string")
+    throw new Error("Expected explicit Orca printer identity");
+  checkedName(identity.name);
+  if (identity.parentName !== "") checkedName(identity.parentName);
+  const active = inspectOrcaExplicitPrinterList(profile, identity.name);
+  const parentEligible = !identity.isSystem && identity.parentName !== "";
+  const parentListMatch = parentEligible &&
+    inspectOrcaExplicitPrinterList(profile, identity.parentName).status === "exact-list-match";
+  return {
+    activeListStatus: active.status,
+    listSource: active.source,
+    parentEligible,
+    parentListMatch,
+    nativeCompatibilityVerified: false,
+    usableForPrinting: false
+  };
+}
