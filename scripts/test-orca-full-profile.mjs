@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList} from "./orca-full-profile.mjs";
 
 const records = [
   {type:"machine",name:"base",nozzle_diameter:["0.4"],machine_start_gcode:"M117 base",settings_map:{nested:[true,12]},retract_length:["0.8"]},
@@ -96,3 +96,24 @@ assert.equal(conditionInfo("missingCondition").conditionSource,null);
 assert.equal(conditionInfo("whitespace").nativeCompatibilityVerified,false);
 assert.equal(conditionInfo("whitespace").usableForPrinting,false);
 console.log("PASS: compatibility condition origin, list precedence, explicit clearing and native nonempty-string branch");
+
+const parentProfile=resolveFullOrcaProfileFamily(compatibilityRecords,"filament","inheritedPLA");
+const parentWitness=(name,parentName,isSystem)=>inspectOrcaPrinterParentList(parentProfile,{name,parentName,isSystem});
+assert.deepEqual(parentWitness("Custom","Printer 0.4",false),{
+  activeListStatus:"exact-list-miss",listSource:"basePLA",parentEligible:true,
+  parentListMatch:true,nativeCompatibilityVerified:false,usableForPrinting:false});
+assert.equal(parentWitness("System derivative","Printer 0.4",true).parentListMatch,false);
+assert.equal(parentWitness("System derivative","Printer 0.4",true).parentEligible,false);
+assert.equal(parentWitness("Custom","Printer 0.6",false).parentListMatch,false);
+assert.equal(parentWitness("Custom","printer 0.4",false).parentListMatch,false);
+assert.equal(parentWitness("Custom","Intermediate custom",false).parentListMatch,false);
+assert.equal(parentWitness("Custom","",false).parentEligible,false);
+assert.equal(parentWitness("Printer 0.4","Other",false).activeListStatus,"exact-list-match");
+const noListProfile=resolveFullOrcaProfileFamily(compatibilityRecords,"filament","clearedPLA");
+const noList=inspectOrcaPrinterParentList(noListProfile,{name:"Custom",parentName:"Printer 0.4",isSystem:false});
+assert.equal(noList.parentListMatch,false);
+assert.equal(noList.activeListStatus,"condition-unresolved");
+assert.throws(()=>inspectOrcaPrinterParentList(parentProfile,{name:"Custom",parentName:"Printer 0.4"}),/explicit Orca printer identity/);
+assert.throws(()=>inspectOrcaPrinterParentList(parentProfile,{name:"Custom",parentName:["Printer 0.4"],isSystem:false}),/explicit Orca printer identity/);
+assert.throws(()=>parentWitness("Custom"," ",false),/Invalid Orca profile name/);
+console.log("PASS: non-system direct parent list witness, system restriction, no grandparent traversal and explicit identity guard");
