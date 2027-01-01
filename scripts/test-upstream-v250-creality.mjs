@@ -1,4 +1,4 @@
-import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaExplicitPrinterList} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
@@ -925,6 +925,14 @@ if(processArgsHasDefaultFilament()) {
   assert.deepEqual(full.chain,["fdm_filament_common","fdm_filament_pla","CR-PLA @CR-10-all"]);
   assert.deepEqual(full.settings.compatible_printers,[fullMachine.name]);
   assert.equal(full.sourceByKey.compatible_printers,reference.name);
+  const match=inspectOrcaExplicitPrinterList(full,fullMachine.name);
+  assert.equal(match.status,"exact-list-match");
+  assert.equal(match.source,reference.name);
+  assert.equal(match.nativeCompatibilityVerified,false);
+  assert.equal(match.usableForPrinting,false);
+  assert.equal(inspectOrcaExplicitPrinterList(full,"Creality CR-10 0.6 nozzle").status,"exact-list-miss");
+  console.log("PASS: pinned CR-PLA explicit printer list distinguishes exact 0.4 name from nonmatching 0.6 name");
+
   assert.deepEqual(full.settings.filament_type,["PLA"]);
   assert.deepEqual(full.settings.nozzle_temperature,["200"]);
   assert.deepEqual(full.settings.nozzle_temperature_initial_layer,["200"]);
