@@ -321,6 +321,7 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     <small>OBJ is locally triangulated to binary STL for this isolated test. Units are assumed millimeters; materials, UVs, groups and colors are not preserved. No STEP import, CAD edits or print-safety verification.</small>
     <button id="lab-inspect-3mf" disabled>Inspect selected native 3MF (read only)</button>
     <small>Local 3MF diagnostic only (8 MiB maximum). The WASM engine independently reads the original archive and returns manifest counts; no edit, native viewport sync or 3MF save is claimed. Unknown or incompatible projects are refused.</small>
+    <label><input id="lab-native-v250-preview-feedrate" type="checkbox"> Orca v2.5.0 Preview F display convention (F in mm/min even under G20; not physical inch-mode speed; disables nominal flow)</label>
     <label><input id="lab-assume-linear-e" type="checkbox"> Estimate nominal flow using the selected profile diameter (assume one filament, length E and feed in length/min; not measured)</label>
     <small>Off by default. No diameter is inferred. Explicit incompatible E/feed modes disable this diagnostic.</small>
     <button id="lab-slice" disabled>Slice STL/OBJ plate (test only)</button>
@@ -393,6 +394,12 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
   let loaded = null;
   let downloadUrl = null;
   let busy = false;
+  const nativePreviewFeedrate=$("#lab-native-v250-preview-feedrate");
+  const assumeLinearE=$("#lab-assume-linear-e");
+  nativePreviewFeedrate.addEventListener("change",()=>{
+    if(nativePreviewFeedrate.checked)assumeLinearE.checked=false;
+    refresh();
+  });
   let privateEdit=null;
   const privateOpen=$("#lab-private-open"),privateSync=$("#lab-private-sync"),
     privateClose=$("#lab-private-close"),privateStatus=$("#lab-private-status"),
@@ -467,6 +474,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     if(previous)await previous.owner.close();
   }
   const refresh = () => {
+    nativePreviewFeedrate.disabled=busy||!isolated;
+    assumeLinearE.disabled=busy||!isolated||nativePreviewFeedrate.checked;
     load.disabled = busy || !isolated || !js.files?.length || !wasm.files?.length || !!loaded;
     const entries = getEntries();
     inspect.disabled = busy || !!privateEdit || !loaded || getSelection()?.format !== "3mf";
@@ -802,7 +811,8 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
     preview.clear();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = null;
-    const assumeSingleLinearE = isolated && $("#lab-assume-linear-e").checked;
+    const useNativePreviewFeedrate=isolated&&nativePreviewFeedrate.checked;
+    const assumeSingleLinearE=isolated&&!useNativePreviewFeedrate&&assumeLinearE.checked;
     status.textContent = "Slicing " + selected.length + " model(s)…";
     try {
       const models = await Promise.all(selected.map(async e => {
@@ -842,8 +852,9 @@ export function installPrepareEngineLab({getSelection, getEntries, onStatus}) {
       download.hidden = false;
       let previewInfo = "";
       try {
-        const pathData = preview.show(new TextDecoder().decode(result.gcode),result.previewOptions);
+        const pathData = preview.show(new TextDecoder().decode(result.gcode),{...result.previewOptions,nativeV250PreviewFeedrate:useNativePreviewFeedrate});
         previewInfo = " Preview: " + pathData.layers.length + " Z levels.";
+        if(useNativePreviewFeedrate) previewInfo += " Orca v2.5.0 Preview F display convention; nominal flow disabled.";
         if(assumeSingleLinearE) previewInfo += pathData.flowEstimateEnabled
           ? " Nominal flow enabled (assumed single-filament length E)."
           : " Nominal flow unavailable (missing explicit diameter or incompatible mode).";

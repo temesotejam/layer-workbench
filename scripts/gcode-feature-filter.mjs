@@ -26,7 +26,9 @@ export function gcodeFeatureOptions(parsed) {
       counts.set(feature, (counts.get(feature) ?? 0) + 1);
     }
   }
-  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition}];
+  // All paths includes travel and wipe strokes as well as deposition.
+  // Stationary point events retain their own counts; they are not paths.
+  const options = [{value: ALL_GCODE_PATHS, label: "All paths", count: deposition + travels + wipes}];
   const sorted = [...counts].sort(([a],[b])=>{
     if(a === null) return 1;
     if(b === null) return -1;
@@ -102,21 +104,57 @@ export function bucketGcodeLayerSegments(segments,selection,selectors,extrusionS
   return buckets;
 }
 
+// Validate the sorted stream without allocating an index. Empty streams
+// have no range; invalid metadata is distinct from an empty stream.
+function validatedSourceRange(records){
+  let first=Infinity,last=0;
+  for(const record of records){
+    const line=record.sourceLine;
+    if(!Number.isSafeInteger(line)||line<1||line<last)return null;
+    if(first===Infinity)first=line;
+    last=line;
+  }
+  return {first,last};
+}
+
 // Ordered source-command prefix within one destination-Z layer. One G2/G3
 // line can produce many tessellated segments; keep them atomic. Point events
 // share the same command timeline, independently of the visible path filter.
 // Old parsed records without complete source metadata cannot prove order.
 export function gcodeLayerCommandLines(layer,events=[]){
-  const lines=new Set();
-  for(const records of [layer.segments,events]){
-    let previous=0;
-    for(const record of records){
-      const line=record.sourceLine;
-      if(!Number.isSafeInteger(line)||line<1||line<previous)return null;
-      lines.add(line);previous=line;
-    }
+  // Both inputs are already required to be nondecreasing. Validate each
+  // stream before merging: a malformed late record must still fail closed.
+  const segments=layer.segments;
+  if(!validatedSourceRange(segments)||!validatedSourceRange(events))return null;
+  // Linear merge, without a Set or a global sort. Arc chords and any
+  // repeated source lines across the two streams remain one slider step.
+  const lines=[];
+  let i=0,j=0,previous=0;
+  while(i<segments.length||j<events.length){
+    const a=i<segments.length?segments[i].sourceLine:Infinity;
+    const b=j<events.length?events[j].sourceLine:Infinity;
+    const line=Math.min(a,b);
+    if(a===line)i++;
+    if(b===line)j++;
+    if(line!==previous){lines.push(line);previous=line;}
   }
-  return [...lines].sort((a,b)=>a-b);
+  return lines;
+}
+
+// A finite cutoff is supplied only after gcodeLayerCommandLines validated
+// this layer's sorted source metadata. Stop at the first later command,
+// retaining every chord at the cutoff and counting nonplanar paths separately.
+// Infinity is the legacy/full-layer path and must not inspect source metadata.
+export function selectGcodePlanarPaths(layer,selection,cutoff,isPlanar){
+  const visible=[];
+  let nonPlanarCount=0;
+  for(const segment of layer.segments){
+    if(cutoff!==Infinity&&segment.sourceLine>cutoff)break;
+    if(!visibleGcodeSegment(segment,selection))continue;
+    if(isPlanar(segment,layer.z))visible.push(segment);
+    else nonPlanarCount++;
+  }
+  return {visible,nonPlanarCount};
 }
 
 // Upper bound over a sorted draw-batch source-line array. Repeated lines
@@ -158,9 +196,45 @@ export function canPlayGcodeLayersInOrder(data,groups){
   if(data.layers.length<2||groups.omitted!==0)return false;
   let last=0;
   for(const layer of data.layers){
-    const lines=gcodeLayerCommandLines(layer,groups.byZ.get(layer.z)??[]);
-    if(!lines?.length||lines[0]<=last)return false;
-    last=lines[lines.length-1];
+    // Only the union's extrema are needed for eligibility. Still validate
+    // every record, including malformed metadata in the middle of a stream.
+    const segments=validatedSourceRange(layer.segments);
+    const events=validatedSourceRange(groups.byZ.get(layer.z)??[]);
+    if(!segments||!events)return false;
+    const first=Math.min(segments.first,events.first);
+    const end=Math.max(segments.last,events.last);
+    if(end===0||first<=last)return false;
+    last=end;
   }
   return true;
+}
+
+// Summarize explicit command/annotation witnesses for visible planar
+// deposition in one scan. Wipe takes precedence, as in the draw buckets.
+// Missing, out-of-range or non-finite values are unknown, never zero.
+export function summarizeGcodeDeposition(segments,{flowEnabled=false}={}){
+  const specs=[
+    ["feed","feedrateMmMin",0,Infinity,false,60],
+    ["fan","commandedPartFanPercent",0,100,true,1],
+    ["nozzle","commandedNozzleTempC",0,1000,true,1],
+    ["bed","commandedBedTempC",0,300,true,1],
+    ["pa","lastPressureAdvanceCommand",0,1000,true,1],
+    ["extrusionFactor","commandedExtrusionFactorPercent",0,1000,true,1],
+    ["width","annotatedWidthMm",0,100,false,1],
+    ["height","annotatedHeightMm",0,100,false,1],
+  ];
+  if(flowEnabled)specs.push(["flow","estimatedCommandedFlowMm3S",0,Infinity,false,1]);
+  const result=Object.fromEntries(specs.map(([key])=>[key,{min:Infinity,max:-Infinity,unknown:0}]));
+  for(const segment of segments){
+    if(gcodePathKind(segment)!=="extrusion")continue;
+    for(const [key,property,lower,upper,includeLower,divisor] of specs){
+      const value=segment[property],range=result[key];
+      if(!Number.isFinite(value)||value<lower||(!includeLower&&value===lower)||value>upper){
+        range.unknown++;continue;
+      }
+      range.min=Math.min(range.min,value/divisor);
+      range.max=Math.max(range.max,value/divisor);
+    }
+  }
+  return result;
 }

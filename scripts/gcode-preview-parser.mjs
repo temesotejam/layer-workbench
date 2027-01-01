@@ -36,7 +36,7 @@ function executableBlock(raw) {
 // Read numeric words in order; allow common compact forms like G1X10Y20.
 // For compact X1E2, E2 is a separate extrusion word. Exponents require a sign
 // (X1E+2), avoiding that ambiguity in diagnostic input.
-function parseMovementWords(body, units, allowResetAuxAxes=false) {
+function parseMovementWords(body, units, allowResetAuxAxes=false, feedrateUnits=units) {
   const words={};
   const seen=new Set();
   const pattern=/\s*([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)/y;
@@ -55,7 +55,8 @@ function parseMovementWords(body, units, allowResetAuxAxes=false) {
     const value=Number(match[2]);
     if(!Number.isFinite(value))return null;
     seen.add(key);
-    if("XYZEIJKRF".includes(key))words[key]=value*units;
+    if(key==="F")words[key]=value*feedrateUnits;
+    else if("XYZEIJKR".includes(key))words[key]=value*units;
     else words[key]=value; // Retain uninterpreted S/P for command-specific rejection.
     offset=pattern.lastIndex;
   }
@@ -89,7 +90,10 @@ export function parseGcodeToolpaths(source, options={}) {
   const maxSegments=options.maxSegments??200_000;
   if(!Number.isSafeInteger(maxSegments)||maxSegments<0||maxSegments>1_000_000)
     throw new Error("Invalid preview segment budget");
-  const sourceLines=source.split(/\r?\n/);
+  // Native GCodeReader accepts LF, CRLF and standalone CR as line ends.
+  // Match CRLF first so source-line indices and whole-file witness vetoes
+  // remain consistent even when a file mixes newline conventions.
+  const sourceLines=source.split(/\r\n|\r|\n/);
   const diameter=options.assumedLinearFilamentDiameterMm;
   // The existing parser only witnesses length-per-minute feedrates.
   // Inverse-time (G93) or per-revolution (G95) makes that interpretation
@@ -103,7 +107,10 @@ export function parseGcodeToolpaths(source, options={}) {
   const hasCommand=pattern=>sourceLines.some(raw=>pattern.test(executableBlock(raw)));
   const feedrateWitnessEnabled=!hasCommand(/(?:^|[\s\d])G\s*0*(?:93|95)(?=$|[^0-9.])/);
   // Volumetric E also invalidates the optional linear-E flow estimate.
-  const flowEstimateEnabled=Number.isFinite(diameter)&&diameter>0&&diameter<=10
+  // Native-preview F is a source-level display convention, not a physical
+  // inch-mode command witness. Do not mix it with nominal linear-E flow.
+  const flowEstimateEnabled=options.nativeV250PreviewFeedrate!==true
+    && Number.isFinite(diameter)&&diameter>0&&diameter<=10
     && feedrateWitnessEnabled && !hasCommand(/(?:^|[\s\d])M\s*0*200(?=$|[^0-9.])/);
   const byZ=new Map();
   // Stationary commanded E changes are point events, not geometric strokes.
@@ -125,6 +132,8 @@ export function parseGcodeToolpaths(source, options={}) {
   let commandedBedTempC=null;
   // Last explicitly parsed PA command (any target), not effective per-tool PA.
   let lastPressureAdvanceCommand=null;
+  // Last supported unaddressed M221 S percentage, not effective material flow.
+  let commandedExtrusionFactorPercent=null;
   // Standalone slicer dimension annotations, not inferred or measured geometry.
   let annotatedWidthMm=null,annotatedHeightMm=null;
   // G92 changes the logical origin, not the located physical XYZ point.
@@ -156,7 +165,7 @@ export function parseGcodeToolpaths(source, options={}) {
   // Pinned Orca v2.5.0 gives Wipe precedence over extrusion/travel.
   // Keep wipe geometry in the existing non-deposition preview bucket.
   let wiping=false;
-  let count=0,deposited=0,travels=0,skippedArcs=0,renderedArcs=0,skippedMalformedMotion=0,skippedUnlocatedMotions=0,skippedWorkspaceCommands=0;
+  let count=0,deposited=0,travels=0,wipeSegments=0,skippedArcs=0,renderedArcs=0,skippedMalformedMotion=0,skippedUnlocatedMotions=0,skippedWorkspaceCommands=0;
   function append(x1,y1,x2,y2,z1,z2,extrusion,groupZ=z2,commandedPositiveEMm=null,sourceMotion="G1"){
     if(![x1,y1,x2,y2,z1,z2].every(Number.isFinite) ||
        Math.max(Math.abs(x1),Math.abs(y1),Math.abs(x2),Math.abs(y2),Math.abs(z1),Math.abs(z2))>100_000)
@@ -168,7 +177,7 @@ export function parseGcodeToolpaths(source, options={}) {
     const key=String(layerZ);
     if(!byZ.has(key))byZ.set(key,{z:layerZ,segments:[]});
     const segment={x1,y1,x2,y2,z1,z2,extrusion,toolId:activeTool,
-      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,
+      feedrateMmMin:feedrateWitnessEnabled?state.feedrateMmMin:null,feature:activeFeature,commandedPartFanPercent,commandedNozzleTempC,commandedBedTempC,lastPressureAdvanceCommand,commandedExtrusionFactorPercent,
       annotatedWidthMm:extrusion?annotatedWidthMm:null,
       annotatedHeightMm:extrusion?annotatedHeightMm:null,
       // Retain the original command before tessellating a G2/G3 arc.
@@ -183,7 +192,11 @@ export function parseGcodeToolpaths(source, options={}) {
       deposited++;
       extrusionsByTool.set(activeTool,(extrusionsByTool.get(activeTool)??0)+1);
       extrusionsByFeature.set(activeFeature,(extrusionsByFeature.get(activeFeature)??0)+1);
-    }else travels++;
+    }else {
+      // Keep the legacy non-deposition total for existing consumers.
+      travels++;
+      if(wiping)wipeSegments++;
+    }
   }
   let sourceLine=0;
   for(const input of sourceLines){
@@ -357,6 +370,17 @@ export function parseGcodeToolpaths(source, options={}) {
           throw new Error("Extrusion coordinate exceeds preview limits");
         if(absoluteE)knownE=true;
       }
+      continue;
+    }
+    // Pinned v2.5.0 process_M221 uses S only when no T is present.
+    // Record a bounded explicit percentage; never scale E geometry, time or
+    // nominal linear-E flow. Addressed/ambiguous forms invalidate the witness.
+    const extrusionFactor=/^(?:N\d+\s*)?M221(?=[A-Z\s]|$)/.exec(line);
+    if(extrusionFactor){
+      const args=line.slice(extrusionFactor[0].length);
+      const match=/^\s*S\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]\d+)?)\s*$/.exec(args);
+      const value=match?Number(match[1]):NaN;
+      commandedExtrusionFactorPercent=Number.isFinite(value)&&value>=0&&value<=1000?value:null;
       continue;
     }
     // Pinned v2.5.0 GCodeProcessor records a scalar from M900 K,
@@ -602,7 +626,12 @@ export function parseGcodeToolpaths(source, options={}) {
     }
     if(isArc)modalLinear=null;
     else if(cmd==="G0"||cmd==="G1")modalLinear=cmd;
-    const words=parseMovementWords(movementArgs,state.units,cmd==="G92");
+    // Pinned v2.5.0 GCodeProcessor::process_G1 and process_G2_G3
+    // scale XYZ/E under G20, but convert F directly from mm/min to mm/s.
+    // The generic command witness retains conventional inch/min conversion.
+    // Explicit diagnostic opt-in only; no inference from file comments.
+    const words=parseMovementWords(movementArgs,state.units,cmd==="G92",
+      options.nativeV250PreviewFeedrate===true?1:state.units);
     if(words===null){modalLinear=null;skippedMalformedMotion++;continue;}
     // Reject nonpositive or implausibly large F instead of displaying a
     // misleading commanded speed. Never mutate modal state on rejection.
@@ -753,17 +782,13 @@ export function parseGcodeToolpaths(source, options={}) {
       const h=Math.sqrt(Math.max(0,h2));
       const mu=(u0+u1)/2,mv=(v0+v1)/2;
       const ou=-dv*h/chord,ov=du*h/chord;
-      const candidates=[[mu+ou,mv+ov],[mu-ou,mv-ov]].map(([a,b])=>{
-        const from=Math.atan2(v0-b,u0-a),to=Math.atan2(v1-b,u1-a);
-        const sweep=cmd==="G3"?((to-from)%TAU+TAU)%TAU:
-          -((from-to)%TAU+TAU)%TAU;
-        return {a,b,sweep};
-      });
-      const selected=candidates.find(c=>words.R<0
-        ? Math.abs(c.sweep)>Math.PI+1e-7
-        : Math.abs(c.sweep)>EPS&&Math.abs(c.sweep)<=Math.PI+1e-7);
-      if(!selected){skippedArcs++;continue;}
-      cu=selected.a;cv=selected.b;
+      // Select the center on the chord's signed perpendicular directly.
+      // For a diametric chord the two centers coincide: both signs of R
+      // describe the same semicircle for a given G2/G3 direction. A strict
+      // major-angle test used to reject negative R at (or near) this limit.
+      // Keep the existing impossible-radius and tessellation guards.
+      const side=(cmd==="G3")===(words.R>0)?1:-1;
+      cu=mu+side*ou;cv=mv+side*ov;
     }else{
       cu=state.absoluteArcCenters?(offsetU in words?words[offsetU]+xyzOrigin[u]:u0):u0+(words[offsetU]??0);
       cv=state.absoluteArcCenters?(offsetV in words?words[offsetV]+xyzOrigin[v]:v0):v0+(words[offsetV]??0);
@@ -796,7 +821,7 @@ export function parseGcodeToolpaths(source, options={}) {
     renderedArcs++;
   }
   const layers=[...byZ.values()].sort((a,b)=>a.z-b.z);
-  return {layers,retractionEvents,flowEstimateEnabled,segments:count,extrusions:deposited,travels,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
+  return {layers,retractionEvents,flowEstimateEnabled,nativeV250PreviewFeedrate:options.nativeV250PreviewFeedrate===true,segments:count,extrusions:deposited,travels,travelSegments:travels-wipeSegments,wipeSegments,renderedArcs,skippedArcs,skippedMalformedMotion,skippedUnlocatedMotions,skippedWorkspaceCommands,
     selectedToolIds:[...selectedTools].sort((a,b)=>a-b),
     extrusionSegmentsByTool:Object.fromEntries([...extrusionsByTool].map(([id,n])=>[id===null?"unselected":String(id),n])),
     extrusionSegmentsByFeature:Object.fromEntries([...extrusionsByFeature].map(([name,n])=>[name===null?"unclassified":name,n]))};

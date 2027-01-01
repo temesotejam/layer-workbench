@@ -1,7 +1,7 @@
 import {createThreeDToolpathPreview} from "./gcode-3d-preview.mjs";
 import {parseGcodeToolpaths,isPlanarLayerSegment} from "./gcode-preview-parser.mjs";
 import {gcodeSelectorColor} from "./gcode-tool-colors.mjs";
-import {ALL_GCODE_PATHS,gcodeFeatureOptions,visibleGcodeSegment,gcodePathKind,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
+import {ALL_GCODE_PATHS,gcodeFeatureOptions,selectGcodePlanarPaths,bucketGcodeLayerSegments,summarizeGcodeDeposition,GCODE_WIPE_COLOR,groupRetractionEvents,visibleRetractionEvent,RETRACTION_COLORS,gcodeLayerCommandLines,gcodeCommandEndpoint,canPlayGcodeLayersInOrder} from "./gcode-feature-filter.mjs";
 
 // 2D, per-Z-layer read-only toolpath viewer for the isolated development lab.
 // Does not pretend to be the native OrcaSlicer 3D G-code Preview.
@@ -136,11 +136,9 @@ export function createLayerPreview(container) {
     endpointInfo.textContent=endpoint
       ?`Represented line ${cutoff} endpoint · X ${endpoint[0].toFixed(3)} Y ${endpoint[1].toFixed(3)} Z ${endpoint[2].toFixed(3)} mm`
       :"Represented command endpoint unavailable";
-    const eligible=layer.segments.filter(segment=>withinPrefix(segment)&&visibleGcodeSegment(segment,selectedFeature));
-    const visible=eligible.filter(segment=>isPlanarLayerSegment(segment,layer.z));
+    const {visible,nonPlanarCount}=selectGcodePlanarPaths(layer,selectedFeature,cutoff,isPlanarLayerSegment);
     const points=(eventGroups.byZ.get(layer.z)??[]).filter(e=>withinPrefix(e)&&visibleRetractionEvent(e,selectedFeature));
     canvas.dataset.retractionEventCount=String(points.length);
-    const nonPlanarCount=eligible.length-visible.length;
     const omittedInfo=nonPlanarCount?` · ${nonPlanarCount} nonplanar paths in 3D only`:"";
     const bounds=frameBounds;
     const dx=Math.max(bounds.maxX-bounds.minX,1);
@@ -177,21 +175,24 @@ export function createLayerPreview(container) {
     // extrusion paths, without interpreting vendor tool-change macros.
     const multi=parsed.selectedToolIds.length>1;
     const selected=multi?[null,...parsed.selectedToolIds]:[null];
+    // Match the 3D renderer's single-pass bucketing. The planar/prefix
+    // filters above have already been applied; preserve draw order and
+    // selector membership without rescanning the layer for every tool.
+    const buckets=bucketGcodeLayerSegments(visible,ALL_GCODE_PATHS,selected,
+      segment=>multi?segment.toolId:null);
     ctx.beginPath();
     ctx.strokeStyle="#718399";
     ctx.setLineDash([3,3]);
-    for(const segment of visible){
-      if(gcodePathKind(segment)!=="travel")continue;
+    for(const segment of buckets.travel.get(null)){
       ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
       ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
     }
     ctx.stroke();
     ctx.setLineDash([]);
-    for(const toolId of selected){
+    for(const [toolId,segments] of buckets.extrusion){
       ctx.beginPath();
       ctx.strokeStyle=gcodeSelectorColor(toolId,multi);
-      for(const segment of visible){
-        if(gcodePathKind(segment)!=="extrusion" || (multi&&segment.toolId!==toolId))continue;
+      for(const segment of segments){
         ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
         ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
       }
@@ -200,108 +201,43 @@ export function createLayerPreview(container) {
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.strokeStyle=GCODE_WIPE_COLOR;
-    for(const segment of visible){
-      if(gcodePathKind(segment)!=="wipe")continue;
+    for(const segment of buckets.wipe.get(null)){
       ctx.moveTo(mapX(segment.x1),mapY(segment.y1));
       ctx.lineTo(mapX(segment.x2),mapY(segment.y2));
     }
     ctx.stroke();
-    canvas.dataset.wipeSegmentCount=String(visible.filter(s=>gcodePathKind(s)==="wipe").length);
+    canvas.dataset.wipeSegmentCount=String(buckets.wipe.get(null).length);
     for(const point of points){
       ctx.beginPath();ctx.fillStyle=RETRACTION_COLORS[point.type];
       ctx.arc(mapX(point.x),mapY(point.y),3,0,Math.PI*2);ctx.fill();
     }
     drawEndpoint();
-    // F is the commanded modal G-code feedrate. Acceleration, cooling,
-    // firmware limits and real elapsed speed cannot be inferred here.
-    // Avoid spreading an untrusted large layer into Math.min/Math.max:
-    // a 200k-segment diagnostic may otherwise exceed the JS argument limit.
-    let minFeed=Infinity,maxFeed=-Infinity;
-    for(const segment of visible){
-      if(!segment.extrusion || !Number.isFinite(segment.feedrateMmMin) ||
-         segment.feedrateMmMin<=0)continue;
-      const mmPerSecond=segment.feedrateMmMin/60;
-      minFeed=Math.min(minFeed,mmPerSecond);
-      maxFeed=Math.max(maxFeed,mmPerSecond);
-    }
-    const feedInfo=Number.isFinite(minFeed)
-      ? ` · commanded F ${minFeed.toFixed(1)}–${maxFeed.toFixed(1)} mm/s`
-      : " · commanded F unavailable";
-    // Show only explicit command witnesses on visible planar extrusion.
-    // Unknown strokes are reported separately, never interpreted as 0%.
-    let minFan=Infinity,maxFan=-Infinity,unknownFan=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const fan=segment.commandedPartFanPercent;
-      if(!Number.isFinite(fan)||fan<0||fan>100){unknownFan++;continue;}
-      minFan=Math.min(minFan,fan);
-      maxFan=Math.max(maxFan,fan);
-    }
-    const fanInfo=Number.isFinite(minFan)
-      ? ` · commanded part fan ${minFan.toFixed(1)}–${maxFan.toFixed(1)}%${unknownFan?` (${unknownFan} unknown)`:""}`
-      : " · commanded part fan unavailable";
-    let minTemp=Infinity,maxTemp=-Infinity,unknownTemp=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const temp=segment.commandedNozzleTempC;
-      if(!Number.isFinite(temp)||temp<0||temp>1000){unknownTemp++;continue;}
-      minTemp=Math.min(minTemp,temp);maxTemp=Math.max(maxTemp,temp);
-    }
-    const tempInfo=Number.isFinite(minTemp)
-      ? ` · commanded nozzle setpoint ${minTemp.toFixed(1)}–${maxTemp.toFixed(1)} °C${unknownTemp?` (${unknownTemp} unknown)`:""}`
-      : " · commanded nozzle setpoint unavailable";
-    // Bed setpoint is a separate command witness, not measured bed heat.
-    let minBed=Infinity,maxBed=-Infinity,unknownBed=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const bed=segment.commandedBedTempC;
-      if(!Number.isFinite(bed)||bed<0||bed>300){unknownBed++;continue;}
-      minBed=Math.min(minBed,bed);maxBed=Math.max(maxBed,bed);
-    }
-    const bedInfo=Number.isFinite(minBed)
-      ? ` · commanded bed setpoint ${minBed.toFixed(1)}–${maxBed.toFixed(1)} °C${unknownBed?` (${unknownBed} unknown)`:""}`
-      : " · commanded bed setpoint unavailable";
-    let minPA=Infinity,maxPA=-Infinity,unknownPA=0;
-    for(const segment of visible){
-      if(!segment.extrusion)continue;
-      const pa=segment.lastPressureAdvanceCommand;
-      if(!Number.isFinite(pa)||pa<0||pa>1000){unknownPA++;continue;}
-      minPA=Math.min(minPA,pa);
-      maxPA=Math.max(maxPA,pa);
-    }
-    const paInfo=Number.isFinite(minPA)
-      ? ` · last PA command (any target) ${minPA}–${maxPA}${unknownPA?` (${unknownPA} unknown)`:""}`
-      : " · last PA command unavailable";
-    // Explicit annotations only, independently summarize each dimension.
-    function dimensionInfo(key,label){
-      let min=Infinity,max=-Infinity,unknown=0;
-      for(const segment of visible){
-        if(!segment.extrusion)continue;
-        const v=segment[key];
-        if(!Number.isFinite(v)||v<=0||v>100){unknown++;continue;}
-        min=Math.min(min,v);max=Math.max(max,v);
-      }
+    // These are explicit command/annotation witnesses, not measured
+    // temperatures, flow, speed or elapsed time. Scan deposition once.
+    const ranges=summarizeGcodeDeposition(visible,{flowEnabled:parsed.flowEstimateEnabled===true});
+    const formatRange=(key,label,unit,format=String)=>{
+      const {min,max,unknown}=ranges[key];
       return Number.isFinite(min)
-        ? ` · annotated ${label} ${min}–${max} mm${unknown?` (${unknown} unknown)`:""}`
-        : ` · annotated ${label} unavailable`;
-    }
-    const widthInfo=dimensionInfo("annotatedWidthMm","line width");
-    const heightInfo=dimensionInfo("annotatedHeightMm","layer height");
-    // Only show the opt-in estimate; never imply actual nozzle throughput.
+        ? ` · ${label} ${format(min)}–${format(max)}${unit}${unknown?` (${unknown} unknown)`:""}`
+        : ` · ${label} unavailable`;
+    };
+    const fixed1=n=>n.toFixed(1);
+    const feedInfo=formatRange("feed",parsed.nativeV250PreviewFeedrate===true?"Orca v2.5.0 Preview F (display convention)":"commanded F"," mm/s",fixed1);
+    const fanInfo=formatRange("fan","commanded part fan","%",fixed1);
+    const tempInfo=formatRange("nozzle","commanded nozzle setpoint"," °C",fixed1);
+    const bedInfo=formatRange("bed","commanded bed setpoint"," °C",fixed1);
+    const paInfo=formatRange("pa","last PA command (any target)","");
+    const factorInfo=formatRange("extrusionFactor","explicit unaddressed M221 factor","%",fixed1);
+    const widthInfo=formatRange("width","annotated line width"," mm");
+    const heightInfo=formatRange("height","annotated layer height"," mm");
     let flowInfo="";
     if(parsed.flowEstimateEnabled===true){
-      let min=Infinity,max=-Infinity,unknown=0;
-      for(const segment of visible){
-        if(!segment.extrusion)continue;
-        const v=segment.estimatedCommandedFlowMm3S;
-        if(!Number.isFinite(v)||v<=0){unknown++;continue;}
-        min=Math.min(min,v);max=Math.max(max,v);
-      }
+      const {min,max,unknown}=ranges.flow;
       flowInfo=Number.isFinite(min)
         ? ` · nominal linear-E flow ${min.toFixed(3)}–${max.toFixed(3)} mm³/s (assumed diameter; ${unknown} unknown)`
         : " · nominal linear-E flow unavailable";
     }
-    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${paInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
+    info.textContent=`${index+1}/${parsed.layers.length} · Z=${layer.z.toFixed(3)} mm · ${visible.length} planar segments · ${points.length} retract/unretract points${feedInfo}${fanInfo}${tempInfo}${bedInfo}${paInfo}${factorInfo}${widthInfo}${heightInfo}${flowInfo}${omittedInfo}`;
     canvas.dataset.segmentCount=String(visible.length);
   }
   slider.addEventListener("input",()=>{
@@ -371,7 +307,7 @@ export function createLayerPreview(container) {
       slider.max=String(parsed.layers.length-1);
       slider.value=String(parsed.layers.length-1);
       const selectors=parsed.selectedToolIds.length>1?` · T selectors: ${parsed.selectedToolIds.map(id=>"T"+id).join(", ")}`:"";
-      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travels} travel segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted · ${eventGroups.omitted} point events without matching Z omitted${selectors}`;
+      stats.textContent=`${parsed.layers.length} Z levels · ${parsed.extrusions} extrusion segments · ${parsed.travelSegments} travel segments · ${parsed.wipeSegments} wipe segments · ${parsed.renderedArcs} approximated 3D arcs · ${parsed.skippedArcs} unsupported arcs · ${parsed.skippedMalformedMotion} malformed motion commands omitted · ${eventGroups.omitted} point events without matching Z omitted${selectors}`;
       section.hidden=false;
       selectCommandLayer(Number(slider.value));
       render(Number(slider.value));

@@ -73,6 +73,7 @@ try {
   if(isolated && new URL(site).searchParams.get('engineLab')==='1')
     await page.locator('#lab-status').waitFor({state:'attached',timeout:30000});
   assert.equal(await picker.count(),0,'picker requires additional explicit opt-in');
+  if(!isolated)assert.equal(await page.locator('#lab-native-v250-preview-feedrate').count(),0,'no native F lab control on ordinary page');
   const pickerURL=new URL(site);
   pickerURL.searchParams.set('engineLab','1');
   pickerURL.searchParams.set('profileIndex','1');
@@ -80,6 +81,17 @@ try {
   await page.locator('#viewport-canvas canvas').waitFor({state:'visible',timeout:90000});
   if(isolated){
     await picker.waitFor({state:'attached',timeout:30000});
+    // The real localhost lab exposes an opt-in display mode, never physical flow simultaneously.
+    const nativeF=page.locator('#lab-native-v250-preview-feedrate');
+    const linearE=page.locator('#lab-assume-linear-e');
+    assert.equal(await nativeF.isChecked(),false);
+    await linearE.check();
+    await nativeF.check();
+    assert.equal(await linearE.isChecked(),false);
+    assert.equal(await linearE.isDisabled(),true);
+    await nativeF.uncheck();
+    assert.equal(await linearE.isDisabled(),false);
+    console.log('PASS: explicit isolated native Preview F selector excludes nominal flow');
     const indexFile=page.locator('#lab-index-file');
     const family=page.locator('#lab-index-family');
     const entry=page.locator('#lab-index-entry');

@@ -207,7 +207,25 @@ assert.equal(invalidRadius.skippedArcs,1);
 assert.deepEqual([invalidRadius.layers[0].segments.at(-1).x1,invalidRadius.layers[0].segments.at(-1).x2],[10,20]);
 assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 R10").skippedArcs,1);
 assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 X10 Y0 R5 I5").skippedArcs,1);
-assert.equal(parseGcodeToolpaths("G0 X0 Y0 Z0.2\nG2 X10 Y0 R-5").skippedArcs,1);
+// The source-pinned native XY arc-center construction collapses the two
+// possible centers at a diametric chord, regardless of the sign of R.
+for(const command of ["G2","G3"]){
+  const fixture=r=>parseGcodeToolpaths("G0 X0 Y0 Z0.2\n"+command+" X10 Y0 R"+r+" E1\nG1 X20 Y0 E2");
+  const positive=fixture(5),negative=fixture(-5);
+  assert.equal(negative.renderedArcs,1);
+  assert.equal(negative.skippedArcs,0);
+  assert.deepEqual(negative.layers,positive.layers);
+  const arcs=negative.layers.flatMap(l=>l.segments).filter(s=>s.sourceMotion===command);
+  assert.ok(arcs.length>=18);
+  assert.ok(arcs.every(s=>command==="G2"?s.y2>=-1e-8:s.y2<=1e-8));
+  assert.deepEqual([arcs.at(-1).x2,arcs.at(-1).y2],[10,0]);
+  // A representably non-diametric radius remains drawable for either sign,
+  // even when the major/minor angle difference is below the old tolerance.
+  assert.equal(fixture(5.000000000000001).renderedArcs,1);
+  assert.equal(fixture(-5.000000000000001).renderedArcs,1);
+  assert.equal(fixture(-4).skippedArcs,1);
+}
+console.log("PASS: signed R semicircles and near-diametric XY arcs");
 const inchRadius=parseGcodeToolpaths("G20\nG0 X1 Y0 Z0.01\nG3 X0 Y1 R1");
 assert.equal(inchRadius.renderedArcs,1);
 assert.throws(()=>parseGcodeToolpaths("G0 X10 Y0\nG3 X0 Y10 R10",{maxSegments:2}),/complex/);
@@ -1372,3 +1390,106 @@ console.log("PASS: shared comment boundaries preserve valid motion words and rej
   assert.deepEqual(paths(unsupported).map(s=>s.x2),[10,20]);
 }
 console.log("PASS: mixed G92 auxiliary A/B resets preserve explicit XYZE semantics without enabling auxiliary motion");
+
+// Preserve the legacy non-deposition total but expose disjoint counts for
+// Preview's statistics. Native Wipe takes precedence over ordinary travel.
+{
+  const mixed=parseGcodeToolpaths('M83\nG0 Z0.2\nG1 X10 E1\n;WIPE_START\nG1 X12 E-0.2\nG3 X14 Y2 I0 J2 E0.1\n;WIPE_END\nG0 X16\nG1 X20 E1\nG1 E-1');
+  const paths=mixed.layers.flatMap(layer=>layer.segments);
+  assert.equal(mixed.renderedArcs,1);
+  assert.ok(mixed.wipeSegments>2);
+  assert.equal(mixed.wipeSegments,paths.filter(s=>s.wipe===true).length);
+  assert.equal(mixed.travelSegments,paths.filter(s=>!s.wipe&&!s.extrusion).length);
+  assert.equal(mixed.extrusions+mixed.travelSegments+mixed.wipeSegments,mixed.segments);
+  assert.equal(mixed.travels,mixed.travelSegments+mixed.wipeSegments);
+  assert.equal(mixed.retractionEvents.length,1);
+  for(const source of ['', 'G0 X10', 'M83\nG1 X10 E1']){
+    const parsed=parseGcodeToolpaths(source);
+    assert.equal(parsed.wipeSegments,0);
+    assert.equal(parsed.travelSegments,parsed.travels);
+  }
+  console.log('PASS: disjoint Preview extrusion/travel/wipe counts, including arc chords');
+}
+
+
+// Pinned GCodeReader.cpp treats LF, CRLF and standalone CR as line ends.
+// Mixed endings must preserve annotations, playback indices, and the
+// whole-file feedrate/flow witness veto. No printer execution is involved.
+{
+  const lines=["G21","M83","G0 X0 Y0 Z0.2",";TYPE:Outer wall",
+    "G1 X10 E1 F1200","G1 X20 E1"];
+  const opts={includeSourceLine:true,assumedLinearFilamentDiameterMm:1.75};
+  const variants=(rows)=>[
+    rows.join("\r"),rows.join("\r\n"),
+    rows.map((line,i)=>line+(i===rows.length-1?"":["\r","\r\n","\n"][i%3])).join("")
+  ];
+  const expected=parseGcodeToolpaths(lines.join("\n"),opts);
+  assert.equal(expected.extrusions,2);
+  assert.equal(expected.flowEstimateEnabled,true);
+  assert.deepEqual(expected.layers.at(-1).segments.filter(s=>s.extrusion)
+    .map(s=>[s.sourceLine,s.feature,s.feedrateMmMin]),
+    [[5,"outer wall",1200],[6,"outer wall",1200]]);
+  for(const input of variants(lines))
+    assert.deepEqual(parseGcodeToolpaths(input,opts),expected);
+  for(const command of ["G93","G95","M200 D1.75"]){
+    const extended=[...lines,command,"G1 X30 E1"];
+    const reference=parseGcodeToolpaths(extended.join("\n"),opts);
+    assert.equal(reference.flowEstimateEnabled,false);
+    assert.equal(reference.extrusions,3);
+    if(command!=="M200 D1.75")
+      assert.ok(reference.layers.every(l=>l.segments.every(s=>s.feedrateMmMin===null)));
+    for(const input of variants(extended))
+      assert.deepEqual(parseGcodeToolpaths(input,opts),reference);
+  }
+}
+console.log("PASS: LF, CRLF and standalone CR preserve preview and witness semantics");
+
+
+// Source-pinned Orca v2.5.0 preview treats F as mm/min even under G20.
+// Preserve the existing generic interpretation unless explicitly opted in.
+{
+  const input="G20\nM83\nG1 X1 E0.1 F60\nG1 X2 E0.1\nG3 X1 Y1 I-1 J0 E0.1 F120\nG21\nG1 X30 Y30 E1\nG1 X40 E1 F600";
+  const generic=parseGcodeToolpaths(input,{assumedLinearFilamentDiameterMm:1.75});
+  const native=parseGcodeToolpaths(input,{nativeV250PreviewFeedrate:true,assumedLinearFilamentDiameterMm:1.75});
+  const g=generic.layers.flatMap(l=>l.segments), n=native.layers.flatMap(l=>l.segments);
+  assert.equal(native.renderedArcs,1);
+  assert.equal(g.length,n.length);
+  assert.deepEqual(n.map(s=>[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.extrusion]),g.map(s=>[s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.extrusion]));
+  assert.deepEqual(n.slice(0,2).map(s=>s.feedrateMmMin),[60,60]);
+  assert.deepEqual(g.slice(0,2).map(s=>s.feedrateMmMin),[1524,1524]);
+  assert.ok(n.filter(s=>s.sourceMotion==="G3").every(s=>s.feedrateMmMin===120));
+  assert.equal(n.at(-2).feedrateMmMin,120);
+  assert.equal(n.at(-1).feedrateMmMin,600);
+  assert.equal(generic.flowEstimateEnabled,true);
+  assert.equal(generic.nativeV250PreviewFeedrate,false);
+  assert.equal(native.nativeV250PreviewFeedrate,true);
+  assert.equal(native.flowEstimateEnabled,false);
+  assert.ok(n.every(s=>!Object.hasOwn(s,"estimatedCommandedFlowMm3S")));
+  const veto=parseGcodeToolpaths(input+"\nG93",{nativeV250PreviewFeedrate:true});
+  assert.ok(veto.layers.flatMap(l=>l.segments).every(s=>s.feedrateMmMin===null));
+  assert.equal(veto.nativeV250PreviewFeedrate,true);
+  assert.equal(parseGcodeToolpaths(input,{nativeV250PreviewFeedrate:"true"}).nativeV250PreviewFeedrate,false);
+  console.log("PASS: explicit native v2.5.0 preview feedrate convention, unchanged geometry and conservative flow veto");
+}
+
+
+// M221 is an explicit command witness, not measured/effective extrusion.
+// Keep the original G-code geometry and nominal E/F estimate unchanged.
+{
+  const input="M83\nG1 X10 E1 F600\nM221 S95\nX20 E1\nM221 S0\nX30 E1\nN8 M221S110.5\nX40 E1";
+  const opts={assumedLinearFilamentDiameterMm:1.75};
+  const segments=p=>p.layers.flatMap(l=>l.segments);
+  const rows=segments(parseGcodeToolpaths(input,opts));
+  assert.deepEqual(rows.map(s=>s.commandedExtrusionFactorPercent),[null,95,0,110.5]);
+  assert.deepEqual(rows.map(s=>s.commandedPositiveEMm),[1,1,1,1]);
+  assert.ok(rows.every(s=>s.estimatedCommandedFlowMm3S===rows[0].estimatedCommandedFlowMm3S));
+  for(const bad of ["M221 S90 T0","M221 T1 S95","M221 S-1","M221 S1001","M221 S1E+999","M221 S90 S100","M221","M221 Sfoo"]){
+    const p=parseGcodeToolpaths("M83\nM221 S95\nG1 X1 E1\n"+bad+"\nX2 E1\nM221 S100\nX3 E1");
+    assert.deepEqual(segments(p).map(s=>s.commandedExtrusionFactorPercent),[95,null,100],bad);
+  }
+  const arc=parseGcodeToolpaths("G20\nM83\nG0 X1\nM221 S95\nG3 X0 Y1 I-1 J0 E0.1");
+  assert.ok(segments(arc).filter(s=>s.extrusion).length>1);
+  assert.ok(segments(arc).filter(s=>s.extrusion).every(s=>s.commandedExtrusionFactorPercent===95));
+  assert.equal(segments(parseGcodeToolpaths("M221 S95\n; M221 S10\nG1 X1 E1"))[0].commandedExtrusionFactorPercent,95);
+  console.log("PASS: bounded M221 command witness, no inferred per-tool factor or physical flow scaling");
+}
