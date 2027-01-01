@@ -277,3 +277,53 @@ export function inspectOrcaLibraryPrinterExclusion(profile, identity, metadata) 
     usableForPrinting: false
   };
 }
+
+// Fresh-snapshot diagnostic of the alias shadowing rule in pinned v2.5.0
+// Preset.cpp:4432-4464. Runtime aliases and vendor association must be
+// supplied explicitly, not guessed from JSON file names or inheritance.
+// Native mutates existing exclusion sets and resolves duplicate generic
+// aliases by collection order. This witness instead refuses ambiguity and
+// reports only candidate additions from the supplied snapshot.
+export function inspectOrcaLibraryAliasExclusionCandidates(records, genericName) {
+  checkedName(genericName);
+  if (!Array.isArray(records) || !records.length || records.length > MAX_COLLECTION_SIZE)
+    throw new Error("Invalid runtime filament snapshot");
+  const seen = new Set();
+  let listEntries = 0;
+  for (const rec of records) {
+    if (!isObject(rec) || !Object.hasOwn(rec,"vendorName") ||
+        !Object.hasOwn(rec,"alias") || !Object.hasOwn(rec,"compatiblePrinters"))
+      throw new Error("Expected explicit runtime filament metadata");
+    checkedName(rec.name);
+    if (seen.has(rec.name)) throw new Error("Duplicate runtime filament name");
+    seen.add(rec.name);
+    if (rec.vendorName !== null) checkedName(rec.vendorName);
+    if (rec.alias !== "") checkedName(rec.alias);
+    // null explicitly denotes a missing native ConfigOptionStrings.
+    if (rec.compatiblePrinters !== null) {
+      if (!Array.isArray(rec.compatiblePrinters) ||
+          rec.compatiblePrinters.length > MAX_COLLECTION_SIZE)
+        throw new Error("Invalid runtime compatible printer list");
+      listEntries += rec.compatiblePrinters.length;
+      if (listEntries > 65536) throw new Error("Runtime printer list budget exceeded");
+      for (const name of rec.compatiblePrinters) checkedName(name);
+    }
+  }
+  const target = records.find(rec=>rec.name===genericName);
+  const generic = rec=>rec.vendorName==="OrcaFilamentLibrary" &&
+    (rec.compatiblePrinters===null || rec.compatiblePrinters.length===0);
+  const result = (status,candidatePrinters=[],contributingProfiles=[])=>({
+    status,candidatePrinters,contributingProfiles,
+    nativeExclusionSetVerified:false,nativeCompatibilityVerified:false,usableForPrinting:false
+  });
+  if (!target) throw new Error("Missing runtime generic filament");
+  if (!generic(target)) return result("not-library-generic");
+  if (target.alias==="" || records.filter(rec=>generic(rec) && rec.alias===target.alias).length!==1)
+    return result("ambiguous-generic-alias");
+  const contributors=records.filter(rec=>rec.vendorName!==null &&
+    rec.alias===target.alias && rec.compatiblePrinters!==null && rec.compatiblePrinters.length>0);
+  const candidates=new Set();
+  for (const rec of contributors)
+    for (const printer of rec.compatiblePrinters) candidates.add(printer);
+  return result("snapshot-candidates",[...candidates].sort(),contributors.map(rec=>rec.name).sort());
+}
