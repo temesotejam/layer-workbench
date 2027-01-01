@@ -322,3 +322,102 @@ test("sparse convex hulls and pivots fail closed without throwing or partial pla
   assert.equal(arrangeViewerHullSpacesWithQuarterTurns([a,,b],plate,[[10,10],[30,30],[50,50]],gap),null);
   assert.deepEqual(arrangeViewerHullSpaces([a,b],plate,gap),[{dx:0,dy:0},{dx:0,dy:0}]);
 });
+
+
+test("convex fallback finds a narrow free interval between sampled grid positions", () => {
+  const own=[[0,0],[10,0],[0,90]];
+  const walls=[[[0,0],[23,0],[23,100],[0,100]],[[45,0],[100,0],[100,100],[45,100]]];
+  // Only dy=5 fits; the strict valid dx interval is (28,30).
+  // Original grid: 5,15,25,35,...,85; no point is feasible.
+  for (const transpose of [false,true]) {
+    const transform=h=>h.map(([x,y])=>transpose?[y,x]:[x,y]);
+    const a=transform(own), obstacles=walls.map(transform);
+    const before=structuredClone([a,obstacles]);
+    const result=findViewerHullSpace(a,obstacles,plate,gap);
+    assert.ok(result);
+    const along=transpose?result.dy:result.dx, across=transpose?result.dx:result.dy;
+    assert.ok(along>28 && along<30);
+    assert.equal(across,5);
+    const placed=a.map(([x,y])=>[x+result.dx,y+result.dy]);
+    assert.deepEqual(findViewerHullSpace(placed,obstacles,plate,gap),{dx:0,dy:0});
+    assert.deepEqual([a,obstacles],before);
+    assert.deepEqual(findViewerHullSpace(a,obstacles,plate,gap),result);
+  }
+  // A slot exactly equal to two gaps plus width is still rejected by
+  // the existing strict hull clearance requirement.
+  const touching=[walls[0],[[43,0],[100,0],[100,100],[43,100]]];
+  assert.equal(findViewerHullSpace(own,touching,plate,gap),null);
+});
+
+
+test("convex fallback finds a pocket missed by both horizontal and vertical grid lines", () => {
+  const own=[[0,0],[10,0],[0,10]];
+  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+  // With the existing strict SAT gap the pocket admits 28<dx,dy<30.
+  // Neither axis grid (5,15,25,35,...,85) intersects the pocket.
+  const walls=[rect(0,0,23,100),rect(45,0,100,100),
+    rect(0,0,100,23),rect(0,45,100,100)];
+  for(const [tx,ty] of [[0,0],[-128,57]]) {
+    const shift=h=>h.map(([x,y])=>[x+tx,y+ty]);
+    const a=shift(own), obstacles=walls.map(shift);
+    const bed=[tx,ty,100+tx,100+ty];
+    const before=structuredClone([a,obstacles]);
+    const move=findViewerHullSpace(a,obstacles,bed,gap);
+    assert.ok(move);
+    assert.ok(move.dx>28 && move.dx<30 && move.dy>28 && move.dy<30);
+    const placed=a.map(([x,y])=>[x+move.dx,y+move.dy]);
+    assert.deepEqual(findViewerHullSpace(placed,obstacles,bed,gap),{dx:0,dy:0});
+    assert.deepEqual(findViewerHullSpace(a,obstacles,bed,gap),move);
+    assert.deepEqual([a,obstacles],before);
+    // Closing the pocket to exactly width plus both gaps must not be accepted.
+    const closed=[...walls.slice(0,3),rect(0,43,100,100)].map(shift);
+    assert.equal(findViewerHullSpace(a,closed,bed,gap),null);
+  }
+});
+
+test("convex fallback recovers sub-padding slots without relaxing strict clearance", () => {
+  const own=[[0,0],[10,0],[0,90]];
+  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+  // Strict free interval is (28.000001,28.000005): both fixed
+  // endpoint probes at +/- 1e-5 miss it.
+  for (const transpose of [false,true]) {
+    const tr=h=>h.map(([x,y])=>transpose?[y,x]:[x,y]);
+    const a=tr(own), walls=[rect(0,0,23,100),rect(43.000006,0,100,100)].map(tr);
+    const before=structuredClone([a,walls]);
+    const m=findViewerHullSpace(a,walls,plate,gap);
+    assert.ok(m);
+    const along=transpose?m.dy:m.dx, across=transpose?m.dx:m.dy;
+    assert.ok(along>28.000001 && along<28.000005);
+    assert.equal(across,5);
+    assert.deepEqual(findViewerHullSpace(a.map(([x,y])=>[x+m.dx,y+m.dy]),walls,plate,gap),{dx:0,dy:0});
+    assert.deepEqual([a,walls],before);
+    const closed=[rect(0,0,23,100),rect(43.000001,0,100,100)].map(tr);
+    assert.equal(findViewerHullSpace(a,closed,plate,gap),null);
+  }
+});
+
+
+test("convex fallback finds a pocket narrower than padding on both axes", () => {
+  const own=[[0,0],[10,0],[0,10]];
+  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+  const walls=[rect(0,0,23,100),rect(43.000006,0,100,100),
+    rect(0,0,100,23),rect(0,43.000006,100,100)];
+  // Neither padded AABB seeds nor the original grid hit this open pocket:
+  // 28.000001 < dx,dy < 28.000005.
+  for (const [tx,ty] of [[0,0],[-128,57]]) {
+    const shift=h=>h.map(([x,y])=>[x+tx,y+ty]);
+    const a=shift(own), obstacles=walls.map(shift);
+    const bed=[tx,ty,100+tx,100+ty];
+    const before=structuredClone([a,obstacles]);
+    const move=findViewerHullSpace(a,obstacles,bed,gap);
+    assert.ok(move);
+    assert.ok(move.dx>28.000001 && move.dx<28.000005);
+    assert.ok(move.dy>28.000001 && move.dy<28.000005);
+    const placed=a.map(([x,y])=>[x+move.dx,y+move.dy]);
+    assert.deepEqual(findViewerHullSpace(placed,obstacles,bed,gap),{dx:0,dy:0});
+    assert.deepEqual(findViewerHullSpace(a,obstacles,bed,gap),move);
+    assert.deepEqual([a,obstacles],before);
+    const closed=[...walls.slice(0,3),rect(0,43.000001,100,100)].map(shift);
+    assert.equal(findViewerHullSpace(a,closed,bed,gap),null);
+  }
+});

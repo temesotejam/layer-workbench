@@ -244,6 +244,98 @@ export function findViewerHullSpace(own, obstacles, plate, gap = 5) {
     const d=dx*dx+dy*dy;
     if (d<distance && clear(dx,dy)) {best={dx,dy};distance=d;}
   }
+  if (best) return best;
+
+  // A narrow free interval can fall entirely between grid samples. On the
+  // same bounded rows/columns, intersect each obstacle's SAT overlap
+  // inequalities to obtain the forbidden interval along the moving axis.
+  // Probe just outside its endpoints; reuse clear() for every acceptance.
+  // Preserve existing successful grid choices and never relax clearance.
+  const limit = gap + 1e-6, pad = 1e-5;
+  const scan = (fixed, horizontal) => {
+    const lo = horizontal ? loX : loY, hi = horizontal ? hiX : hiY;
+    const choices = [lo, hi, Math.min(hi, Math.max(lo, 0))];
+    const endpoints = [lo, hi];
+    for (const axes of pairs) {
+      let lower = lo, upper = hi;
+      for (const {nx,ny,left,right} of axes) {
+        const slope = horizontal ? nx : ny;
+        const offset = fixed * (horizontal ? ny : nx);
+        const min = left - limit - offset, max = limit - right - offset;
+        if (slope === 0) {
+          if (min > 0 || max < 0) { lower = Infinity; break; }
+        } else {
+          const u = min / slope, v = max / slope;
+          lower = Math.max(lower, Math.min(u,v));
+          upper = Math.min(upper, Math.max(u,v));
+        }
+        if (lower > upper) break;
+      }
+      if (lower > upper) continue;
+      endpoints.push(lower, upper);
+      if (lower-pad >= lo) choices.push(lower-pad);
+      if (upper+pad <= hi) choices.push(upper+pad);
+    }
+    // Fixed endpoint padding can skip a free interval narrower than pad.
+    // Probe one interior point between consecutive clipped boundaries.
+    // clear() still enforces exactly the original strict SAT clearance.
+    const boundaries = [...new Set(endpoints)].sort((a,b)=>a-b);
+    for (let i=1; i<boundaries.length; i++) {
+      const mid = boundaries[i-1] + (boundaries[i]-boundaries[i-1])/2;
+      if (mid > boundaries[i-1] && mid < boundaries[i]) choices.push(mid);
+    }
+    for (const moving of choices) {
+      const dx = horizontal ? moving : fixed, dy = horizontal ? fixed : moving;
+      const d = dx*dx + dy*dy;
+      if (d < distance && clear(dx,dy)) { best={dx,dy}; distance=d; }
+    }
+  };
+  for (const dy of candidates(loY,hiY)) scan(dy,true);
+  for (const dx of candidates(loX,hiX)) scan(dx,false);
+  if (best) return best;
+
+  // A small pocket may miss both sets of grid lines. Try rows and columns
+  // just outside obstacle AABB boundaries in translation space, then reuse
+  // the same SAT interval scan. At most 2 rows and 2 columns per obstacle.
+  // AABB coordinates are only candidate seeds, never acceptance tests.
+  const extraX = new Set(), extraY = new Set();
+  const seed = (set, v, lo, hi) => {
+    if (v >= lo && v <= hi) set.add(v);
+  };
+  for (const b of others) {
+    const bx=b.map(p=>p[0]), by=b.map(p=>p[1]);
+    seed(extraX, Math.min(...bx)-Math.max(...xs)-limit-pad, loX, hiX);
+    seed(extraX, Math.max(...bx)-Math.min(...xs)+limit+pad, loX, hiX);
+    seed(extraY, Math.min(...by)-Math.max(...ys)-limit-pad, loY, hiY);
+    seed(extraY, Math.max(...by)-Math.min(...ys)+limit+pad, loY, hiY);
+  }
+  for (const dy of [...extraY].sort((a,b)=>a-b)) scan(dy,true);
+  for (const dx of [...extraX].sort((a,b)=>a-b)) scan(dx,false);
+  if (best) return best;
+
+  // Both axes may have a free pocket narrower than the fixed padding.
+  // Use the unpadded AABB clearance boundaries (clipped to the plate)
+  // to seed interior rows/columns. This adds at most 17 midpoints per
+  // axis for eight obstacles. The SAT scan still decides acceptance.
+  const boundsX = new Set([loX, hiX]), boundsY = new Set([loY, hiY]);
+  const clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  for (const b of others) {
+    const bx=b.map(p=>p[0]), by=b.map(p=>p[1]);
+    boundsX.add(clip(Math.min(...bx)-Math.max(...xs)-limit,loX,hiX));
+    boundsX.add(clip(Math.max(...bx)-Math.min(...xs)+limit,loX,hiX));
+    boundsY.add(clip(Math.min(...by)-Math.max(...ys)-limit,loY,hiY));
+    boundsY.add(clip(Math.max(...by)-Math.min(...ys)+limit,loY,hiY));
+  }
+  const midpoints = set => {
+    const sorted=[...set].sort((a,b)=>a-b), result=[];
+    for (let i=1;i<sorted.length;i++) {
+      const lo=sorted[i-1], hi=sorted[i], mid=lo+(hi-lo)/2;
+      if (mid>lo && mid<hi) result.push(mid);
+    }
+    return result;
+  };
+  for (const dy of midpoints(boundsY)) scan(dy,true);
+  for (const dx of midpoints(boundsX)) scan(dx,false);
   return best;
 }
 
