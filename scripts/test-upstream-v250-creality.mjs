@@ -3,6 +3,7 @@ import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
+import cliProcess from "node:process";
 import {readFileSync} from "node:fs";
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
 import {resolveOrcaProfileFamily,resolveOrcaProfileCollection} from "./orca-profile-collection.mjs";
@@ -900,4 +901,41 @@ console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled 
   assert.equal(defaults.filamentSource,full.name);
   assert.equal(defaults.usableForPrinting,false);
   console.log("PASS: pinned CR-10 default process indexed; declared CR-PLA absent from partial fixture, no generic substitution");
+}
+
+// Explicit CI gate: the machine-declared default, not the Generic PLA
+// test substitute. Read-only exact reference and same-vendor inheritance;
+// never apply this record to an engine or execute its embedded scripts.
+if(processArgsHasDefaultFilament()) {
+  const preferred=JSON.parse(readFileSync("upstream-v250-cr10-default-filament-fixture.json","utf8"));
+  assert.equal(preferred.upstream_commit,fixture.upstream_commit);
+  assert.equal(preferred.vendor_index.name,fixture.vendor_index.name);
+  assert.equal(preferred.vendor_index.version,fixture.vendor_index.version);
+  const combinedIndex={...fixture.vendor_index,filament_list:preferred.vendor_index.filament_list};
+  const fullMachine=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const defaults=inspectIndexedOrcaMachineDefaults(fullMachine,[combinedIndex]);
+  assert.equal(defaults.filaments.length,1);
+  const reference=defaults.filaments[0];
+  assert.equal(reference.name,"CR-PLA @CR-10-all");
+  assert.equal(reference.status,"indexed");
+  assert.equal(reference.matches[0].path,"filament/CR-PLA @CR-10-all.json");
+  const extracted=extractVendorProfileRecords(preferred.vendor_index,preferred.files);
+  assert.equal(extracted.records.length,3);
+  const full=resolveFullOrcaProfileFamily(extracted.records,"filament",reference.name);
+  assert.deepEqual(full.chain,["fdm_filament_common","fdm_filament_pla","CR-PLA @CR-10-all"]);
+  assert.deepEqual(full.settings.compatible_printers,[fullMachine.name]);
+  assert.equal(full.sourceByKey.compatible_printers,reference.name);
+  assert.deepEqual(full.settings.filament_type,["PLA"]);
+  assert.deepEqual(full.settings.nozzle_temperature,["200"]);
+  assert.deepEqual(full.settings.nozzle_temperature_initial_layer,["200"]);
+  assert.deepEqual(full.settings.filament_flow_ratio,["1"]);
+  assert.deepEqual(full.settings.hot_plate_temp,["60"]);
+  assert.equal(full.sourceByKey.hot_plate_temp,"fdm_filament_pla");
+  assert.equal(full.sourceByKey.nozzle_temperature,reference.name);
+  assert.equal(full.usableForPrinting,false);
+  assert.equal(defaults.usableForPrinting,false);
+  console.log("PASS: actual pinned CR-10 declared CR-PLA exact reference, same-vendor ancestry and raw vector provenance (inspection only)");
+}
+function processArgsHasDefaultFilament() {
+  return cliProcess.argv.includes("--cr10-default-filament");
 }
