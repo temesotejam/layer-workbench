@@ -26,6 +26,18 @@ on:
       - "scripts/prepare-relative-linear.mjs"
       - "scripts/test-prepare-relative-linear.mjs"
       - "scripts/test-prepare-source-translation-save.mjs"
+      - "scripts/test-prepare-native-v250-presets.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/verify_native_3mf_package.py"
+      - "scripts/serve-isolated.py"
+      - "scripts/test_compare_native_3mf_world_facets.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-config-array-semantics.mjs"
+      - "scripts/orca-profile-collection.mjs"
+      - "scripts/test-process-profile.mjs"
       - ".github/workflows/verify-native-cli-3mf-to-wasm.yml"
   push:
     branches: [main]
@@ -53,6 +65,18 @@ on:
       - "scripts/prepare-relative-linear.mjs"
       - "scripts/test-prepare-relative-linear.mjs"
       - "scripts/test-prepare-source-translation-save.mjs"
+      - "scripts/test-prepare-native-v250-presets.mjs"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/prepare-native-v250-presets.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/verify_native_3mf_package.py"
+      - "scripts/serve-isolated.py"
+      - "scripts/test_compare_native_3mf_world_facets.py"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/orca-full-profile.mjs"
+      - "scripts/orca-config-array-semantics.mjs"
+      - "scripts/orca-profile-collection.mjs"
+      - "scripts/test-process-profile.mjs"
       - ".github/workflows/verify-native-cli-3mf-to-wasm.yml"
 permissions:
   contents: read
@@ -77,6 +101,7 @@ jobs:
           node --check scripts/test-prepare-source-translation-save.mjs
           node scripts/test-audit-native-3mf-world-facets.mjs
           node scripts/test-prepare-relative-linear.mjs
+          node scripts/test-prepare-native-v250-presets.mjs
           python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
           python3 -m unittest discover -s scripts -p test_edit_native_3mf_build_transform.py -v
           python3 -m unittest discover -s scripts -p test_verify_native_3mf_edit_effect.py -v
@@ -172,7 +197,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/test-prepare-native-v250-presets.mjs
           # Upstream JSON stays ephemeral on the runner. Source revision is
           # pinned in the fetcher and asserted again during materialization.
           python3 scripts/fetch-upstream-v250-fixture.py
