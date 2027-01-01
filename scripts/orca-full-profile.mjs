@@ -177,3 +177,33 @@ export function inspectOrcaOverhangSpeedTokens(profile) {
   return {fields,requiresNativeVariantResolution:true,
     requiresPathReferenceSpeed:true,usableForPrinting:false};
 }
+
+// Source inspection only: the pinned Preset.cpp checks exact printer names
+// when the compatibility list is nonempty. Native exclusions, user-parent
+// matching, default presets and boolean expressions require separate handling.
+// Never evaluate a profile expression or treat a list match as print approval.
+export function inspectOrcaExplicitPrinterList(profile, printerName) {
+  if (!profile || !["filament","process"].includes(profile.type) ||
+      !isObject(profile.settings) || !isObject(profile.sourceByKey))
+    throw new Error("Expected resolved filament or process profile");
+  checkedName(printerName);
+  const key = "compatible_printers";
+  const present = Object.hasOwn(profile.settings, key);
+  const list = present ? profile.settings[key] : [];
+  if (!Array.isArray(list) || list.length > MAX_COLLECTION_SIZE)
+    throw new Error("Invalid compatible_printers list");
+  for (const name of list) checkedName(name);
+  const conditionKey = "compatible_printers_condition";
+  const condition = Object.hasOwn(profile.settings, conditionKey)
+    ? profile.settings[conditionKey] : "";
+  if (typeof condition !== "string")
+    throw new Error("Invalid compatible_printers_condition");
+  return {
+    status: list.length ? (list.includes(printerName) ? "exact-list-match" : "exact-list-miss")
+      : condition.trim() ? "condition-unresolved" : "no-explicit-list",
+    source: present ? profile.sourceByKey[key] ?? null : null,
+    conditionPresent: Boolean(condition.trim()),
+    nativeCompatibilityVerified: false,
+    usableForPrinting: false
+  };
+}
