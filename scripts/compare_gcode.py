@@ -99,9 +99,23 @@ def before_semicolon_comment(line):
     return line
 
 
-# M117/M118 can carry unquoted display/host message text. Numeric-looking
-# words and internal spaces in these payloads are not machine parameters.
-OPAQUE_MESSAGE = re.compile(r'^(?:N[0-9]+\s*)?M0*11[78](?:\.0+)?(?=[^0-9.]|$)', re.I | re.ASCII)
+# Text or filename arguments are not machine parameters. Marlin gcode.h
+# documents M0/M1 prompts and M23/M28/M30/M32/M33/M928 file operations.
+# Named firmware commands (e.g. Orca v2.5.0 SET_PRESSURE_ADVANCE) also
+# have their own argument grammar; preserve them rather than guessing.
+OPAQUE_MESSAGE = re.compile(
+    r'^(?:N[0-9]+\s*)?M0*(?:0|1|23|28|30|32|33|117|118|928)(?:\.0+)?(?=[^0-9.]|$)',
+    re.I | re.ASCII)
+NAMED_COMMAND = re.compile(
+    r'^(?:N[0-9]+\s+)?([A-Za-z_][A-Za-z0-9_]*)(?=\s|$)', re.I | re.ASCII)
+
+
+def is_opaque_command(text):
+    if '"' in text or OPAQUE_MESSAGE.match(text):
+        return True
+    named = NAMED_COMMAND.match(text)
+    # Preserve ordinary G/M/T/N opcodes; compact motion is parsed separately.
+    return bool(named and not CODE.fullmatch(named[1]))
 
 
 def canonical(path):
@@ -112,7 +126,7 @@ def canonical(path):
             continue
         # Quoted payloads may contain significant whitespace and words
         # resembling numeric parameters. Do not tokenize or normalize them.
-        if '"' in text or OPAQUE_MESSAGE.match(text):
+        if is_opaque_command(text):
             commands.append((n, text))
             continue
         normalized = []

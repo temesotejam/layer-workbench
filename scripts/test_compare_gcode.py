@@ -834,7 +834,38 @@ class ComparatorTests(unittest.TestCase):
             'M104 S200.0\n' + fixture,
             'M104 S200\n' + fixture, min_extrusion_moves=1)['match'])
 
-    def test_quoted_payload_is_not_truncated_or_normalized(self):
+    def test_file_prompt_and_named_command_payloads_remain_opaque(self):
+        fixture = 'M83\nG1 X10 E1\n'
+        for left, right in (
+            ('M0 X1.00', 'M0 X1'),
+            ('M1 Click  to resume', 'M1 Click to resume'),
+            ('M23 X1.00', 'M23 X1'),
+            ('N4 M028 X1.00', 'N4 M028 X1'),
+            ('M30 x1', 'M30 X1'),
+            ('M32 A  B.g', 'M32 A B.g'),
+            ('M33 X1.00', 'M33 X1'),
+            ('M928 X1.00', 'M928 X1'),
+            ('SET_DISPLAY_TEXT X1.00', 'SET_DISPLAY_TEXT X1'),
+            ('N42 CUSTOM_MACRO A  B', 'N42 CUSTOM_MACRO A B'),
+            ('SET_PRESSURE_ADVANCE ADVANCE=0.04', 'SET_PRESSURE_ADVANCE ADVANCE=0.05'),
+        ):
+            with self.subTest(left=left, right=right):
+                report = self.run_compare(left + '\n' + fixture,
+                                          right + '\n' + fixture,
+                                          min_extrusion_moves=1)
+                self.assertFalse(report['match'])
+                self.assertEqual(report['mismatched_commands'], 1)
+                self.assertEqual(report['native_extrusion_moves'], 1)
+                self.assertEqual(report['wasm_extrusion_moves'], 1)
+        for command in ('M23 file.g', 'M0 Wait', 'SET_PRESSURE_ADVANCE ADVANCE=0.04'):
+            self.assertTrue(self.run_compare(
+                command + ' ; comment\n' + fixture, command + '\n' + fixture,
+                min_extrusion_moves=1)['match'])
+        self.assertTrue(self.run_compare(
+            'M104 S200.0\nG1X1.00\n' + fixture,
+            'M104 S200\nG1 X1\n' + fixture, min_extrusion_moves=1)['match'])
+
+
         from compare_gcode import before_semicolon_comment
         line = 'SET_DISPLAY_TEXT MSG="A;B" ; ordinary comment'
         self.assertEqual(before_semicolon_comment(line),
