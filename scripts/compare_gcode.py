@@ -73,19 +73,26 @@ def before_semicolon_comment(line):
     Nested/unmatched delimiters remain opaque. This is a conservative
     comparison policy, not a firmware-specific comment grammar.
     """
-    if not any(char in line for char in '();"'):
-        return line.split(';', 1)[0]
-    inside = quoted = escaped = False
+    # Klipper extended commands accept shell-style single quotes and escaped
+    # semicolons. Limit that grammar to named commands: an apostrophe in an
+    # ordinary M117 message is not necessarily a quote.
+    named = NAMED_COMMAND.match(line.lstrip())
+    extended = bool(named and not CODE.fullmatch(named[1])
+                    and not COMPACT_MOTION_HEAD.match(line.lstrip()))
+    inside = escaped = False
+    quote = None
     for index, char in enumerate(line):
-        if quoted:
-            if escaped:
-                escaped = False
-            elif char == '\\':
+        if escaped:
+            escaped = False
+        elif quote:
+            if char == '\\' and quote == '"':
                 escaped = True
-            elif char == '"':
-                quoted = False
-        elif char == '"' and not inside:
-            quoted = True
+            elif char == quote:
+                quote = None
+        elif char == '\\' and extended and not inside:
+            escaped = True
+        elif (char == '"' or (char == "'" and extended)) and not inside:
+            quote = char
         elif char == '(':
             if inside:
                 return line
