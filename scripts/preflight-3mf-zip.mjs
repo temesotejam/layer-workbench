@@ -105,8 +105,13 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
         (method === 0 && compressed !== uncompressed) ||
         ((externalAttributes >>> 16) & 0o170000) === 0o120000) fail();
     inspectExtra(offset + 46 + nameSize, extraSize);
+    // APPNOTE 4.4.4 / Appendix D: without the UTF-8 language flag,
+    // non-ASCII name bytes may be interpreted as legacy CP437 by another
+    // reader. This restricted inspection gate does not guess encodings.
+    const nameBytes=bytes.subarray(offset + 46, offset + 46 + nameSize);
+    if (!(flags & 0x0800) && nameBytes.some(byte=>byte>=0x80)) fail();
     let name;
-    try { name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameSize)); }
+    try { name = decoder.decode(nameBytes); }
     catch { fail(); }
     // Reject traversal, drive/absolute paths, backslashes, NUL, duplicates and
     // noncanonical separators; never expose member names in diagnostics.

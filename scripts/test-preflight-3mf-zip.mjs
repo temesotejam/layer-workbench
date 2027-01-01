@@ -124,7 +124,7 @@ for(const candidate of [
   fixture([{name:'3D/control\rline.model'}]),
   fixture([{name:'3D/control\tline.model'}]),
   fixture([{name:'a.model'},{name:'A.model'}]),
-  fixture([{name:'3D/caf\u00e9.model'},{name:'3D/cafe\u0301.model'}]),
+  fixture([{name:'3D/caf\u00e9.model',flags:0x0800},{name:'3D/cafe\u0301.model',flags:0x0800}]),
   fixture([{name:'a.model',flags:1}]),
   fixture([{name:'a.model',method:12}]),
   fixture([{name:'a.model',size:128*1024*1024}]),
@@ -493,3 +493,24 @@ for (const name of ['3D/folder.v2/part.v2.model','3D/part..model','_rels/.rels',
   }
 }
 console.log('PASS: OPC terminal-dot segments rejected; internal dots and package control names retained');
+
+// Raw non-ASCII ZIP names require an explicit UTF-8 flag in this restricted
+// gate. ASCII URI escapes do not need that flag; never rewrite the name.
+for(const method of [0,8]) {
+  for(const name of ['3D/café.model','3D/模型.model']) {
+    const ambiguous=fixture([{name,method,flags:0}]);
+    assert.throws(()=>preflight3mfZip(ambiguous),/unsafe 3MF ZIP/,name);
+    await assert.rejects(preflight3mfZipVerified(ambiguous),/unsafe 3MF ZIP/,name);
+    const flagged=fixture([{name,method,flags:0x0800}]);
+    assert.deepEqual(preflight3mfZip(flagged),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(flagged),{entries:1,expandedBytes:1});
+  }
+  for(const flags of [0,0x0800]) {
+    for(const name of ['3D/part.model','3D/caf%C3%A9.model']) {
+      const zip=fixture([{name,method,flags}]);
+      assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+      assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+    }
+  }
+}
+console.log('PASS: non-ASCII raw ZIP names require explicit UTF-8 flag; ASCII URI forms retained');
