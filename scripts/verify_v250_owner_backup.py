@@ -1,6 +1,8 @@
 """Verify original owner-held ZIPs; optionally restore the exact browser candidate locally."""
 import argparse
+import hashlib
 import json
+import stat
 from pathlib import Path
 import zipfile
 
@@ -35,6 +37,39 @@ def verify_browser_only(browser):
             "workflow_head_sha": browser_guard.HEAD_SHA,
             "build_checkout_sha": browser_guard.HEAD_SHA,
             "members": browser_hashes,
+        },
+    }
+
+
+def verify_browser_members(directory):
+    """Read-only exact member identity; does not prove original ZIP identity."""
+    directory = Path(directory)
+    if not stat.S_ISDIR(directory.lstat().st_mode):
+        raise ValueError("Expected a real local directory")
+    hashes = {}
+    for name, (size, expected_hash) in browser_guard.MEMBERS.items():
+        path = directory / name
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            raise ValueError("Browser member type or size mismatch")
+        with path.open("rb") as source:
+            data = source.read(size + 1)
+        digest = hashlib.sha256(data).hexdigest()
+        if len(data) != size or digest != expected_hash:
+            raise ValueError("Browser member identity mismatch")
+        hashes[name] = digest
+    return {
+        "scope": "offline extracted browser member identity only",
+        "browser_archive_verified": False,
+        "historical_replay_verified": False,
+        "online_availability_verified": False,
+        "binary_redistribution_cleared": False,
+        "native_gcode_parity_established": False,
+        "print_ready": False,
+        "current_browser": {
+            "reference_artifact_id": browser_guard.ARTIFACT_ID,
+            "reference_run_id": browser_guard.RUN_ID,
+            "members": hashes,
         },
     }
 
@@ -118,16 +153,24 @@ def main():
     parser.add_argument("--replay", type=Path)
     parser.add_argument("--browser-only", action="store_true",
                         help="verify only the exact original browser ZIP, not historical replay")
-    parser.add_argument("--browser", required=True, type=Path)
+    browser_input = parser.add_mutually_exclusive_group(required=True)
+    browser_input.add_argument("--browser", type=Path)
+    browser_input.add_argument("--browser-members-dir", type=Path,
+                               help="read-only exact JS/WASM member hashes, not ZIP identity")
     parser.add_argument("--json-only", action="store_true",
                         help="emit one machine-readable receipt on successful offline verification")
     parser.add_argument("--restore-browser-to", type=Path,
                         help="explicit local restore to a new directory outside public hosting")
     args = parser.parse_args()
-    if args.browser_only == (args.replay is not None):
+    if args.browser_members_dir is not None:
+        if args.browser_only or args.replay is not None or args.restore_browser_to is not None:
+            parser.error("--browser-members-dir is a separate read-only mode")
+    elif args.browser_only == (args.replay is not None):
         parser.error("choose --replay with --browser, or explicit --browser-only with --browser")
     try:
-        if args.browser_only:
+        if args.browser_members_dir is not None:
+            report = verify_browser_members(args.browser_members_dir)
+        elif args.browser_only:
             if args.restore_browser_to is None:
                 report = verify_browser_only(args.browser)
             else:
@@ -140,7 +183,9 @@ def main():
         parser.exit(1, "Backup pair refused: " + type(exc).__name__ + "\n")
     print(json.dumps(report, sort_keys=True, indent=2))
     if not args.json_only:
-        if args.browser_only:
+        if args.browser_members_dir is not None:
+            print("PASS: exact browser members only; ZIP and historical replay not verified")
+        elif args.browser_only:
             print("PASS: original browser ZIP identity only; historical replay not verified")
         else:
             print("PASS: both original offline ZIP identities; not redistribution or print clearance")
