@@ -7,6 +7,7 @@ a narrow, pinned set of real machine, process and filament profiles.
 import hashlib
 import json
 import pathlib
+import sys
 import urllib.parse
 import urllib.request
 
@@ -83,6 +84,32 @@ def main():
     machine_path = pathlib.Path("upstream-v250-creality-fixture.json")
     machine_path.write_text(json.dumps(creality_subset, ensure_ascii=False), encoding="utf-8")
     print("Prepared pinned actual OrcaSlicer Creality machine/process fixture:", machine_path)
+
+    # Separate CI-only fixture; retain the existing six-record machine/process
+    # fixture and Generic PLA witness unchanged. Only the dedicated profile
+    # workflow opts into these three extra pinned downloads.
+    if "--cr10-default-filament" in sys.argv[1:]:
+        expected = ["fdm_filament_common", "fdm_filament_pla", "CR-PLA @CR-10-all"]
+        selected = [item for item in creality_index["filament_list"] if item["name"] in expected]
+        if sorted(item["name"] for item in selected) != sorted(expected):
+            raise ValueError("Pinned Creality default filament chain mismatch")
+        default_files = {}
+        for item in selected:
+            relative = item["sub_path"]
+            if relative != "filament/" + item["name"] + ".json":
+                raise ValueError("Unexpected pinned Creality filament path")
+            default_files[relative] = fetch("Creality/" + relative)
+        default_subset = {
+            "vendor_index": {
+                "name": creality_index["name"], "version": creality_index["version"],
+                "machine_model_list": [], "machine_list": [], "process_list": [],
+                "filament_list": selected,
+            },
+            "files": default_files,
+            "upstream_commit": COMMIT,
+        }
+        pathlib.Path("upstream-v250-cr10-default-filament-fixture.json").write_text(
+            json.dumps(default_subset, ensure_ascii=False), encoding="utf-8")
 
     # A single pinned model record, independent of the filament test selection.
     model = fetch("BBL/machine/Bambu Lab H2S.json")
