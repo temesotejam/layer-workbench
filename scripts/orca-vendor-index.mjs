@@ -239,3 +239,42 @@ export function resolveFullSparseIndexedOrcaFamily(index,files,type,selected) {
     .map(([key,name])=>[key,{...identities.get(name)}]));
   return {...resolved,source,sourceChain,sourceIdentityByKey};
 }
+
+// Explicit default declarations are preset references, not slice options.
+// Source: v2.5.0 PresetBundle.cpp (40ecc66f..., 4066-4075): preferred
+// process is a string, preferred filaments a vector; actual selection also
+// depends on visibility and previous selection. This offline inspection
+// only finds exact names in supplied indices (which may be partial).
+export function inspectIndexedOrcaMachineDefaults(machine,indices) {
+  if(!machine||machine.type!=="machine"||typeof machine.name!=="string"||
+     !machine.settings||!machine.sourceByKey)
+    throw new Error("Expected resolved full Orca machine profile");
+  if(!Array.isArray(indices)||!indices.length||indices.length>32)
+    throw new Error("Expected explicit vendor indices");
+  const listed=indices.map(listVendorProfileEntries);
+  if(new Set(listed.map(v=>v.vendor)).size!==listed.length)
+    throw new Error("Duplicate default reference vendor");
+  function reference(name,type) {
+    if(typeof name!=="string"||name.length>160||/[\x00-\x1f\x7f]/.test(name)||
+       (name!==""&&!name.trim()))
+      throw new Error("Invalid machine default preset name");
+    const matches=name===""?[]:listed.flatMap(v=>v.entries
+      .filter(e=>e.type===type&&e.name===name)
+      .map(e=>({vendor:v.vendor,version:v.version,path:e.path})));
+    return {name,status:name===""?"empty":matches.length===0?"not-in-supplied-indices":
+      matches.length===1?"indexed":"ambiguous",matches};
+  }
+  const settings=machine.settings, source=machine.sourceByKey;
+  const process=Object.hasOwn(settings,"default_print_profile")?
+    reference(settings.default_print_profile,"process"):null;
+  let filaments=null;
+  if(Object.hasOwn(settings,"default_filament_profile")) {
+    const raw=settings.default_filament_profile;
+    if(!Array.isArray(raw)||raw.length>64)throw new Error("Invalid default filament preset vector");
+    filaments=Array.from(raw,name=>reference(name,"filament"));
+  }
+  return {machine:machine.name,process,filaments,
+    processSource:source.default_print_profile??null,
+    filamentSource:source.default_filament_profile??null,
+    requiresNativeSelectionResolution:true,usableForPrinting:false};
+}
