@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList,inspectOrcaLibraryPrinterExclusion} from "./orca-full-profile.mjs";
 
 const records = [
   {type:"machine",name:"base",nozzle_diameter:["0.4"],machine_start_gcode:"M117 base",settings_map:{nested:[true,12]},retract_length:["0.8"]},
@@ -117,3 +117,29 @@ assert.throws(()=>inspectOrcaPrinterParentList(parentProfile,{name:"Custom",pare
 assert.throws(()=>inspectOrcaPrinterParentList(parentProfile,{name:"Custom",parentName:["Printer 0.4"],isSystem:false}),/explicit Orca printer identity/);
 assert.throws(()=>parentWitness("Custom"," ",false),/Invalid Orca profile name/);
 console.log("PASS: non-system direct parent list witness, system restriction, no grandparent traversal and explicit identity guard");
+
+const exclusionWitness=(profile,name,parentName,vendorName,excludedPrinters,isSystem=false)=>
+  inspectOrcaLibraryPrinterExclusion(profile,{name,parentName,isSystem},{vendorName,excludedPrinters});
+const library="OrcaFilamentLibrary";
+const exclusion=(name,parent,entries,system=false)=>
+  exclusionWitness(parentProfile,name,parent,library,entries,system);
+assert.deepEqual(exclusion("Printer 0.4","",["Printer 0.4"]),{
+  status:"exclusion-match",activeMatch:true,parentMatch:false,
+  nativeCompatibilityVerified:false,usableForPrinting:false});
+assert.equal(exclusion("Custom","Printer 0.4",["Printer 0.4"]).parentMatch,true);
+assert.equal(exclusion("System derivative","Printer 0.4",["Printer 0.4"],true).parentMatch,true);
+assert.equal(exclusion("Custom","Intermediate",["Printer 0.4"]).status,"no-exclusion-match");
+assert.equal(exclusion("printer 0.4","",["Printer 0.4"]).activeMatch,false);
+assert.equal(exclusion("Printer 0.4","",null).status,"exclusion-set-unavailable");
+assert.equal(exclusion("Printer 0.4","",[]).status,"no-exclusion-match");
+assert.equal(exclusionWitness(parentProfile,"Printer 0.4","","Creality",["Printer 0.4"]).status,"not-applicable");
+assert.equal(exclusionWitness(parentProfile,"Printer 0.4","",null,["Printer 0.4"]).status,"not-applicable");
+const processProfile=resolveFullOrcaProfileFamily(compatibilityRecords,"process","process0.4");
+assert.equal(exclusionWitness(processProfile,"Printer 0.4","",library,["Printer 0.4"]).status,"not-applicable");
+// A positive explicit-list witness does not override a native exclusion match.
+assert.equal(inspectOrcaExplicitPrinterList(parentProfile,"Printer 0.4").status,"exact-list-match");
+assert.equal(exclusion("Printer 0.4","",["Printer 0.4"]).status,"exclusion-match");
+assert.throws(()=>exclusion("Printer 0.4","","Printer 0.4"),/Invalid native exclusion list/);
+assert.throws(()=>exclusion("Printer 0.4","",[" "]),/Invalid Orca profile name/);
+assert.throws(()=>inspectOrcaLibraryPrinterExclusion(parentProfile,{name:"Printer 0.4",parentName:""},{vendorName:library}),/explicit Orca exclusion metadata/);
+console.log("PASS: explicit library exclusion witness, direct parent even for system printer, unknown set and no compatibility approval");
