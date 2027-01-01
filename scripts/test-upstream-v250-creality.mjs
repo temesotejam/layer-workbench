@@ -1,3 +1,5 @@
+import {resolveFullOrcaProfileFamily} from "./orca-full-profile.mjs";
+import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
 import assert from "node:assert/strict";
@@ -884,3 +886,18 @@ for(const [key,expected] of Object.entries({
 assert.equal(process.record.flush_into_objects,"0");
 assert.ok(process.unsupported.includes("flush_into_objects"),"Per-object flush must remain outside the restricted global process adapter");
 console.log("PASS: pinned CR-10 explicitly disables prime tower despite enabled ancestors; global dormant flush tokens retained");
+
+// The source-pinned CR-10 machine explicitly prefers CR-PLA, not the
+// generic PLA fixture. The fixture index is partial, so absence is not
+// evidence that the real vendor has no such filament.
+{
+  const full=resolveFullOrcaProfileFamily(indexed.records,"machine","Creality CR-10 0.4 nozzle");
+  const defaults=inspectIndexedOrcaMachineDefaults(full,[fixture.vendor_index]);
+  assert.equal(defaults.process.name,"0.20mm Standard @Creality CR-10 0.4 nozzle");
+  assert.equal(defaults.process.status,"indexed");
+  assert.equal(defaults.processSource,full.name);
+  assert.deepEqual(defaults.filaments.map(f=>[f.name,f.status]),[["CR-PLA @CR-10-all","not-in-supplied-indices"]]);
+  assert.equal(defaults.filamentSource,full.name);
+  assert.equal(defaults.usableForPrinting,false);
+  console.log("PASS: pinned CR-10 default process indexed; declared CR-PLA absent from partial fixture, no generic substitution");
+}
