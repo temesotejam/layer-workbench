@@ -18,7 +18,7 @@ function fixture(members=[{name:'3D/3dmodel.model',data:'x'}], options={}) {
   const localParts=[], directoryParts=[];
   let offset=0;
   for (const m of members) {
-    const name=encoder.encode(m.name), raw=encoder.encode(m.data ?? 'x');
+    const name=encoder.encode(m.name), raw=m.raw ?? encoder.encode(m.data ?? 'x');
     const data=m.method===8 ? new Uint8Array(deflateRawSync(raw)) : raw;
     const crc=fixtureCrc32(raw);
     const localExtra=m.localExtra ?? new Uint8Array();
@@ -124,13 +124,62 @@ for(const candidate of [
   fixture([{name:'3D/control\rline.model'}]),
   fixture([{name:'3D/control\tline.model'}]),
   fixture([{name:'a.model'},{name:'A.model'}]),
-  fixture([{name:'3D/caf\u00e9.model'},{name:'3D/cafe\u0301.model'}]),
+  fixture([{name:'3D/caf\u00e9.model',flags:0x0800},{name:'3D/cafe\u0301.model',flags:0x0800}]),
   fixture([{name:'a.model',flags:1}]),
   fixture([{name:'a.model',method:12}]),
   fixture([{name:'a.model',size:128*1024*1024}]),
   fixture([{name:'a.model',external:0o120777<<16}]),
   fixture(undefined,{trailingByte:true}),
 ]) assert.throws(()=>preflight3mfZip(candidate),/unsafe 3MF ZIP/);
+// OPC M1.8: unreserved ASCII must not be percent-encoded, even if
+// no literal alias is present. Reject malformed escapes and encoded controls.
+for(const name of [
+  '3D/%41.model','3D/%7a.model','3D/%30.model','3D/%2D.model',
+  '3D/%5f.model','3D/%7E.model','3D/name%.model','3D/name%2.model',
+  '3D/name%GG.model','3D/%09.model','3D/%1f.model','3D/%7F.model'
+]){
+  const archive=fixture([{name}]);
+  assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/,name);
+  await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/,name);
+}
+// Valid encoded space and multibyte URI spellings remain supported by
+// this envelope check, without claiming full URI/IRI resolution.
+for(const name of ['3D/name%20with%20space.model','3D/caf%C3%A9.model','3D/a-b_0~.model']){
+  const archive=fixture([{name}]);
+  assert.deepEqual(preflight3mfZip(archive),{entries:1,expandedBytes:1});
+  assert.deepEqual(await preflight3mfZipVerified(archive),{entries:1,expandedBytes:1});
+}
+console.log('PASS: OPC unreserved escapes, malformed escapes and encoded controls rejected; valid encoded names retained');
+/* URI/IRI alias detection is conservative and does not rename ZIP members. */
+for (const names of [
+  ['3D/café.model','3D/caf%C3%A9.model'],
+  ['3D/CAFÉ.model','3D/caf%c3%a9.model'],
+  ['3D/caf%C3%A9.model','3D/cafe%CC%81.model'],
+  ['3D/模型.model','3D/%E6%A8%A1%E5%9E%8B.model'],
+]) {
+  for (const order of [names,names.slice().reverse()]) {
+    const archive=fixture(order.map(name=>({name,flags:0x0800})));
+    assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/);
+    await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/);
+  }
+}
+for (const name of ['3D/%FF.model','3D/%C3.model','3D/%C0%AF.model','3D/%ED%A0%80.model']) {
+  const archive=fixture([{name}]);
+  assert.throws(()=>preflight3mfZip(archive),/unsafe 3MF ZIP/);
+  await assert.rejects(preflight3mfZipVerified(archive),/unsafe 3MF ZIP/);
+}
+// Distinct Unicode names and distinct reserved-character URI spellings
+// remain separate; the original encoded spelling is never rewritten.
+for (const names of [
+  ['3D/caf%C3%A9.model','3D/caf%C3%A8.model'],
+  ['3D/a%3Bb.model','3D/a;b.model'],
+  ['3D/%E6%A8%A1%E5%9E%8B.model','3D/other.model'],
+]) {
+  const archive=fixture(names.map(name=>({name,flags:0x0800})));
+  assert.deepEqual(preflight3mfZip(archive),{entries:2,expandedBytes:2});
+  assert.deepEqual(await preflight3mfZipVerified(archive),{entries:2,expandedBytes:2});
+}
+console.log('PASS: UTF-8 URI/IRI alias collisions rejected without decoding ASCII reserved escapes');
 const invalidOffsets=valid.slice();
 const d=new DataView(invalidOffsets.buffer);
 d.setUint32(invalidOffsets.length-22+16,0xffffffff,true);
@@ -160,6 +209,29 @@ for (const signedDescriptor of [false,true]) {
     (signedDescriptor?4:0);
   new DataView(invalid.buffer).setUint32(crcOffset,7,true);
   assert.throws(()=>preflight3mfZip(invalid),/unsafe 3MF ZIP/);
+}
+// A real four-byte CRC32 preimage of the optional descriptor magic.
+// Both valid layouts must work, and forged sizes must still fail closed.
+{
+  const raw=Uint8Array.of(0xac,0x0a,0x7a,0xd5);
+  assert.equal(fixtureCrc32(raw),0x08074b50);
+  for(const method of [0,8]) for(const signedDescriptor of [false,true]){
+    const member={name:'3D/3dmodel.model',raw,method,flags:8,descriptor:true,signedDescriptor};
+    const zip=fixture([member,{name:'next.xml',data:'next'}]);
+    const expected={entries:2,expandedBytes:8};
+    assert.deepEqual(preflight3mfZip(zip),expected);
+    assert.deepEqual(await preflight3mfZipVerified(zip),expected);
+    const compressedLength=method===8?deflateRawSync(raw).length:raw.length;
+    const descriptorOffset=30+new TextEncoder().encode(member.name).length+compressedLength;
+    for(const fieldOffset of [4,8]){
+      const forged=zip.slice();
+      const view=new DataView(forged.buffer);
+      view.setUint32(descriptorOffset+(signedDescriptor?4:0)+fieldOffset,99,true);
+      assert.throws(()=>preflight3mfZip(forged),/unsafe 3MF ZIP/);
+      await assert.rejects(preflight3mfZipVerified(forged),/unsafe 3MF ZIP/);
+    }
+  }
+  console.log('PASS: descriptor CRC equal to optional signature, both layouts and methods; forged sizes rejected');
 }
 // Setting the descriptor flag without an actual descriptor is unsafe.
 assert.throws(()=>preflight3mfZip(fixture([{name:'x.model',data:'abc',flags:8}])),
@@ -356,3 +428,89 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
     /requires isolated localhost opt-in/);
   console.log('PASS: canonical direct Core handoff unavailable outside isolated localhost opt-in');
 }
+
+
+ // APPNOTE 4.3.1: exactly one EOCD. Keep ordinary comments, but reject
+ // two end-aligned EOCD candidates instead of choosing the last ZIP view.
+{
+  const withComment=(zip,comment)=>{
+    const out=new Uint8Array(zip.length+comment.length);
+    out.set(zip);out.set(comment,zip.length);
+    new DataView(out.buffer).setUint16(zip.length-2,comment.length,true);
+    return out;
+  };
+  const ordinary=withComment(valid,new TextEncoder().encode('ordinary comment'));
+  assert.deepEqual(preflight3mfZip(ordinary),{entries:1,expandedBytes:1});
+  assert.deepEqual(await preflight3mfZipVerified(ordinary),{entries:1,expandedBytes:1});
+  // A second self-consistent ZIP inside the first EOCD's comment.
+  // Its local and central offsets are absolute in the combined container.
+  const inner=fixture([{name:'other.model',data:'different'}]);
+  const iv=new DataView(inner.buffer),eocd=inner.length-22;
+  const cd=iv.getUint32(eocd+16,true);
+  iv.setUint32(cd+42,valid.length,true);
+  iv.setUint32(eocd+16,cd+valid.length,true);
+  const ambiguous=withComment(valid,inner);
+  assert.throws(()=>preflight3mfZip(ambiguous),/unsafe 3MF ZIP/);
+  await assert.rejects(preflight3mfZipVerified(ambiguous),/unsafe 3MF ZIP/);
+  console.log('PASS: ordinary ZIP comments accepted; competing end-aligned EOCD candidates rejected');
+}
+
+// TextDecoder normally strips an initial UTF-8 BOM. A ZIP filename is
+// not a BOM-prefixed text stream. Reject this ambiguous character even
+// when written as a percent-encoded URI octet sequence.
+{
+  for (const name of ['\uFEFF3D/3dmodel.model','%EF%BB%BF3D/3dmodel.model',
+    '3D/\uFEFFtexture.png','3D/%ef%bb%bftexture.png','3D/a\uFEFFb.model']) {
+    for (const method of [0,8]) {
+      const zip=fixture([{name,method,flags:0x0800}]);
+      assert.throws(()=>preflight3mfZip(zip),/unsafe 3MF ZIP/);
+      await assert.rejects(preflight3mfZipVerified(zip),/unsafe 3MF ZIP/);
+    }
+  }
+  for (const name of ['3D/3dmodel.model','3D/caf%C3%A9.model','3D/模型.model']) {
+    const zip=fixture([{name,flags:0x0800}]);
+    assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+  }
+  console.log('PASS: ZIP filename BOM ambiguity rejected in literal and URI forms; ordinary UTF-8 retained');
+}
+
+// OPC M1.9/M1.10: reject terminal dots at every segment, not only "." / "..".
+// Internal dots, standard relationship names and content type names remain valid.
+for (const name of ['3D/.../part.model','3D/part.model.','3D/folder./part.model',
+  '3D/....','Metadata/data../value.xml','3D/folder%2E/part.model']) {
+  for (const method of [0,8]) {
+    const zip=fixture([{name,method}]);
+    assert.throws(()=>preflight3mfZip(zip),/unsafe 3MF ZIP/,name);
+    await assert.rejects(preflight3mfZipVerified(zip),/unsafe 3MF ZIP/,name);
+  }
+}
+for (const name of ['3D/folder.v2/part.v2.model','3D/part..model','_rels/.rels','[Content_Types].xml']) {
+  for (const method of [0,8]) {
+    const zip=fixture([{name,method}]);
+    assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+  }
+}
+console.log('PASS: OPC terminal-dot segments rejected; internal dots and package control names retained');
+
+// Raw non-ASCII ZIP names require an explicit UTF-8 flag in this restricted
+// gate. ASCII URI escapes do not need that flag; never rewrite the name.
+for(const method of [0,8]) {
+  for(const name of ['3D/café.model','3D/模型.model']) {
+    const ambiguous=fixture([{name,method,flags:0}]);
+    assert.throws(()=>preflight3mfZip(ambiguous),/unsafe 3MF ZIP/,name);
+    await assert.rejects(preflight3mfZipVerified(ambiguous),/unsafe 3MF ZIP/,name);
+    const flagged=fixture([{name,method,flags:0x0800}]);
+    assert.deepEqual(preflight3mfZip(flagged),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(flagged),{entries:1,expandedBytes:1});
+  }
+  for(const flags of [0,0x0800]) {
+    for(const name of ['3D/part.model','3D/caf%C3%A9.model']) {
+      const zip=fixture([{name,method,flags}]);
+      assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+      assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+    }
+  }
+}
+console.log('PASS: non-ASCII raw ZIP names require explicit UTF-8 flag; ASCII URI forms retained');

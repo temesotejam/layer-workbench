@@ -27,6 +27,21 @@ function crc32Stored(bytes, start, end) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+// OPC part names prohibit percent-encoded unreserved characters (M1.8).
+// Reject malformed escapes and encoded ASCII controls as well. Keep the
+// existing conservative separator/colon/percent exclusions; do not decode
+// or rewrite names handed to a different ZIP reader.
+function hasUnsafePartEscape(name) {
+  if (/%(?![0-9a-f]{2})/i.test(name)) return true;
+  for (const match of name.matchAll(/%([0-9a-f]{2})/gi)) {
+    const octet = Number.parseInt(match[1], 16);
+    if (octet < 0x20 || octet === 0x7f ||
+        /[A-Za-z0-9._~-]/.test(String.fromCharCode(octet)) ||
+        [0x25, 0x2f, 0x3a, 0x5c].includes(octet)) return true;
+  }
+  return false;
+}
+
 function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDeflate=false) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 22 || bytes.length > 8 * 1024 * 1024) fail();
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -35,8 +50,10 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
     if (u32(i) === 0x06054b50 && i + 22 + u16(i + 20) === bytes.length) {
+      // Two end-aligned candidates can describe different ZIP views.
+      // Refuse ambiguity rather than choosing a reader-specific winner.
+      if (end !== -1) fail();
       end = i;
-      break;
     }
   }
   if (end < 0 || u16(end + 4) !== 0 || u16(end + 6) !== 0 ||
@@ -46,7 +63,9 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
   const directoryStart = u32(end + 16);
   if (!count || count > MAX_3MF_ZIP_MEMBERS || directorySize === 0xffffffff ||
       directoryStart === 0xffffffff || directoryStart + directorySize !== end) fail();
-  const decoder = new TextDecoder('utf-8', {fatal:true});
+  // ZIP member names are length-delimited identifiers, not text streams.
+  // Preserve a leading UTF-8 BOM so it cannot silently become another name.
+  const decoder = new TextDecoder('utf-8', {fatal:true,ignoreBOM:true});
   // Unicode Path (0x7075) can change the effective filename in ZIP readers.
   // ZIP64 (0x0001) can change size/offset interpretation. Fail closed rather
   // than disagreeing with the native parser about an archive member.
@@ -86,19 +105,34 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
         (method === 0 && compressed !== uncompressed) ||
         ((externalAttributes >>> 16) & 0o170000) === 0o120000) fail();
     inspectExtra(offset + 46 + nameSize, extraSize);
+    // APPNOTE 4.4.4 / Appendix D: without the UTF-8 language flag,
+    // non-ASCII name bytes may be interpreted as legacy CP437 by another
+    // reader. This restricted inspection gate does not guess encodings.
+    const nameBytes=bytes.subarray(offset + 46, offset + 46 + nameSize);
+    if (!(flags & 0x0800) && nameBytes.some(byte=>byte>=0x80)) fail();
     let name;
-    try { name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameSize)); }
+    try { name = decoder.decode(nameBytes); }
     catch { fail(); }
     // Reject traversal, drive/absolute paths, backslashes, NUL, duplicates and
     // noncanonical separators; never expose member names in diagnostics.
     // ZIP member paths become OPC part URIs inside 3MF importers. Encoded
     // separators, dot, NUL, colon, or percent can produce ambiguous paths
     // after URI decoding. Canonicalize only for duplicate detection.
-    const canonicalName = name.normalize('NFC').toLowerCase();
+    // For collision detection only, align literal Unicode with UTF-8 URI
+    // escapes (RFC 3987). Leave ASCII escapes intact: decoding reserved
+    // characters could collapse distinct URI names. Reject undecodable
+    // non-ASCII octets in this restricted inspection envelope.
+    let canonicalName;
+    try {
+      canonicalName = name.replace(/(?:%[89a-f][0-9a-f])+/gi,
+        encoded => decodeURIComponent(encoded)).normalize('NFC').toLowerCase();
+    } catch { fail(); }
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') ||
         name.includes(':') || /[\x00-\x1f\x7f]/.test(name) ||
-        /%(?:00|25|2e|2f|3a|5c)/i.test(name) ||
-        name.split('/').some(part => part === '.' || part === '..') ||
+        canonicalName.includes('\uFEFF') || hasUnsafePartEscape(name) ||
+        // OPC M1.9/M1.10: no segment may end in a dot (including all-dot names).
+        // Keep internal dots and the existing package relationship names intact.
+        name.split('/').some(part => part.endsWith('.')) ||
         name.includes('//') || seen.has(canonicalName)) fail();
     seen.add(canonicalName);
     if (local + 30 > directoryStart || u32(local) !== 0x04034b50 ||
@@ -132,14 +166,17 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
         (localUncompressed !== 0 && localUncompressed !== uncompressed))) fail();
     let recordEnd = dataEnd;
     if (usesDescriptor) {
-      // Support both permitted 32-bit forms (12 bytes or signed 16 bytes).
-      // ZIP64 is rejected earlier. CRC bytes are compared, not recomputed.
-      const signed = dataEnd + 4 <= directoryStart && u32(dataEnd) === 0x08074b50;
-      const payloadStart = dataEnd + (signed ? 4 : 0);
-      if (payloadStart + 12 > directoryStart || u32(payloadStart) !== crc ||
-          u32(payloadStart + 4) !== compressed ||
-          u32(payloadStart + 8) !== uncompressed) fail();
-      recordEnd = payloadStart + 12;
+      // APPNOTE 4.3.9: either 12-byte unsigned or 16-byte signed ZIP32.
+      // CRC32 itself may equal the optional signature. Require exactly one
+      // layout to agree with the central record, not just a leading magic.
+      const matches = start => start + 12 <= directoryStart &&
+        u32(start) === crc && u32(start + 4) === compressed &&
+        u32(start + 8) === uncompressed;
+      const unsigned = matches(dataEnd);
+      const signed = dataEnd + 4 <= directoryStart &&
+        u32(dataEnd) === 0x08074b50 && matches(dataEnd + 4);
+      if (unsigned === signed) fail();
+      recordEnd = dataEnd + (signed ? 16 : 12);
     }
     if (storedParts !== null) {
       // Narrow diagnostic: no alternative filename, attributes identifying
