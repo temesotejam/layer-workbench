@@ -125,7 +125,9 @@ function scan3mfZip(bytes, deflatedMembers=null, storedParts=null, allowCoreDefl
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') ||
         name.includes(':') || /[\x00-\x1f\x7f]/.test(name) ||
         canonicalName.includes('\uFEFF') || hasUnsafePartEscape(name) ||
-        name.split('/').some(part => part === '.' || part === '..') ||
+        // OPC M1.9/M1.10: no segment may end in a dot (including all-dot names).
+        // Keep internal dots and the existing package relationship names intact.
+        name.split('/').some(part => part.endsWith('.')) ||
         name.includes('//') || seen.has(canonicalName)) fail();
     seen.add(canonicalName);
     if (local + 30 > directoryStart || u32(local) !== 0x04034b50 ||

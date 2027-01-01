@@ -474,3 +474,22 @@ console.log('PASS: bounded 3MF ZIP preflight verifies STORED/DEFLATE CRC, declar
   }
   console.log('PASS: ZIP filename BOM ambiguity rejected in literal and URI forms; ordinary UTF-8 retained');
 }
+
+// OPC M1.9/M1.10: reject terminal dots at every segment, not only "." / "..".
+// Internal dots, standard relationship names and content type names remain valid.
+for (const name of ['3D/.../part.model','3D/part.model.','3D/folder./part.model',
+  '3D/....','Metadata/data../value.xml','3D/folder%2E/part.model']) {
+  for (const method of [0,8]) {
+    const zip=fixture([{name,method}]);
+    assert.throws(()=>preflight3mfZip(zip),/unsafe 3MF ZIP/,name);
+    await assert.rejects(preflight3mfZipVerified(zip),/unsafe 3MF ZIP/,name);
+  }
+}
+for (const name of ['3D/folder.v2/part.v2.model','3D/part..model','_rels/.rels','[Content_Types].xml']) {
+  for (const method of [0,8]) {
+    const zip=fixture([{name,method}]);
+    assert.deepEqual(preflight3mfZip(zip),{entries:1,expandedBytes:1});
+    assert.deepEqual(await preflight3mfZipVerified(zip),{entries:1,expandedBytes:1});
+  }
+}
+console.log('PASS: OPC terminal-dot segments rejected; internal dots and package control names retained');
