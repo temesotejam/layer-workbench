@@ -113,6 +113,8 @@ NAMED_COMMAND = re.compile(
 def is_opaque_command(text):
     if '"' in text or OPAQUE_MESSAGE.match(text):
         return True
+    if COMPACT_MOTION_HEAD.match(text):
+        return False
     named = NAMED_COMMAND.match(text)
     # Preserve ordinary G/M/T/N opcodes; compact motion is parsed separately.
     return bool(named and not CODE.fullmatch(named[1]))

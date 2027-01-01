@@ -862,8 +862,8 @@ class ComparatorTests(unittest.TestCase):
                 command + ' ; comment\n' + fixture, command + '\n' + fixture,
                 min_extrusion_moves=1)['match'])
         self.assertTrue(self.run_compare(
-            'M104 S200.0\nG1X1.00\n' + fixture,
-            'M104 S200\nG1 X1\n' + fixture, min_extrusion_moves=1)['match'])
+            'M104 S200.0\nG1X1.00\nG1X2Y3\nN42G1X4Y5\n' + fixture,
+            'M104 S200\nG1 X1\nG1 X2 Y3\nN42 G1 X4 Y5\n' + fixture, min_extrusion_moves=1)['match'])
 
 
         from compare_gcode import before_semicolon_comment
