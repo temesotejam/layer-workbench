@@ -62,6 +62,7 @@ const inspect=(name,printer,type="filament")=>inspectOrcaExplicitPrinterList(
   resolveFullOrcaProfileFamily(compatibilityRecords,type,name),printer);
 assert.deepEqual(inspect("inheritedPLA","Printer 0.4"),{
   status:"exact-list-match",source:"basePLA",conditionPresent:true,
+  conditionSource:"basePLA",conditionRole:"shadowed-by-explicit-list",
   nativeCompatibilityVerified:false,usableForPrinting:false});
 assert.equal(inspect("inheritedPLA","Printer 0.6").status,"exact-list-miss");
 assert.equal(inspect("inheritedPLA","printer 0.4").status,"exact-list-miss");
@@ -73,3 +74,25 @@ assert.throws(()=>inspect("badList","Printer 0.4"),/Invalid compatible_printers/
 assert.throws(()=>inspect("badCondition","Printer 0.4"),/Invalid compatible_printers_condition/);
 assert.throws(()=>inspect("inheritedPLA",""),/Invalid Orca profile name/);
 console.log("PASS: explicit printer list inspection, inherited/cleared list, exact match and unresolved conditions");
+
+const conditionRecords=[
+  {type:"filament",name:"parent",compatible_printers:["Printer 0.4"],compatible_printers_condition:"num_extruders == 1"},
+  {type:"filament",name:"clearedList",inherits:"parent",compatible_printers:[]},
+  {type:"filament",name:"clearedCondition",inherits:"clearedList",compatible_printers_condition:""},
+  {type:"filament",name:"whitespace",inherits:"clearedList",compatible_printers_condition:" "},
+  {type:"filament",name:"missingCondition",compatible_printers:[]}
+];
+const conditionInfo=name=>inspectOrcaExplicitPrinterList(
+  resolveFullOrcaProfileFamily(conditionRecords,"filament",name),"Printer 0.4");
+assert.equal(conditionInfo("parent").conditionRole,"shadowed-by-explicit-list");
+assert.equal(conditionInfo("clearedList").conditionRole,"requires-native-evaluation");
+assert.equal(conditionInfo("clearedList").conditionSource,"parent");
+assert.equal(conditionInfo("clearedCondition").conditionRole,"absent-or-empty");
+assert.equal(conditionInfo("clearedCondition").conditionSource,"clearedCondition");
+assert.equal(conditionInfo("clearedCondition").status,"no-explicit-list");
+assert.equal(conditionInfo("whitespace").status,"condition-unresolved");
+assert.equal(conditionInfo("whitespace").conditionRole,"requires-native-evaluation");
+assert.equal(conditionInfo("missingCondition").conditionSource,null);
+assert.equal(conditionInfo("whitespace").nativeCompatibilityVerified,false);
+assert.equal(conditionInfo("whitespace").usableForPrinting,false);
+console.log("PASS: compatibility condition origin, list precedence, explicit clearing and native nonempty-string branch");
