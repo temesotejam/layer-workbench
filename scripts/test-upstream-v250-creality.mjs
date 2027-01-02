@@ -1,4 +1,4 @@
-import {resolveFullOrcaProfileFamily,inspectOrcaExplicitPrinterList} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaExplicitPrinterList,inspectOrcaVendorAlias,inspectOrcaLibraryAliasExclusionCandidates} from "./orca-full-profile.mjs";
 import {inspectIndexedOrcaMachineDefaults} from "./orca-vendor-index.mjs";
 // Assert actual pinned v2.5.0 Creality machine/process inheritance.
 // Source files are downloaded by CI and remain on that runner.
@@ -932,6 +932,38 @@ if(processArgsHasDefaultFilament()) {
   assert.equal(match.usableForPrinting,false);
   assert.equal(inspectOrcaExplicitPrinterList(full,"Creality CR-10 0.6 nozzle").status,"exact-list-miss");
   console.log("PASS: pinned CR-PLA explicit printer list distinguishes exact 0.4 name from nonmatching 0.6 name");
+
+  // Source witness for the two already downloaded, independently resolved
+  // vendor chains. Both omit alias/includes; do not infer a full runtime set.
+  const libraryFixture=JSON.parse(readFileSync("upstream-v250-filament-fixture.json","utf8"));
+  assert.equal(libraryFixture.upstream_commit,fixture.upstream_commit);
+  assert.equal(libraryFixture.vendor_index.name,"OrcaFilamentLibrary");
+  const libraryRecords=extractVendorProfileRecords(libraryFixture.vendor_index,libraryFixture.files).records;
+  const generic=resolveFullOrcaProfileFamily(libraryRecords,"filament","Generic PLA @System");
+  for(const records of [libraryRecords,extracted.records])
+    for(const rec of records){
+      assert.ok(!Object.hasOwn(rec,"alias"));
+      assert.ok(!Object.hasOwn(rec,"includes"));
+    }
+  for(const p of [generic,full]) assert.equal(p.settings.instantiation,"true");
+  assert.deepEqual(generic.settings.compatible_printers,[]);
+  const genericAlias=inspectOrcaVendorAlias(generic.name,null);
+  const vendorAlias=inspectOrcaVendorAlias(full.name,null);
+  assert.equal(genericAlias.alias,"Generic PLA");
+  assert.equal(vendorAlias.alias,"CR-PLA");
+  const snapshot=[
+    {name:generic.name,vendorName:libraryFixture.vendor_index.name,alias:genericAlias.alias,
+      compatiblePrinters:generic.settings.compatible_printers},
+    {name:full.name,vendorName:preferred.vendor_index.name,alias:vendorAlias.alias,
+      compatiblePrinters:full.settings.compatible_printers}
+  ];
+  const exclusion=inspectOrcaLibraryAliasExclusionCandidates(snapshot,generic.name);
+  assert.equal(exclusion.status,"snapshot-candidates");
+  assert.deepEqual(exclusion.candidatePrinters,[]);
+  assert.deepEqual(exclusion.contributingProfiles,[]);
+  assert.equal(exclusion.nativeExclusionSetVerified,false);
+  assert.equal(exclusion.usableForPrinting,false);
+  console.log("PASS: pinned Generic PLA and CR-PLA have different vendor alias witnesses; no shadow in this two-preset snapshot");
 
   assert.deepEqual(full.settings.filament_type,["PLA"]);
   assert.deepEqual(full.settings.nozzle_temperature,["200"]);
