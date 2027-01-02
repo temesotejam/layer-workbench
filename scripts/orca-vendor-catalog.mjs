@@ -82,7 +82,7 @@ function aliasOf(catalog,vendor,record) {
 }
 
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
-function compatibleWith(catalog,vendor,record,printerVariant) {
+function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
   const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
   if(values!==undefined&&(!Array.isArray(values)||values.length>1024||
      values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
@@ -98,7 +98,10 @@ function compatibleWith(catalog,vendor,record,printerVariant) {
   if(condition!==undefined&&typeof condition!=="string")
     throw new Error("Invalid inherited compatible_printers_condition: "+record.name);
   if(condition)throw new Error("Unresolved filament printer condition: "+record.name);
-  return false;
+  // An unconstrained library @System entry may serve as fallback. Keep
+  // the existing restricted policy for non-global entries; this is not a
+  // general implementation of native printer compatibility.
+  return globalFallback;
 }
 // Orca's global filament library is a separate bundle. A vendor-specific
 // preset may replace a global preset with the same alias for compatible
@@ -119,8 +122,9 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
       if(alias===null)throw new Error("Unresolved filament alias locale: "+record.name);
       if(alias!==filamentAlias)continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const compatible=compatibleWith(catalog,vendor,record,printerVariant);
-      if(global||compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
+      const compatible=compatibleWith(catalog,vendor,record,printerVariant,global);
+      // A global name does not override an explicit incompatible list.
+      if(compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
   }
   const specific=matches.filter(x=>!x.global&&x.compatible);
