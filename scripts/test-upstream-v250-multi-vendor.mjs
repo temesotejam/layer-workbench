@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {extractOrcaVendorCatalog,selectOrcaFilamentPreset} from "./orca-vendor-catalog.mjs";
 import {resolveOrcaProfileFamily} from "./orca-profile-collection.mjs";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaVendorAlias,inspectOrcaLibraryAliasExclusionCandidates,inspectOrcaLibraryPrinterExclusion} from "./orca-full-profile.mjs";
 import {inspectOrcaFilamentRouting} from "./orca-filament-routing.mjs";
 import {inspectOrcaFilamentMaterialVectors,inspectOrcaMachineDefaultBedEvidence} from "./orca-filament-material-inspection.mjs";
 import {inspectOrcaVariantInputs} from "./orca-variant-input-inspection.mjs";
@@ -148,3 +148,38 @@ const mk4sDefault=inspectOrcaMachineDefaultBedEvidence(prusaFull,prusa.models[0]
 assert.equal(mk4sDefault.declaration,"missing");
 assert.equal(mk4sDefault.plateEvidence,null,"Do not invent a model-dependent native fallback");
 console.log("PASS: pinned U1 inherited textured plate default and absent MK4S default; no effective selection or printing inferred");
+
+// Positive source witness: reuse already fetched, pinned vendor chains.
+// Only instantiable leaves enter this bounded snapshot. No runtime preset
+// collection, native expression evaluation or print approval is inferred.
+const libraryVendor=catalog.vendors.find(v=>v.name==="OrcaFilamentLibrary");
+assert.ok(libraryVendor);
+const libraryGeneric=resolveFullOrcaProfileFamily(libraryVendor.records,"filament","Generic PLA @System");
+const aliasSnapshot=[ [libraryVendor,libraryGeneric], [prusa,prusaMaterial], [snap,snapMaterial] ]
+  .map(([v,p])=>{
+    for(const record of v.records.filter(r=>r.type==="filament"&&p.chain.includes(r.name))){
+      assert.ok(!Object.hasOwn(record,"alias"));
+      assert.ok(!Object.hasOwn(record,"includes"));
+    }
+    assert.equal(p.settings.instantiation,"true");
+    const alias=inspectOrcaVendorAlias(p.name,null);
+    assert.equal(alias.source,"name-prefix");
+    assert.equal(alias.nativeAliasVerified,false);
+    return {name:p.name,vendorName:v.name,alias:alias.alias,
+      compatiblePrinters:p.settings.compatible_printers};
+  });
+assert.deepEqual(aliasSnapshot.map(p=>p.alias),["Generic PLA","Generic PLA","Snapmaker PLA Basic"]);
+assert.deepEqual(aliasSnapshot[0].compatiblePrinters,[]);
+const expectedPrusa=["Prusa MK4S 0.25 nozzle","Prusa MK4S 0.3 nozzle","Prusa MK4S 0.4 nozzle","Prusa MK4S 0.5 nozzle"];
+assert.deepEqual([...aliasSnapshot[1].compatiblePrinters].sort(),expectedPrusa);
+const shadow=inspectOrcaLibraryAliasExclusionCandidates(aliasSnapshot,libraryGeneric.name);
+assert.equal(shadow.status,"snapshot-candidates");
+assert.deepEqual(shadow.candidatePrinters,expectedPrusa);
+assert.deepEqual(shadow.contributingProfiles,["Generic PLA @Prusa MK4S"]);
+assert.equal(shadow.nativeExclusionSetVerified,false);
+assert.equal(shadow.usableForPrinting,false);
+const candidateMetadata={vendorName:libraryVendor.name,excludedPrinters:shadow.candidatePrinters};
+for(const name of expectedPrusa)
+  assert.equal(inspectOrcaLibraryPrinterExclusion(libraryGeneric,{name,parentName:""},candidateMetadata).status,"exclusion-match");
+assert.equal(inspectOrcaLibraryPrinterExclusion(libraryGeneric,{name:"Snapmaker U1 (0.4 nozzle)",parentName:""},candidateMetadata).status,"no-exclusion-match");
+console.log("PASS: pinned Prusa Generic PLA shadows global alias in four declared printer names; bounded snapshot only");
