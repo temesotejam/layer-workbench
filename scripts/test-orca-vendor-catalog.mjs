@@ -504,6 +504,12 @@ assert.equal(selectOrcaFilamentPreset(fourCatalog,"Generic PLA","Common Printer"
 assert.throws(()=>selectOrcaFilamentPreset(fourCatalog,"Generic PLA","Common Printer"),/Unresolved filament printer condition/);
 for(const [condition,expected] of [
   ["num_extruders != 1","Tuned"],["num_extruders <> 4","OrcaFilamentLibrary"],
+  ["num_extruders > 1","Tuned"],["num_extruders > 4","OrcaFilamentLibrary"],
+  ["num_extruders >= 4","Tuned"],["num_extruders >= 5","OrcaFilamentLibrary"],
+  ["num_extruders < 5","Tuned"],["num_extruders < 4","OrcaFilamentLibrary"],
+  ["num_extruders <= 4","Tuned"],["num_extruders <= 3","OrcaFilamentLibrary"],
+  ["num_extruders > 0 and num_extruders <= 4","Tuned"],
+  ["not (num_extruders < 4 or num_extruders > 4)","Tuned"],
   ['printer_preset == "Common Printer" and num_extruders == 4',"Tuned"],
   ["not (num_extruders == 4)","OrcaFilamentLibrary"]
 ]) {
@@ -516,7 +522,9 @@ for(const bad of [null,[],["0"],["NaN"],["0.4mm"],["0.4",""],"0.4",[0.4],Array(6
   assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 }
 for(const condition of ["num_extruders == 4.0","num_extruders == 04","num_extruders == 4e0",
-  'num_extruders == "4"',"num_extruders > 1","num_extruders == 4 + 0"]) {
+  'num_extruders == "4"',"num_extruders > -1","num_extruders >= 4.0",
+  "num_extruders <= 04","num_extruders > 9999","num_extruders > 1 < 5",
+  "num_extruders == 4 + 0"]) {
   assert.throws(()=>selectOrcaFilamentPreset(countCatalog(condition,fourTools),"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 }
 for(const records of [
@@ -528,7 +536,10 @@ for(const records of [
   const cat=countCatalog('printer_preset == "Common Printer" or '+countCondition,records);
   assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 }
-console.log("PASS: qualified num_extruders count, inherited and overridden vectors, namespace isolation and fail-closed invalid inputs");
+assert.equal(selectOrcaFilamentPreset(countCatalog("num_extruders > 1",fourTools),"Generic PLA","Common Printer","Machine B").vendor,"OrcaFilamentLibrary");
+assert.equal(selectOrcaFilamentPreset(countCatalog("num_extruders <= 1",overridden),"Generic PLA","Common Printer","Machine A").vendor,"Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(countCatalog("num_extruders >= 4",fourTools),"Generic PLA","Common Printer"),/Unresolved filament printer condition/);
+console.log("PASS: qualified num_extruders integer equality and ordering, inherited and overridden vectors, namespace isolation and fail-closed invalid inputs");
 
  
 // Pinned native indexed coFloats comparison, deliberately refusing absent

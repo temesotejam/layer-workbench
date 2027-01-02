@@ -161,7 +161,7 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
   const term=/[ \t]*(printer_preset|printer_model)[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
-  const countTerm=/[ \t]*num_extruders[ \t]*(==|!=|<>)[ \t]*(0|[1-9][0-9]{0,2})[ \t]*/y;
+  const countTerm=/[ \t]*num_extruders[ \t]*(==|!=|<>|<=|>=|<|>)[ \t]*(0|[1-9][0-9]{0,2})[ \t]*/y;
   const nozzleTerm=/[ \t]*nozzle_diameter[ \t]*\[[ \t]*(0|[1-9][0-9]?)[ \t]*\][ \t]*(==|!=|<>|<=|>=|<|>)[ \t]*(0|[1-9][0-9]{0,2})(\.[0-9]{1,12})?[ \t]*/y;
   // Match the native grouping precedence, with a separate nesting limit.
   const MAX_DEPTH=8;
@@ -204,8 +204,17 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
     if(numeric) {
       pos=countTerm.lastIndex;
       if(nozzles===undefined)nozzles=resolveNozzleVector(printerSource,printerVariant);
-      const equal=nozzles.length===Number(numeric[2]);
-      return numeric[1]==="=="?equal:!equal;
+      // Native compare_op uses exact integer comparisons for num_extruders.
+      const actual=nozzles.length,expected=Number(numeric[2]);
+      switch(numeric[1]) {
+        case "==": return actual===expected;
+        case "!=": case "<>": return actual!==expected;
+        case "<": return actual<expected;
+        case "<=": return actual<=expected;
+        case ">": return actual>expected;
+        case ">=": return actual>=expected;
+        default: reject();
+      }
     }
     nozzleTerm.lastIndex=pos;
     const nozzle=nozzleTerm.exec(condition);
