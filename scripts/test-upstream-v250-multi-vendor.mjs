@@ -218,3 +218,27 @@ assert.equal(selectOrcaFilamentPreset(countWitnessCatalog,"Tool count witness",
 assert.throws(()=>selectOrcaFilamentPreset(countWitnessCatalog,"Tool count witness",
   "Prusa MK4S 0.4 nozzle","Prusa"),/No compatible filament preset/);
 console.log("PASS: synthetic num_extruders condition over pinned U1 four-tool and MK4S one-tool vectors");
+
+
+// Synthetic indexed diameter witnesses over unchanged official vectors.
+const nozzleWitnessName="Nozzle diameter witness @Diagnostic";
+const nozzleWitnessPath="filament/nozzle-diameter.json";
+function nozzleWitnessCatalog(condition) {
+  return extractOrcaVendorCatalog([
+    ...multi.vendors,
+    {name:"Diagnostic",index:{name:"Diagnostic",version:"01.00.00.00",
+      filament_list:[{name:nozzleWitnessName,sub_path:nozzleWitnessPath}]},
+      files:{[nozzleWitnessPath]:{type:"filament",name:nozzleWitnessName,
+        compatible_printers_condition:condition}}}
+  ]);
+}
+const nozzleZero=nozzleWitnessCatalog("nozzle_diameter[0] == 0.4");
+for(const [printer,vendor] of [["Snapmaker U1 (0.4 nozzle)","Snapmaker"],["Prusa MK4S 0.4 nozzle","Prusa"]]) {
+  assert.equal(selectOrcaFilamentPreset(nozzleZero,"Nozzle diameter witness",printer,vendor).name,nozzleWitnessName);
+  assert.throws(()=>selectOrcaFilamentPreset(nozzleWitnessCatalog("nozzle_diameter[0] == 0.6"),
+    "Nozzle diameter witness",printer,vendor),/No compatible filament preset/);
+}
+const nozzleFourth=nozzleWitnessCatalog("nozzle_diameter[3] == 0.4");
+assert.equal(selectOrcaFilamentPreset(nozzleFourth,"Nozzle diameter witness","Snapmaker U1 (0.4 nozzle)","Snapmaker").name,nozzleWitnessName);
+assert.throws(()=>selectOrcaFilamentPreset(nozzleFourth,"Nozzle diameter witness","Prusa MK4S 0.4 nozzle","Prusa"),/Unresolved filament printer condition/);
+console.log("PASS: indexed nozzle diameter witness over pinned U1 and MK4S vectors; out-of-range refused");

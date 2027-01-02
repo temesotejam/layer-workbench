@@ -529,3 +529,42 @@ for(const records of [
   assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 }
 console.log("PASS: qualified num_extruders count, inherited and overridden vectors, namespace isolation and fail-closed invalid inputs");
+
+ 
+// Pinned native indexed coFloats comparison, deliberately refusing absent
+// vendor context, out-of-range indices and unsupported arithmetic.
+const mixedTools=[{name:"Common Printer",inherits:"Base"},{name:"Base",nozzle_diameter:["0.4","0.6"]}];
+for(const [condition,expected] of [
+  ["nozzle_diameter[0] == 0.4","Tuned"],
+  ["nozzle_diameter[1] == 0.6","Tuned"],
+  ["nozzle_diameter[1] == 0.4","OrcaFilamentLibrary"],
+  ["nozzle_diameter [ 0 ] != 0.6","Tuned"],
+  ["nozzle_diameter[0] <> 0.4","OrcaFilamentLibrary"],
+  ["nozzle_diameter[0] == 0.400000001","Tuned"],
+  ["nozzle_diameter[0] != 0.400000001","OrcaFilamentLibrary"],
+  ["nozzle_diameter[0] == 0.40000002","OrcaFilamentLibrary"],
+  ["nozzle_diameter[0] < 0.400000001","Tuned"],
+  ["nozzle_diameter[0] >= 0.400000001","OrcaFilamentLibrary"],
+  ["nozzle_diameter[1] > 0.4 and nozzle_diameter[0] <= 0.4","Tuned"],
+  ["num_extruders == 2 && !(nozzle_diameter[1] < 0.6)","Tuned"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(countCatalog(condition,mixedTools),"Generic PLA","Common Printer","Machine A").vendor,expected,condition);
+}
+const diameterCatalog=countCatalog("nozzle_diameter[0] == 0.4",mixedTools);
+assert.equal(selectOrcaFilamentPreset(diameterCatalog,"Generic PLA","Common Printer","Machine B").vendor,"OrcaFilamentLibrary");
+assert.throws(()=>selectOrcaFilamentPreset(diameterCatalog,"Generic PLA","Common Printer"),/Unresolved filament printer condition/);
+const overrideDiameter=[{name:"Common Printer",inherits:"Base",nozzle_diameter:["0.6"]},mixedTools[1]];
+assert.equal(selectOrcaFilamentPreset(countCatalog("nozzle_diameter[0] == 0.6",overrideDiameter),"Generic PLA","Common Printer","Machine A").vendor,"Tuned");
+for(const condition of [
+  "nozzle_diameter == 0.4","nozzle_diameter[-1] == 0.4","nozzle_diameter[2] == 0.4",
+  "nozzle_diameter[01] == 0.4","nozzle_diameter[0+1] == 0.4","nozzle_diameter[0] == .4",
+  "nozzle_diameter[0] == 4e-1",'nozzle_diameter[0] == "0.4"',"nozzle_diameter[0] == 101",
+  "num_extruders == 2 or nozzle_diameter[3] == 0.4",
+  "nozzle_diameter[0] == 0.4 + 0"
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(countCatalog(condition,mixedTools),"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/,condition);
+}
+for(const bad of [null,[],["0.4","bad"],["0"],[0.4],"0.4"]) {
+  assert.throws(()=>selectOrcaFilamentPreset(countCatalog("nozzle_diameter[0] == 0.4",[{name:"Common Printer",nozzle_diameter:bad}]),"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+}
+console.log("PASS: indexed nozzle diameter comparisons, numeric tolerance, inherited mixed vectors, qualified context and refusal");
