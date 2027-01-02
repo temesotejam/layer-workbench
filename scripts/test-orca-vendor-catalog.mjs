@@ -219,3 +219,38 @@ const validShadow=extractOrcaVendorCatalog([sharedLibrary,
 assert.equal(selectOrcaFilamentPreset(validShadow,"Explicit PLA","Printer Y").name,"Leaf @Tuned");
 assert.throws(()=>selectOrcaFilamentPreset(validShadow,"Shared PLA","Printer X"),/No compatible/);
 console.log("PASS: explicit leaf fields preserve precedence without hiding broken local or library ancestry");
+
+// A native condition is relevant only when the effective explicit list is
+// empty. Without the native expression evaluator, fail closed instead of
+// silently selecting the generic fallback. A nonempty list remains decisive.
+const conditionalBase={name:"Conditional base",instantiation:"false",
+  compatible_printers_condition:'printer_model == "Printer X"'};
+for(const list of [undefined,[]]) {
+  const leaf={name:"Generic PLA @Conditional",inherits:"Conditional base"};
+  if(list!==undefined)leaf.compatible_printers=list;
+  const conditional=extractOrcaVendorCatalog([globalFilaments,
+    filamentVendor("Tuned",[conditionalBase,leaf])]);
+  assert.throws(()=>selectOrcaFilamentPreset(conditional,"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+const explicitConditional=extractOrcaVendorCatalog([globalFilaments,
+  filamentVendor("Tuned",[conditionalBase,{name:"Generic PLA @Conditional",
+    inherits:"Conditional base",compatible_printers:["Printer X"]}])]);
+assert.equal(selectOrcaFilamentPreset(explicitConditional,"Generic PLA","Printer X").vendor,"Tuned");
+assert.equal(selectOrcaFilamentPreset(explicitConditional,"Generic PLA","Printer Y").vendor,"OrcaFilamentLibrary");
+const clearedCondition=extractOrcaVendorCatalog([globalFilaments,
+  filamentVendor("Tuned",[conditionalBase,{name:"Generic PLA @Conditional",
+    inherits:"Conditional base",compatible_printers_condition:""}])]);
+assert.equal(selectOrcaFilamentPreset(clearedCondition,"Generic PLA","Printer X").vendor,"OrcaFilamentLibrary");
+const conditionalGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary",[
+  {name:"Generic PLA @System",compatible_printers_condition:'printer_model == "Printer X"'}
+])]);
+assert.throws(()=>selectOrcaFilamentPreset(conditionalGlobal,"Generic PLA","Printer X"),
+  /Unresolved filament printer condition/);
+for(const bad of [null,[],false,123]) {
+  const invalid=extractOrcaVendorCatalog([globalFilaments,
+    filamentVendor("Tuned",[{name:"Generic PLA @Conditional",compatible_printers_condition:bad}])]);
+  assert.throws(()=>selectOrcaFilamentPreset(invalid,"Generic PLA","Printer X"),
+    /Invalid inherited compatible_printers_condition/);
+}
+console.log("PASS: conditional filament candidates fail closed unless an explicit nonempty printer list takes precedence");
