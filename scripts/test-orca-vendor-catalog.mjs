@@ -140,3 +140,50 @@ const includesAlias=extractOrcaVendorCatalog([filamentVendor("Tuned",[
 ])]);
 assert.throws(()=>selectOrcaFilamentPreset(includesAlias,"Leaf","Printer X"),/Unresolved filament alias includes/);
 console.log("PASS: effective local filament aliases, explicit empty fallback, exact matching and unresolved include guard");
+
+// Synthetic catalog cases for the native local-map / library-map lookup.
+// No includes expansion or full native configuration installation is implied.
+const sharedLibrary=filamentVendor("OrcaFilamentLibrary",[
+  {name:"Library base",instantiation:"false",alias:"Shared PLA",compatible_printers:["Printer X"]},
+  {name:"Generic PLA @System"}
+]);
+const crossVendor=extractOrcaVendorCatalog([sharedLibrary,filamentVendor("Tuned",[
+  {name:"Leaf @Tuned",inherits:"Library base"}
+])]);
+assert.equal(selectOrcaFilamentPreset(crossVendor,"Shared PLA","Printer X").name,"Leaf @Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(crossVendor,"Shared PLA","Printer Y"),/No compatible/);
+const localFirst=extractOrcaVendorCatalog([sharedLibrary,filamentVendor("Tuned",[
+  {name:"Library base",instantiation:"false",alias:"Local PLA",compatible_printers:["Printer Y"]},
+  {name:"Leaf @Tuned",inherits:"Library base"}
+])]);
+assert.equal(selectOrcaFilamentPreset(localFirst,"Local PLA","Printer Y").name,"Leaf @Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(localFirst,"Shared PLA","Printer X"),/No compatible/);
+const explicitCross=extractOrcaVendorCatalog([sharedLibrary,filamentVendor("Tuned",[
+  {name:"Leaf @Tuned",inherits:"Library base",alias:"",compatible_printers:[]}
+])]);
+assert.throws(()=>selectOrcaFilamentPreset(explicitCross,"Leaf","Printer X"),/No compatible/);
+const unrelated=extractOrcaVendorCatalog([sharedLibrary,
+  filamentVendor("Other",[{name:"Other base",instantiation:"false",alias:"Other PLA"}]),
+  filamentVendor("Tuned",[{name:"Leaf @Tuned",inherits:"Other base"}])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(unrelated,"Other PLA","Printer X"),/Missing vendor filament ancestor/);
+const libraryCycle=extractOrcaVendorCatalog([
+  filamentVendor("OrcaFilamentLibrary",[
+    {name:"Library base",instantiation:"false",inherits:"Library base"}
+  ]),
+  filamentVendor("Tuned",[{name:"Leaf @Tuned",inherits:"Library base"}])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(libraryCycle,"Leaf","Printer X"),/inheritance cycle/);
+const noReturnToVendor=extractOrcaVendorCatalog([
+  filamentVendor("OrcaFilamentLibrary",[{name:"Library base",instantiation:"false",inherits:"Local base"}]),
+  filamentVendor("Tuned",[
+    {name:"Local base",instantiation:"false",alias:"Local PLA"},
+    {name:"Leaf @Tuned",inherits:"Library base"}
+  ])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(noReturnToVendor,"Local PLA","Printer X"),/Missing vendor filament ancestor/);
+const unknownCompatibilityInclude=extractOrcaVendorCatalog([sharedLibrary,
+  filamentVendor("Tuned",[{name:"Leaf @Tuned",alias:"Shared PLA",includes:["unloaded include"],inherits:"Library base"}])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(unknownCompatibilityInclude,"Shared PLA","Printer X"),/Unresolved filament compatibility includes/);
+console.log("PASS: explicit library ancestor fallback, local precedence, override, missing/cyclic ancestry and compatibility include guard");

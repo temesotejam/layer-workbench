@@ -28,64 +28,61 @@ export function extractOrcaVendorCatalog(entries) {
   return {vendors, vendorNames:vendors.map(v=>v.name)};
 }
 
-// The pinned native loader reads the effective config alias before falling
-// back to the leaf name. Support local inheritance only; refuse unresolved
-// include/cross-vendor paths rather than inventing an alias.
-function aliasOf(vendor,record) {
-  const family=new Map();
-  for(const item of vendor.records||[]) {
-    if(item.type!=="filament")continue;
-    if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
-    family.set(item.name,item);
-  }
-  const visited=new Set();
-  let current=record;
-  for(let depth=0;depth<=20;depth++) {
-    if(visited.has(current.name))throw new Error("Filament alias inheritance cycle: "+current.name);
-    visited.add(current.name);
-    if(Object.hasOwn(current,"alias")) {
-      if(typeof current.alias!=="string")throw new Error("Invalid effective vendor alias");
-      return inspectOrcaVendorAlias(record.name,current.alias).alias;
+// Source: pinned v2.5.0 PresetBundle.cpp, resolve_vendor_preset:
+// local config maps take precedence over the explicitly supplied library.
+// This is a bounded catalog lookup, not native installation or include evaluation.
+function effectiveFilamentField(catalog,vendor,record,key,label) {
+  function familyOf(source) {
+    const family=new Map();
+    for(const item of source.records||[]) {
+      if(item.type!=="filament")continue;
+      if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
+      family.set(item.name,item);
     }
+    return family;
+  }
+  const libraries=catalog.vendors.filter(v=>v.name==="OrcaFilamentLibrary");
+  if(libraries.length>1)throw new Error("Duplicate Orca vendor: OrcaFilamentLibrary");
+  const library=libraries[0];
+  let scope=vendor,family=familyOf(scope),current=record;
+  const visited=new Set();
+  for(let depth=0;depth<=20;depth++) {
+    const identity=JSON.stringify([scope.name,current.name]);
+    if(visited.has(identity))throw new Error("Filament "+label+" inheritance cycle: "+current.name);
+    visited.add(identity);
+    if(Object.hasOwn(current,key))return current[key];
     if(Object.hasOwn(current,"includes") &&
        (!Array.isArray(current.includes)||current.includes.length!==0))
-      throw new Error("Unresolved filament alias includes: "+current.name);
-    if(!current.inherits)return inspectOrcaVendorAlias(record.name,null).alias;
-    const parent=family.get(current.inherits);
-    if(!parent)throw new Error("Missing vendor filament ancestor: "+current.inherits);
-    current=parent;
-  }
-  throw new Error("Filament alias inheritance too deep");
-}
-// Resolve compatibility inside ONE vendor's filament inheritance chain.
-// A child with an explicit [] disables an ancestor's compatibility; unknown or
-// malformed metadata is never treated as an implicit "compatible" match.
-function compatibleWith(vendor, record, printerVariant) {
-  const family=new Map();
-  for(const item of vendor.records||[]) {
-    if(item.type!=="filament")continue;
-    if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
-    family.set(item.name,item);
-  }
-  let current=record;
-  const visited=new Set();
-  for(let depth=0;depth<=20;depth++) {
-    if(visited.has(current.name))throw new Error("Filament compatibility inheritance cycle: "+current.name);
-    visited.add(current.name);
-    if(Object.hasOwn(current,"compatible_printers")) {
-      const values=current.compatible_printers;
-      if(!Array.isArray(values)||values.length>1024||
-          values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
-          new Set(values).size!==values.length)
-        throw new Error("Invalid inherited compatible_printers: "+current.name);
-      return values.includes(printerVariant);
+      throw new Error("Unresolved filament "+label+" includes: "+current.name);
+    if(!current.inherits)return undefined;
+    if(typeof current.inherits!=="string")throw new Error("Invalid vendor filament ancestor");
+    let parent=family.get(current.inherits);
+    if(!parent&&library&&scope!==library) {
+      scope=library;
+      family=familyOf(scope);
+      parent=family.get(current.inherits);
     }
-    if(!current.inherits)return false;
-    const parent=family.get(current.inherits);
     if(!parent)throw new Error("Missing vendor filament ancestor: "+current.inherits);
     current=parent;
   }
-  throw new Error("Filament compatibility inheritance too deep");
+  throw new Error("Filament "+label+" inheritance too deep");
+}
+
+function aliasOf(catalog,vendor,record) {
+  const value=effectiveFilamentField(catalog,vendor,record,"alias","alias");
+  if(value!==undefined&&typeof value!=="string")throw new Error("Invalid effective vendor alias");
+  return inspectOrcaVendorAlias(record.name,value??null).alias;
+}
+
+// Explicit [] overrides an ancestor. Never assume unknown lists are matches.
+function compatibleWith(catalog,vendor,record,printerVariant) {
+  const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
+  if(values===undefined)return false;
+  if(!Array.isArray(values)||values.length>1024||
+     values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
+     new Set(values).size!==values.length)
+    throw new Error("Invalid inherited compatible_printers: "+record.name);
+  return values.includes(printerVariant);
 }
 // Orca's global filament library is a separate bundle. A vendor-specific
 // preset may replace a global preset with the same alias for compatible
@@ -102,11 +99,11 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
       // are retained for inheritance but are not instantiated as presets.
       // This is the entry's own flag, not an inherited configuration value.
       if(vendor.name!=="Template"&&record.instantiation==="false")continue;
-      const alias=aliasOf(vendor,record);
+      const alias=aliasOf(catalog,vendor,record);
       if(alias===null)throw new Error("Unresolved filament alias locale: "+record.name);
       if(alias!==filamentAlias)continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const compatible=compatibleWith(vendor,record,printerVariant);
+      const compatible=compatibleWith(catalog,vendor,record,printerVariant);
       if(global||compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
   }
