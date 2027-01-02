@@ -242,3 +242,20 @@ const nozzleFourth=nozzleWitnessCatalog("nozzle_diameter[3] == 0.4");
 assert.equal(selectOrcaFilamentPreset(nozzleFourth,"Nozzle diameter witness","Snapmaker U1 (0.4 nozzle)","Snapmaker").name,nozzleWitnessName);
 assert.throws(()=>selectOrcaFilamentPreset(nozzleFourth,"Nozzle diameter witness","Prusa MK4S 0.4 nozzle","Prusa"),/Unresolved filament printer condition/);
 console.log("PASS: indexed nozzle diameter witness over pinned U1 and MK4S vectors; out-of-range refused");
+
+// Integer ordering witnesses over the same source-pinned physical nozzle vectors.
+for(const [condition,u1Matches,mk4sMatches] of [
+  ["num_extruders > 1",true,false],["num_extruders >= 4",true,false],
+  ["num_extruders < 4",false,true],["num_extruders <= 1",false,true]
+]) {
+  const witness=nozzleWitnessCatalog(condition);
+  for(const [printer,vendor,matches] of [
+    ["Snapmaker U1 (0.4 nozzle)","Snapmaker",u1Matches],
+    ["Prusa MK4S 0.4 nozzle","Prusa",mk4sMatches]
+  ]) {
+    const select=()=>selectOrcaFilamentPreset(witness,"Nozzle diameter witness",printer,vendor);
+    if(matches)assert.equal(select().name,nozzleWitnessName,condition);
+    else assert.throws(select,/No compatible filament preset/,condition);
+  }
+}
+console.log("PASS: ordered num_extruders witness over pinned U1 and MK4S physical nozzle vectors");
