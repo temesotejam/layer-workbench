@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList,inspectOrcaLibraryPrinterExclusion,inspectOrcaLibraryAliasExclusionCandidates} from "./orca-full-profile.mjs";
+import {resolveFullOrcaProfileFamily,inspectOrcaNozzleVector,inspectOrcaArraySettings,inspectOrcaExplicitPrinterList,inspectOrcaPrinterParentList,inspectOrcaLibraryPrinterExclusion,inspectOrcaLibraryAliasExclusionCandidates,inspectOrcaVendorAlias} from "./orca-full-profile.mjs";
 
 const records = [
   {type:"machine",name:"base",nozzle_diameter:["0.4"],machine_start_gcode:"M117 base",settings_map:{nested:[true,12]},retract_length:["0.8"]},
@@ -170,3 +170,21 @@ assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([...aliasRecords,al
 assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([{name:"Generic",alias:"PLA",vendorName:library}],"Generic"),/explicit runtime filament metadata/);
 assert.throws(()=>inspectOrcaLibraryAliasExclusionCandidates([{...aliasRecords[0],compatiblePrinters:"Printer"}],"Generic"),/Invalid runtime compatible printer list/);
 console.log("PASS: snapshot alias-shadow candidates across vendor and library, deduplication, ambiguity and no native approval");
+
+const aliasWitness=(name,token,alias,source)=>assert.deepEqual(inspectOrcaVendorAlias(name,token),
+  {alias,source,nativeAliasVerified:false,usableForPrinting:false});
+aliasWitness("Generic PLA @System",null,"Generic PLA","name-prefix");
+aliasWitness("CR-PLA @CR-10-all","","CR-PLA","name-prefix");
+aliasWitness("A @B@C",null,"A","name-prefix");
+aliasWitness("A",null,"A","full-name-fallback");
+aliasWitness("@B",null,"@B","full-name-fallback");
+aliasWitness(" @B",null," @B","full-name-fallback");
+aliasWitness("  A \t@B",null,"  A","name-prefix");
+aliasWitness("A @B"," Explicit @ value "," Explicit @ value ","explicit-effective-config");
+aliasWitness("A @B"," "," ","explicit-effective-config");
+aliasWitness("日本語 @System",null,null,"fallback-locale-unresolved");
+aliasWitness("日本語 @System","明示","明示","explicit-effective-config");
+assert.throws(()=>inspectOrcaVendorAlias("A",undefined),/Invalid effective vendor alias/);
+assert.throws(()=>inspectOrcaVendorAlias("A",["A"]),/Invalid effective vendor alias/);
+assert.throws(()=>inspectOrcaVendorAlias("",null),/Invalid Orca profile name/);
+console.log("PASS: vendor alias explicit token, first-at ASCII fallback, empty prefix and unresolved locale; no native installation claim");
