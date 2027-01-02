@@ -327,3 +327,26 @@ export function inspectOrcaLibraryAliasExclusionCandidates(records, genericName)
     for (const printer of rec.compatiblePrinters) candidates.add(printer);
   return result("snapshot-candidates",[...candidates].sort(),contributors.map(rec=>rec.name).sort());
 }
+
+// Read-only witness of the alias step in pinned PresetBundle.cpp:7934-7943,
+// 8016-8019. The caller supplies the effective config alias (null for absent)
+// after native-like inheritance/includes; this does not install a preset.
+// Restrict fallback to ASCII names so Boost's locale whitespace rules are
+// not approximated for non-ASCII names. Never normalize an explicit alias.
+export function inspectOrcaVendorAlias(name, effectiveAlias) {
+  checkedName(name);
+  if (effectiveAlias !== null && (typeof effectiveAlias !== "string" ||
+      effectiveAlias.length > 160))
+    throw new Error("Invalid effective vendor alias");
+  const result = (alias,source)=>({alias,source,nativeAliasVerified:false,usableForPrinting:false});
+  if (effectiveAlias !== null && effectiveAlias !== "")
+    return result(effectiveAlias,"explicit-effective-config");
+  if (!/^[\x20-\x7e\t\r\n\v\f]+$/.test(name))
+    return result(null,"fallback-locale-unresolved");
+  const at=name.indexOf("@");
+  if (at!==-1) {
+    const prefix=name.slice(0,at).replace(/[ \t\r\n\v\f]+$/,"");
+    if (prefix!=="") return result(prefix,"name-prefix");
+  }
+  return result(name,"full-name-fallback");
+}
