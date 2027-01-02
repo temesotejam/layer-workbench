@@ -247,12 +247,16 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
 }
 
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
-function compatibleWith(catalog,vendor,record,printerVariant,globalFallback,printerSource) {
+function explicitPrinterList(catalog,vendor,record) {
   const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
   if(values!==undefined&&(!Array.isArray(values)||values.length>1024||
      values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
      new Set(values).size!==values.length))
     throw new Error("Invalid inherited compatible_printers: "+record.name);
+  return values??[];
+}
+
+function compatibleWith(catalog,vendor,record,printerVariant,globalFallback,printerSource,values) {
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
   // restricted selector supports exact printer_preset and qualified printer_model and integer num_extruders comparisons, && / ||,
@@ -289,7 +293,7 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant,pr
     if(sources.length!==1)throw new Error("Unresolved filament printer vendor context");
     printerSource=sources[0];
   }
-  const matches=[];
+  const candidates=[];
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
       if(record.type!=="filament")continue;
@@ -301,10 +305,24 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant,pr
       if(alias===null)throw new Error("Unresolved filament alias locale: "+record.name);
       if(alias!==filamentAlias)continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const compatible=compatibleWith(catalog,vendor,record,printerVariant,global,printerSource);
-      // A global name does not override an explicit incompatible list.
-      if(compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
+      const values=explicitPrinterList(catalog,vendor,record);
+      candidates.push({vendor,record,global,values});
     }
+  }
+  // Pinned v2.5.0 Preset.cpp: update_library_profile_excluded_from
+  // collects explicit lists from instantiated presets of the same alias.
+  // is_compatible_with_printer checks the active name and immediate parent
+  // before evaluating a generic library preset's compatibility condition.
+  // Scope parent lookup to the explicitly qualified machine vendor only.
+  const machine=printerSource?.records?.find(r=>r.type==="machine"&&r.name===printerVariant);
+  const parent=typeof machine?.inherits==="string"&&machine.inherits?machine.inherits:null;
+  const excluded=candidates.some(({values})=>values.includes(printerVariant)||
+    (parent!==null&&values.includes(parent)));
+  const matches=[];
+  for(const {vendor,record,global,values} of candidates) {
+    if(global&&values.length===0&&excluded)continue;
+    const compatible=compatibleWith(catalog,vendor,record,printerVariant,global,printerSource,values);
+    if(compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
   }
   const specific=matches.filter(x=>!x.global&&x.compatible);
   if(specific.length>1)throw new Error("Ambiguous printer-specific filament preset: "+filamentAlias);
