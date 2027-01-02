@@ -3,225 +3,253 @@ name: Verify v2.5.0 WASM candidate in isolated Chrome
 on:
   workflow_dispatch:
   pull_request:
+    # Keep PR coverage identical to main push coverage; do not defer
+    # changes to the Prepare UI, transforms or fixture builders until merge.
     paths:
-      - "scripts/slice-stl.mjs"
-      - "scripts/test-slice-stl-process-application.mjs"
-      - "scripts/test-process-profile.mjs"
-      - "scripts/test-process-profile-unit.mjs"
-      - "scripts/orca-profile-collection.mjs"
-      - "scripts/test-orca-profile-collection.mjs"
-      - "scripts/test-hot-plate-bridge.mjs"
-      - "scripts/gcode-preview-parser.mjs"
-      - "scripts/test-gcode-preview-parser.mjs"
-      - "scripts/gcode-feature-filter.mjs"
-      - "scripts/test-gcode-feature-filter.mjs"
-      - "scripts/gcode-layer-preview.mjs"
-      - "scripts/gcode-3d-preview.mjs"
-      - "scripts/gcode-speed-colors.mjs"
-      - "scripts/test-gcode-speed-colors.mjs"
-      - "scripts/gcode-3d-preview.mjs"
-      - "scripts/obj-to-stl.mjs"
-      - "scripts/test-obj-to-stl.mjs"
-      - "scripts/prepare-engine-lab.mjs"
-      - "scripts/preflight-3mf-zip.mjs"
-      - "scripts/test-preflight-3mf-zip.mjs"
-      - "scripts/inspect-native-3mf.mjs"
-      - "scripts/bridge-viewer-centered-transform.mjs"
-      - "scripts/test-bridge-viewer-centered-transform.mjs"
-      - "scripts/audit-native-3mf-relations.mjs"
-      - "scripts/test-audit-native-3mf-relations.mjs"
-      - "scripts/audit-native-3mf-anchor-spacing.mjs"
-      - "scripts/test-audit-native-3mf-anchor-spacing.mjs"
-      - "scripts/audit-native-3mf-linear-parity.mjs"
-      - "scripts/audit-native-3mf-frame-offsets.mjs"
-      - "scripts/test-audit-native-3mf-frame-offsets.mjs"
-      - "scripts/audit-native-3mf-shared-mesh-reframe.mjs"
-      - "scripts/test-audit-native-3mf-shared-mesh-reframe.mjs"
-      - "scripts/audit-native-3mf-world-facets.mjs"
-      - "scripts/test-audit-native-3mf-world-facets.mjs"
-      - "scripts/audit-native-3mf-stl-normals.mjs"
-      - "scripts/test-audit-native-3mf-stl-normals.mjs"
-      - "scripts/test-audit-native-3mf-linear-parity.mjs"
-      - "scripts/audit-native-3mf-anchor-spacing.mjs"
-      - "scripts/test-audit-native-3mf-anchor-spacing.mjs"
-      - "scripts/test-inspect-native-3mf.mjs"
-      - "scripts/test-engine-probe.mjs"
-      - "scripts/test-browser-bed-palette.mjs"
-      - "scripts/fetch-upstream-v250-fixture.py"
-      - "scripts/audit-wasm-acceleration-commands.mjs"
-      # Native 3MF export/reimport browser probes are required at PR time,
-      # not merely after merging to main.
-      - "scripts/test-browser-3mf-roundtrip.mjs"
-      - "scripts/test-browser-3mf-multiobject.mjs"
-      - "scripts/classify_3mf_hierarchy_gap.py"
-      - "scripts/test_classify_3mf_hierarchy_gap.py"
-      - "scripts/test_make_3mf_two_build_fixture.py"
-      - "scripts/export_core_fixture_facets.py"
-      - "scripts/test_export_core_fixture_facets.py"
-      - "scripts/parity-cube-fixture.mjs"
-      - "scripts/test-parity-cube-fixture.mjs"
-      - "scripts/audit-wasm-cube-deposition.mjs"
-      - "scripts/test-audit-wasm-cube-deposition.mjs"
-      - "scripts/audit-wasm-skirt-distance.mjs"
-      - "scripts/test-audit-wasm-skirt-distance.mjs"
-      - "scripts/gap-ring-fixture.mjs"
-      - "scripts/test-gap-ring-fixture.mjs"
-      - "scripts/bridge-arch-fixture.mjs"
-      - "scripts/test-bridge-arch-fixture.mjs"
-      - "scripts/support-sphere-fixture.mjs"
-      - "scripts/test-support-sphere-fixture.mjs"
-      - "scripts/bridge-feature-diagnostic.mjs"
-      - "scripts/test-bridge-feature-diagnostic.mjs"
-      - "scripts/support-feature-diagnostic.mjs"
-      - "scripts/test-support-feature-diagnostic.mjs"
-      - "scripts/support-extrusion-diagnostic.mjs"
-      - "scripts/test-support-extrusion-diagnostic.mjs"
-      - "scripts/vertical-shell-diagnostic.mjs"
-      - "scripts/test-vertical-shell-diagnostic.mjs"
-      - "scripts/surface-skin-diagnostic.mjs"
-      - "scripts/initial-layer-travel-diagnostic.mjs"
-      - "scripts/test-initial-layer-travel-diagnostic.mjs"
-      - "scripts/test-surface-skin-diagnostic.mjs"
       - ".github/workflows/verify-engine-browser.yml"
+      - "app.js"
+      - "engine-probe.html"
+      - "index.html"
+      - "scripts/audit-native-3mf-anchor-spacing.mjs"
+      - "scripts/audit-native-3mf-frame-offsets.mjs"
+      - "scripts/audit-native-3mf-linear-parity.mjs"
+      - "scripts/audit-native-3mf-relations.mjs"
+      - "scripts/audit-native-3mf-shared-mesh-reframe.mjs"
+      - "scripts/audit-native-3mf-stl-normals.mjs"
+      - "scripts/audit-native-3mf-world-facets.mjs"
+      - "scripts/audit-wasm-acceleration-commands.mjs"
+      - "scripts/audit-wasm-cube-deposition.mjs"
+      - "scripts/audit-wasm-skirt-distance.mjs"
+      - "scripts/audit_3mf_scene.py"
+      - "scripts/bridge-arch-fixture.mjs"
+      - "scripts/bridge-feature-diagnostic.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/check_3mf_stl_bounds.py"
+      - "scripts/classify_3mf_hierarchy_gap.py"
+      - "scripts/compare_3mf_metadata.py"
+      - "scripts/export_core_fixture_facets.py"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/gap-ring-fixture.mjs"
+      - "scripts/gcode-3d-preview.mjs"
+      - "scripts/gcode-feature-filter.mjs"
+      - "scripts/gcode-layer-preview.mjs"
+      - "scripts/gcode-preview-parser.mjs"
+      - "scripts/gcode-speed-colors.mjs"
+      - "scripts/gcode-tool-colors.mjs"
+      - "scripts/initial-layer-travel-diagnostic.mjs"
+      - "scripts/inspect-native-3mf.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/multi-stl.mjs"
+      - "scripts/obj-to-stl.mjs"
+      - "scripts/orca-profile-collection.mjs"
+      - "scripts/orca-vendor-index.mjs"
+      - "scripts/parity-cube-fixture.mjs"
+      - "scripts/preflight-3mf-zip.mjs"
+      - "scripts/prepare-engine-lab.mjs"
+      - "scripts/probe-engine.mjs"
+      - "scripts/process-preset-inheritance.mjs"
+      - "scripts/serve-isolated.py"
+      - "scripts/slice-stl.mjs"
+      - "scripts/support-extrusion-diagnostic.mjs"
+      - "scripts/support-feature-diagnostic.mjs"
+      - "scripts/support-sphere-fixture.mjs"
+      - "scripts/surface-skin-diagnostic.mjs"
+      - "scripts/test-3mf-viewport-items.mjs"
+      - "scripts/test-audit-native-3mf-anchor-spacing.mjs"
+      - "scripts/test-audit-native-3mf-frame-offsets.mjs"
+      - "scripts/test-audit-native-3mf-linear-parity.mjs"
+      - "scripts/test-audit-native-3mf-relations.mjs"
+      - "scripts/test-audit-native-3mf-shared-mesh-reframe.mjs"
+      - "scripts/test-audit-native-3mf-stl-normals.mjs"
+      - "scripts/test-audit-native-3mf-world-facets.mjs"
+      - "scripts/test-audit-wasm-cube-deposition.mjs"
+      - "scripts/test-audit-wasm-skirt-distance.mjs"
+      - "scripts/test-bridge-arch-fixture.mjs"
+      - "scripts/test-bridge-feature-diagnostic.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
+      - "scripts/test-browser-3mf-multiobject.mjs"
+      - "scripts/test-browser-3mf-roundtrip.mjs"
+      - "scripts/test-browser-bed-palette.mjs"
+      - "scripts/test-engine-probe.mjs"
+      - "scripts/test-gap-ring-fixture.mjs"
+      - "scripts/test-gcode-feature-filter.mjs"
+      - "scripts/test-gcode-preview-parser.mjs"
+      - "scripts/test-gcode-speed-colors.mjs"
+      - "scripts/test-hot-plate-bridge.mjs"
+      - "scripts/test-initial-layer-travel-diagnostic.mjs"
+      - "scripts/test-inspect-native-3mf.mjs"
+      - "scripts/test-multi-stl.mjs"
+      - "scripts/test-obj-to-stl.mjs"
+      - "scripts/test-orca-profile-collection.mjs"
+      - "scripts/test-orca-vendor-index.mjs"
+      - "scripts/test-parity-cube-fixture.mjs"
+      - "scripts/test-preflight-3mf-zip.mjs"
+      - "scripts/test-process-preset-inheritance.mjs"
+      - "scripts/test-process-profile-unit.mjs"
+      - "scripts/test-process-profile.mjs"
+      - "scripts/test-slice-stl-process-application.mjs"
+      - "scripts/test-support-extrusion-diagnostic.mjs"
+      - "scripts/test-support-feature-diagnostic.mjs"
+      - "scripts/test-support-sphere-fixture.mjs"
+      - "scripts/test-surface-skin-diagnostic.mjs"
+      - "scripts/test-transform-matrix.mjs"
+      - "scripts/test-vertical-shell-diagnostic.mjs"
+      - "scripts/test_check_3mf_stl_bounds.py"
+      - "scripts/test_classify_3mf_hierarchy_gap.py"
+      - "scripts/test_export_core_fixture_facets.py"
+      - "scripts/test_make_3mf_two_build_fixture.py"
+      - "scripts/test_verify_browser_candidate_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
+      - "scripts/three-mf-viewport-items.mjs"
+      - "scripts/three_mf_instance_expansion.py"
+      - "scripts/transform-matrix.mjs"
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/verify_browser_candidate_archive.py"
+      - "scripts/vertical-shell-diagnostic.mjs"
   push:
     branches: [main]
     paths:
+      - ".github/workflows/verify-engine-browser.yml"
+      - "app.js"
       - "engine-probe.html"
-      - "scripts/probe-engine.mjs"
-      - "scripts/slice-stl.mjs"
-      - "scripts/test-slice-stl-process-application.mjs"
+      - "index.html"
+      - "scripts/audit-native-3mf-anchor-spacing.mjs"
+      - "scripts/audit-native-3mf-frame-offsets.mjs"
+      - "scripts/audit-native-3mf-linear-parity.mjs"
+      - "scripts/audit-native-3mf-relations.mjs"
+      - "scripts/audit-native-3mf-shared-mesh-reframe.mjs"
+      - "scripts/audit-native-3mf-stl-normals.mjs"
+      - "scripts/audit-native-3mf-world-facets.mjs"
+      - "scripts/audit-wasm-acceleration-commands.mjs"
+      - "scripts/audit-wasm-cube-deposition.mjs"
+      - "scripts/audit-wasm-skirt-distance.mjs"
+      - "scripts/audit_3mf_scene.py"
+      - "scripts/bridge-arch-fixture.mjs"
+      - "scripts/bridge-feature-diagnostic.mjs"
+      - "scripts/bridge-viewer-centered-transform.mjs"
+      - "scripts/check_3mf_stl_bounds.py"
+      - "scripts/classify_3mf_hierarchy_gap.py"
+      - "scripts/compare_3mf_metadata.py"
+      - "scripts/export_core_fixture_facets.py"
+      - "scripts/fetch-upstream-v250-fixture.py"
+      - "scripts/gap-ring-fixture.mjs"
+      - "scripts/gcode-3d-preview.mjs"
+      - "scripts/gcode-feature-filter.mjs"
+      - "scripts/gcode-layer-preview.mjs"
+      - "scripts/gcode-preview-parser.mjs"
+      - "scripts/gcode-speed-colors.mjs"
+      - "scripts/gcode-tool-colors.mjs"
+      - "scripts/initial-layer-travel-diagnostic.mjs"
+      - "scripts/inspect-native-3mf.mjs"
+      - "scripts/make_3mf_two_build_fixture.py"
+      - "scripts/multi-stl.mjs"
       - "scripts/obj-to-stl.mjs"
-      - "scripts/test-obj-to-stl.mjs"
-      - "scripts/test-process-profile.mjs"
-      - "scripts/test-process-profile-unit.mjs"
-      - "scripts/process-preset-inheritance.mjs"
       - "scripts/orca-profile-collection.mjs"
       - "scripts/orca-vendor-index.mjs"
-      - "scripts/test-orca-vendor-index.mjs"
-      - "scripts/test-orca-profile-collection.mjs"
-      - "scripts/test-process-preset-inheritance.mjs"
-      - "scripts/gcode-preview-parser.mjs"
-      - "scripts/gcode-feature-filter.mjs"
-      - "scripts/test-gcode-feature-filter.mjs"
-      - "scripts/gcode-layer-preview.mjs"
-      - "scripts/gcode-3d-preview.mjs"
-      - "scripts/gcode-speed-colors.mjs"
-      - "scripts/test-gcode-speed-colors.mjs"
-      - "scripts/gcode-3d-preview.mjs"
-      - "scripts/gcode-tool-colors.mjs"
-      - "scripts/test-gcode-preview-parser.mjs"
-      - "scripts/multi-stl.mjs"
-      - "scripts/test-multi-stl.mjs"
-      - "scripts/transform-matrix.mjs"
-      - "scripts/test-transform-matrix.mjs"
-      - "scripts/prepare-engine-lab.mjs"
-      - "scripts/inspect-native-3mf.mjs"
-      - "scripts/bridge-viewer-centered-transform.mjs"
-      - "scripts/test-bridge-viewer-centered-transform.mjs"
-      - "scripts/audit-native-3mf-relations.mjs"
-      - "scripts/test-audit-native-3mf-relations.mjs"
-      - "scripts/test-inspect-native-3mf.mjs"
-      - "scripts/audit-native-3mf-linear-parity.mjs"
-      - "scripts/audit-native-3mf-frame-offsets.mjs"
-      - "scripts/test-audit-native-3mf-frame-offsets.mjs"
-      - "scripts/audit-native-3mf-shared-mesh-reframe.mjs"
-      - "scripts/test-audit-native-3mf-shared-mesh-reframe.mjs"
-      - "scripts/audit-native-3mf-world-facets.mjs"
-      - "scripts/test-audit-native-3mf-world-facets.mjs"
-      - "scripts/audit-native-3mf-stl-normals.mjs"
-      - "scripts/test-audit-native-3mf-stl-normals.mjs"
-      - "scripts/test-audit-native-3mf-linear-parity.mjs"
-      - "app.js"
-      - "index.html"
-      - "scripts/serve-isolated.py"
-      - "scripts/test-engine-probe.mjs"
-      - "scripts/test-browser-bed-palette.mjs"
-      - "scripts/fetch-upstream-v250-fixture.py"
-      - "scripts/audit-wasm-acceleration-commands.mjs"
-      - "scripts/test_make_3mf_two_build_fixture.py"
-      - "scripts/export_core_fixture_facets.py"
-      - "scripts/test_export_core_fixture_facets.py"
       - "scripts/parity-cube-fixture.mjs"
-      - "scripts/test-parity-cube-fixture.mjs"
-      - "scripts/audit-wasm-cube-deposition.mjs"
-      - "scripts/test-audit-wasm-cube-deposition.mjs"
-      - "scripts/audit-wasm-skirt-distance.mjs"
-      - "scripts/test-audit-wasm-skirt-distance.mjs"
-      - "scripts/gap-ring-fixture.mjs"
-      - "scripts/test-gap-ring-fixture.mjs"
-      - "scripts/bridge-arch-fixture.mjs"
-      - "scripts/test-bridge-arch-fixture.mjs"
-      - "scripts/support-sphere-fixture.mjs"
-      - "scripts/test-support-sphere-fixture.mjs"
-      - "scripts/bridge-feature-diagnostic.mjs"
-      - "scripts/test-bridge-feature-diagnostic.mjs"
-      - "scripts/support-feature-diagnostic.mjs"
-      - "scripts/test-support-feature-diagnostic.mjs"
+      - "scripts/preflight-3mf-zip.mjs"
+      - "scripts/prepare-engine-lab.mjs"
+      - "scripts/probe-engine.mjs"
+      - "scripts/process-preset-inheritance.mjs"
+      - "scripts/serve-isolated.py"
+      - "scripts/slice-stl.mjs"
       - "scripts/support-extrusion-diagnostic.mjs"
-      - "scripts/test-support-extrusion-diagnostic.mjs"
-      - "scripts/vertical-shell-diagnostic.mjs"
-      - "scripts/test-vertical-shell-diagnostic.mjs"
+      - "scripts/support-feature-diagnostic.mjs"
+      - "scripts/support-sphere-fixture.mjs"
       - "scripts/surface-skin-diagnostic.mjs"
-      - "scripts/initial-layer-travel-diagnostic.mjs"
-      - "scripts/test-initial-layer-travel-diagnostic.mjs"
-      - "scripts/test-surface-skin-diagnostic.mjs"
-      - "scripts/test-browser-3mf-roundtrip.mjs"
-      - "scripts/test-browser-3mf-multiobject.mjs"
-      - "scripts/classify_3mf_hierarchy_gap.py"
-      - "scripts/test_classify_3mf_hierarchy_gap.py"
-      - "scripts/three-mf-viewport-items.mjs"
       - "scripts/test-3mf-viewport-items.mjs"
-      - "scripts/make_3mf_two_build_fixture.py"
-      - "scripts/three_mf_instance_expansion.py"
-      - "scripts/audit_3mf_scene.py"
-      - "scripts/check_3mf_stl_bounds.py"
+      - "scripts/test-audit-native-3mf-anchor-spacing.mjs"
+      - "scripts/test-audit-native-3mf-frame-offsets.mjs"
+      - "scripts/test-audit-native-3mf-linear-parity.mjs"
+      - "scripts/test-audit-native-3mf-relations.mjs"
+      - "scripts/test-audit-native-3mf-shared-mesh-reframe.mjs"
+      - "scripts/test-audit-native-3mf-stl-normals.mjs"
+      - "scripts/test-audit-native-3mf-world-facets.mjs"
+      - "scripts/test-audit-wasm-cube-deposition.mjs"
+      - "scripts/test-audit-wasm-skirt-distance.mjs"
+      - "scripts/test-bridge-arch-fixture.mjs"
+      - "scripts/test-bridge-feature-diagnostic.mjs"
+      - "scripts/test-bridge-viewer-centered-transform.mjs"
+      - "scripts/test-browser-3mf-multiobject.mjs"
+      - "scripts/test-browser-3mf-roundtrip.mjs"
+      - "scripts/test-browser-bed-palette.mjs"
+      - "scripts/test-engine-probe.mjs"
+      - "scripts/test-gap-ring-fixture.mjs"
+      - "scripts/test-gcode-feature-filter.mjs"
+      - "scripts/test-gcode-preview-parser.mjs"
+      - "scripts/test-gcode-speed-colors.mjs"
+      - "scripts/test-hot-plate-bridge.mjs"
+      - "scripts/test-initial-layer-travel-diagnostic.mjs"
+      - "scripts/test-inspect-native-3mf.mjs"
+      - "scripts/test-multi-stl.mjs"
+      - "scripts/test-obj-to-stl.mjs"
+      - "scripts/test-orca-profile-collection.mjs"
+      - "scripts/test-orca-vendor-index.mjs"
+      - "scripts/test-parity-cube-fixture.mjs"
+      - "scripts/test-preflight-3mf-zip.mjs"
+      - "scripts/test-process-preset-inheritance.mjs"
+      - "scripts/test-process-profile-unit.mjs"
+      - "scripts/test-process-profile.mjs"
+      - "scripts/test-slice-stl-process-application.mjs"
+      - "scripts/test-support-extrusion-diagnostic.mjs"
+      - "scripts/test-support-feature-diagnostic.mjs"
+      - "scripts/test-support-sphere-fixture.mjs"
+      - "scripts/test-surface-skin-diagnostic.mjs"
+      - "scripts/test-transform-matrix.mjs"
+      - "scripts/test-vertical-shell-diagnostic.mjs"
       - "scripts/test_check_3mf_stl_bounds.py"
-      - "scripts/compare_3mf_metadata.py"
-      - ".github/workflows/verify-engine-browser.yml"
+      - "scripts/test_classify_3mf_hierarchy_gap.py"
+      - "scripts/test_export_core_fixture_facets.py"
+      - "scripts/test_make_3mf_two_build_fixture.py"
+      - "scripts/test_verify_browser_candidate_archive.py"
+      - "scripts/test_verify_accepted_wasm_archive.py"
+      - "scripts/three-mf-viewport-items.mjs"
+      - "scripts/three_mf_instance_expansion.py"
+      - "scripts/transform-matrix.mjs"
+      - "scripts/verify_accepted_wasm_archive.py"
+      - "scripts/verify_browser_candidate_archive.py"
+      - "scripts/vertical-shell-diagnostic.mjs"
 
 permissions:
   contents: read
   actions: read
 
 jobs:
-  probe:
+  offline-regression:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install Playwright controller
-        run: npm install --no-save --no-package-lock playwright@1.56.1
-      - name: Download only the previously verified candidate artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: layer-workbench-orcaslicer-v2.5.0-wasm
-          repository: temesotejam/layer-workbench
-          # Audited build 45299832437 (audit 45299832458); original artifact expired.
-          # Pin exact sizes and per-file hashes; no public engine activation.
-          run-id: 45299832437
-          github-token: ${{ github.token }}
-          path: engine-test-artifacts
-      - name: Verify artifact files are present
+      - name: Run offline regression checks without a WASM artifact
         shell: bash
         run: |
           set -euo pipefail
-          test -s engine-test-artifacts/slicer-mt.js
-          test -s engine-test-artifacts/slicer-mt.wasm
-          # Candidate #45299832437 is a different build (3MF export changes).
-          # Sizes and per-file SHA256 measured from artifact 14880258925;
-          # its ZIP digest matches the successful build's upload log.
-          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150794
-          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31325975
-          (
-            cd engine-test-artifacts
-            printf '%s\n' \
-              'b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af  slicer-mt.js' \
-              '45bcad8844343c6e63843d6fdf24d7eb99094f68ac76f181d721af57e870b2ef  slicer-mt.wasm' \
-              | sha256sum -c --strict
-          )
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          workflow = Path(".github/workflows/verify-engine-browser.yml").read_text()
+          pr, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
+          push = push.split("\npermissions:", 1)[0]
+          def paths(section):
+              entries = re.findall(r'^      - "([^"]+)"$', section, re.M)
+              if not entries or len(entries) != len(set(entries)):
+                  raise SystemExit("Empty or duplicate browser path filters")
+              return set(entries)
+          pr_paths, push_paths = paths(pr), paths(push)
+          if pr_paths != push_paths:
+              raise SystemExit(f"Browser trigger drift: PR-only={sorted(pr_paths-push_paths)}, push-only={sorted(push_paths-pr_paths)}")
+          commands = re.findall(r'\b(?:node(?: --check)?|python3)\s+(scripts/[\w.-]+\.(?:mjs|py))\b', workflow.split("\njobs:", 1)[1])
+          missing = set(commands) - pr_paths
+          if missing:
+              raise SystemExit(f"Direct browser scripts missing path filters: {sorted(missing)}")
+          print(f"PASS: {len(pr_paths)} symmetric unique browser path filters and direct script coverage")
+          PY
+          node scripts/test-parity-cube-fixture.mjs
           node scripts/test-transform-matrix.mjs
           node scripts/test-multi-stl.mjs
           node scripts/test-obj-to-stl.mjs
@@ -270,6 +298,76 @@ jobs:
           python3 -m unittest discover -s scripts -p test_check_3mf_stl_bounds.py -v
           python3 scripts/test_make_3mf_two_build_fixture.py -v
           python3 scripts/test_export_core_fixture_facets.py -v
+          python3 -m unittest discover -s scripts -p test_verify_browser_candidate_archive.py -v
+          python3 -m unittest discover -s scripts -p test_verify_accepted_wasm_archive.py -v
+          echo 'PASS: offline browser regressions only; real WASM not tested'
+
+  probe:
+    needs: offline-regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact historical artifact metadata before browser setup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="${RUNNER_TEMP}/browser-candidate-14880258925.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --max-filesize 65536 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14880258925" \
+            -o "${metadata}"
+          python3 scripts/verify_browser_candidate_archive.py --metadata "${metadata}"
+      # Download the exact ZIP by artifact ID, not just by run/name.
+      # Validate its pinned archive digest before creating executable files.
+      - name: Download and verify exact historical ZIP before extraction
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/browser-candidate-14880258925.zip"
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 \
+            --proto '=https' --proto-redir '=https' --max-filesize 12000000 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/temesotejam/layer-workbench/actions/artifacts/14880258925/zip" \
+            -o "${archive}"
+          python3 scripts/verify_browser_candidate_archive.py --verify-only "${archive}"
+          PYTHONPATH=scripts python3 - "${archive}" <<'PY'
+          import sys
+          from verify_browser_candidate_archive import ARCHIVE_SHA
+          from verify_accepted_wasm_archive import verify_and_extract
+          verify_and_extract(sys.argv[1], "engine-test-artifacts", ARCHIVE_SHA)
+          print("PASS: exact browser ZIP verified before fixed-member extraction")
+          PY
+      - name: Verify artifact files are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s engine-test-artifacts/slicer-mt.js
+          test -s engine-test-artifacts/slicer-mt.wasm
+          # Candidate #45299832437 is a different build (3MF export changes).
+          # Sizes and per-file SHA256 measured from artifact 14880258925;
+          # its ZIP digest matches the successful build's upload log.
+          test "$(wc -c < engine-test-artifacts/slicer-mt.js)" -eq 150794
+          test "$(wc -c < engine-test-artifacts/slicer-mt.wasm)" -eq 31325975
+          (
+            cd engine-test-artifacts
+            printf '%s\n' \
+              'b9d7bc18df91f2e903cb641798ab2173585d970a86ea7235fe2a7ecc47aca9af  slicer-mt.js' \
+              '45bcad8844343c6e63843d6fdf24d7eb99094f68ac76f181d721af57e870b2ef  slicer-mt.wasm' \
+              | sha256sum -c --strict
+          )
+      - name: Install Playwright controller
+        run: npm install --no-save --no-package-lock playwright@1.56.1
       - name: Launch isolated local server and probe engine in Chrome
         shell: bash
         env:
