@@ -86,3 +86,29 @@ for(const [kind,base] of [
 console.log("PASS: inherited filament compatibility, explicit override, malformed and cyclic ancestry");
 
 console.log("PASS: multi-vendor namespaces, filament alias precedence and global fallback");
+
+// An indexed config-only entry can supply inherited settings but must never
+// compete with an instantiated preset in the restricted alias selector.
+const configOnlyCatalog=extractOrcaVendorCatalog([
+  globalFilaments,
+  filamentVendor("Tuned",[
+    {name:"Generic PLA @Base",instantiation:"false",compatible_printers:["Printer X"]},
+    {name:"Generic PLA @Leaf",instantiation:"true",inherits:"Generic PLA @Base"}
+  ])
+]);
+assert.equal(selectOrcaFilamentPreset(configOnlyCatalog,"Generic PLA","Printer X").name,"Generic PLA @Leaf");
+const onlyBase=extractOrcaVendorCatalog([
+  globalFilaments,
+  filamentVendor("Tuned",[{name:"Generic PLA @Base",instantiation:"false",compatible_printers:["Printer X"]}])
+]);
+assert.equal(selectOrcaFilamentPreset(onlyBase,"Generic PLA","Printer X").name,"Generic PLA @System");
+const configOnlyGlobal=extractOrcaVendorCatalog([
+  filamentVendor("OrcaFilamentLibrary",[{name:"Generic PLA @System",instantiation:"false"}])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(configOnlyGlobal,"Generic PLA","Printer X"),/No compatible/);
+const templateException=extractOrcaVendorCatalog([
+  globalFilaments,
+  filamentVendor("Template",[{name:"Generic PLA @Template",instantiation:"false",compatible_printers:["Printer X"]}])
+]);
+assert.equal(selectOrcaFilamentPreset(templateException,"Generic PLA","Printer X").name,"Generic PLA @Template");
+console.log("PASS: explicit config-only entries are excluded from alias selection, retained for inheritance; Template exception");
