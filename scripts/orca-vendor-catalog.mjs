@@ -90,14 +90,24 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector has no native printer config/expression engine.
+  // restricted selector supports only exact printer_preset comparisons;
+  // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);
   const condition=effectiveFilamentField(catalog,vendor,record,
     "compatible_printers_condition","compatibility condition");
   if(condition!==undefined&&typeof condition!=="string")
     throw new Error("Invalid inherited compatible_printers_condition: "+record.name);
-  if(condition)throw new Error("Unresolved filament printer condition: "+record.name);
+  if(condition) {
+    // Pinned Preset.cpp supplies printer_preset as the active preset name.
+    // PlaceholderParser.cpp supports == and != on strings. Accept a single
+    // unescaped ASCII literal only; do not run arbitrary expression code.
+    const match=/^[ \t]*printer_preset[ \t]*(==|!=)[ \t]*"([\x20-\x7e]{1,160})"[ \t]*$/.exec(condition);
+    if(!match||match[0]!==condition||/["\\]/.test(match[2]))
+      throw new Error("Unresolved filament printer condition: "+record.name);
+    const equal=printerVariant===match[2];
+    return match[1]==="=="?equal:!equal;
+  }
   // An unconstrained library @System entry may serve as fallback. Keep
   // the existing restricted policy for non-global entries; this is not a
   // general implementation of native printer compatibility.
