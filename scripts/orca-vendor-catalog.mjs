@@ -83,13 +83,13 @@ function aliasOf(catalog,vendor,record) {
 
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
 // which binds tighter than OR. Only exact preset-name comparisons and
-// symbolic logical operators, bounded grouping and negated boolean groups
+// symbolic and keyword logical operators, bounded grouping and negated boolean groups
 // are admitted here; parse every term even
 // when a previous result is decisive. No evaluation of arbitrary code.
 function evaluatePrinterCondition(condition,printerVariant,name) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
-  const term=/[ \t]*printer_preset[ \t]*(==|!=)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
+  const term=/[ \t]*printer_preset[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
   // Match the native grouping precedence, with a separate nesting limit.
   const MAX_DEPTH=8;
   let pos=0,count=0;
@@ -102,11 +102,20 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
     pos+=token.length;
     return true;
   }
+  // Native kw[...] matches complete identifier-like keywords. Do not
+  // consume a prefix of an unsupported identifier, e.g. "notable".
+  function takeKeyword(word) {
+    skipSpace();
+    if(!condition.startsWith(word,pos)||
+       /[A-Za-z0-9_]/.test(condition[pos+word.length]||""))return false;
+    pos+=word.length;
+    return true;
+  }
   function atom(depth) {
     // Native ! binds to a unary operand, not to an unparenthesized
     // string comparison. Admit only explicitly grouped boolean operands.
     let negations=0;
-    while(take("!")) {
+    while(take("!")||takeKeyword("not")) {
       if(++negations+depth>=MAX_DEPTH)reject();
     }
     if(take("(")) {
@@ -126,7 +135,7 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
   }
   function andExpr(depth) {
     let value=atom(depth);
-    while(take("&&")) {
+    while(take("&&")||takeKeyword("and")) {
       const rhs=atom(depth); // Always parse even when value is false.
       value=value&&rhs;
     }
@@ -134,7 +143,7 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
   }
   function orExpr(depth) {
     let value=andExpr(depth);
-    while(take("||")) {
+    while(take("||")||takeKeyword("or")) {
       const rhs=andExpr(depth); // Always parse even when value is true.
       value=value||rhs;
     }
@@ -156,7 +165,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
   // restricted selector supports exact printer_preset comparisons, && / ||,
-  // grouping and symbolic negation of boolean groups;
+  // keyword equivalents, <> inequality, grouping and negation of boolean groups;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);
