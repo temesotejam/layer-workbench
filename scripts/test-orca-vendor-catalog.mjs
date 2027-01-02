@@ -340,7 +340,6 @@ for(const bad of [
   X+' || printer_model == "Printer Y"',
   notX+' && printer_model == "Printer Y"',
   X+' || ', X+' && && '+Y, X+' | '+Y,
-  X+' or '+Y,
   X+' || printer_preset == "Printer\\X"',
   X+' ||\n'+Y, Array(17).fill(X).join(" || "),
   X+' '.repeat(4097)
@@ -399,9 +398,41 @@ for(const bad of [
   X+' || !(printer_model == "Printer Y")',
   notX+' && !(printer_model == "Printer Y")',
   '!'.repeat(8)+'('+X+')', '('.repeat(7)+'!('+X+')'+')'.repeat(7),
-  '!('+Array(17).fill(X).join(' || ')+')', 'not ('+X+')'
+  '!('+Array(17).fill(X).join(' || ')+')'
 ]) {
   assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
     /Unresolved filament printer condition/);
 }
 console.log("PASS: bounded grouped boolean negation, native unary precedence and unsupported operand refusal");
+
+// Native v2.5.0 PlaceholderParser.cpp also admits keyword logical
+// operators and <> inequality. Preserve boundaries, precedence, and limits.
+const altNeq='printer_preset <> "Printer X"';
+for(const [condition,printer,expected] of [
+  [X+' or '+Y+' and '+altNeq,"Printer X","Tuned"],
+  [X+' or '+Y+' and '+altNeq,"Printer Y","Tuned"],
+  [X+' or '+Y+' and '+altNeq,"Printer Z","OrcaFilamentLibrary"],
+  ['('+X+' or '+Y+') and '+altNeq,"Printer X","OrcaFilamentLibrary"],
+  ['('+X+' or '+Y+') and '+altNeq,"Printer Y","Tuned"],
+  ['not ('+X+')',"Printer Y","Tuned"],
+  ['not!('+X+')',"Printer X","Tuned"],
+  ['not('+X+' or '+Y+')',"Printer Y","OrcaFilamentLibrary"],
+  [altNeq,"Printer X","OrcaFilamentLibrary"],
+  [altNeq,"Printer Y","Tuned"],
+  ['printer_preset == "A and or not <>"',"A and or not <>","Tuned"],
+  [Array(16).fill(X).join(' or '),"Printer X","Tuned"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(exactConditionCatalog(condition),"Generic PLA",printer).vendor,expected);
+}
+for(const bad of [
+  X+' orchid '+Y, X+' android '+Y, 'notable ('+X+')',
+  X+' orprinter_preset == "Printer Y"', X+' and_ '+Y,
+  'not '+X, X+' OR '+Y, X+' or true',
+  X+' or (printer_model == "Printer X")',
+  altNeq+' and (printer_model == "Printer X")',
+  Array(17).fill(X).join(' or '), 'not '.repeat(8)+'('+X+')'
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+console.log("PASS: bounded native keyword logical operators and alternate inequality, exact token boundaries and full validation");
