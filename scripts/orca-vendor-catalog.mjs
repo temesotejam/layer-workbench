@@ -81,6 +81,37 @@ function aliasOf(catalog,vendor,record) {
   return inspectOrcaVendorAlias(record.name,value??null).alias;
 }
 
+// Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
+// which binds tighter than OR. Only exact preset-name comparisons and
+// symbolic logical operators are admitted here; parse every term even
+// when a previous result is decisive. No evaluation of arbitrary code.
+function evaluatePrinterCondition(condition,printerVariant,name) {
+  const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
+  if(condition.length>4096||/[\r\n]/.test(condition))reject();
+  const term=/[ \t]*printer_preset[ \t]*(==|!=)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
+  const connector=/(\|\||&&)/y;
+  let pos=0,count=0,disjunction=false,conjunction=true;
+  while(true) {
+    if(++count>16)reject();
+    term.lastIndex=pos;
+    const m=term.exec(condition);
+    if(!m)reject();
+    const equal=printerVariant===m[2];
+    const value=m[1]==="=="?equal:!equal;
+    conjunction=conjunction&&value;
+    pos=term.lastIndex;
+    if(pos===condition.length)return disjunction||conjunction;
+    connector.lastIndex=pos;
+    const op=connector.exec(condition);
+    if(!op)reject();
+    if(op[1]==="||") {
+      disjunction=disjunction||conjunction;
+      conjunction=true;
+    }
+    pos=connector.lastIndex;
+  }
+}
+
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
 function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
   const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
@@ -90,7 +121,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector supports only exact printer_preset comparisons;
+  // restricted selector supports exact printer_preset comparisons and bounded && / ||;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);
@@ -99,14 +130,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
   if(condition!==undefined&&typeof condition!=="string")
     throw new Error("Invalid inherited compatible_printers_condition: "+record.name);
   if(condition) {
-    // Pinned Preset.cpp supplies printer_preset as the active preset name.
-    // PlaceholderParser.cpp supports == and != on strings. Accept a single
-    // unescaped ASCII literal only; do not run arbitrary expression code.
-    const match=/^[ \t]*printer_preset[ \t]*(==|!=)[ \t]*"([\x20-\x7e]{1,160})"[ \t]*$/.exec(condition);
-    if(!match||match[0]!==condition||/["\\]/.test(match[2]))
-      throw new Error("Unresolved filament printer condition: "+record.name);
-    const equal=printerVariant===match[2];
-    return match[1]==="=="?equal:!equal;
+    return evaluatePrinterCondition(condition,printerVariant,record.name);
   }
   // An unconstrained library @System entry may serve as fallback. Keep
   // the existing restricted policy for non-global entries; this is not a
