@@ -46,15 +46,22 @@ function effectiveFilamentField(catalog,vendor,record,key,label) {
   const library=libraries[0];
   let scope=vendor,family=familyOf(scope),current=record;
   const visited=new Set();
+  let found=false,value;
   for(let depth=0;depth<=20;depth++) {
     const identity=JSON.stringify([scope.name,current.name]);
     if(visited.has(identity))throw new Error("Filament "+label+" inheritance cycle: "+current.name);
     visited.add(identity);
-    if(Object.hasOwn(current,key))return current[key];
-    if(Object.hasOwn(current,"includes") &&
+    // Native resolve_vendor_preset must resolve the parent before applying
+    // the leaf's own config. Keep nearest-field precedence, but do not let
+    // an explicit field hide a missing, cyclic or malformed ancestor.
+    if(!found&&Object.hasOwn(current,key)) {
+      found=true;
+      value=current[key];
+    }
+    if(!found&&Object.hasOwn(current,"includes") &&
        (!Array.isArray(current.includes)||current.includes.length!==0))
       throw new Error("Unresolved filament "+label+" includes: "+current.name);
-    if(!current.inherits)return undefined;
+    if(current.inherits==null||current.inherits==="")return value;
     if(typeof current.inherits!=="string")throw new Error("Invalid vendor filament ancestor");
     let parent=family.get(current.inherits);
     if(!parent&&library&&scope!==library) {
