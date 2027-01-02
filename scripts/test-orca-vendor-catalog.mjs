@@ -568,3 +568,37 @@ for(const bad of [null,[],["0.4","bad"],["0"],[0.4],"0.4"]) {
   assert.throws(()=>selectOrcaFilamentPreset(countCatalog("nozzle_diameter[0] == 0.4",[{name:"Common Printer",nozzle_diameter:bad}]),"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 }
 console.log("PASS: indexed nozzle diameter comparisons, numeric tolerance, inherited mixed vectors, qualified context and refusal");
+
+// Pinned Preset.cpp 947-955 and 4432-4464: generic library exclusions
+// are derived from same-alias explicit lists, before evaluating conditions.
+const exclusionGlobal=filamentVendor("OrcaFilamentLibrary",[
+  {name:"Generic PLA @System",compatible_printers_condition:"unsupported_native_expression"}
+]);
+const exclusionSpecific=filamentVendor("Tuned",[
+  {name:"Excluded base",instantiation:"false",compatible_printers:["Parent Printer"]},
+  {name:"Generic PLA @Tuned",inherits:"Excluded base"}
+]);
+const exclusionMachine=machineSource("Machine Exclusion",[
+  {name:"Parent Printer"},
+  {name:"Child Printer",inherits:"Parent Printer"},
+  {name:"Grandchild Printer",inherits:"Child Printer"}
+]);
+const ec=extractOrcaVendorCatalog([exclusionGlobal,exclusionSpecific,exclusionMachine]);
+assert.equal(selectOrcaFilamentPreset(ec,"Generic PLA","Parent Printer").vendor,"Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(ec,"Generic PLA","Child Printer","Machine Exclusion"),/No compatible/);
+assert.throws(()=>selectOrcaFilamentPreset(ec,"Generic PLA","Grandchild Printer","Machine Exclusion"),/Unresolved filament printer condition/);
+assert.throws(()=>selectOrcaFilamentPreset(ec,"Generic PLA","Child Printer"),/Unresolved filament printer condition/);
+const plainExclusion=extractOrcaVendorCatalog([globalFilaments,exclusionSpecific,exclusionMachine]);
+assert.equal(selectOrcaFilamentPreset(plainExclusion,"Generic PLA","Grandchild Printer","Machine Exclusion").vendor,"OrcaFilamentLibrary");
+const nonmatchingAlias=extractOrcaVendorCatalog([globalFilaments,exclusionMachine,filamentVendor("Tuned",[
+  {name:"Other PLA @Tuned",compatible_printers:["Parent Printer"]}
+])]);
+assert.equal(selectOrcaFilamentPreset(nonmatchingAlias,"Generic PLA","Child Printer","Machine Exclusion").vendor,"OrcaFilamentLibrary");
+const configOnlyExclusion=extractOrcaVendorCatalog([globalFilaments,exclusionMachine,filamentVendor("Tuned",[
+  {name:"Generic PLA @Template",instantiation:"false",compatible_printers:["Parent Printer"]}
+])]);
+assert.equal(selectOrcaFilamentPreset(configOnlyExclusion,"Generic PLA","Child Printer","Machine Exclusion").vendor,"OrcaFilamentLibrary");
+const otherVendorMachine=machineSource("Other Machine",[{name:"Child Printer"}]);
+const qualifiedExclusion=extractOrcaVendorCatalog([globalFilaments,exclusionSpecific,exclusionMachine,otherVendorMachine]);
+assert.equal(selectOrcaFilamentPreset(qualifiedExclusion,"Generic PLA","Child Printer","Other Machine").vendor,"OrcaFilamentLibrary");
+console.log("PASS: same-alias library exclusions, immediate qualified parent, condition precedence and config-only guard");
