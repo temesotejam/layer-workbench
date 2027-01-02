@@ -187,3 +187,35 @@ const unknownCompatibilityInclude=extractOrcaVendorCatalog([sharedLibrary,
 ]);
 assert.throws(()=>selectOrcaFilamentPreset(unknownCompatibilityInclude,"Shared PLA","Printer X"),/Unresolved filament compatibility includes/);
 console.log("PASS: explicit library ancestor fallback, local precedence, override, missing/cyclic ancestry and compatibility include guard");
+
+// Native parent lookup happens before the leaf config is applied: explicit
+// alias and compatibility must not turn an invalid inheritance graph into
+// an apparently selectable preset.
+const explicitLeaf={name:"Leaf @Tuned",alias:"Shared PLA",compatible_printers:["Printer X"]};
+for(const [parents,parent,error] of [
+  [[],"Missing base",/Missing vendor filament ancestor/],
+  [[],"Leaf @Tuned",/inheritance cycle/],
+  [[{name:"Base",instantiation:"false",inherits:"Leaf @Tuned"}],"Base",/inheritance cycle/],
+  [[],false,/Invalid vendor filament ancestor/],
+  [[],0,/Invalid vendor filament ancestor/],
+  [[],[],/Invalid vendor filament ancestor/]
+]) {
+  const bad=extractOrcaVendorCatalog([filamentVendor("Tuned",[
+    ...parents,{...explicitLeaf,inherits:parent}
+  ])]);
+  assert.throws(()=>selectOrcaFilamentPreset(bad,"Shared PLA","Printer X"),error);
+}
+const shadowedLibraryCycle=extractOrcaVendorCatalog([
+  filamentVendor("OrcaFilamentLibrary",[
+    {name:"Library base",instantiation:"false",inherits:"Library base"}
+  ]),
+  filamentVendor("Tuned",[{...explicitLeaf,inherits:"Library base"}])
+]);
+assert.throws(()=>selectOrcaFilamentPreset(shadowedLibraryCycle,"Shared PLA","Printer X"),/inheritance cycle/);
+const validShadow=extractOrcaVendorCatalog([sharedLibrary,
+  filamentVendor("Tuned",[{...explicitLeaf,inherits:"Library base",alias:"Explicit PLA",
+    compatible_printers:["Printer Y"]}])
+]);
+assert.equal(selectOrcaFilamentPreset(validShadow,"Explicit PLA","Printer Y").name,"Leaf @Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(validShadow,"Shared PLA","Printer X"),/No compatible/);
+console.log("PASS: explicit leaf fields preserve precedence without hiding broken local or library ancestry");
