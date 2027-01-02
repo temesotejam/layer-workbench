@@ -183,3 +183,22 @@ for(const name of expectedPrusa)
   assert.equal(inspectOrcaLibraryPrinterExclusion(libraryGeneric,{name,parentName:""},candidateMetadata).status,"exclusion-match");
 assert.equal(inspectOrcaLibraryPrinterExclusion(libraryGeneric,{name:"Snapmaker U1 (0.4 nozzle)",parentName:""},candidateMetadata).status,"no-exclusion-match");
 console.log("PASS: pinned Prusa Generic PLA shadows global alias in four declared printer names; bounded snapshot only");
+
+// Synthetic condition over pinned real machine data. The actual upstream
+// profiles are unchanged; this is not a claim of native selection parity.
+const diagnosticFilamentName="Model condition witness @Diagnostic";
+const diagnosticPath="filament/model-condition.json";
+const modelWitnessCatalog=extractOrcaVendorCatalog([
+  ...multi.vendors,
+  {name:"Diagnostic",index:{name:"Diagnostic",version:"01.00.00.00",
+    filament_list:[{name:diagnosticFilamentName,sub_path:diagnosticPath}]},
+    files:{[diagnosticPath]:{type:"filament",name:diagnosticFilamentName,
+      compatible_printers_condition:'printer_model == "Snapmaker U1"'}}}
+]);
+assert.equal(selectOrcaFilamentPreset(modelWitnessCatalog,"Model condition witness",
+  "Snapmaker U1 (0.4 nozzle)","Snapmaker").name,diagnosticFilamentName);
+assert.throws(()=>selectOrcaFilamentPreset(modelWitnessCatalog,"Model condition witness",
+  "Prusa MK4S 0.4 nozzle","Prusa"),/No compatible filament preset/);
+assert.throws(()=>selectOrcaFilamentPreset(modelWitnessCatalog,"Model condition witness",
+  "Snapmaker U1 (0.4 nozzle)"),/Unresolved filament printer condition/);
+console.log("PASS: synthetic model condition over actual pinned U1 and MK4S printer_model values");

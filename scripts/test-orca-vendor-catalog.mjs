@@ -436,3 +436,56 @@ for(const bad of [
     /Unresolved filament printer condition/);
 }
 console.log("PASS: bounded native keyword logical operators and alternate inequality, exact token boundaries and full validation");
+
+// Explicit vendor context is required for native printer_model (coString).
+// Same-named variants across vendors must never leak into the comparison.
+function machineSource(name,records) {
+  const machine_list=records.map((p,i)=>({name:p.name,sub_path:"machine/m"+i+".json"}));
+  return {name,index:{name,version:"01.00.00.00",machine_model_list:[],filament_list:[],process_list:[],machine_list},
+    files:Object.fromEntries(records.map((p,i)=>["machine/m"+i+".json",{type:"machine",...p}]))};
+}
+const modelCondition='printer_model == "Model A"';
+const modelFilament=filamentVendor("Tuned",[{name:"Generic PLA @Model",compatible_printers_condition:modelCondition}]);
+const ma=machineSource("Machine A",[{name:"Base",printer_model:"Model A"},{name:"Common Printer",inherits:"Base"}]);
+const mb=machineSource("Machine B",[{name:"Common Printer",printer_model:"Model B"}]);
+const mc=extractOrcaVendorCatalog([globalFilaments,modelFilament,ma,mb]);
+assert.equal(selectOrcaFilamentPreset(mc,"Generic PLA","Common Printer","Machine A").vendor,"Tuned");
+assert.equal(selectOrcaFilamentPreset(mc,"Generic PLA","Common Printer","Machine B").vendor,"OrcaFilamentLibrary");
+assert.throws(()=>selectOrcaFilamentPreset(mc,"Generic PLA","Common Printer"),/Unresolved filament printer condition/);
+assert.throws(()=>selectOrcaFilamentPreset(mc,"Generic PLA","Common Printer","Unknown"),/printer vendor context/);
+assert.throws(()=>selectOrcaFilamentPreset(mc,"Generic PLA","Missing","Machine A"),/Unresolved filament printer condition/);
+for(const [condition,expected] of [
+  ['printer_model <> "Model B" and printer_preset == "Common Printer"',"Tuned"],
+  ['not (printer_model == "Model A")',"OrcaFilamentLibrary"],
+  ['printer_model != "Model A" or printer_preset == "Common Printer"',"Tuned"]
+]) {
+  const cat=extractOrcaVendorCatalog([globalFilaments,ma,filamentVendor("Tuned",[
+    {name:"Generic PLA @Model",compatible_printers_condition:condition}
+  ])]);
+  assert.equal(selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A").vendor,expected);
+}
+for(const records of [
+  [{name:"Common Printer",printer_model:"Model B",inherits:"Base"},{name:"Base",printer_model:"Model A"}],
+]) {
+  const cat=extractOrcaVendorCatalog([globalFilaments,modelFilament,machineSource("Machine A",records)]);
+  assert.equal(selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A").vendor,"OrcaFilamentLibrary");
+}
+for(const records of [
+  [{name:"Common Printer"}],
+  [{name:"Common Printer",printer_model:""}],
+  [{name:"Common Printer",printer_model:["Model A"]}],
+  [{name:"Common Printer",printer_model:"Model A",inherits:"Missing"}],
+  [{name:"Common Printer",printer_model:"Model A",inherits:"Common Printer"}],
+  [{name:"Common Printer",printer_model:"Model A",inherits:"Base"},{name:"Base",includes:["unresolved"]}],
+  [{name:"Common Printer",printer_model:"Model A",inherits:"Base"},{name:"Base",printer_model:"Model A",includes:null}],
+  [{name:"Common Printer",inherits:"Only B"}]
+]) {
+  const cat=extractOrcaVendorCatalog([globalFilaments,modelFilament,machineSource("Machine A",records),
+    machineSource("Machine B",[{name:"Only B",printer_model:"Model A"}])]);
+  assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+}
+const shortCircuit=extractOrcaVendorCatalog([globalFilaments,filamentVendor("Tuned",[
+  {name:"Generic PLA @Model",compatible_printers_condition:'printer_preset == "Common Printer" or '+modelCondition}
+]),machineSource("Machine A",[{name:"Common Printer"}])]);
+assert.throws(()=>selectOrcaFilamentPreset(shortCircuit,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+console.log("PASS: explicit vendor-qualified printer_model comparison, inherited model, namespace isolation and unresolved context refusal");

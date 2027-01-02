@@ -81,18 +81,51 @@ function aliasOf(catalog,vendor,record) {
   return inspectOrcaVendorAlias(record.name,value??null).alias;
 }
 
+// Read only a caller-qualified machine chain. No implicit lookup by
+// same-named preset, name-derived model, includes, or native default.
+function resolvePrinterModel(vendor,printerVariant) {
+  const reject=()=>{throw new Error("Unresolved filament printer condition: printer_model for "+printerVariant);};
+  if(!vendor)reject();
+  const machines=new Map();
+  for(const item of vendor.records||[]) {
+    if(item.type!=="machine")continue;
+    if(machines.has(item.name))reject();
+    machines.set(item.name,item);
+  }
+  let current=machines.get(printerVariant),found=false,value;
+  const visited=new Set();
+  for(let depth=0;depth<=20;depth++) {
+    if(!current||visited.has(current.name))reject();
+    visited.add(current.name);
+    if(Object.hasOwn(current,"includes")&&
+       (!Array.isArray(current.includes)||current.includes.length))reject();
+    if(!found&&Object.hasOwn(current,"printer_model")) {
+      found=true;
+      value=current.printer_model;
+    }
+    if(current.inherits==null||current.inherits==="") {
+      if(!found||typeof value!=="string"||!value.trim()||value.length>160||
+         /[^\x20-\x7e]/.test(value))reject();
+      return value;
+    }
+    if(typeof current.inherits!=="string")reject();
+    current=machines.get(current.inherits);
+  }
+  reject();
+}
+
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
-// which binds tighter than OR. Only exact preset-name comparisons and
+// which binds tighter than OR. Exact preset-name and qualified printer_model comparisons,
 // symbolic and keyword logical operators, bounded grouping and negated boolean groups
 // are admitted here; parse every term even
 // when a previous result is decisive. No evaluation of arbitrary code.
-function evaluatePrinterCondition(condition,printerVariant,name) {
+function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
-  const term=/[ \t]*printer_preset[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
+  const term=/[ \t]*(printer_preset|printer_model)[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
   // Match the native grouping precedence, with a separate nesting limit.
   const MAX_DEPTH=8;
-  let pos=0,count=0;
+  let pos=0,count=0,model;
   function skipSpace() {
     while(condition[pos]===" "||condition[pos]==="\t")pos++;
   }
@@ -130,8 +163,10 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
     const m=term.exec(condition);
     if(!m)reject();
     pos=term.lastIndex;
-    const equal=printerVariant===m[2];
-    return m[1]==="=="?equal:!equal;
+    if(m[1]==="printer_model"&&model===undefined)
+      model=resolvePrinterModel(printerSource,printerVariant);
+    const equal=(m[1]==="printer_model"?model:printerVariant)===m[3];
+    return m[2]==="=="?equal:!equal;
   }
   function andExpr(depth) {
     let value=atom(depth);
@@ -156,7 +191,7 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
 }
 
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
-function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
+function compatibleWith(catalog,vendor,record,printerVariant,globalFallback,printerSource) {
   const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
   if(values!==undefined&&(!Array.isArray(values)||values.length>1024||
      values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
@@ -164,7 +199,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector supports exact printer_preset comparisons, && / ||,
+  // restricted selector supports exact printer_preset and qualified printer_model comparisons, && / ||,
   // keyword equivalents, <> inequality, grouping and negation of boolean groups;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
@@ -174,7 +209,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
   if(condition!==undefined&&typeof condition!=="string")
     throw new Error("Invalid inherited compatible_printers_condition: "+record.name);
   if(condition) {
-    return evaluatePrinterCondition(condition,printerVariant,record.name);
+    return evaluatePrinterCondition(condition,printerVariant,record.name,printerSource);
   }
   // An unconstrained library @System entry may serve as fallback. Keep
   // the existing restricted policy for non-global entries; this is not a
@@ -184,10 +219,19 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
 // Orca's global filament library is a separate bundle. A vendor-specific
 // preset may replace a global preset with the same alias for compatible
 // printer variants; otherwise the global preset remains the fallback.
-export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
+// Optional fourth argument explicitly identifies the active machine vendor.
+export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant,printerVendor) {
   if(!catalog||!Array.isArray(catalog.vendors)||typeof filamentAlias!=="string"||
      !filamentAlias.trim()||typeof printerVariant!=="string"||!printerVariant.trim())
     throw new Error("Invalid filament selection context");
+  let printerSource;
+  if(printerVendor!==undefined) {
+    if(typeof printerVendor!=="string"||!printerVendor.trim())
+      throw new Error("Invalid filament printer vendor context");
+    const sources=catalog.vendors.filter(v=>v.name===printerVendor);
+    if(sources.length!==1)throw new Error("Unresolved filament printer vendor context");
+    printerSource=sources[0];
+  }
   const matches=[];
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
@@ -200,7 +244,7 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
       if(alias===null)throw new Error("Unresolved filament alias locale: "+record.name);
       if(alias!==filamentAlias)continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
-      const compatible=compatibleWith(catalog,vendor,record,printerVariant,global);
+      const compatible=compatibleWith(catalog,vendor,record,printerVariant,global,printerSource);
       // A global name does not override an explicit incompatible list.
       if(compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
     }
