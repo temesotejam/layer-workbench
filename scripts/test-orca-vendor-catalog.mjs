@@ -254,3 +254,28 @@ for(const bad of [null,[],false,123]) {
     /Invalid inherited compatible_printers_condition/);
 }
 console.log("PASS: conditional filament candidates fail closed unless an explicit nonempty printer list takes precedence");
+
+// Preset.cpp (v2.5.0): a nonempty compatible_printers list is decisive
+// even for a library preset. @System naming is not a compatibility bypass.
+const restrictedGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary",[
+  {name:"Restricted base",instantiation:"false",compatible_printers:["Printer X"]},
+  {name:"Generic PLA @System",inherits:"Restricted base"}
+])]);
+assert.equal(selectOrcaFilamentPreset(restrictedGlobal,"Generic PLA","Printer X").name,"Generic PLA @System");
+assert.throws(()=>selectOrcaFilamentPreset(restrictedGlobal,"Generic PLA","Printer Y"),/No compatible/);
+const clearedGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary",[
+  {name:"Restricted base",instantiation:"false",compatible_printers:["Printer X"]},
+  {name:"Generic PLA @System",inherits:"Restricted base",compatible_printers:[]}
+])]);
+assert.equal(selectOrcaFilamentPreset(clearedGlobal,"Generic PLA","Printer Y").name,"Generic PLA @System");
+const directGlobal=filamentVendor("OrcaFilamentLibrary",[
+  {name:"Generic PLA @System",compatible_printers:["Printer X"],compatible_printers_condition:'printer_model == "Printer Y"'}
+]);
+const directGlobalCatalog=extractOrcaVendorCatalog([directGlobal]);
+assert.throws(()=>selectOrcaFilamentPreset(directGlobalCatalog,"Generic PLA","Printer Y"),/No compatible/);
+assert.equal(selectOrcaFilamentPreset(directGlobalCatalog,"Generic PLA","Printer X").compatible,true);
+const restrictedWithSpecific=extractOrcaVendorCatalog([directGlobal,filamentVendor("Tuned",[
+  {name:"Generic PLA @Tuned",compatible_printers:["Printer Y"]}
+])]);
+assert.equal(selectOrcaFilamentPreset(restrictedWithSpecific,"Generic PLA","Printer Y").vendor,"Tuned");
+console.log("PASS: global fallback honors direct and inherited explicit printer restrictions");
