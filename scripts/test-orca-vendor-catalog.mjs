@@ -279,3 +279,43 @@ const restrictedWithSpecific=extractOrcaVendorCatalog([directGlobal,filamentVend
 ])]);
 assert.equal(selectOrcaFilamentPreset(restrictedWithSpecific,"Generic PLA","Printer Y").vendor,"Tuned");
 console.log("PASS: global fallback honors direct and inherited explicit printer restrictions");
+
+
+// Only the active preset name (not printer_model) is available in this
+// catalog API. The native Preset.cpp overload supplies printer_preset.
+const exactConditionCatalog=(condition,list=[])=>extractOrcaVendorCatalog([
+  globalFilaments,filamentVendor("Tuned",[
+    {name:"Exact base",instantiation:"false",compatible_printers_condition:condition},
+    {name:"Generic PLA @Exact",inherits:"Exact base",compatible_printers:list}
+  ])
+]);
+const eq=exactConditionCatalog('printer_preset == "Printer X"');
+assert.equal(selectOrcaFilamentPreset(eq,"Generic PLA","Printer X").vendor,"Tuned");
+assert.equal(selectOrcaFilamentPreset(eq,"Generic PLA","Printer Y").vendor,"OrcaFilamentLibrary");
+assert.equal(selectOrcaFilamentPreset(eq,"Generic PLA","printer X").vendor,"OrcaFilamentLibrary");
+const neq=exactConditionCatalog(' printer_preset != "Printer X" ');
+assert.equal(selectOrcaFilamentPreset(neq,"Generic PLA","Printer X").vendor,"OrcaFilamentLibrary");
+assert.equal(selectOrcaFilamentPreset(neq,"Generic PLA","Printer Y").vendor,"Tuned");
+const decisive=exactConditionCatalog('printer_preset == "Printer X"',['Printer Y']);
+assert.equal(selectOrcaFilamentPreset(decisive,"Generic PLA","Printer X").vendor,"OrcaFilamentLibrary");
+assert.equal(selectOrcaFilamentPreset(decisive,"Generic PLA","Printer Y").vendor,"Tuned");
+for(const bad of [
+  'printer_model == "Printer X"',
+  'printer_preset == "Printer X" || true',
+  'printer_preset == "Printer X" + "Y"',
+  'printer_preset == "Printer\\" X"',
+  'printer_preset == "Printer\\\\ X"',
+  'printer_preset == "Printer X"\n',
+  'printer_preset == "印刷機"',
+  'printer_preset == ""',
+  'printer_preset == "'+'A'.repeat(161)+'"'
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+const exactGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary",[
+  {name:"Generic PLA @System",compatible_printers_condition:'printer_preset == "Printer X"'}
+])]);
+assert.equal(selectOrcaFilamentPreset(exactGlobal,"Generic PLA","Printer X").global,true);
+assert.throws(()=>selectOrcaFilamentPreset(exactGlobal,"Generic PLA","Printer Y"),/No compatible/);
+console.log("PASS: exact printer_preset equality and inequality, explicit list precedence, unsupported condition refusal");
