@@ -340,7 +340,7 @@ for(const bad of [
   X+' || printer_model == "Printer Y"',
   notX+' && printer_model == "Printer Y"',
   X+' || ', X+' && && '+Y, X+' | '+Y,
-  '('+X+' || '+Y+')', X+' or '+Y,
+  X+' or '+Y,
   X+' || printer_preset == "Printer\\X"',
   X+' ||\n'+Y, Array(17).fill(X).join(" || "),
   X+' '.repeat(4097)
@@ -349,3 +349,31 @@ for(const bad of [
     /Unresolved filament printer condition/);
 }
 console.log("PASS: bounded symbolic boolean chains, native operator precedence, full validation and limits");
+
+ // Grouping follows the pinned native unary_expression grammar. A group is
+ // boolean only in this subset; unsupported subexpressions remain errors.
+for(const [condition,printer,expected] of [
+  ['('+X+' || '+Y+') && '+notX,"Printer X","OrcaFilamentLibrary"],
+  ['('+X+' || '+Y+') && '+notX,"Printer Y","Tuned"],
+  ['('+X+' || '+Y+') && '+notX,"Printer Z","OrcaFilamentLibrary"],
+  [X+' || ('+Y+' && '+X+')',"Printer X","Tuned"],
+  [X+' || ('+Y+' && '+X+')',"Printer Y","OrcaFilamentLibrary"],
+  [' ( ( '+X+' ) || ( '+Y+' && '+notX+' ) ) ',"Printer Y","Tuned"],
+  ['printer_preset == "A (B)" && ('+notX+')',"A (B)","Tuned"],
+  ['('.repeat(8)+X+')'.repeat(8),"Printer X","Tuned"],
+  ['('+Array(16).fill(X).join(' || ')+')',"Printer X","Tuned"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(exactConditionCatalog(condition),"Generic PLA",printer).vendor,expected);
+}
+for(const bad of [
+  '()', '('+X, X+')', '('+X+'))', '('+X+' || )', '('+X+')('+Y+')',
+  X+' || (printer_model == "Printer Y")',
+  notX+' && (printer_model == "Printer Y")',
+  '('+X+') == "true"', '!'+'('+X+')',
+  '('.repeat(9)+X+')'.repeat(9),
+  '('+Array(17).fill(X).join(' || ')+')'
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+console.log("PASS: bounded grouped printer conditions, precedence, quoted parentheses, malformed and over-limit groups");
