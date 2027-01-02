@@ -124,18 +124,37 @@ function resolvePrinterModel(vendor,printerVariant) {
 // Pinned v2.5.0 Preset.cpp: num_extruders is the nozzle_diameter
 // ConfigOptionFloats vector size, not the number of loaded filaments.
 // No implicit default or scalar coercion in this restricted catalog.
-function resolveExtruderCount(vendor,printerVariant) {
+function resolveNozzleVector(vendor,printerVariant) {
   const values=resolvePrinterField(vendor,printerVariant,"nozzle_diameter");
   if(!Array.isArray(values)||values.length===0||values.length>64||
      values.some(v=>typeof v!=="string"||!/^\d+(?:\.\d+)?$/.test(v)||
        !Number.isFinite(Number(v))||Number(v)<=0||Number(v)>100))
     throw new Error("Unresolved filament printer condition: invalid nozzle_diameter for "+printerVariant);
-  return values.length;
+  return values.map(Number);
+}
+
+// Only explicit in-range literal indices are admitted. Native falls back to
+// index 0 for an oversized index; this restricted selector deliberately refuses it.
+function compareNozzleDiameter(values,index,op,expected,reject) {
+  if(index>=values.length||!Number.isFinite(expected)||expected<0||expected>100)reject();
+  const actual=values[index];
+  // Pinned PlaceholderParser.cpp compare_op: double equality uses 1e-8;
+  // ordered comparisons use the raw double values, not that tolerance.
+  switch(op) {
+    case "==": return Math.abs(actual-expected)<1e-8;
+    case "!=": case "<>": return Math.abs(actual-expected)>=1e-8;
+    case "<": return actual<expected;
+    case "<=": return actual<=expected;
+    case ">": return actual>expected;
+    case ">=": return actual>=expected;
+    default: reject();
+  }
 }
 
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
 // which binds tighter than OR. Exact preset-name and qualified printer_model comparisons,
-// symbolic and keyword logical operators, bounded grouping and negated boolean groups
+// bounded literal-index nozzle diameter comparisons, symbolic and keyword logical operators,
+// bounded grouping and negated boolean groups
 // are admitted here; parse every term even
 // when a previous result is decisive. No evaluation of arbitrary code.
 function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
@@ -143,9 +162,10 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
   const term=/[ \t]*(printer_preset|printer_model)[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
   const countTerm=/[ \t]*num_extruders[ \t]*(==|!=|<>)[ \t]*(0|[1-9][0-9]{0,2})[ \t]*/y;
+  const nozzleTerm=/[ \t]*nozzle_diameter[ \t]*\[[ \t]*(0|[1-9][0-9]?)[ \t]*\][ \t]*(==|!=|<>|<=|>=|<|>)[ \t]*(0|[1-9][0-9]{0,2})(\.[0-9]{1,12})?[ \t]*/y;
   // Match the native grouping precedence, with a separate nesting limit.
   const MAX_DEPTH=8;
-  let pos=0,count=0,model,extruders;
+  let pos=0,count=0,model,nozzles;
   function skipSpace() {
     while(condition[pos]===" "||condition[pos]==="\t")pos++;
   }
@@ -183,9 +203,17 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
     const numeric=countTerm.exec(condition);
     if(numeric) {
       pos=countTerm.lastIndex;
-      if(extruders===undefined)extruders=resolveExtruderCount(printerSource,printerVariant);
-      const equal=extruders===Number(numeric[2]);
+      if(nozzles===undefined)nozzles=resolveNozzleVector(printerSource,printerVariant);
+      const equal=nozzles.length===Number(numeric[2]);
       return numeric[1]==="=="?equal:!equal;
+    }
+    nozzleTerm.lastIndex=pos;
+    const nozzle=nozzleTerm.exec(condition);
+    if(nozzle) {
+      pos=nozzleTerm.lastIndex;
+      if(nozzles===undefined)nozzles=resolveNozzleVector(printerSource,printerVariant);
+      return compareNozzleDiameter(nozzles,Number(nozzle[1]),nozzle[2],
+        Number(nozzle[3]+(nozzle[4]||"")),reject);
     }
     term.lastIndex=pos;
     const m=term.exec(condition);
@@ -228,7 +256,8 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback,prin
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
   // restricted selector supports exact printer_preset and qualified printer_model and integer num_extruders comparisons, && / ||,
-  // keyword equivalents, <> inequality, grouping and negation of boolean groups;
+  // literal-index nozzle diameter comparisons, keyword equivalents, <> inequality,
+  // grouping and negation of boolean groups;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);
