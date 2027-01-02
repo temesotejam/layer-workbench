@@ -489,3 +489,43 @@ const shortCircuit=extractOrcaVendorCatalog([globalFilaments,filamentVendor("Tun
 ]),machineSource("Machine A",[{name:"Common Printer"}])]);
 assert.throws(()=>selectOrcaFilamentPreset(shortCircuit,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
 console.log("PASS: explicit vendor-qualified printer_model comparison, inherited model, namespace isolation and unresolved context refusal");
+
+// Native num_extruders is derived from the inherited nozzle vector.
+const countCatalog=(condition,records)=>extractOrcaVendorCatalog([
+  globalFilaments,filamentVendor("Tuned",[{name:"Generic PLA @Count",compatible_printers_condition:condition}]),
+  machineSource("Machine A",records),
+  machineSource("Machine B",[{name:"Common Printer",nozzle_diameter:["0.6"]}])
+]);
+const fourTools=[{name:"Common Printer",inherits:"Base"},{name:"Base",nozzle_diameter:["0.4","0.4","0.4","0.4"]}];
+const countCondition="num_extruders == 4";
+const fourCatalog=countCatalog(countCondition,fourTools);
+assert.equal(selectOrcaFilamentPreset(fourCatalog,"Generic PLA","Common Printer","Machine A").vendor,"Tuned");
+assert.equal(selectOrcaFilamentPreset(fourCatalog,"Generic PLA","Common Printer","Machine B").vendor,"OrcaFilamentLibrary");
+assert.throws(()=>selectOrcaFilamentPreset(fourCatalog,"Generic PLA","Common Printer"),/Unresolved filament printer condition/);
+for(const [condition,expected] of [
+  ["num_extruders != 1","Tuned"],["num_extruders <> 4","OrcaFilamentLibrary"],
+  ['printer_preset == "Common Printer" and num_extruders == 4',"Tuned"],
+  ["not (num_extruders == 4)","OrcaFilamentLibrary"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(countCatalog(condition,fourTools),"Generic PLA","Common Printer","Machine A").vendor,expected);
+}
+const overridden=[{name:"Common Printer",inherits:"Base",nozzle_diameter:["0.6"]},fourTools[1]];
+assert.equal(selectOrcaFilamentPreset(countCatalog(countCondition,overridden),"Generic PLA","Common Printer","Machine A").vendor,"OrcaFilamentLibrary");
+for(const bad of [null,[],["0"],["NaN"],["0.4mm"],["0.4",""],"0.4",[0.4],Array(65).fill("0.4")]) {
+  const cat=countCatalog(countCondition,[{name:"Common Printer",nozzle_diameter:bad}]);
+  assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+}
+for(const condition of ["num_extruders == 4.0","num_extruders == 04","num_extruders == 4e0",
+  'num_extruders == "4"',"num_extruders > 1","num_extruders == 4 + 0"]) {
+  assert.throws(()=>selectOrcaFilamentPreset(countCatalog(condition,fourTools),"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+}
+for(const records of [
+  [{name:"Common Printer"}],
+  [{name:"Common Printer",inherits:"Missing",nozzle_diameter:["0.4"]}],
+  [{name:"Common Printer",inherits:"Common Printer",nozzle_diameter:["0.4"]}],
+  [{name:"Common Printer",includes:["unresolved"],nozzle_diameter:["0.4"]}]
+]) {
+  const cat=countCatalog('printer_preset == "Common Printer" or '+countCondition,records);
+  assert.throws(()=>selectOrcaFilamentPreset(cat,"Generic PLA","Common Printer","Machine A"),/Unresolved filament printer condition/);
+}
+console.log("PASS: qualified num_extruders count, inherited and overridden vectors, namespace isolation and fail-closed invalid inputs");

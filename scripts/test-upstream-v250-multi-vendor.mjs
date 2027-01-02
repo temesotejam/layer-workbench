@@ -202,3 +202,19 @@ assert.throws(()=>selectOrcaFilamentPreset(modelWitnessCatalog,"Model condition 
 assert.throws(()=>selectOrcaFilamentPreset(modelWitnessCatalog,"Model condition witness",
   "Snapmaker U1 (0.4 nozzle)"),/Unresolved filament printer condition/);
 console.log("PASS: synthetic model condition over actual pinned U1 and MK4S printer_model values");
+
+// Synthetic count expression evaluated against pinned actual nozzle vectors.
+const countWitnessName="Tool count witness @Diagnostic";
+const countWitnessPath="filament/tool-count.json";
+const countWitnessCatalog=extractOrcaVendorCatalog([
+  ...multi.vendors,
+  {name:"Diagnostic",index:{name:"Diagnostic",version:"01.00.00.00",
+    filament_list:[{name:countWitnessName,sub_path:countWitnessPath}]},
+    files:{[countWitnessPath]:{type:"filament",name:countWitnessName,
+      compatible_printers_condition:"num_extruders == 4"}}}
+]);
+assert.equal(selectOrcaFilamentPreset(countWitnessCatalog,"Tool count witness",
+  "Snapmaker U1 (0.4 nozzle)","Snapmaker").name,countWitnessName);
+assert.throws(()=>selectOrcaFilamentPreset(countWitnessCatalog,"Tool count witness",
+  "Prusa MK4S 0.4 nozzle","Prusa"),/No compatible filament preset/);
+console.log("PASS: synthetic num_extruders condition over pinned U1 four-tool and MK4S one-tool vectors");

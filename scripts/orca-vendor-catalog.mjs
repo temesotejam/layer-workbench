@@ -83,8 +83,8 @@ function aliasOf(catalog,vendor,record) {
 
 // Read only a caller-qualified machine chain. No implicit lookup by
 // same-named preset, name-derived model, includes, or native default.
-function resolvePrinterModel(vendor,printerVariant) {
-  const reject=()=>{throw new Error("Unresolved filament printer condition: printer_model for "+printerVariant);};
+function resolvePrinterField(vendor,printerVariant,key) {
+  const reject=()=>{throw new Error("Unresolved filament printer condition: "+key+" for "+printerVariant);};
   if(!vendor)reject();
   const machines=new Map();
   for(const item of vendor.records||[]) {
@@ -99,19 +99,38 @@ function resolvePrinterModel(vendor,printerVariant) {
     visited.add(current.name);
     if(Object.hasOwn(current,"includes")&&
        (!Array.isArray(current.includes)||current.includes.length))reject();
-    if(!found&&Object.hasOwn(current,"printer_model")) {
+    if(!found&&Object.hasOwn(current,key)) {
       found=true;
-      value=current.printer_model;
+      value=current[key];
     }
     if(current.inherits==null||current.inherits==="") {
-      if(!found||typeof value!=="string"||!value.trim()||value.length>160||
-         /[^\x20-\x7e]/.test(value))reject();
+      if(!found)reject();
       return value;
     }
     if(typeof current.inherits!=="string")reject();
     current=machines.get(current.inherits);
   }
   reject();
+}
+
+function resolvePrinterModel(vendor,printerVariant) {
+  const value=resolvePrinterField(vendor,printerVariant,"printer_model");
+  if(typeof value!=="string"||!value.trim()||value.length>160||
+     /[^\x20-\x7e]/.test(value))
+    throw new Error("Unresolved filament printer condition: printer_model for "+printerVariant);
+  return value;
+}
+
+// Pinned v2.5.0 Preset.cpp: num_extruders is the nozzle_diameter
+// ConfigOptionFloats vector size, not the number of loaded filaments.
+// No implicit default or scalar coercion in this restricted catalog.
+function resolveExtruderCount(vendor,printerVariant) {
+  const values=resolvePrinterField(vendor,printerVariant,"nozzle_diameter");
+  if(!Array.isArray(values)||values.length===0||values.length>64||
+     values.some(v=>typeof v!=="string"||!/^\d+(?:\.\d+)?$/.test(v)||
+       !Number.isFinite(Number(v))||Number(v)<=0||Number(v)>100))
+    throw new Error("Unresolved filament printer condition: invalid nozzle_diameter for "+printerVariant);
+  return values.length;
 }
 
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
@@ -123,9 +142,10 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
   const term=/[ \t]*(printer_preset|printer_model)[ \t]*(==|!=|<>)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
+  const countTerm=/[ \t]*num_extruders[ \t]*(==|!=|<>)[ \t]*(0|[1-9][0-9]{0,2})[ \t]*/y;
   // Match the native grouping precedence, with a separate nesting limit.
   const MAX_DEPTH=8;
-  let pos=0,count=0,model;
+  let pos=0,count=0,model,extruders;
   function skipSpace() {
     while(condition[pos]===" "||condition[pos]==="\t")pos++;
   }
@@ -159,6 +179,14 @@ function evaluatePrinterCondition(condition,printerVariant,name,printerSource) {
     }
     if(negations)reject();
     if(++count>16)reject();
+    countTerm.lastIndex=pos;
+    const numeric=countTerm.exec(condition);
+    if(numeric) {
+      pos=countTerm.lastIndex;
+      if(extruders===undefined)extruders=resolveExtruderCount(printerSource,printerVariant);
+      const equal=extruders===Number(numeric[2]);
+      return numeric[1]==="=="?equal:!equal;
+    }
     term.lastIndex=pos;
     const m=term.exec(condition);
     if(!m)reject();
@@ -199,7 +227,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback,prin
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector supports exact printer_preset and qualified printer_model comparisons, && / ||,
+  // restricted selector supports exact printer_preset and qualified printer_model and integer num_extruders comparisons, && / ||,
   // keyword equivalents, <> inequality, grouping and negation of boolean groups;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
