@@ -112,3 +112,31 @@ const templateException=extractOrcaVendorCatalog([
 ]);
 assert.equal(selectOrcaFilamentPreset(templateException,"Generic PLA","Printer X").name,"Generic PLA @Template");
 console.log("PASS: explicit config-only entries are excluded from alias selection, retained for inheritance; Template exception");
+
+// Native alias comes from effective configuration, not always the name.
+// The explicit empty value suppresses an inherited alias and uses leaf fallback.
+const aliases=extractOrcaVendorCatalog([
+  globalFilaments,
+  filamentVendor("Tuned",[
+    {name:"Base @Tuned",instantiation:"false",alias:"Shared PLA",compatible_printers:["Printer X"]},
+    {name:"Leaf @Tuned",inherits:"Base @Tuned",instantiation:"true"},
+    {name:"Override @Tuned",inherits:"Base @Tuned",alias:"Exact PLA "},
+    {name:"Fallback @Tuned",inherits:"Base @Tuned",alias:""}
+  ])
+]);
+assert.equal(selectOrcaFilamentPreset(aliases,"Shared PLA","Printer X").name,"Leaf @Tuned");
+assert.equal(selectOrcaFilamentPreset(aliases,"Exact PLA ","Printer X").name,"Override @Tuned");
+assert.equal(selectOrcaFilamentPreset(aliases,"Fallback","Printer X").name,"Fallback @Tuned");
+assert.throws(()=>selectOrcaFilamentPreset(aliases,"Leaf","Printer X"),/No compatible/);
+assert.throws(()=>selectOrcaFilamentPreset(aliases,"Exact PLA","Printer X"),/No compatible/);
+for(const invalid of [null,[],123]) {
+  const bad=extractOrcaVendorCatalog([filamentVendor("Tuned",[
+    {name:"Bad @Tuned",alias:invalid,compatible_printers:["Printer X"]}
+  ])]);
+  assert.throws(()=>selectOrcaFilamentPreset(bad,"Bad","Printer X"),/Invalid effective vendor alias/);
+}
+const includesAlias=extractOrcaVendorCatalog([filamentVendor("Tuned",[
+  {name:"Leaf @Tuned",includes:["unloaded include"],compatible_printers:["Printer X"]}
+])]);
+assert.throws(()=>selectOrcaFilamentPreset(includesAlias,"Leaf","Printer X"),/Unresolved filament alias includes/);
+console.log("PASS: effective local filament aliases, explicit empty fallback, exact matching and unresolved include guard");
