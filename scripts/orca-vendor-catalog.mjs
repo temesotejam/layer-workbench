@@ -83,7 +83,8 @@ function aliasOf(catalog,vendor,record) {
 
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
 // which binds tighter than OR. Only exact preset-name comparisons and
-// symbolic logical operators and bounded grouping are admitted here; parse every term even
+// symbolic logical operators, bounded grouping and negated boolean groups
+// are admitted here; parse every term even
 // when a previous result is decisive. No evaluation of arbitrary code.
 function evaluatePrinterCondition(condition,printerVariant,name) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
@@ -102,12 +103,19 @@ function evaluatePrinterCondition(condition,printerVariant,name) {
     return true;
   }
   function atom(depth) {
-    if(take("(")) {
-      if(depth>=MAX_DEPTH)reject();
-      const value=orExpr(depth+1);
-      if(!take(")"))reject();
-      return value;
+    // Native ! binds to a unary operand, not to an unparenthesized
+    // string comparison. Admit only explicitly grouped boolean operands.
+    let negations=0;
+    while(take("!")) {
+      if(++negations+depth>=MAX_DEPTH)reject();
     }
+    if(take("(")) {
+      if(depth+negations>=MAX_DEPTH)reject();
+      const value=orExpr(depth+negations+1);
+      if(!take(")"))reject();
+      return negations%2===0?value:!value;
+    }
+    if(negations)reject();
     if(++count>16)reject();
     term.lastIndex=pos;
     const m=term.exec(condition);
@@ -147,7 +155,8 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector supports exact printer_preset comparisons, && / || and grouping;
+  // restricted selector supports exact printer_preset comparisons, && / ||,
+  // grouping and symbolic negation of boolean groups;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);

@@ -369,7 +369,7 @@ for(const bad of [
   '()', '('+X, X+')', '('+X+'))', '('+X+' || )', '('+X+')('+Y+')',
   X+' || (printer_model == "Printer Y")',
   notX+' && (printer_model == "Printer Y")',
-  '('+X+') == "true"', '!'+'('+X+')',
+  '('+X+') == "true"',
   '('.repeat(9)+X+')'.repeat(9),
   '('+Array(17).fill(X).join(' || ')+')'
 ]) {
@@ -377,3 +377,31 @@ for(const bad of [
     /Unresolved filament printer condition/);
 }
 console.log("PASS: bounded grouped printer conditions, precedence, quoted parentheses, malformed and over-limit groups");
+
+// Native unary ! applies to its operand; only grouped boolean expressions
+// are supported. Negation and group nesting share the existing depth budget.
+for(const [condition,printer,expected] of [
+  ['!('+X+')',"Printer X","OrcaFilamentLibrary"],
+  ['!('+X+')',"Printer Y","Tuned"],
+  ['!!('+X+')',"Printer X","Tuned"],
+  ['!('+X+' || '+Y+')',"Printer Z","Tuned"],
+  ['!('+X+' || '+Y+')',"Printer Y","OrcaFilamentLibrary"],
+  ['!('+X+') && '+Y,"Printer Y","Tuned"],
+  [X+' || !('+Y+') && '+notX,"Printer Z","Tuned"],
+  [' ! ( ! ('+X+') ) ',"Printer X","Tuned"],
+  ['!'.repeat(7)+'('+X+')',"Printer X","OrcaFilamentLibrary"],
+  ['printer_preset == "A ! B"',"A ! B","Tuned"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(exactConditionCatalog(condition),"Generic PLA",printer).vendor,expected);
+}
+for(const bad of [
+  '!'+X, '!!'+X, '!()', '!('+X, '!('+X+')!',
+  X+' || !(printer_model == "Printer Y")',
+  notX+' && !(printer_model == "Printer Y")',
+  '!'.repeat(8)+'('+X+')', '('.repeat(7)+'!('+X+')'+')'.repeat(7),
+  '!('+Array(17).fill(X).join(' || ')+')', 'not ('+X+')'
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+console.log("PASS: bounded grouped boolean negation, native unary precedence and unsupported operand refusal");
