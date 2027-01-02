@@ -1,6 +1,7 @@
 // Multi-vendor Orca profile catalog. Keep vendor namespaces separate: common
 // preset names may recur across vendors and must never be merged implicitly.
 import {extractVendorProfileRecords} from "./orca-vendor-index.mjs";
+import {inspectOrcaVendorAlias} from "./orca-full-profile.mjs";
 
 const MAX_VENDORS=256;
 export function extractOrcaVendorCatalog(entries) {
@@ -27,8 +28,34 @@ export function extractOrcaVendorCatalog(entries) {
   return {vendors, vendorNames:vendors.map(v=>v.name)};
 }
 
-function aliasOf(name) {
-  return name.split("@",1)[0].trim();
+// The pinned native loader reads the effective config alias before falling
+// back to the leaf name. Support local inheritance only; refuse unresolved
+// include/cross-vendor paths rather than inventing an alias.
+function aliasOf(vendor,record) {
+  const family=new Map();
+  for(const item of vendor.records||[]) {
+    if(item.type!=="filament")continue;
+    if(family.has(item.name))throw new Error("Duplicate vendor filament: "+item.name);
+    family.set(item.name,item);
+  }
+  const visited=new Set();
+  let current=record;
+  for(let depth=0;depth<=20;depth++) {
+    if(visited.has(current.name))throw new Error("Filament alias inheritance cycle: "+current.name);
+    visited.add(current.name);
+    if(Object.hasOwn(current,"alias")) {
+      if(typeof current.alias!=="string")throw new Error("Invalid effective vendor alias");
+      return inspectOrcaVendorAlias(record.name,current.alias).alias;
+    }
+    if(Object.hasOwn(current,"includes") &&
+       (!Array.isArray(current.includes)||current.includes.length!==0))
+      throw new Error("Unresolved filament alias includes: "+current.name);
+    if(!current.inherits)return inspectOrcaVendorAlias(record.name,null).alias;
+    const parent=family.get(current.inherits);
+    if(!parent)throw new Error("Missing vendor filament ancestor: "+current.inherits);
+    current=parent;
+  }
+  throw new Error("Filament alias inheritance too deep");
 }
 // Resolve compatibility inside ONE vendor's filament inheritance chain.
 // A child with an explicit [] disables an ancestor's compatibility; unknown or
@@ -70,11 +97,14 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
   const matches=[];
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
-      if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
+      if(record.type!=="filament")continue;
       // Pinned v2.5.0 PresetBundle.cpp: config-only non-Template entries
       // are retained for inheritance but are not instantiated as presets.
       // This is the entry's own flag, not an inherited configuration value.
       if(vendor.name!=="Template"&&record.instantiation==="false")continue;
+      const alias=aliasOf(vendor,record);
+      if(alias===null)throw new Error("Unresolved filament alias locale: "+record.name);
+      if(alias!==filamentAlias)continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
       const compatible=compatibleWith(vendor,record,printerVariant);
       if(global||compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
