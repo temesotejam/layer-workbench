@@ -71,6 +71,10 @@ export function selectOrcaFilamentPreset(catalog,filamentAlias,printerVariant) {
   for(const vendor of catalog.vendors) {
     for(const record of vendor.records||[]) {
       if(record.type!=="filament"||aliasOf(record.name)!==filamentAlias.trim())continue;
+      // Pinned v2.5.0 PresetBundle.cpp: config-only non-Template entries
+      // are retained for inheritance but are not instantiated as presets.
+      // This is the entry's own flag, not an inherited configuration value.
+      if(vendor.name!=="Template"&&record.instantiation==="false")continue;
       const global=vendor.name==="OrcaFilamentLibrary"&&record.name.endsWith("@System");
       const compatible=compatibleWith(vendor,record,printerVariant);
       if(global||compatible)matches.push({vendor:vendor.name,name:record.name,record,global,compatible});
