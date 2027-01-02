@@ -319,3 +319,33 @@ const exactGlobal=extractOrcaVendorCatalog([filamentVendor("OrcaFilamentLibrary"
 assert.equal(selectOrcaFilamentPreset(exactGlobal,"Generic PLA","Printer X").global,true);
 assert.throws(()=>selectOrcaFilamentPreset(exactGlobal,"Generic PLA","Printer Y"),/No compatible/);
 console.log("PASS: exact printer_preset equality and inequality, explicit list precedence, unsupported condition refusal");
+
+// Symbolic AND binds tighter than OR. The parser must validate all terms,
+// including those that could be skipped by JS-style short-circuit evaluation.
+const X='printer_preset == "Printer X"', Y='printer_preset == "Printer Y"';
+const notX='printer_preset != "Printer X"';
+for(const [condition,printer,expected] of [
+  [X+' || '+Y+' && '+notX,"Printer X","Tuned"],
+  [X+' || '+Y+' && '+notX,"Printer Y","Tuned"],
+  [X+' || '+Y+' && '+notX,"Printer Z","OrcaFilamentLibrary"],
+  [X+'&&'+notX+'||'+Y,"Printer X","OrcaFilamentLibrary"],
+  [X+'&&'+notX+'||'+Y,"Printer Y","Tuned"],
+  [X+' || '+Y+' && '+X,"Printer Y","OrcaFilamentLibrary"],
+  ['printer_preset == "A && B || C" || '+Y,"A && B || C","Tuned"],
+  [Array(16).fill(X).join(" || "),"Printer X","Tuned"]
+]) {
+  assert.equal(selectOrcaFilamentPreset(exactConditionCatalog(condition),"Generic PLA",printer).vendor,expected);
+}
+for(const bad of [
+  X+' || printer_model == "Printer Y"',
+  notX+' && printer_model == "Printer Y"',
+  X+' || ', X+' && && '+Y, X+' | '+Y,
+  '('+X+' || '+Y+')', X+' or '+Y,
+  X+' || printer_preset == "Printer\\X"',
+  X+' ||\n'+Y, Array(17).fill(X).join(" || "),
+  X+' '.repeat(4097)
+]) {
+  assert.throws(()=>selectOrcaFilamentPreset(exactConditionCatalog(bad),"Generic PLA","Printer X"),
+    /Unresolved filament printer condition/);
+}
+console.log("PASS: bounded symbolic boolean chains, native operator precedence, full validation and limits");
