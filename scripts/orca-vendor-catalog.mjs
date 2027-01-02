@@ -84,12 +84,21 @@ function aliasOf(catalog,vendor,record) {
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
 function compatibleWith(catalog,vendor,record,printerVariant) {
   const values=effectiveFilamentField(catalog,vendor,record,"compatible_printers","compatibility");
-  if(values===undefined)return false;
-  if(!Array.isArray(values)||values.length>1024||
+  if(values!==undefined&&(!Array.isArray(values)||values.length>1024||
      values.some(v=>typeof v!=="string"||!v.trim()||v.length>160)||
-     new Set(values).size!==values.length)
+     new Set(values).size!==values.length))
     throw new Error("Invalid inherited compatible_printers: "+record.name);
-  return values.includes(printerVariant);
+  // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
+  // nonempty explicit list takes precedence over the condition. This
+  // restricted selector has no native printer config/expression engine.
+  // Never silently fall back to @System if a conditional candidate may match.
+  if(values?.length)return values.includes(printerVariant);
+  const condition=effectiveFilamentField(catalog,vendor,record,
+    "compatible_printers_condition","compatibility condition");
+  if(condition!==undefined&&typeof condition!=="string")
+    throw new Error("Invalid inherited compatible_printers_condition: "+record.name);
+  if(condition)throw new Error("Unresolved filament printer condition: "+record.name);
+  return false;
 }
 // Orca's global filament library is a separate bundle. A vendor-specific
 // preset may replace a global preset with the same alias for compatible
