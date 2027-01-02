@@ -164,6 +164,8 @@ KNOWN_FEATURE_TAGS = frozenset((
     'sparse infill', 'gap infill', 'bridge', 'external bridge',
     'internal bridge', 'bridge infill', 'internal bridge infill',
     'bridge over infill', 'skirt', 'brim', 'support', 'support interface',
+    # Native v2.5.0 role_to_string: distinct observed feature labels.
+    'ironing', 'support transition', 'prime tower',
 ))
 FEATURE_DIRECTIVE = re.compile(r'^;\s*(?:TYPE|FEATURE)\s*:', re.I)
 FEATURE_VALUE = re.compile(r'^;\s*(?:TYPE|FEATURE)\s*:\s*([^;\r\n]{1,80})\s*$', re.I)
@@ -1180,6 +1182,80 @@ def command_census(native, wasm, limit=MAX_COMMAND_CENSUS):
     }
 
 
+def extrusion_override_events(commands, *, include_motion_positions=False):
+    """Explicit M221 S words only; not effective firmware extrusion or volume.
+
+    Pinned v2.5.0 GCodeProcessor::process_M221 handles S without T.
+    A tool-specific or opaque request makes this diagnostic unavailable.
+    """
+    events = []
+    motion_count = 0
+    for _, command in commands:
+        words = command.split()
+        if words and re.fullmatch(r'N\d+', words[0], re.I):
+            words = words[1:]
+        if not words:
+            continue
+        if MOTION.fullmatch(words[0]):
+            motion_count += 1
+        if not re.fullmatch(r'M0*221(?:\.0+)?', words[0], re.I):
+            if re.match(r'^(?:N\d+)?M0*221(?=[A-Za-z.*]|$)', words[0], re.I):
+                return None
+            continue
+        if len(words) != 2:
+            return None
+        value = PARAM.fullmatch(words[1])
+        if value is None or value[1].upper() != 'S':
+            return None
+        try:
+            percent = Decimal(value[2])
+        except (InvalidOperation, ValueError, OverflowError):
+            return None
+        if not percent.is_finite() or percent < 0:
+            return None
+        exact = exact_decimal_word(value[2])
+        if exact is None:
+            return None
+        events.append((exact, motion_count) if include_motion_positions else exact)
+    return events
+
+
+def extrusion_override_differences(native_commands, wasm_commands):
+    # Identical request values can be applied before different motion commands.
+    # Motion ordinals are lexical anchors only, not matched geometry or time.
+    native = extrusion_override_events(native_commands, include_motion_positions=True)
+    wasm = extrusion_override_events(wasm_commands, include_motion_positions=True)
+    count, samples = None, None
+    position_count, position_samples = None, None
+    if native is not None and wasm is not None:
+        count, samples = 0, []
+        position_count, position_samples = 0, []
+        for i in range(max(len(native), len(wasm))):
+            na = native[i] if i < len(native) else (None, None)
+            wa = wasm[i] if i < len(wasm) else (None, None)
+            a, ap = na
+            b, bp = wa
+            if ap != bp:
+                position_count += 1
+                if len(position_samples) < 15:
+                    position_samples.append({'event_index': i,
+                                             'native_preceding_motion_commands': ap,
+                                             'wasm_preceding_motion_commands': bp})
+            if a != b:
+                count += 1
+                if len(samples) < 15:
+                    samples.append({'event_index': i, 'native_s_percent': a,
+                                    'wasm_s_percent': b})
+    return {
+        'native_extrusion_override_events': None if native is None else len(native),
+        'wasm_extrusion_override_events': None if wasm is None else len(wasm),
+        'extrusion_override_difference_count': count,
+        'first_extrusion_override_differences': samples,
+        'extrusion_override_motion_position_difference_count': position_count,
+        'first_extrusion_override_motion_position_differences': position_samples,
+    }
+
+
 def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
     if min_extrusion_moves < 0:
         raise ValueError('minimum extrusion moves must not be negative')
@@ -1251,6 +1327,7 @@ def compare(native, wasm, min_extrusion_moves=0, sparse_x_gap=None):
     return {
         **heater_setpoint_differences(a, b),
         **fan_request_differences(a, b),
+        **extrusion_override_differences(a, b),
         'native': str(native), 'wasm': str(wasm),
         'native_commands': len(a), 'wasm_commands': len(b),
         'native_motion_commands': native_motion, 'wasm_motion_commands': wasm_motion,

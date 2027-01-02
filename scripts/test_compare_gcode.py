@@ -16,6 +16,93 @@ class ComparatorTests(unittest.TestCase):
 
 
 
+    def test_explicit_m221_requests_are_diagnostic_only(self):
+        base = 'M83\nM221 S95\nG1 X10 E1\nM221 S0\nG1 X20 E1\n'
+        changed = base.replace('S95', 'S110.5')
+        report = self.run_compare(base, changed)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['native_extrusion_override_events'], 2)
+        self.assertEqual(report['wasm_extrusion_override_events'], 2)
+        self.assertEqual(report['extrusion_override_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_differences'], [
+            {'event_index': 0, 'native_s_percent': '95', 'wasm_s_percent': '110.5'}])
+        self.assertEqual(report['counted_positive_e_delta_mm'], '0')
+        equivalent = self.run_compare(base, base.replace('S95', 'S95.00'))
+        self.assertTrue(equivalent['match'])
+        self.assertEqual(equivalent['extrusion_override_difference_count'], 0)
+
+    def test_m221_opaque_or_tool_specific_requests_are_unavailable(self):
+        good = 'M83\nM221 S95\nG1 X10 E1\n'
+        for opaque in ('M221 T1 S95', 'M221 S95 S100', 'M221',
+                       'M221 S-1', 'M221S95', 'N10M221S95',
+                       'M221.1 S95', 'M221 Sbad'):
+            with self.subTest(opaque=opaque):
+                report = self.run_compare(good, good.replace('M221 S95', opaque))
+                self.assertFalse(report['match'])
+                self.assertEqual(report['native_extrusion_override_events'], 1)
+                self.assertIsNone(report['wasm_extrusion_override_events'])
+                self.assertIsNone(report['extrusion_override_difference_count'])
+                self.assertIsNone(report['first_extrusion_override_differences'])
+
+    def test_m221_same_values_at_different_motion_positions(self):
+        native = 'M83\nM221 S95\nG1 X10 E1\nG1 X20 E1\n'
+        wasm = 'M83\nG1 X10 E1\nM221 S95\nG1 X20 E1\n'
+        report = self.run_compare(native, wasm)
+        self.assertFalse(report['match'])
+        self.assertEqual(report['extrusion_override_difference_count'], 0)
+        self.assertEqual(report['extrusion_override_motion_position_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_motion_position_differences'], [
+            {'event_index': 0, 'native_preceding_motion_commands': 0,
+             'wasm_preceding_motion_commands': 1}])
+        # Comments and nonmotion commands do not shift the lexical anchor.
+        same_position = self.run_compare(native, native.replace('M221 S95',
+                                         '; comment\nM400\nN10 M221 S95'))
+        self.assertEqual(same_position['extrusion_override_motion_position_difference_count'], 0)
+        opaque = self.run_compare(native, native.replace('M221 S95', 'M221 T1 S95'))
+        self.assertIsNone(opaque['extrusion_override_motion_position_difference_count'])
+        self.assertIsNone(opaque['first_extrusion_override_motion_position_differences'])
+
+    def test_m221_event_count_padding_and_bounded_samples(self):
+        native = 'M83\n' + 'N10 M0221 S95\n' * 20 + 'G1 X10 E1\n'
+        wasm = 'M83\n' + 'M221 S96\n' * 19 + 'G1 X10 E1\n'
+        report = self.run_compare(native, wasm)
+        self.assertEqual(report['native_extrusion_override_events'], 20)
+        self.assertEqual(report['wasm_extrusion_override_events'], 19)
+        self.assertEqual(report['extrusion_override_difference_count'], 20)
+        self.assertEqual(len(report['first_extrusion_override_differences']), 15)
+        self.assertEqual(report['extrusion_override_motion_position_difference_count'], 1)
+        self.assertEqual(report['first_extrusion_override_motion_position_differences'], [
+            {'event_index': 19, 'native_preceding_motion_commands': 0,
+             'wasm_preceding_motion_commands': None}])
+        absent = self.run_compare('M83\nG1 X10 E1\n', 'M83\nG1 X10 E1\n')
+        self.assertEqual(absent['extrusion_override_difference_count'], 0)
+
+
+    def test_native_extra_feature_tags_are_distinct_diagnostics(self):
+        code = ('M83\nG0 Z0.2\n; FEATURE: Ironing\nG1 X10 E1\n'
+                'G0 X0 Y5\n; FEATURE: Support transition\nG1 X10 E1\n'
+                'G0 X0 Y10\n; FEATURE: Prime tower\nG1 X10 E1\n'
+                'G0 X0 Y15\n; FEATURE: private-label\nG1 X10 E1\n')
+        report = self.run_compare(code, code.replace('Prime tower', 'private-label'))
+        # Comments remain outside strict ordered command equality.
+        self.assertTrue(report['match'])
+        native = report['native_feature_tagged_planar_g1']
+        wasm = report['wasm_feature_tagged_planar_g1']
+        self.assertEqual(native['known_tagged_moves'], 3)
+        self.assertEqual(wasm['known_tagged_moves'], 2)
+        self.assertEqual(native['unclassified_moves'], 1)
+        self.assertEqual(wasm['unclassified_moves'], 2)
+        self.assertEqual(set(native['by_feature']),
+                         {'ironing', 'support transition', 'prime tower', 'unclassified'})
+        roles = report['feature_planar_g1_coverage']
+        self.assertEqual(roles['prime tower']['native_only_mm'], '10')
+        self.assertEqual(roles['ironing']['shared_mm'], '10')
+        self.assertEqual(roles['support transition']['shared_mm'], '10')
+        self.assertNotIn('private-label', str(roles))
+        changed = self.run_compare(code, code.replace('G1 X10 E1', 'G1 X9 E1', 1))
+        self.assertFalse(changed['match'])
+        self.assertIn('ironing', changed['feature_category_differences'])
+
     def test_command_census_insertion_does_not_relax_strict_gate(self):
         base = 'M83\nG1 X10 E1\nG1 X20 E1\nG1 X30 E1\n'
         inserted = base.replace('G1 X20', 'M400\nG1 X20')
