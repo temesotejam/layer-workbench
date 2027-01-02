@@ -83,33 +83,59 @@ function aliasOf(catalog,vendor,record) {
 
 // Pinned v2.5.0 PlaceholderParser.cpp: equality binds tighter than AND,
 // which binds tighter than OR. Only exact preset-name comparisons and
-// symbolic logical operators are admitted here; parse every term even
+// symbolic logical operators and bounded grouping are admitted here; parse every term even
 // when a previous result is decisive. No evaluation of arbitrary code.
 function evaluatePrinterCondition(condition,printerVariant,name) {
   const reject=()=>{throw new Error("Unresolved filament printer condition: "+name);};
   if(condition.length>4096||/[\r\n]/.test(condition))reject();
   const term=/[ \t]*printer_preset[ \t]*(==|!=)[ \t]*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,160})"[ \t]*/y;
-  const connector=/(\|\||&&)/y;
-  let pos=0,count=0,disjunction=false,conjunction=true;
-  while(true) {
+  // Match the native grouping precedence, with a separate nesting limit.
+  const MAX_DEPTH=8;
+  let pos=0,count=0;
+  function skipSpace() {
+    while(condition[pos]===" "||condition[pos]==="\t")pos++;
+  }
+  function take(token) {
+    skipSpace();
+    if(!condition.startsWith(token,pos))return false;
+    pos+=token.length;
+    return true;
+  }
+  function atom(depth) {
+    if(take("(")) {
+      if(depth>=MAX_DEPTH)reject();
+      const value=orExpr(depth+1);
+      if(!take(")"))reject();
+      return value;
+    }
     if(++count>16)reject();
     term.lastIndex=pos;
     const m=term.exec(condition);
     if(!m)reject();
-    const equal=printerVariant===m[2];
-    const value=m[1]==="=="?equal:!equal;
-    conjunction=conjunction&&value;
     pos=term.lastIndex;
-    if(pos===condition.length)return disjunction||conjunction;
-    connector.lastIndex=pos;
-    const op=connector.exec(condition);
-    if(!op)reject();
-    if(op[1]==="||") {
-      disjunction=disjunction||conjunction;
-      conjunction=true;
-    }
-    pos=connector.lastIndex;
+    const equal=printerVariant===m[2];
+    return m[1]==="=="?equal:!equal;
   }
+  function andExpr(depth) {
+    let value=atom(depth);
+    while(take("&&")) {
+      const rhs=atom(depth); // Always parse even when value is false.
+      value=value&&rhs;
+    }
+    return value;
+  }
+  function orExpr(depth) {
+    let value=andExpr(depth);
+    while(take("||")) {
+      const rhs=andExpr(depth); // Always parse even when value is true.
+      value=value||rhs;
+    }
+    return value;
+  }
+  const result=orExpr(0);
+  skipSpace();
+  if(pos!==condition.length)reject();
+  return result;
 }
 
 // Explicit [] overrides an ancestor. Never assume unknown lists are matches.
@@ -121,7 +147,7 @@ function compatibleWith(catalog,vendor,record,printerVariant,globalFallback) {
     throw new Error("Invalid inherited compatible_printers: "+record.name);
   // Pinned v2.5.0 Preset.cpp, is_compatible_with_printer: only a
   // nonempty explicit list takes precedence over the condition. This
-  // restricted selector supports exact printer_preset comparisons and bounded && / ||;
+  // restricted selector supports exact printer_preset comparisons, && / || and grouping;
   // other native config variables and expression forms remain unresolved.
   // Never silently fall back to @System if a conditional candidate may match.
   if(values?.length)return values.includes(printerVariant);
