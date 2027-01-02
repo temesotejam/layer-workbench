@@ -4,10 +4,14 @@
 No upstream copyrighted profile JSON is committed or published. This fetches
 a narrow, pinned set of real machine, process and filament profiles.
 """
+import errno
 import hashlib
+import http.client
 import json
 import pathlib
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -18,13 +22,34 @@ MACHINES = ["fdm_machine_common", "fdm_creality_common", "Creality CR-10 0.4 noz
 PROCESSES = ["fdm_process_common", "fdm_process_creality_common", "0.20mm Standard @Creality CR-10 0.4 nozzle"]
 
 
+def is_transient_fetch_error(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (500, 502, 503, 504)
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason
+    return (isinstance(exc, (TimeoutError, http.client.IncompleteRead))
+            or isinstance(exc, OSError) and exc.errno in
+            (errno.ECONNRESET, errno.ECONNABORTED, errno.ETIMEDOUT))
+
+
 def fetch(relative):
     if ".." in relative or relative.startswith("/"):
         raise ValueError("unsafe relative path")
     url = ROOT + urllib.parse.quote(relative, safe="/")
     request = urllib.request.Request(url, headers={"User-Agent": "layer-workbench-pinned-fixture-check"})
-    with urllib.request.urlopen(request, timeout=35) as response:
-        data = response.read(1_000_001)
+    # Retry only transient transport/server errors; never retry a bad
+    # path, certificate failure, invalid JSON or oversized response.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=35) as response:
+                data = response.read(1_000_001)
+            break
+        except (urllib.error.URLError, OSError, http.client.IncompleteRead) as exc:
+            if attempt == 2 or not is_transient_fetch_error(exc):
+                raise
+            print(f"RETRY {relative}: attempt {attempt + 1}/3 failed "
+                  f"({type(exc).__name__}); retrying", file=sys.stderr)
+            time.sleep(2 ** attempt)
     if len(data) > 1_000_000:
         raise ValueError("upstream file unexpectedly large")
     print(f"UPSTREAM {relative}: {len(data)} bytes SHA256 {hashlib.sha256(data).hexdigest()}")
